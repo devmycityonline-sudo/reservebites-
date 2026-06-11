@@ -1,0 +1,61 @@
+{% extends "emails/base.html" %}
+
+{% block title %}Welcome to {{ brand_name }}!{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 8px;color:#888888;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:1.2px;">Welcome aboard</p>
+<h2 style="margin:0 0 12px;color:#1a1a1a;font-size:26px;font-weight:700;line-height:1.3;">Welcome to {{ brand_name }}, {{ recipient_name }}!</h2>
+<p style="margin:0 0 24px;color:#555555;font-size:15px;line-height:1.6;">
+  Your account is ready. Order food, book tables, reserve dine-in experiences, and discover the best restaurants around you — all in one place.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;">
+  <tr>
+    <td width="33%" style="padding:8px;vertical-align:top;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fff8f5;border-radius:12px;border:1px solid #ffe8e0;">
+        <tr>
+          <td style="padding:20px 16px;text-align:center;">
+            <p style="margin:0 0 6px;font-size:24px;line-height:1;">🍽️</p>
+            <p style="margin:0;color:#333333;font-size:13px;font-weight:700;">Dine In</p>
+            <p style="margin:6px 0 0;color:#888888;font-size:11px;line-height:1.4;">Book tables instantly</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+    <td width="33%" style="padding:8px;vertical-align:top;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fff8f5;border-radius:12px;border:1px solid #ffe8e0;">
+        <tr>
+          <td style="padding:20px 16px;text-align:center;">
+            <p style="margin:0 0 6px;font-size:24px;line-height:1;">🛵</p>
+            <p style="margin:0;color:#333333;font-size:13px;font-weight:700;">Delivery</p>
+            <p style="margin:6px 0 0;color:#888888;font-size:11px;line-height:1.4;">Food to your door</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+    <td width="33%" style="padding:8px;vertical-align:top;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fff8f5;border-radius:12px;border:1px solid #ffe8e0;">
+        <tr>
+          <td style="padding:20px 16px;text-align:center;">
+            <p style="margin:0 0 6px;font-size:24px;line-height:1;">🎁</p>
+            <p style="margin:0;color:#333333;font-size:13px;font-weight:700;">Rewards</p>
+            <p style="margin:6px 0 0;color:#888888;font-size:11px;line-height:1.4;">Earn loyalty points</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" cellspacing="0" cellpadding="0" border="0">
+  <tr>
+    <td style="background-color:{{ brand_color }};border-radius:10px;padding:14px 32px;">
+      <a href="{{ brand_web_url }}" style="color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;display:inline-block;">Start Exploring</a>
+    </td>
+  </tr>
+</table>
+
+<p style="margin:28px 0 0;color:#999999;font-size:12px;line-height:1.5;">
+  Signed up with {{ recipient_email }}? You're all set — no extra steps needed.
+</p>
+{% endblock %}

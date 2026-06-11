@@ -1,0 +1,21 @@
+{{ brand_name }}
+{{ brand_tagline }}
+================================================================================
+
+WELCOME TO {{ brand_name|upper }}, {{ recipient_name }}!
+
+Your account is ready. Order food, book tables, reserve dine-in experiences,
+and discover the best restaurants around you — all in one place.
+
+What you can do:
+  - Dine In: Book tables instantly
+  - Delivery: Food to your door
+  - Rewards: Earn loyalty points
+
+Start exploring: {{ brand_web_url }}
+
+Signed up with {{ recipient_email }}? You're all set — no extra steps needed.
+
+---
+© {{ year }} {{ brand_name }}. All rights reserved.
+Questions? Contact {{ support_email }}

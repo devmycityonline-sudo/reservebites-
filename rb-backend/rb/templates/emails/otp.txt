@@ -1,0 +1,21 @@
+{{ brand_name }}
+{{ brand_tagline }}
+================================================================================
+
+YOUR VERIFICATION CODE
+
+Hi{% if recipient_name %} {{ recipient_name }}{% endif %},
+
+Use the code below to sign in to your {{ brand_name }} account.
+This code expires in {{ expiry_minutes }} minutes.
+
+  OTP: {{ otp_code }}
+
+Didn't request this? You can safely ignore this email.
+Never share your OTP with anyone — {{ brand_name }} will never ask for it.
+
+Open {{ brand_name }}: {{ brand_web_url }}
+
+---
+© {{ year }} {{ brand_name }}. All rights reserved.
+Questions? Contact {{ support_email }}

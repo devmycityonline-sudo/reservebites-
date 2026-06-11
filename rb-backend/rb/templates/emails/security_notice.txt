@@ -1,0 +1,14 @@
+{{ brand_name }}
+{{ brand_tagline }}
+================================================================================
+
+ACCOUNT SECURITY — {{ headline|upper }}
+
+{{ message }}
+
+{% if detail %}{{ detail }}
+
+{% endif %}If this wasn't you, please secure your account immediately by contacting us at {{ support_email }}.
+
+---
+© {{ year }} {{ brand_name }}. All rights reserved.
