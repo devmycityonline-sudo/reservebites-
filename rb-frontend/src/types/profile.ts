@@ -1,0 +1,54 @@
+import type { AuthUser } from '@/types/auth';
+
+export type LoyaltyInfo = {
+  points: number;
+  tier: string;
+  tier_label: string;
+};
+
+export type AddressLabel = 'home' | 'work' | 'other';
+
+export type CustomerAddress = {
+  id: number;
+  label: AddressLabel;
+  house_no: string;
+  floor: string;
+  building: string;
+  landmark: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude: number | string | null;
+  longitude: number | string | null;
+  is_default: boolean;
+  full_address: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProfileResponse = {
+  user: AuthUser;
+  loyalty: LoyaltyInfo;
+  addresses: CustomerAddress[];
+};
+
+export type ProfileUpdatePayload = {
+  full_name?: string;
+  phone?: string;
+};
+
+export type AddressPayload = {
+  label: AddressLabel;
+  house_no: string;
+  floor?: string;
+  building: string;
+  landmark?: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  is_default?: boolean;
+};

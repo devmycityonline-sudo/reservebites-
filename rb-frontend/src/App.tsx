@@ -1,0 +1,246 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Toaster as Sonner } from "@/components/ui/sonner";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AuthProvider } from "@/context/AuthContext";
+import { AuthModalProvider } from "@/context/AuthModalContext";
+import { LocationProvider } from "@/components/location/LocationContext";
+import { CartProvider } from "@/components/cart/CartContext";
+import AdminRequireAuth from "@/components/auth/AdminRequireAuth";
+import Checkout from "./pages/Checkout";
+import PickupTracking from "./pages/PickupTracking";
+
+// User pages
+import Index from "./pages/Index";
+import NotFound from "./pages/NotFound";
+import RestaurantListing from "./pages/RestaurantListing";
+import RestaurantDetail from "./pages/RestaurantDetail";
+import Onboarding from "./pages/Onboarding";
+import Cart from "./pages/Cart";
+import OrderTracking from "./pages/OrderTracking";
+import OrderHistory from "./pages/OrderHistory";
+import Reservations from "./pages/Reservations";
+import Profile from "./pages/Profile";
+import SavedRestaurants from "./pages/SavedRestaurants";
+import Delivery from "./pages/Delivery";
+import Takeaway from "./pages/Takeaway";
+import DineIn from "./pages/DineIn";
+import DineCollection from "./pages/DineCollection";
+import DriveThrough from "./pages/DriveThrough";
+import RestaurantReserve from "./pages/RestaurantReserve";
+import RestaurantTakeaway from "./pages/RestaurantTakeaway";
+import RestaurantDriveThrough from "./pages/RestaurantDriveThrough";
+import SearchPage from "./pages/SearchPage";
+import CategoryPage from "./pages/CategoryPage";
+
+// Delivery agent panel
+import DeliveryAgentHome from "./pages/delivery-agent/DeliveryAgentHome";
+import DeliveryAgentHistory from "./pages/delivery-agent/DeliveryAgentHistory";
+import DeliveryAgentEarnings from "./pages/delivery-agent/DeliveryAgentEarnings";
+import DeliveryAgentProfile from "./pages/delivery-agent/DeliveryAgentProfile";
+
+// Restaurant staff panel
+import RestaurantStaffHome from "./pages/restaurant-staff/RestaurantStaffHome";
+import RestaurantStaffLiveOrders from "./pages/restaurant-staff/RestaurantStaffLiveOrders";
+import RestaurantStaffMenuManagement from "./pages/restaurant-staff/RestaurantStaffMenuManagement";
+import RestaurantStaffTables from "./pages/restaurant-staff/RestaurantStaffTables";
+import RestaurantStaffReservations from "./pages/restaurant-staff/RestaurantStaffReservations";
+import RestaurantStaffTakeaway from "./pages/restaurant-staff/RestaurantStaffTakeaway";
+
+// Restaurant owner panel
+import OwnerDashboard from "./pages/restaurant-panel/OwnerDashboard";
+import OwnerLiveOrders from "./pages/restaurant-panel/OwnerLiveOrders";
+import OwnerMenuManagement from "./pages/restaurant-panel/OwnerMenuManagement";
+import OwnerTables from "./pages/restaurant-panel/OwnerTables";
+import OwnerReservations from "./pages/restaurant-panel/OwnerReservations";
+import OwnerPickup from "./pages/restaurant-panel/OwnerPickup";
+import OwnerAnalytics from "./pages/restaurant-panel/OwnerAnalytics";
+import OwnerReviews from "./pages/restaurant-panel/OwnerReviews";
+import OwnerOffers from "./pages/restaurant-panel/OwnerOffers";
+import OwnerSettings from "./pages/restaurant-panel/OwnerSettings";
+import OwnerStaffManagement from "./pages/restaurant-panel/OwnerStaffManagement";
+import OwnerRestaurantsManagement from "./pages/restaurant-panel/OwnerRestaurantsManagement";
+import OwnerAddMenuItem from "./pages/restaurant-panel/OwnerAddMenuItem";
+import OwnerAddCategory from "./pages/restaurant-panel/OwnerAddCategory";
+import OwnerAddOffer from "./pages/restaurant-panel/OwnerAddOffer";
+import OwnerAddTable from "./pages/restaurant-panel/OwnerAddTable";
+import OwnerAddStaff from "./pages/restaurant-panel/OwnerAddStaff";
+
+// Admin pages
+import  AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminUsers from "./pages/admin/AdminUsers";
+import AdminRestaurants from "./pages/admin/AdminRestaurants";
+import AdminOrders from "./pages/admin/AdminOrders";
+import AdminAnalytics from "./pages/admin/AdminAnalytics";
+import AdminFinancials from "./pages/admin/AdminFinancials";
+import AdminAgents from "./pages/admin/AdminAgents";
+import AdminMarketing from "./pages/admin/AdminMarketing";
+import AdminSupport from "./pages/admin/AdminSupport";
+import AdminSettings from "./pages/admin/AdminSettings";
+import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
+import AdminAddRestaurant from "./pages/admin/AdminAddRestaurant";
+import AdminAddOfferBanner from "./pages/admin/AdminAddOfferBanner";
+import AdminAddDeliveryAgent from "./pages/admin/AdminAddDeliveryAgent";
+import AdminRoles from "./pages/admin/AdminRoles";
+import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
+import AdminPermissions from "./pages/admin/AdminPermissions";
+import AdminLogin from "./pages/admin/AdminLogin";
+import RestaurantHome from "./pages/restaurant/RestaurantHome";
+import RestaurantLogin from "./pages/restaurant/RestaurantLogin";
+import RestaurantRegister from "./pages/restaurant/RestaurantRegister";
+import RestaurantApplicationStatus from "./pages/restaurant/RestaurantApplicationStatus";
+import RestaurantApplicationView from "./pages/restaurant/RestaurantApplicationView";
+import SelectBranch from "./pages/restaurant/SelectBranch";
+import BranchDashboard from "./pages/restaurant/BranchDashboard";
+import DeliveryLogin from "./pages/delivery/DeliveryLogin";
+import DeliveryDashboard from "./pages/delivery/DeliveryDashboard";
+import POS from "./pages/pos/POS";
+import KioskApp from "./pages/kiosk/Kiosk";
+import GoogleCallback from "./pages/auth/GoogleCallback";
+
+const queryClient = new QueryClient();
+
+const App = () => {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Toaster />
+        <Sonner />
+        <BrowserRouter>
+          <AuthProvider>
+          <AuthModalProvider>
+          <LocationProvider>
+          <CartProvider>
+            <Routes>
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route path="/signup" element={<Navigate to="/" replace />} />
+              <Route path="/verify" element={<Navigate to="/" replace />} />
+              <Route path="/otp" element={<Navigate to="/" replace />} />
+              <Route path="/auth/google/callback" element={<GoogleCallback />} />
+
+              {/* Auth portals */}
+              <Route path="/restaurant" element={<RestaurantHome />} />
+              <Route path="/restaurant/register" element={<RestaurantRegister />} />
+              <Route path="/restaurant/register/details" element={<Navigate to="/restaurant/register" replace />} />
+              <Route path="/restaurant/login" element={<RestaurantLogin />} />
+              <Route path="/restaurant/application" element={<RestaurantApplicationStatus />} />
+              <Route path="/restaurant/application/view" element={<RestaurantApplicationView />} />
+              <Route path="/restaurant/register/apply" element={<Navigate to="/restaurant/register" replace />} />
+              <Route path="/restaurant/register/success" element={<Navigate to="/restaurant/register" replace />} />
+              <Route path="/restaurant/:slug/select-branch" element={<SelectBranch />} />
+              <Route path="/restaurant/:slug/branch/:branch_code/dashboard" element={<BranchDashboard />} />
+              <Route path="/delivery/login" element={<DeliveryLogin />} />
+              <Route path="/delivery/dashboard" element={<DeliveryDashboard />} />
+              <Route path="/admin/login" element={<AdminLogin />} />
+
+              {/* User */}
+              <Route path="/" element={<Index />} />
+              <Route path="/restaurants" element={<RestaurantListing />} />
+              <Route path="/restaurant/:id" element={<RestaurantDetail />} />
+              <Route path="/restaurant/:id/reserve" element={<RestaurantReserve />} />
+              <Route path="/restaurant/:id/takeaway" element={<RestaurantTakeaway />} />
+              <Route path="/restaurant/:id/drive-through" element={<RestaurantDriveThrough />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route path="/order-tracking/:id" element={<OrderTracking />} />
+              <Route path="/orders" element={<OrderHistory />} />
+              <Route path="/reservations" element={<Reservations />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/saved" element={<SavedRestaurants />} />
+              <Route path="/onboarding" element={<Onboarding />} />
+              <Route path="/delivery" element={<Delivery />} />
+              <Route path="/takeaway" element={<Takeaway />} />
+              <Route path="/dine-in" element={<DineIn />} />
+              <Route path="/dine-in/collections/:collectionId" element={<DineCollection />} />
+              <Route path="/drive-through" element={<DriveThrough />} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/category/:categoryName" element={<CategoryPage />} />
+              <Route path="/checkout" element={<Checkout />} />
+              <Route path="/pickup-tracking/:id" element={<PickupTracking />} />
+
+              {/* Delivery Agent Panel */}
+              <Route path="/delivery-agent" element={<DeliveryAgentHome />} />
+              <Route path="/delivery-agent/history" element={<DeliveryAgentHistory />} />
+              <Route path="/delivery-agent/earnings" element={<DeliveryAgentEarnings />} />
+              <Route path="/delivery-agent/profile" element={<DeliveryAgentProfile />} />
+
+              {/* Restaurant Staff Panel */}
+              <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
+              <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
+              <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
+              <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
+              <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
+              <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
+
+              <Route path="/delivery-agent-panel" element={<Navigate to="/delivery-agent" replace />} />
+              <Route path="/agent-panel" element={<Navigate to="/delivery-agent" replace />} />
+              <Route path="/restaurant-panel/delivery" element={<Navigate to="/delivery-agent" replace />} />
+
+              {/* Restaurant Owner Panel */}
+              <Route path="/restaurant-panel" element={<OwnerDashboard />} />
+              <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/restaurants/add" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/restaurants/branches" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/restaurants/branches/add" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
+              <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
+              <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
+              <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
+              <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
+              <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
+              <Route path="/restaurant-panel/reviews" element={<OwnerReviews />} />
+              <Route path="/restaurant-panel/offers" element={<OwnerOffers />} />
+              <Route path="/restaurant-panel/staff" element={<OwnerStaffManagement />} />
+              <Route path="/restaurant-panel/settings" element={<OwnerSettings />} />
+              <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
+              <Route path="/restaurant-panel/menu/add-category" element={<OwnerAddCategory />} />
+              <Route path="/restaurant-panel/offers/add" element={<OwnerAddOffer />} />
+              <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
+              <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
+
+              {/* Legacy partner routes -> owner panel */}
+              <Route path="/partner" element={<Navigate to="/restaurant-panel" replace />} />
+              <Route path="/partner/menu" element={<Navigate to="/restaurant-panel/menu" replace />} />
+              <Route path="/partner/orders" element={<Navigate to="/restaurant-panel/orders" replace />} />
+              <Route path="/partner/reservations" element={<Navigate to="/restaurant-panel/reservations" replace />} />
+              <Route path="/partner/analytics" element={<Navigate to="/restaurant-panel/analytics" replace />} />
+              <Route path="/partner/settings" element={<Navigate to="/restaurant-panel/settings" replace />} />
+
+              {/* Admin */}
+              <Route element={<AdminRequireAuth />}>
+                <Route path="/admin" element={<AdminDashboard />} />
+                <Route path="/admin/users" element={<AdminUsers />} />
+                <Route path="/admin/restaurants" element={<AdminRestaurants />} />
+                <Route path="/admin/restaurants/pending" element={<AdminRestaurants />} />
+                <Route path="/admin/restaurants/branches" element={<AdminRestaurants />} />
+                <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
+                <Route path="/admin/orders" element={<AdminOrders />} />
+                <Route path="/admin/financials" element={<AdminFinancials />} />
+                <Route path="/admin/agents" element={<AdminAgents />} />
+                <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
+                <Route path="/admin/roles" element={<AdminRoles />} />
+                <Route path="/admin/permissions" element={<AdminPermissions />} />
+                <Route path="/admin/marketing" element={<AdminMarketing />} />
+                <Route path="/admin/analytics" element={<AdminAnalytics />} />
+                <Route path="/admin/support" element={<AdminSupport />} />
+                <Route path="/admin/settings" element={<AdminSettings />} />
+                <Route path="/admin/restaurants/add" element={<AdminAddRestaurant />} />
+                <Route path="/admin/marketing/add" element={<AdminAddOfferBanner />} />
+                <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
+              </Route>
+              <Route path="/pos" element={<POS />} />
+              <Route path="/kiosk" element={<KioskApp />} />
+
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </CartProvider>
+          </LocationProvider>
+          </AuthModalProvider>
+          </AuthProvider>
+        </BrowserRouter>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+};
+
+export default App;

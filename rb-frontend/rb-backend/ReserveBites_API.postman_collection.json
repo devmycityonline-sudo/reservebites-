@@ -1,0 +1,729 @@
+{
+  "info": {
+    "name": "ReserveBites API",
+    "description": "ReserveBites backend APIs. Base URL: {{base_url}}\n\nAuth: Most endpoints require `Authorization: Bearer {{access_token}}`.\nLogin endpoints return `access` and `refresh` JWT tokens.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
+    { "key": "restaurant_slug", "value": "my-restaurant" },
+    { "key": "address_id", "value": "1" },
+    { "key": "permission_id", "value": "1" },
+    { "key": "role_id", "value": "1" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Auth - Customer",
+      "item": [
+        {
+          "name": "Register Customer",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"phone\": \"9876543210\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/customer/register/",
+            "description": "Register a new customer account. No password — login via OTP or Google."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"id\": 1,\n  \"username\": \"john@example.com\",\n  \"email\": \"john@example.com\",\n  \"full_name\": \"John Doe\",\n  \"phone\": \"9876543210\",\n  \"role\": \"customer\"\n}"
+            },
+            {
+              "name": "400 Validation Error",
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"email\": [\"A user with this email already exists.\"]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Send OTP",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/customer/send-otp/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"detail\": \"OTP sent to email\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify OTP (Login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"otp\": \"123456\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/customer/verify-otp/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"refresh\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"user\": {\n    \"id\": 1,\n    \"username\": \"john@example.com\",\n    \"email\": \"john@example.com\",\n    \"full_name\": \"John Doe\",\n    \"phone\": \"9876543210\",\n    \"role\": \"customer\",\n    \"panel\": \"Customer\",\n    \"auth_provider\": \"email_otp\",\n    \"restaurant\": null,\n    \"branch\": null,\n    \"branches\": [],\n    \"redirect_to\": \"/\"\n  }\n}"
+            },
+            {
+              "name": "400 Invalid OTP",
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"otp\": [\"Invalid OTP.\"]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Google Auth (Login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"<google_id_token_or_access_token>\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/customer/google/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"refresh\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"user\": {\n    \"id\": 2,\n    \"username\": \"jane@gmail.com\",\n    \"email\": \"jane@gmail.com\",\n    \"full_name\": \"Jane Smith\",\n    \"phone\": \"\",\n    \"role\": \"customer\",\n    \"panel\": \"Customer\",\n    \"auth_provider\": \"google\",\n    \"restaurant\": null,\n    \"branch\": null,\n    \"branches\": [],\n    \"redirect_to\": \"/\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Auth - Staff Login",
+      "item": [
+        {
+          "name": "Restaurant Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"owner@restaurant.com\",\n  \"password\": \"yourpassword\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login/restaurant/",
+            "description": "Allowed roles: restaurant_owner, restaurant_staff, kitchen_staff"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"refresh\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"user\": {\n    \"id\": 3,\n    \"username\": \"owner@restaurant.com\",\n    \"email\": \"owner@restaurant.com\",\n    \"full_name\": \"Restaurant Owner\",\n    \"phone\": \"\",\n    \"role\": \"restaurant_owner\",\n    \"panel\": \"Restaurant\",\n    \"auth_provider\": \"username_password\",\n    \"restaurant\": {\n      \"id\": 1,\n      \"name\": \"My Restaurant\",\n      \"slug\": \"my-restaurant\"\n    },\n    \"branch\": null,\n    \"branches\": [\n      { \"id\": 1, \"name\": \"Main Branch\", \"branch_code\": \"main\" }\n    ],\n    \"redirect_to\": \"/restaurant/my-restaurant/branch/main/dashboard\"\n  }\n}"
+            },
+            {
+              "name": "401 Invalid Credentials",
+              "status": "Unauthorized",
+              "code": 401,
+              "body": "{\n  \"detail\": \"Invalid username or password.\"\n}"
+            },
+            {
+              "name": "403 Wrong Panel",
+              "status": "Forbidden",
+              "code": 403,
+              "body": "{\n  \"detail\": \"Access denied for this panel\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delivery Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"delivery@example.com\",\n  \"password\": \"yourpassword\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login/delivery/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"...\",\n  \"refresh\": \"...\",\n  \"user\": {\n    \"role\": \"delivery_agent\",\n    \"redirect_to\": \"/delivery/dashboard\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Admin Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"yourpassword\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login/admin/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"...\",\n  \"refresh\": \"...\",\n  \"user\": {\n    \"role\": \"super_admin\",\n    \"redirect_to\": \"/admin/dashboard\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/logout/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"detail\": \"Successfully logged out.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Current User (Me)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/auth/me/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"user\": {\n    \"id\": 1,\n    \"username\": \"john@example.com\",\n    \"email\": \"john@example.com\",\n    \"full_name\": \"John Doe\",\n    \"phone\": \"9876543210\",\n    \"role\": \"customer\",\n    \"panel\": \"Customer\",\n    \"auth_provider\": \"email_otp\",\n    \"restaurant\": null,\n    \"branch\": null,\n    \"branches\": [],\n    \"redirect_to\": \"/\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "JWT Token",
+      "item": [
+        {
+          "name": "Obtain Token Pair",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', json.access);",
+                  "  pm.collectionVariables.set('refresh_token', json.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"yourpassword\"\n}"
+            },
+            "url": "{{base_url}}/api/token/",
+            "description": "Standard Django REST JWT endpoint (username/password)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"refresh\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('access_token', pm.response.json().access);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/token/refresh/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"access\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Profile",
+      "item": [
+        {
+          "name": "Get Profile",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/profile/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"user\": {\n    \"id\": 1,\n    \"username\": \"john@example.com\",\n    \"email\": \"john@example.com\",\n    \"full_name\": \"John Doe\",\n    \"phone\": \"9876543210\",\n    \"role\": \"customer\",\n    \"panel\": \"Customer\",\n    \"auth_provider\": \"email_otp\",\n    \"restaurant\": null,\n    \"branch\": null,\n    \"branches\": [],\n    \"redirect_to\": \"/\"\n  },\n  \"loyalty\": {\n    \"points\": 0,\n    \"tier\": \"bronze\",\n    \"tier_label\": \"Bronze Member\"\n  },\n  \"addresses\": []\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"John Updated\",\n  \"phone\": \"9999999999\"\n}"
+            },
+            "url": "{{base_url}}/api/profile/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"user\": { \"full_name\": \"John Updated\", \"phone\": \"9999999999\" },\n  \"loyalty\": { \"points\": 0, \"tier\": \"bronze\", \"tier_label\": \"Bronze Member\" },\n  \"addresses\": []\n}"
+            }
+          ]
+        },
+        {
+          "name": "List Addresses",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/profile/addresses/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "[\n  {\n    \"id\": 1,\n    \"label\": \"Home\",\n    \"address\": \"123 Main St\",\n    \"address_line\": \"123 Main St\",\n    \"city\": \"Mumbai\",\n    \"state\": \"Maharashtra\",\n    \"pincode\": \"400001\",\n    \"is_default\": true,\n    \"created_at\": \"2026-06-10T10:00:00Z\",\n    \"updated_at\": \"2026-06-10T10:00:00Z\"\n  }\n]"
+            }
+          ]
+        },
+        {
+          "name": "Create Address",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"Home\",\n  \"address\": \"123 Main St\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"pincode\": \"400001\",\n  \"is_default\": true\n}"
+            },
+            "url": "{{base_url}}/api/profile/addresses/"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "body": "{\n  \"id\": 1,\n  \"label\": \"Home\",\n  \"address\": \"123 Main St\",\n  \"address_line\": \"123 Main St\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"pincode\": \"400001\",\n  \"is_default\": true,\n  \"created_at\": \"2026-06-10T10:00:00Z\",\n  \"updated_at\": \"2026-06-10T10:00:00Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Address",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"Office\",\n  \"is_default\": false\n}"
+            },
+            "url": "{{base_url}}/api/profile/addresses/{{address_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"id\": 1,\n  \"label\": \"Office\",\n  \"address\": \"123 Main St\",\n  \"address_line\": \"123 Main St\",\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"pincode\": \"400001\",\n  \"is_default\": false,\n  \"created_at\": \"2026-06-10T10:00:00Z\",\n  \"updated_at\": \"2026-06-10T11:00:00Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Address",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/profile/addresses/{{address_id}}/"
+          },
+          "response": [
+            {
+              "name": "204 No Content",
+              "status": "No Content",
+              "code": 204,
+              "body": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Restaurant",
+      "item": [
+        {
+          "name": "List Branches",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/restaurant/{{restaurant_slug}}/branches/",
+            "description": "Requires restaurant owner or staff login. Returns active branches for the restaurant."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "[\n  {\n    \"id\": 1,\n    \"name\": \"Main Branch\",\n    \"branch_code\": \"main\",\n    \"address\": \"456 Food Street\",\n    \"city\": \"Mumbai\",\n    \"state\": \"Maharashtra\",\n    \"pincode\": \"400002\",\n    \"phone\": \"0221234567\",\n    \"is_active\": true,\n    \"created_at\": \"2026-06-01T08:00:00Z\"\n  }\n]"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "body": "{\n  \"detail\": \"You do not have access to this restaurant.\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Permissions",
+      "item": [
+        {
+          "name": "List Permissions",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/permissions/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"View Orders\",\n      \"codename\": \"view_orders\",\n      \"description\": \"Can view orders\",\n      \"created_at\": \"2026-06-01T08:00:00Z\"\n    }\n  ],\n  \"count\": 1\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Permission",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"View Orders\",\n  \"codename\": \"view_orders\",\n  \"description\": \"Can view orders\"\n}"
+            },
+            "url": "{{base_url}}/api/permissions/"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"View Orders\",\n    \"codename\": \"view_orders\",\n    \"description\": \"Can view orders\",\n    \"created_at\": \"2026-06-10T10:00:00Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Permission",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/permissions/{{permission_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"View Orders\",\n    \"codename\": \"view_orders\",\n    \"description\": \"Can view orders\",\n    \"created_at\": \"2026-06-01T08:00:00Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Permission",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"View All Orders\",\n  \"codename\": \"view_orders\",\n  \"description\": \"Can view all orders\"\n}"
+            },
+            "url": "{{base_url}}/api/permissions/{{permission_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"View All Orders\",\n    \"codename\": \"view_orders\",\n    \"description\": \"Can view all orders\",\n    \"created_at\": \"2026-06-01T08:00:00Z\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Permission",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/permissions/{{permission_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Permission deleted successfully.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Roles",
+      "item": [
+        {
+          "name": "List Roles",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/roles/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"Manager\",\n      \"slug\": \"manager\",\n      \"description\": \"Restaurant manager\",\n      \"panel\": \"Restaurant\",\n      \"permissions\": [\n        {\n          \"id\": 1,\n          \"name\": \"View Orders\",\n          \"codename\": \"view_orders\",\n          \"description\": \"Can view orders\",\n          \"created_at\": \"2026-06-01T08:00:00Z\"\n        }\n      ],\n      \"created_at\": \"2026-06-01T08:00:00Z\",\n      \"user_count\": 2\n    }\n  ],\n  \"count\": 1\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Role",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Manager\",\n  \"description\": \"Restaurant manager\",\n  \"panel\": \"Restaurant\",\n  \"permission_ids\": [1, 2]\n}"
+            },
+            "url": "{{base_url}}/api/roles/"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"Manager\",\n    \"slug\": \"manager\",\n    \"description\": \"Restaurant manager\",\n    \"panel\": \"Restaurant\",\n    \"permissions\": [],\n    \"created_at\": \"2026-06-10T10:00:00Z\",\n    \"user_count\": 0\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Role",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/roles/{{role_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"Manager\",\n    \"slug\": \"manager\",\n    \"description\": \"Restaurant manager\",\n    \"panel\": \"Restaurant\",\n    \"permissions\": [],\n    \"created_at\": \"2026-06-01T08:00:00Z\",\n    \"user_count\": 2\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Role",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Senior Manager\",\n  \"description\": \"Senior restaurant manager\",\n  \"panel\": \"Restaurant\",\n  \"permission_ids\": [1, 2, 3]\n}"
+            },
+            "url": "{{base_url}}/api/roles/{{role_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"Senior Manager\",\n    \"slug\": \"senior-manager\",\n    \"description\": \"Senior restaurant manager\",\n    \"panel\": \"Restaurant\",\n    \"permissions\": [],\n    \"created_at\": \"2026-06-01T08:00:00Z\",\n    \"user_count\": 2\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Role",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/roles/{{role_id}}/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"message\": \"Role deleted successfully.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Assign Permissions to Role",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permission_ids\": [1, 2, 3]\n}"
+            },
+            "url": "{{base_url}}/api/roles/{{role_id}}/assign-permissions/"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"Manager\",\n    \"slug\": \"manager\",\n    \"description\": \"Restaurant manager\",\n    \"panel\": \"Restaurant\",\n    \"permissions\": [\n      { \"id\": 1, \"name\": \"View Orders\", \"codename\": \"view_orders\", \"description\": \"Can view orders\", \"created_at\": \"2026-06-01T08:00:00Z\" }\n    ],\n    \"created_at\": \"2026-06-01T08:00:00Z\",\n    \"user_count\": 2\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

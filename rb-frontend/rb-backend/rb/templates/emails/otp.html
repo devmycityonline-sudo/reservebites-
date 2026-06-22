@@ -1,0 +1,38 @@
+{% extends "emails/base.html" %}
+
+{% block title %}Your verification code — {{ brand_name }}{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 8px;color:#888888;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:1.2px;">Secure Sign In</p>
+<h2 style="margin:0 0 12px;color:#1a1a1a;font-size:24px;font-weight:700;line-height:1.3;">Your verification code</h2>
+<p style="margin:0 0 28px;color:#555555;font-size:15px;line-height:1.6;">
+  Hi{% if recipient_name %} {{ recipient_name }}{% endif %}, use the code below to sign in to your {{ brand_name }} account. This code expires in <strong>{{ expiry_minutes }} minutes</strong>.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;">
+  <tr>
+    <td align="center" style="background:linear-gradient(135deg,#fff5f0 0%,#ffe8dc 100%);background-color:#fff5f0;border:2px dashed {{ brand_color }};border-radius:16px;padding:28px 24px;">
+      <p style="margin:0 0 8px;color:#888888;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;">One-Time Password</p>
+      <p style="margin:0;color:{{ brand_color }};font-size:42px;font-weight:800;letter-spacing:12px;font-family:'Courier New',Courier,monospace;line-height:1;">{{ otp_code }}</p>
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;background-color:#fafafa;border-radius:12px;border:1px solid #f0f0f0;">
+  <tr>
+    <td style="padding:16px 20px;">
+      <p style="margin:0;color:#666666;font-size:13px;line-height:1.6;">
+        <strong style="color:#333333;">Didn't request this?</strong> You can safely ignore this email. Never share your OTP with anyone — {{ brand_name }} will never ask for it.
+      </p>
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" cellspacing="0" cellpadding="0" border="0">
+  <tr>
+    <td style="background-color:{{ brand_color }};border-radius:10px;padding:14px 28px;">
+      <a href="{{ brand_web_url }}" style="color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;display:inline-block;">Open {{ brand_name }}</a>
+    </td>
+  </tr>
+</table>
+{% endblock %}

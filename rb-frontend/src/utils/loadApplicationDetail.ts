@@ -1,0 +1,110 @@
+import { getAccessToken, getRefreshToken } from '@/lib/auth';
+import {
+  getApplicationByViewToken,
+  getRegistrationDetail,
+  recoverApplicationViewToken,
+  type OwnerRegistrationDetail,
+} from '@/services/ownerRegisterService';
+import {
+  cacheApplicationDetail,
+  getStoredApplicationDetail,
+  getStoredPartnerApplication,
+  getStoredViewToken,
+  saveStoredViewToken,
+} from '@/utils/partnerApplicationStorage';
+
+const needsMediaRefresh = (detail: OwnerRegistrationDetail) => {
+  const media = detail.media;
+  if (!media) return true;
+  const hasGalleryImages =
+    (media.restaurant?.length ?? 0) > 0 ||
+    (media.food?.length ?? 0) > 0 ||
+    (media.menu?.length ?? 0) > 0;
+  const hasDocUrls = Boolean(
+    media.documents?.fssai || media.documents?.pan || media.documents?.gst || media.documents?.cancelled_cheque,
+  );
+  if (!hasGalleryImages && !hasDocUrls) {
+    const hasDocFlags =
+      detail.documents?.fssai || detail.documents?.pan || detail.documents?.gst || detail.documents?.cancelled_cheque;
+    if (hasDocFlags) return true;
+  }
+  return !hasGalleryImages && !hasDocUrls;
+};
+
+const mergeDetailMedia = (
+  remote: OwnerRegistrationDetail,
+  cached: OwnerRegistrationDetail | null,
+): OwnerRegistrationDetail => {
+  if (!cached?.media) return remote;
+  const remoteMedia = remote.media ?? { restaurant: [], food: [], menu: [], documents: {} };
+  const cachedMedia = cached.media ?? { restaurant: [], food: [], menu: [], documents: {} };
+
+  // For documents: only fall back to cache if remote has NO docs at all
+  const remoteHasDocs = Boolean(
+    remoteMedia.documents?.fssai ||
+      remoteMedia.documents?.pan ||
+      remoteMedia.documents?.gst ||
+      remoteMedia.documents?.cancelled_cheque,
+  );
+
+  return {
+    ...remote,
+    cover_image_url: remote.cover_image_url || cached.cover_image_url || null,
+    media: {
+      restaurant: remoteMedia.restaurant?.length ? remoteMedia.restaurant : cachedMedia.restaurant ?? [],
+      food: remoteMedia.food?.length ? remoteMedia.food : cachedMedia.food ?? [],
+      menu: remoteMedia.menu?.length ? remoteMedia.menu : cachedMedia.menu ?? [],
+      // If remote has any docs, use remote entirely — never mix old cache with new remote
+      documents: remoteHasDocs
+        ? remoteMedia.documents
+        : {
+            fssai: cachedMedia.documents?.fssai || null,
+            pan: cachedMedia.documents?.pan || null,
+            gst: cachedMedia.documents?.gst || null,
+            cancelled_cheque: cachedMedia.documents?.cancelled_cheque || null,
+          },
+    },
+  };
+};
+
+const fetchRemoteDetail = async (): Promise<OwnerRegistrationDetail> => {
+  const stored = getStoredPartnerApplication();
+
+  if (getAccessToken() || getRefreshToken()) {
+    try {
+      const { data } = await getRegistrationDetail();
+      cacheApplicationDetail(data, data.view_token);
+      if (data.view_token) saveStoredViewToken(data.view_token);
+      return data;
+    } catch {
+      // continue
+    }
+  }
+
+  let viewToken = getStoredViewToken();
+  if (!viewToken && stored?.email) {
+    const { data } = await recoverApplicationViewToken(stored.email);
+    viewToken = data.view_token;
+    saveStoredViewToken(viewToken);
+  }
+
+  if (viewToken) {
+    const { data } = await getApplicationByViewToken(viewToken);
+    cacheApplicationDetail(data, viewToken);
+    return data;
+  }
+
+  throw new Error('Could not load application details.');
+};
+
+export const loadApplicationDetail = async (forceRefresh = false): Promise<OwnerRegistrationDetail> => {
+  const cached = getStoredApplicationDetail();
+
+  try {
+    const remote = await fetchRemoteDetail();
+    return mergeDetailMedia(remote, cached);
+  } catch {
+    if (cached) return cached;
+    throw new Error('Could not load application details.');
+  }
+};

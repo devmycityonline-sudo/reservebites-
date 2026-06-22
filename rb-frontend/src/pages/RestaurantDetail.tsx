@@ -1,0 +1,1087 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import { format, startOfDay } from "date-fns";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  ArrowLeft,
+  CalendarDays,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Clock,
+  Heart,
+  Flame,
+  MapPin,
+  Minus,
+  Moon,
+  Plus,
+  Share2,
+  Star,
+  Sun,
+  Sunset,
+  UtensilsCrossed,
+  Users,
+} from "lucide-react";
+import AppLayout from "@/components/layout/AppLayout";
+import { restaurants } from "@/data/mockData";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Calendar } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { useCartContext } from "@/components/cart/CartContext";
+import { toast } from "sonner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+const RESERVATIONS_KEY = "reservations";
+
+type BookingStep = 1 | 2 | 3 | 4 | 5;
+type Seating = "Indoor" | "Outdoor" | "Rooftop";
+type ReminderType = "30 mins before" | "1 hour before";
+
+type ReservationRecord = {
+  bookingId: string;
+  restaurantId: string;
+  restaurantName: string;
+  restaurantImage: string;
+  date: string;
+  time: string;
+  guests: number;
+  seating: Seating;
+  name: string;
+  phone: string;
+  requests: string;
+  status: "confirmed" | "cancelled";
+  createdAt: string;
+};
+
+const morningSlots = ["9:00 AM", "9:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM"];
+const afternoonSlots = ["12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM"];
+const eveningSlots = ["6:00 PM", "6:30 PM", "7:00 PM", "7:30 PM", "8:00 PM", "8:30 PM", "9:00 PM", "9:30 PM"];
+
+const realMenuFallbacks = [
+  "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1559847844-5315695dadae?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?w=800&q=80&auto=format&fit=crop",
+];
+
+const getTimeAvailable = (slot: string) => {
+  const checksum = slot.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  return checksum % 4 !== 0;
+};
+
+const RestaurantDetail = () => {
+  const navigate = useNavigate();
+  const routerLocation = useLocation();
+  const { id } = useParams();
+  const { items, addItem, updateQuantity, totalItems, totalPrice } = useCartContext();
+
+  const restaurant = restaurants.find((r) => r.id === id) || restaurants[0];
+  const query = new URLSearchParams(routerLocation.search);
+  const modeParam = query.get("mode");
+  const currentMode: "delivery" | "dine-in" | "takeaway" | "drive-through" =
+    modeParam === "dine-in" || modeParam === "takeaway" || modeParam === "drive-through"
+      ? modeParam
+      : "delivery";
+
+  useEffect(() => {
+    const focus = query.get("focus");
+    if (focus === "menu") {
+      // wait for layout to settle then scroll to menu
+      setTimeout(() => {
+        menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 250);
+      // parse QR payload (if any) for table id or other context
+      const qr = query.get("qr");
+      if (qr) {
+        try {
+          const decoded = decodeURIComponent(qr);
+          const tableMatch = decoded.match(/table(?:=|:|\/)\s*(\d+)/i) || decoded.match(/\bT(?:able)?\s*#?\s*(\d+)\b/i);
+          if (tableMatch) {
+            const t = tableMatch[1];
+            setTableNumber(t);
+            setTableScanned(true);
+            toast.success(`Scanned table ${t}. You can order for this table.`);
+          }
+        } catch (e) {
+          // ignore decode errors
+        }
+      }
+    }
+  }, [routerLocation.search]);
+
+  const [liked, setLiked] = useState(false);
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
+
+  const [reserveSheetOpen, setReserveSheetOpen] = useState(false);
+  const [scanDialogOpen, setScanDialogOpen] = useState(false);
+  const [queueSheetOpen, setQueueSheetOpen] = useState(false);
+
+  const [step, setStep] = useState<BookingStep>(1);
+  const [bookingDate, setBookingDate] = useState<Date | undefined>(new Date());
+  const [bookingTime, setBookingTime] = useState<string>("");
+  const [adults, setAdults] = useState(2);
+  const [children, setChildren] = useState(0);
+  const [seating, setSeating] = useState<Seating>("Indoor");
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [specialRequests, setSpecialRequests] = useState("");
+  const [arrivalReminderEnabled, setArrivalReminderEnabled] = useState(false);
+  const [reminderType, setReminderType] = useState<ReminderType>("30 mins before");
+  const [createdReservation, setCreatedReservation] = useState<ReservationRecord | null>(null);
+
+  const [tableNumber, setTableNumber] = useState("5");
+  const [tableScanned, setTableScanned] = useState(false);
+
+  const [queueName, setQueueName] = useState("");
+  const [queuePhone, setQueuePhone] = useState("");
+  const [queuePartySize, setQueuePartySize] = useState(2);
+  const [queueJoined, setQueueJoined] = useState(false);
+  const [queuePosition, setQueuePosition] = useState(4);
+  const [queueWaitMinutes, setQueueWaitMinutes] = useState(20);
+
+  const qrWrapperRef = useRef<HTMLDivElement | null>(null);
+  const menuTopRef = useRef<HTMLDivElement | null>(null);
+  const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  useEffect(() => {
+    if (!queueJoined || !queueSheetOpen) return;
+
+    const interval = setInterval(() => {
+      setQueueWaitMinutes((prev) => Math.max(0, prev - 1));
+      setQueuePosition((prev) => (prev > 1 ? prev - 1 : 1));
+    }, 12000);
+
+    return () => clearInterval(interval);
+  }, [queueJoined, queueSheetOpen]);
+
+  const categories = useMemo(() => ["All", ...new Set(restaurant.menu.map((item) => item.category))], [restaurant.menu]);
+
+  const groupedMenu = useMemo(
+    () =>
+      categories
+        .filter((category) => category !== "All")
+        .map((category) => ({
+          category,
+          items: restaurant.menu.filter((item) => item.category === category),
+        })),
+    [categories, restaurant.menu],
+  );
+
+  const quantityByItem = useMemo(() => {
+    const map: Record<string, number> = {};
+    items.forEach((ci) => {
+      map[ci.item.id] = ci.quantity;
+    });
+    return map;
+  }, [items]);
+
+  const restaurantItemCount = useMemo(
+    () => items.filter((ci) => ci.restaurantId === restaurant.id).reduce((sum, ci) => sum + ci.quantity, 0),
+    [items, restaurant.id],
+  );
+
+  const totalGuests = adults + children;
+
+  const preOrderStarters = useMemo(() => {
+    const bestseller = restaurant.menu.filter((item) => item.isBestseller);
+    return bestseller.slice(0, 3);
+  }, [restaurant.menu]);
+
+  const dineOutOffers = useMemo(
+    () => [
+      restaurant.offer || "Flat 20% OFF",
+      "Flat 15% OFF",
+      "Flat 10% Cashback",
+    ],
+    [restaurant.offer],
+  );
+
+  const dineOutFoodGallery = useMemo(() => restaurant.menu.slice(0, 8), [restaurant.menu]);
+
+  const getMenuImage = (imageUrl: string | undefined, index: number) => {
+    if (imageUrl && imageUrl.includes("images.unsplash.com")) {
+      return imageUrl;
+    }
+    return realMenuFallbacks[index % realMenuFallbacks.length];
+  };
+
+  const qrPayload = createdReservation
+    ? {
+        bookingId: createdReservation.bookingId,
+        restaurant: createdReservation.restaurantName,
+        date: createdReservation.date,
+        time: createdReservation.time,
+        guests: createdReservation.guests,
+        seating: createdReservation.seating,
+      }
+    : null;
+
+  const handleAddItem = (itemId: string) => {
+    const item = restaurant.menu.find((m) => m.id === itemId);
+    if (!item) return;
+    addItem(item, restaurant.id, restaurant.name, currentMode);
+    toast.success(`${item.name} added`);
+  };
+
+  const handleDecreaseItem = (itemId: string) => {
+    const current = quantityByItem[itemId] || 0;
+    updateQuantity(itemId, current - 1);
+  };
+
+  const goNext = () => {
+    if (step === 1 && !bookingDate) {
+      toast.error("Select a booking date");
+      return;
+    }
+    if (step === 2 && !bookingTime) {
+      toast.error("Select a booking time");
+      return;
+    }
+    if (step < 4) {
+      setStep((prev) => (prev + 1) as BookingStep);
+    }
+  };
+
+  const goBack = () => {
+    if (step > 1 && step <= 4) {
+      setStep((prev) => (prev - 1) as BookingStep);
+    }
+  };
+
+  const saveReservationToStorage = (reservation: ReservationRecord) => {
+    const raw = localStorage.getItem(RESERVATIONS_KEY);
+    const existing: ReservationRecord[] = raw ? JSON.parse(raw) : [];
+    localStorage.setItem(RESERVATIONS_KEY, JSON.stringify([reservation, ...existing]));
+  };
+
+  const handleConfirmReservation = () => {
+    if (!bookingDate || !bookingTime || !guestName.trim() || !guestPhone.trim()) {
+      toast.error("Please complete all booking details");
+      return;
+    }
+
+    const bookingId = `#RB${Math.floor(1000 + Math.random() * 9000)}`;
+    const reservation: ReservationRecord = {
+      bookingId,
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      restaurantImage: restaurant.image,
+      date: format(bookingDate, "PPP"),
+      time: bookingTime,
+      guests: totalGuests,
+      seating,
+      name: guestName,
+      phone: guestPhone,
+      requests: specialRequests,
+      status: "confirmed",
+      createdAt: new Date().toISOString(),
+    };
+
+    saveReservationToStorage(reservation);
+    setCreatedReservation(reservation);
+    setStep(5);
+    toast.success("Reservation confirmed");
+  };
+
+  const handleDownloadQR = () => {
+    const svg = qrWrapperRef.current?.querySelector("svg");
+    if (!svg || !createdReservation) return;
+
+    const serializer = new XMLSerializer();
+    const source = serializer.serializeToString(svg);
+    const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${createdReservation.bookingId.replace("#", "")}-qr.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleShareBooking = async () => {
+    if (!createdReservation) return;
+    const message = `${createdReservation.bookingId}\n${createdReservation.restaurantName}\n${createdReservation.date} at ${createdReservation.time}\nGuests: ${createdReservation.guests} | ${createdReservation.seating}`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "ReserveBites Booking", text: message });
+      } catch {
+        // ignore user cancellation
+      }
+    } else {
+      await navigator.clipboard.writeText(message);
+      toast.success("Booking copied to clipboard");
+    }
+  };
+
+  const handleSetReminder = () => {
+    if (!arrivalReminderEnabled) return;
+    toast.success(`Arrival reminder set: ${reminderType}`);
+  };
+
+  const joinQueue = () => {
+    if (!queueName.trim() || !queuePhone.trim()) {
+      toast.error("Name and phone are required");
+      return;
+    }
+    setQueueJoined(true);
+    setQueuePosition(4);
+    setQueueWaitMinutes(20);
+    toast.success("Joined walk-in queue");
+  };
+
+  const leaveQueue = () => {
+    setQueueJoined(false);
+    setQueuePosition(4);
+    setQueueWaitMinutes(20);
+    toast.success("Left walk-in queue");
+  };
+
+  const progressPercent = step <= 4 ? (step / 4) * 100 : 100;
+
+  const handleProceedFromMenu = () => {
+    if (currentMode === "dine-in") {
+      navigate(`/restaurant/${restaurant.id}/reserve`);
+      return;
+    }
+    if (currentMode === "takeaway") {
+      navigate(`/restaurant/${restaurant.id}/takeaway`);
+      return;
+    }
+    if (currentMode === "drive-through") {
+      navigate(`/restaurant/${restaurant.id}/drive-through`);
+      return;
+    }
+    navigate("/cart");
+  };
+
+  const scrollToCategory = (category: string) => {
+    setActiveCategory(category);
+    setMenuNavigatorOpen(false);
+    if (category === "All") {
+      menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    categorySectionRefs.current[category]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <AppLayout>
+      <div className="container max-w-4xl bg-white py-4">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+          <div className="mb-4 flex items-center gap-4">
+            <Link to="/restaurants">
+              <Button variant="ghost" size="icon"><ArrowLeft className="h-5 w-5" /></Button>
+            </Link>
+            <div className="flex-1" />
+            <Button variant="ghost" size="icon"><Share2 className="h-5 w-5" /></Button>
+            <Button variant="ghost" size="icon" onClick={() => setLiked((prev) => !prev)}>
+              <Heart className={cn("h-5 w-5", liked ? "fill-[#f05a28] text-[#f05a28]" : "")} />
+            </Button>
+          </div>
+
+          <div className="relative mb-6 h-80 overflow-hidden rounded-2xl">
+            <img src={restaurant.image} alt={restaurant.name} className="h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+            <div className="absolute bottom-5 left-5">
+              <p className="text-xs font-semibold text-[#ffd8ca]">ReserveBites</p>
+              <h1 className="text-4xl font-extrabold tracking-tight text-white">{restaurant.name}</h1>
+            </div>
+            {restaurant.offer ? (
+              <Badge className="absolute left-4 top-4 bg-[#f05a28] text-white">{restaurant.offer}</Badge>
+            ) : null}
+          </div>
+
+          <div className="sticky top-16 z-20 -mx-4 mb-6 border-y bg-white/95 px-4 py-3 shadow-md backdrop-blur supports-[backdrop-filter]:bg-white/90">
+            <div className="flex items-center justify-between gap-2 overflow-x-auto text-sm text-gray-700 md:gap-3">
+              <div className="flex min-w-max items-center gap-1.5 font-semibold text-gray-900">
+                <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
+                {restaurant.rating}
+                <span className="text-xs font-medium text-gray-500">({restaurant.reviewCount})</span>
+              </div>
+              <span className="h-5 w-px bg-gray-200" />
+              <span className="min-w-max font-medium text-gray-600">{restaurant.cuisine.join(", ")}</span>
+              <span className="h-5 w-px bg-gray-200" />
+              <span className="flex min-w-max items-center gap-1 text-gray-600"><MapPin className="h-4 w-4" />{restaurant.distance}</span>
+              <span className="h-5 w-px bg-gray-200" />
+              <span className="flex min-w-max items-center gap-1 text-gray-600"><Clock className="h-4 w-4" />{restaurant.deliveryTime}</span>
+              <span className="h-5 w-px bg-gray-200" />
+              <span className="min-w-max font-semibold text-gray-800">{restaurant.priceRange}</span>
+            </div>
+          </div>
+
+          {currentMode === "dine-in" ? (
+            <div className="mb-28 space-y-6">
+              <section className="rounded-2xl border bg-white p-4 shadow-sm">
+                <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
+                <div className="grid grid-cols-3 gap-2">
+                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}>
+                    <CalendarDays className="mr-1 h-4 w-4" />Book Table
+                  </Button>
+                  <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
+                    <Users className="mr-1 h-4 w-4" />Direct Queue
+                  </Button>
+                  <Button variant="outline" onClick={() => setScanDialogOpen(true)}>
+                    <Camera className="mr-1 h-4 w-4" />Scan QR
+                  </Button>
+                </div>
+              </section>
+
+              <section className="rounded-2xl border bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold text-gray-900">Offers</h3>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {dineOutOffers.map((offerLabel) => (
+                    <div key={offerLabel} className="rounded-xl border border-[#f8ddd3] bg-[#fff7f4] p-3">
+                      <p className="text-sm font-semibold text-gray-900">{offerLabel}</p>
+                      <p className="mt-1 text-[11px] text-gray-500">Valid on pre-booking slots</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Flat 10% Cashback</span>
+                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Bank offer available</span>
+                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Extra 5% on lunch</span>
+                </div>
+              </section>
+
+              <section className="rounded-2xl border bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold text-gray-900">Food</h3>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {dineOutFoodGallery.map((item, index) => (
+                    <img
+                      key={item.id}
+                      src={getMenuImage(item.image, index)}
+                      alt={item.name}
+                      className="h-20 w-full rounded-lg object-cover"
+                    />
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-gray-500">{restaurant.cuisine.join(", ")}</p>
+              </section>
+
+              <section className="rounded-2xl border bg-white p-4 shadow-sm">
+                <h3 className="mb-2 text-sm font-bold text-gray-900">Location</h3>
+                <p className="text-sm text-gray-600">Ground Floor, {restaurant.distance} from you</p>
+                <Button variant="link" className="h-auto px-0 py-0 text-xs text-[#f05a28]">View on Maps</Button>
+              </section>
+            </div>
+          ) : (
+            <>
+              <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
+                <h2 className="text-lg font-bold tracking-tight text-gray-900">Menu</h2>
+                <p className="text-sm text-gray-500">Curated dishes for every craving</p>
+              </div>
+
+              <div className="sticky top-[7.25rem] z-10 mb-6 flex gap-5 overflow-x-auto border-b bg-white px-1 py-2 scrollbar-hide">
+                {categories.map((category) => (
+                  <button
+                    key={category}
+                    onClick={() => scrollToCategory(category)}
+                    className={cn(
+                      "whitespace-nowrap border-b-2 px-1 pb-2 text-sm font-semibold transition-colors",
+                      activeCategory === category
+                        ? "border-[#f05a28] text-[#f05a28]"
+                        : "border-transparent text-gray-500 hover:text-gray-800",
+                    )}
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mb-24 space-y-8">
+                {groupedMenu.map((group) => (
+                  <section
+                    key={group.category}
+                    ref={(el) => {
+                      categorySectionRefs.current[group.category] = el;
+                    }}
+                    className="scroll-mt-40 space-y-4"
+                  >
+                    <div className="px-1">
+                      <h3 className="text-xl font-bold tracking-tight text-gray-900">{group.category}</h3>
+                      <p className="text-xs text-gray-500">{group.items.length} items</p>
+                    </div>
+                    <div className="space-y-5">
+                      {group.items.map((item, index) => {
+                        const qty = quantityByItem[item.id] || 0;
+                        return (
+                          <motion.div
+                            key={item.id}
+                            initial={{ opacity: 0, y: 10 }}
+                            whileInView={{ opacity: 1, y: 0 }}
+                            viewport={{ once: true }}
+                            className="flex items-start gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="mb-2 flex items-center gap-2">
+                                <span className={cn("inline-flex h-3.5 w-3.5 rounded-full", item.isVeg ? "bg-green-600" : "bg-red-600")} />
+                                {item.isBestseller ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#f05a28]">
+                                    <Flame className="h-3.5 w-3.5" /> Bestseller
+                                  </span>
+                                ) : null}
+                              </div>
+                              <h4 className="text-base font-bold text-gray-900">{item.name}</h4>
+                              <p className="mt-2 text-sm leading-relaxed text-gray-500 line-clamp-2">{item.description}</p>
+                              <p className="mt-3 text-base font-bold text-[#f05a28]">INR {item.price}</p>
+                            </div>
+
+                            <div className="relative w-28 shrink-0">
+                              <img src={getMenuImage(item.image, index)} alt={item.name} className="h-24 w-28 rounded-xl object-cover" />
+                              {qty > 0 ? (
+                                <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2 py-1 shadow">
+                                  <button type="button" onClick={() => handleDecreaseItem(item.id)}>
+                                    <Minus className="h-3.5 w-3.5 text-[#f05a28]" />
+                                  </button>
+                                  <span className="w-4 text-center text-xs font-bold text-[#f05a28]">{qty}</span>
+                                  <button type="button" onClick={() => handleAddItem(item.id)}>
+                                    <Plus className="h-3.5 w-3.5 text-[#f05a28]" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddItem(item.id)}
+                                  className="absolute -bottom-2 -right-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f05a28] text-white shadow-md"
+                                  aria-label={`Add ${item.name}`}
+                                >
+                                  <Plus className="h-4 w-4" />
+                                </button>
+                              )}
+                              <div className="mt-3 text-center">
+                                {qty > 0 ? <span className="text-xs font-semibold text-[#f05a28]">Added x{qty}</span> : null}
+                              </div>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </>
+          )}
+        </motion.div>
+
+        <AnimatePresence>
+          {currentMode === "dine-in" ? (
+            <motion.div
+              initial={{ y: 120, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 120, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
+            >
+              <div className="grid grid-cols-3 gap-2">
+                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}>
+                  <CalendarDays className="mr-1 h-4 w-4" />Book Table
+                </Button>
+                <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
+                  <Users className="mr-1 h-4 w-4" />Direct Queue
+                </Button>
+                <Button variant="outline" onClick={() => setScanDialogOpen(true)}>
+                  <Camera className="mr-1 h-4 w-4" />Scan QR
+                </Button>
+              </div>
+            </motion.div>
+          ) : restaurantItemCount > 0 ? (
+            <motion.button
+              initial={{ y: 120, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 120, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              onClick={handleProceedFromMenu}
+              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl bg-[#f05a28] px-5 py-4 text-left shadow-xl md:bottom-6 md:left-auto md:right-6 md:w-[380px]"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-white">{restaurantItemCount} items | INR {totalPrice}</p>
+                <p className="text-sm font-bold text-white">Proceed to Checkout</p>
+              </div>
+            </motion.button>
+          ) : null}
+        </AnimatePresence>
+
+       
+        <Sheet open={reserveSheetOpen} onOpenChange={setReserveSheetOpen}>
+          <SheetContent side="bottom" className="h-[92vh] overflow-y-auto rounded-t-2xl">
+            <SheetHeader>
+              <SheetTitle>Reserve a Table</SheetTitle>
+              <SheetDescription>Premium dine-in reservation flow</SheetDescription>
+            </SheetHeader>
+
+            <div className="mt-4 mb-4 h-2 rounded-full bg-gray-100">
+              <motion.div className="h-2 rounded-full bg-[#f05a28]" animate={{ width: `${progressPercent}%` }} transition={{ duration: 0.25 }} />
+            </div>
+
+            {step <= 4 ? (
+              <div className="space-y-5">
+                <div className="rounded-2xl border bg-white p-4 shadow-sm">
+                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-gray-500">
+                    {[
+                      { id: 1, label: "Date", icon: CalendarDays },
+                      { id: 2, label: "Time", icon: Clock },
+                      { id: 3, label: "Guests", icon: Users },
+                      { id: 4, label: "Confirm", icon: Check },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const active = step === item.id;
+                      const completed = step > item.id;
+                      return (
+                        <div key={item.label} className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "inline-flex h-6 w-6 items-center justify-center rounded-full border",
+                              completed
+                                ? "border-[#f05a28] bg-[#f05a28] text-white"
+                                : active
+                                  ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
+                                  : "border-gray-300 bg-white text-gray-500",
+                            )}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
+                          <span className={cn(active || completed ? "text-gray-900" : "text-gray-500")}>{item.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="h-2 rounded-full bg-gray-100">
+                    <motion.div
+                      className="h-2 rounded-full bg-[#f97316]"
+                      animate={{ width: `${progressPercent}%` }}
+                      transition={{ duration: 0.3 }}
+                    />
+                  </div>
+                </div>
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={step}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.2 }}
+                    className="rounded-2xl border bg-white p-4 shadow-sm"
+                  >
+                    {step === 1 ? (
+                      <div>
+                        <p className="mb-3 text-sm font-semibold text-gray-900">Select date</p>
+                        <div className="rounded-2xl border p-2">
+                          <Calendar
+                            mode="single"
+                            selected={bookingDate}
+                            onSelect={setBookingDate}
+                            disabled={(day) => day < startOfDay(new Date())}
+                            className="w-full"
+                            classNames={{
+                              day_disabled: "text-gray-300 line-through",
+                              day_selected:
+                                "bg-[#f97316] text-white hover:bg-[#f97316] hover:text-white focus:bg-[#f97316] focus:text-white rounded-full",
+                              day_today: "border border-[#f97316]/40 rounded-full",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {step === 2 ? (
+                      <div className="space-y-4">
+                        <p className="text-sm font-semibold text-gray-900">Choose time slot</p>
+
+                        {[
+                          { label: "Morning", slots: morningSlots, icon: Sun },
+                          { label: "Afternoon", slots: afternoonSlots, icon: Sunset },
+                          { label: "Evening", slots: eveningSlots, icon: Moon },
+                        ].map((group) => (
+                          <div key={group.label}>
+                            <p className="mb-2 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                              <group.icon className="h-3.5 w-3.5" />
+                              {group.label}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                              {group.slots.map((slot) => {
+                                const available = getTimeAvailable(slot);
+                                const selected = bookingTime === slot;
+                                const [timeValue, periodValue] = slot.split(" ");
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    disabled={!available}
+                                    onClick={() => setBookingTime(slot)}
+                                    className={cn(
+                                      "rounded-xl border px-3 py-2 text-left transition-colors",
+                                      selected
+                                        ? "border-[#f97316] bg-[#fff2ec] text-[#f97316]"
+                                        : "border-gray-200 bg-[#fcfcfc] text-gray-700",
+                                      !available ? "cursor-not-allowed bg-gray-100 text-gray-400" : "hover:border-[#f97316]/40",
+                                    )}
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <p className="text-sm font-semibold">{timeValue}</p>
+                                      <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] font-semibold">
+                                        {periodValue}
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {step === 3 ? (
+                      <div className="space-y-4">
+                        <p className="text-sm font-semibold text-gray-900">Guest details</p>
+
+                        {[{
+                          label: "Adults",
+                          value: adults,
+                          dec: () => setAdults((prev) => Math.max(1, prev - 1)),
+                          inc: () => setAdults((prev) => Math.min(12, prev + 1)),
+                        }, {
+                          label: "Children",
+                          value: children,
+                          dec: () => setChildren((prev) => Math.max(0, prev - 1)),
+                          inc: () => setChildren((prev) => Math.min(8, prev + 1)),
+                        }].map((row) => (
+                          <div key={row.label} className="rounded-xl border px-4 py-3">
+                            <div className="flex items-center justify-between">
+                              <p className="text-sm font-semibold text-gray-900">{row.label}</p>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={row.dec}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 bg-white"
+                                >
+                                  <Minus className="h-4 w-4" />
+                                </button>
+                                <span className="w-8 text-center text-lg font-bold text-gray-900">{row.value}</span>
+                                <button
+                                  type="button"
+                                  onClick={row.inc}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#f97316] bg-[#fff2ec] text-[#f97316]"
+                                >
+                                  <Plus className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        <div className="rounded-xl border p-3">
+                          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Seating preference</p>
+                          <div className="flex flex-wrap gap-2">
+                            {(["Indoor", "Outdoor", "Rooftop"] as Seating[]).map((option) => (
+                              <button
+                                key={option}
+                                type="button"
+                                onClick={() => setSeating(option)}
+                                className={cn(
+                                  "rounded-full border px-3 py-1.5 text-xs font-semibold",
+                                  seating === option ? "border-[#f97316] bg-[#f97316] text-white" : "border-gray-200 bg-white text-gray-700",
+                                )}
+                              >
+                                {option}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {step === 4 ? (
+                      <div className="space-y-4">
+                        <div className="rounded-2xl border border-[#f97316]/25 bg-[#fffaf5] p-4 shadow-sm">
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">Booking Summary</p>
+                          <h4 className="mt-2 text-lg font-bold text-gray-900">{restaurant.name}</h4>
+                          <div className="mt-3 grid grid-cols-2 gap-2 text-sm text-gray-700">
+                            <p>Date: {bookingDate ? format(bookingDate, "EEE, d MMM") : "-"}</p>
+                            <p>Time: {bookingTime || "-"}</p>
+                            <p>Guests: {totalGuests}</p>
+                            <p>Seating: {seating}</p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          <Input placeholder="Your Name" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
+                          <Input placeholder="Phone Number" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
+                          <Textarea placeholder="Special requests" value={specialRequests} onChange={(e) => setSpecialRequests(e.target.value)} rows={3} />
+                        </div>
+
+                        <Button
+                          onClick={handleConfirmReservation}
+                          className="h-11 w-full rounded-xl bg-[#f97316] text-white hover:bg-[#ea580c]"
+                        >
+                          Confirm Booking
+                        </Button>
+                      </div>
+                    ) : null}
+                  </motion.div>
+                </AnimatePresence>
+
+                {step < 4 ? (
+                  <div className="flex items-center justify-between pb-3">
+                    <button
+                      type="button"
+                      onClick={goBack}
+                      disabled={step === 1}
+                      className={cn(
+                        "inline-flex h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-colors",
+                        step === 1
+                          ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400"
+                          : "border-gray-300 bg-white text-gray-700 hover:border-[#f97316]/50",
+                      )}
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={goNext}
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#f97316] text-white shadow-sm transition-colors hover:bg-[#ea580c]"
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {step === 5 && createdReservation && qrPayload ? (
+              <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="mt-5 space-y-5 pb-6">
+                <div className="text-center">
+                  <motion.div
+                    initial={{ scale: 0.5, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: "spring", stiffness: 280, damping: 18 }}
+                    className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-green-100"
+                  >
+                    <Check className="h-7 w-7 text-green-600" />
+                  </motion.div>
+                  <h3 className="text-xl font-bold">Booking Confirmed</h3>
+                </div>
+
+                <div className="rounded-xl border bg-white p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="font-semibold">{createdReservation.bookingId}</p>
+                    <Badge className="bg-green-100 text-green-700">Confirmed</Badge>
+                  </div>
+                  <p className="text-sm font-medium">{createdReservation.restaurantName}</p>
+                  <p className="mt-1 text-xs text-gray-600">
+                    {createdReservation.date} | {createdReservation.time} | {createdReservation.guests} guests | {createdReservation.seating}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#f05a28]/40 bg-white p-4 text-center" ref={qrWrapperRef}>
+                  <div className="inline-block rounded-xl border-2 border-[#f05a28] p-2">
+                    <QRCodeSVG value={JSON.stringify(qrPayload)} size={200} />
+                  </div>
+                  <p className="mt-3 text-xs text-gray-600">Show this QR at restaurant entrance | Valid 24 hours</p>
+                  <div className="mt-3 flex gap-2">
+                    <Button variant="outline" className="flex-1" onClick={handleDownloadQR}>Download QR</Button>
+                    <Button variant="outline" className="flex-1" onClick={handleShareBooking}>Share</Button>
+                  </div>
+                </div>
+
+                <div className="relative overflow-hidden rounded-2xl border border-[#f59e0b] bg-gray-900 p-4 text-[#f4cf84]">
+                  <div className="pointer-events-none absolute inset-0 animate-[shimmer_3s_linear_infinite] bg-gradient-to-r from-transparent via-[#f59e0b]/10 to-transparent" />
+                  <p className="text-lg font-bold">{createdReservation.restaurantName}</p>
+                  <div className="my-2 border-t border-dashed border-[#f59e0b]/60" />
+                  <div className="space-y-1 font-mono text-xs">
+                    <p>Date: {createdReservation.date}</p>
+                    <p>Time: {createdReservation.time}</p>
+                    <p>Guests: {createdReservation.guests}</p>
+                    <p>Seating: {createdReservation.seating}</p>
+                    <p>ID: {createdReservation.bookingId}</p>
+                  </div>
+                  <p className="mt-3 text-xs font-semibold">Premium Direct Seating | Skip the queue</p>
+                </div>
+
+                <div className="rounded-xl border bg-white p-4">
+                  <p className="mb-2 text-sm font-semibold">Pre-order starters</p>
+                  <div className="space-y-2">
+                    {preOrderStarters.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between rounded-lg border p-2">
+                        <div>
+                          <p className="text-sm font-medium">{item.name}</p>
+                          <p className="text-xs text-gray-500">INR {item.price}</p>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => handleAddItem(item.id)}>+</Button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 rounded-lg border p-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold">Set Arrival Reminder</p>
+                      <Switch checked={arrivalReminderEnabled} onCheckedChange={setArrivalReminderEnabled} />
+                    </div>
+                    {arrivalReminderEnabled ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {(["30 mins before", "1 hour before"] as ReminderType[]).map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setReminderType(option)}
+                            className={cn(
+                              "rounded-full border px-3 py-1.5 text-xs font-semibold",
+                              reminderType === option ? "border-[#f05a28] bg-[#f05a28] text-white" : "border-gray-200 bg-white text-gray-700",
+                            )}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                        <Button onClick={handleSetReminder} className="bg-[#f05a28] text-white">Set</Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <style>{`@keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }`}</style>
+              </motion.div>
+            ) : null}
+          </SheetContent>
+        </Sheet>
+
+        <Dialog open={scanDialogOpen} onOpenChange={setScanDialogOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Scan Table QR</DialogTitle>
+              <DialogDescription>Open your camera and scan the QR code on your table</DialogDescription>
+            </DialogHeader>
+
+            <div className="rounded-xl border p-4">
+              <div className="relative mx-auto h-44 w-44 rounded-xl border-2 border-[#f05a28]/50 bg-gray-50">
+                <div className="absolute inset-3 rounded-lg border border-dashed border-[#f05a28]/60" />
+                <div className="absolute left-3 right-3 top-1/2 h-0.5 -translate-y-1/2 bg-[#f05a28] animate-[scan_2s_ease-in-out_infinite]" />
+                <Camera className="absolute right-2 top-2 h-4 w-4 text-[#f05a28]" />
+              </div>
+              <Input className="mt-4" value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} placeholder="Table number" />
+              <Button
+                className="mt-3 w-full bg-[#f05a28] text-white"
+                onClick={() => {
+                  setTableScanned(true);
+                  toast.success(`Linked to table ${tableNumber}`);
+                }}
+              >
+                Continue with Table {tableNumber}
+              </Button>
+            </div>
+
+            {tableScanned ? (
+              <div className="rounded-xl border bg-[#fff9f5] p-3">
+                <p className="font-semibold">{restaurant.name}</p>
+                <p className="mt-1 text-sm text-gray-600">You are at Table {tableNumber}</p>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <Button variant="outline" onClick={() => setScanDialogOpen(false)}>View Menu</Button>
+                  <Button variant="outline" onClick={() => navigate("/cart")}>Order Food</Button>
+                  <Button variant="outline" onClick={() => { setScanDialogOpen(false); setReserveSheetOpen(true); setStep(1); }}>Book for Later</Button>
+                </div>
+              </div>
+            ) : null}
+
+            <style>{`@keyframes scan { 0% { transform: translateY(-40px); } 50% { transform: translateY(40px); } 100% { transform: translateY(-40px); } }`}</style>
+          </DialogContent>
+        </Dialog>
+
+        <Sheet open={queueSheetOpen} onOpenChange={setQueueSheetOpen}>
+          <SheetContent side="bottom" className="h-[85vh] overflow-y-auto rounded-t-2xl">
+            <SheetHeader>
+              <SheetTitle>Join Walk-in Queue</SheetTitle>
+              <SheetDescription>Quickly join the live queue for this restaurant.</SheetDescription>
+            </SheetHeader>
+
+            {!queueJoined ? (
+              <div className="mt-4 space-y-4">
+                <Input placeholder="Name" value={queueName} onChange={(e) => setQueueName(e.target.value)} />
+                <Input placeholder="Phone" value={queuePhone} onChange={(e) => setQueuePhone(e.target.value)} />
+
+                <div className="rounded-lg border p-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Party size</p>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="icon" onClick={() => setQueuePartySize((prev) => Math.max(1, prev - 1))}><Minus className="h-4 w-4" /></Button>
+                      <span className="w-6 text-center font-bold">{queuePartySize}</span>
+                      <Button variant="outline" size="icon" onClick={() => setQueuePartySize((prev) => Math.min(10, prev + 1))}><Plus className="h-4 w-4" /></Button>
+                    </div>
+                  </div>
+                </div>
+
+                <Button onClick={joinQueue} className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]">Join Queue</Button>
+              </div>
+            ) : (
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-4">
+                <div className="rounded-xl border bg-[#fff9f5] p-4">
+                  <p className="text-sm text-gray-600">You are <span className="font-bold">#{queuePosition}</span> in queue</p>
+                  <p className="mt-1 text-sm text-gray-600">Estimated wait: <span className="font-bold">~{queueWaitMinutes} mins</span></p>
+                </div>
+
+                <Button variant="outline" className="w-full border-red-300 text-red-600 hover:bg-red-50" onClick={leaveQueue}>
+                  Leave Queue
+                </Button>
+              </motion.div>
+            )}
+          </SheetContent>
+        </Sheet>
+
+        {currentMode !== "dine-in" ? (
+  <div className={cn(
+    "fixed right-4 z-50 flex flex-col items-end md:right-[calc(50%-26rem)] lg:right-[calc(50%-26rem)]",
+    restaurantItemCount > 0 ? "bottom-36" : "bottom-24",
+  )}>
+    {menuNavigatorOpen && (
+      <div className="mb-4 w-56 max-w-[calc(100vw-1.5rem)] rounded-2xl border-0 bg-[#070b12] p-0 text-white shadow-2xl">
+        <div className="max-h-[50vh] overflow-y-auto px-3 py-3">
+          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Menu</p>
+          <div className="space-y-0.5">
+            {groupedMenu.map((group) => (
+              <button
+                key={group.category}
+                type="button"
+                onClick={() => scrollToCategory(group.category)}
+                className={cn(
+                  "flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm transition-colors",
+                  activeCategory === group.category ? "bg-white/10 text-white" : "text-white/90 hover:bg-white/5",
+                )}
+              >
+                <span className="font-medium">{group.category}</span>
+                <span className="text-xs font-semibold text-white/70">{group.items.length}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    )}
+    <button
+      type="button"
+      onClick={() => setMenuNavigatorOpen(!menuNavigatorOpen)}
+      className="flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gray-900 text-white shadow-xl transition hover:bg-gray-800"
+      aria-label="Open menu categories"
+    >
+      <UtensilsCrossed className="h-5 w-5" />
+      <span className="mt-0.5 text-[9px] font-bold tracking-widest">MENU</span>
+    </button>
+  </div>
+) : null}
+      </div>
+    </AppLayout>
+  );
+};
+
+export default RestaurantDetail;

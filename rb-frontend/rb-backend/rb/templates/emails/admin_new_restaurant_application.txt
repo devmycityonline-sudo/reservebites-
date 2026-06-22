@@ -1,0 +1,9 @@
+New restaurant partner application on {{ brand_name }}
+
+Restaurant: {{ restaurant_name }}
+Owner: {{ owner_name }}
+Email: {{ owner_email }}
+Phone: {{ owner_phone }}
+FSSAI: {{ fssai_number }}
+
+Review pending applications: {{ admin_panel_url }}

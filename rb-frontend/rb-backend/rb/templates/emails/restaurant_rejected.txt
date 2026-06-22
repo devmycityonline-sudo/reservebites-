@@ -1,0 +1,9 @@
+Hi {{ recipient_name }},
+
+Unfortunately, your restaurant application for {{ restaurant_name }} was not approved at this time.
+
+Reason: {{ rejection_reason }}
+
+If you have questions, contact us at {{ support_email }}.
+
+— {{ brand_name }}

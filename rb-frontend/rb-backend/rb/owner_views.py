@@ -1,0 +1,490 @@
+import logging
+
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from rb.auth_utils import get_owner_primary_restaurant
+from rb.models import Restaurant, RestaurantDraft
+from rb.serializers import (
+    OwnerRegisterSerializer,
+    OwnerVerifyOTPSerializer,
+    SendOTPSerializer,
+    build_owner_token_response,
+)
+
+User = get_user_model()
+
+
+def _abs_media_url(request, file_field):
+    if not file_field:
+        return None
+    try:
+        url = file_field.url
+    except ValueError:
+        return None
+    if request:
+        return request.build_absolute_uri(url)
+    return url
+
+
+def _gallery_urls(request, paths):
+    if not paths:
+        return []
+    from django.conf import settings
+
+    urls = []
+    for path in paths:
+        if not path:
+            continue
+        if str(path).startswith('http'):
+            urls.append(path)
+            continue
+        media_path = path if str(path).startswith(settings.MEDIA_URL) else f'{settings.MEDIA_URL}{path}'
+        urls.append(request.build_absolute_uri(media_path) if request else media_path)
+    return urls
+
+
+def _is_image_path(path_or_url):
+    if not path_or_url:
+        return False
+    clean = str(path_or_url).split('?')[0].lower()
+    return clean.endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'))
+
+
+def restaurant_cover_url(request, restaurant):
+    for gallery in (restaurant.restaurant_gallery, restaurant.food_gallery, restaurant.menu_gallery):
+        paths = gallery or []
+        for path in paths:
+            if not _is_image_path(path):
+                continue
+            urls = _gallery_urls(request, [path])
+            if urls:
+                return urls[0]
+    for doc in (
+        restaurant.fssai_document,
+        restaurant.pan_document,
+        restaurant.gst_document,
+        restaurant.cancelled_cheque_document,
+    ):
+        if doc and _is_image_path(doc.name):
+            url = _abs_media_url(request, doc)
+            if url:
+                return url
+    return None
+
+
+def build_owner_registration_detail(restaurant, request=None):
+    owner = restaurant.owner
+    branch = restaurant.branches.filter(is_primary=True).first() or restaurant.branches.first()
+    return {
+        'slug': restaurant.slug,
+        'approval_status': restaurant.approval_status,
+        'rejection_reason': restaurant.rejection_reason,
+        'submitted_at': restaurant.submitted_at,
+        'restaurant_name': restaurant.name,
+        'full_name': owner.full_name,
+        'email': owner.email,
+        'phone': owner.phone or '',
+        'description': restaurant.description,
+        'outlet_type': restaurant.outlet_type,
+        'service_types': restaurant.service_types,
+        'cuisine_types': restaurant.cuisine_types,
+        'avg_cost_for_two': restaurant.avg_cost_for_two,
+        'price_range': restaurant.price_range,
+        'seating_capacity': restaurant.seating_capacity,
+        'seating_type': restaurant.seating_type,
+        'delivery_radius_km': restaurant.delivery_radius_km,
+        'delivery_type': restaurant.delivery_type,
+        'operating_hours': restaurant.operating_hours,
+        'address_line1': restaurant.address_line1,
+        'address_line2': restaurant.address_line2,
+        'locality': restaurant.locality,
+        'city': restaurant.city,
+        'state': restaurant.state,
+        'pincode': restaurant.pincode,
+        'google_maps_link': restaurant.google_maps_link,
+        'fssai_number': restaurant.fssai_number,
+        'fssai_expiry': restaurant.fssai_expiry,
+        'pan_number': restaurant.pan_number,
+        'owner_name_on_pan': restaurant.owner_name_on_pan,
+        'gst_number': restaurant.gst_number,
+        'business_type': restaurant.business_type,
+        'account_holder_name': restaurant.account_holder_name,
+        'bank_account_number': restaurant.bank_account_number,
+        'ifsc_code': restaurant.ifsc_code,
+        'account_type': restaurant.account_type,
+        'bank_name': restaurant.bank_name,
+        'branch_name': branch.name if branch else '',
+        'branch_city': branch.city if branch else '',
+        'branch_address': branch.address if branch else '',
+        'branch_pincode': branch.pincode if branch else '',
+        'branch_phone': branch.phone if branch else '',
+        'documents': {
+            'fssai': bool(restaurant.fssai_document),
+            'pan': bool(restaurant.pan_document),
+            'gst': bool(restaurant.gst_document),
+            'cancelled_cheque': bool(restaurant.cancelled_cheque_document),
+        },
+        'media': {
+            'restaurant': _gallery_urls(request, restaurant.restaurant_gallery or []),
+            'food': _gallery_urls(request, restaurant.food_gallery or []),
+            'menu': _gallery_urls(request, restaurant.menu_gallery or []),
+            'documents': {
+                'fssai': _abs_media_url(request, restaurant.fssai_document),
+                'pan': _abs_media_url(request, restaurant.pan_document),
+                'gst': _abs_media_url(request, restaurant.gst_document),
+                'cancelled_cheque': _abs_media_url(request, restaurant.cancelled_cheque_document),
+            },
+        },
+        'view_token': str(restaurant.application_view_token),
+        'cover_image_url': restaurant_cover_url(request, restaurant),
+    }
+
+
+class OwnerSendOTPView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = SendOTPSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return Response({'message': 'OTP sent'})
+
+
+class OwnerVerifyOTPView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        logger = logging.getLogger(__name__)
+        logger.info(
+            'OwnerVerifyOTP POST body: email=%s otp=%r',
+            request.data.get('email'),
+            request.data.get('otp'),
+        )
+        serializer = OwnerVerifyOTPSerializer(
+            data=request.data,
+            context={'enforce_approval_for_login': False},
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(serializer.save())
+        except ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+
+
+class OwnerResumeSessionView(APIView):
+    """Resume partner registration without OTP when the email was verified before."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip().lower()
+        if not email:
+            return Response({'email': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = User.objects.filter(email__iexact=email, role=User.Role.RESTAURANT_OWNER).first()
+        if not user:
+            return Response(
+                {'detail': 'No verified partner account found. Please verify your email with OTP.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        restaurant = get_owner_primary_restaurant(user)
+        if restaurant and restaurant.approval_status == Restaurant.ApprovalStatus.PENDING:
+            return Response(
+                {
+                    **build_owner_token_response(user, is_new_user=False),
+                    'approval_status': restaurant.approval_status,
+                }
+            )
+        if restaurant and restaurant.approval_status == Restaurant.ApprovalStatus.APPROVED:
+            return Response(
+                {
+                    **build_owner_token_response(user, is_new_user=False),
+                    'approval_status': restaurant.approval_status,
+                }
+            )
+
+        return Response(build_owner_token_response(user, is_new_user=False))
+
+
+class OwnerRegisterView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Only restaurant owners can register a restaurant.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        existing_rejected = request.user.owned_restaurants.filter(
+            approval_status=Restaurant.ApprovalStatus.REJECTED
+        ).order_by('-submitted_at').first()
+
+        serializer = OwnerRegisterSerializer(
+            data=request.data,
+            context={
+                'request': request,
+                'existing_restaurant': existing_rejected,
+            },
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        restaurant = serializer.save()
+        return Response(
+            {
+                'restaurant_id': restaurant.id,
+                'approval_status': restaurant.approval_status,
+                'view_token': str(restaurant.application_view_token),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class OwnerRegistrationStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        restaurant = request.user.owned_restaurants.filter(
+            approval_status=Restaurant.ApprovalStatus.PENDING
+        ).order_by('-submitted_at').first()
+        if not restaurant:
+            return Response(
+                {
+                    'approval_status': None,
+                    'rejection_reason': None,
+                    'restaurant_name': None,
+                    'submitted_at': None,
+                }
+            )
+
+        return Response(
+            {
+                'approval_status': restaurant.approval_status,
+                'rejection_reason': restaurant.rejection_reason,
+                'restaurant_name': restaurant.name,
+                'submitted_at': restaurant.submitted_at,
+            }
+        )
+
+
+class OwnerRegistrationDetailView(APIView):
+    """Read-only submitted application for the restaurant owner."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk=None):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if pk is not None:
+            try:
+                restaurant = Restaurant.objects.prefetch_related('branches').get(pk=pk)
+            except Restaurant.DoesNotExist:
+                return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if restaurant.owner != request.user:
+                return Response(
+                    {'detail': 'You do not own this restaurant.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        else:
+            restaurant = get_owner_primary_restaurant(request.user)
+            if not restaurant:
+                return Response({'detail': 'No application found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response(build_owner_registration_detail(restaurant, request))
+
+
+class RestaurantDraftListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        drafts = request.user.drafts.all().order_by('-updated_at')
+        return Response([{
+            'id': d.id,
+            'restaurant_name': d.restaurant_name,
+            'updated_at': d.updated_at,
+            'data': d.data
+        } for d in drafts])
+
+    def post(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        restaurant_name = request.data.get('restaurant_name', '')
+        data = request.data.get('data', {})
+        draft = RestaurantDraft.objects.create(
+            owner=request.user,
+            restaurant_name=restaurant_name,
+            data=data
+        )
+        return Response({
+            'id': draft.id,
+            'restaurant_name': draft.restaurant_name,
+            'updated_at': draft.updated_at
+        }, status=status.HTTP_201_CREATED)
+
+
+class RestaurantDraftDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            draft = request.user.drafts.get(pk=pk)
+        except RestaurantDraft.DoesNotExist:
+            return Response({'detail': 'Draft not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if 'restaurant_name' in request.data:
+            draft.restaurant_name = request.data['restaurant_name']
+        if 'data' in request.data:
+            draft.data = request.data['data']
+        draft.save()
+
+        return Response({
+            'id': draft.id,
+            'restaurant_name': draft.restaurant_name,
+            'updated_at': draft.updated_at
+        })
+
+    def delete(self, request, pk):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            draft = request.user.drafts.get(pk=pk)
+        except RestaurantDraft.DoesNotExist:
+            return Response({'detail': 'Draft not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        draft.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OwnerApplicationsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        restaurants = request.user.owned_restaurants.order_by('-submitted_at', '-created_at')
+        drafts = request.user.drafts.all().order_by('-updated_at')
+
+        applications_data = [{
+            "id": r.id,
+            "slug": r.slug,
+            "name": r.name,
+            "approval_status": r.approval_status,
+            "rejection_reason": r.rejection_reason,
+            "submitted_at": r.submitted_at,
+            "approved_at": r.approved_at,
+            "is_active": r.is_active,
+        } for r in restaurants]
+
+        drafts_data = [{
+            "id": d.id,
+            "restaurant_name": d.restaurant_name,
+            "approval_status": "draft",
+            "updated_at": d.updated_at,
+        } for d in drafts]
+
+        return Response({
+            "applications": applications_data,
+            "drafts": drafts_data
+        })
+
+
+class OwnerApprovedRestaurantsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        restaurants = request.user.owned_restaurants.filter(
+            approval_status='approved'
+        ).prefetch_related('branches')
+
+        return Response([{
+            "id": r.id,
+            "name": r.name,
+            "slug": r.slug,
+            "branches": [{
+                "id": b.id,
+                "name": b.name,
+                "branch_code": b.branch_code,
+                "is_active": b.is_active,
+            } for b in r.branches.all()]
+        } for r in restaurants])
+
+
+
+class OwnerRecoverApplicationViewTokenView(APIView):
+    """Issue a read-only view token for the device that submitted (email match)."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip().lower()
+        if not email:
+            return Response({'email': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        owner = User.objects.filter(email=email, role=User.Role.RESTAURANT_OWNER).first()
+        if not owner:
+            return Response({'detail': 'No application found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        restaurant = get_owner_primary_restaurant(owner)
+        if not restaurant:
+            return Response({'detail': 'No application found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({'view_token': str(restaurant.application_view_token)})
+
+
+class OwnerApplicationViewByTokenView(APIView):
+    """Read-only application view without login (device view token from registration)."""
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        try:
+            restaurant = (
+                Restaurant.objects.select_related('owner')
+                .prefetch_related('branches')
+                .get(application_view_token=token)
+            )
+        except (Restaurant.DoesNotExist, ValueError):
+            return Response({'detail': 'Application not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response(build_owner_registration_detail(restaurant, request))

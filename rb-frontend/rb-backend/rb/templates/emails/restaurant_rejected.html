@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<h2 style="margin: 0 0 16px; color: {{ brand_color }};">Application update</h2>
+<p>Hi {{ recipient_name }},</p>
+<p>Unfortunately, your restaurant application for <strong>{{ restaurant_name }}</strong> was not approved at this time.</p>
+<p><strong>Reason:</strong> {{ rejection_reason }}</p>
+<p>If you have questions, contact us at {{ support_email }}.</p>
+{% endblock %}

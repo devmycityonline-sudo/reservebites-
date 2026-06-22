@@ -1,0 +1,8 @@
+Default to slow requests.
+
+Use fast requests only when:
+1) the task spans multiple files and is architecturally complex,
+2) debugging requires rapid iteration on hard/runtime errors, or
+3) creating a new page/feature from scratch.
+
+For small fixes, UI tweaks, copy/style updates, and simple single-file edits, always stay in slow mode.
