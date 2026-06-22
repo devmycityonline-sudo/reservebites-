@@ -30,7 +30,10 @@ import { getRegistrationStatus, getOwnerApplications } from '@/services/ownerReg
 import { getStoredPartnerApplication } from '@/utils/partnerApplicationStorage';
 import { getActivePartnerDraft } from '@/utils/partnerDraftStorage';
 import { cn } from '@/lib/utils';
-import heroFood from '@/assets/hero-food.jpg';
+
+/** Dark, low-contrast restaurant interior — keeps hero text readable */
+const HERO_BANNER_IMAGE =
+  'https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=1920&q=80';
 
 const BENEFITS = [
   {
@@ -278,7 +281,7 @@ const RestaurantHome = () => {
           'fixed inset-x-0 top-0 z-50 transition-all duration-300 ease',
           scrolled
             ? 'border-b border-orange-200/30 bg-white/90 shadow-sm backdrop-blur-xl'
-            : 'border-b border-transparent bg-[#1a1008]/30 backdrop-blur-md',
+            : 'border-b border-white/10 bg-[#0f0a08]/80 backdrop-blur-xl',
         )}
       >
         <div className="mx-auto flex items-center justify-between px-5 py-4 sm:px-8">
@@ -450,17 +453,18 @@ const RestaurantHome = () => {
 
       <section
         ref={heroRef}
-        className="relative flex min-h-screen items-center justify-center overflow-hidden"
+        className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0f0a08]"
       >
         <motion.div className="absolute inset-0" style={{ y: heroBgY }}>
           <img
-            src={heroFood}
+            src={HERO_BANNER_IMAGE}
             alt=""
-            className="h-[120%] w-full object-cover"
+            className="h-full w-full scale-105 object-cover opacity-40 brightness-[0.35] saturate-[0.5] blur-[2px]"
             aria-hidden
           />
-          <div className="absolute inset-0 bg-gradient-to-br from-[#1a1008]/92 via-[#3d2218]/88 to-[#1a0f0a]/95" />
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(255,109,0,0.18),_transparent_50%),radial-gradient(ellipse_at_bottom_right,_rgba(229,57,53,0.22),_transparent_45%)]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0f0a08]/95 via-[#1a1008]/90 to-[#0f0a08]/98" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0f0a08]/98 via-[#1a1008]/75 to-[#0f0a08]/55" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,_rgba(255,109,0,0.12),_transparent_55%)]" />
         </motion.div>
 
         <FloatingParticles />
@@ -474,7 +478,7 @@ const RestaurantHome = () => {
           style={{ y: heroContentY }}
           className="relative z-10 mx-auto grid w-full max-w-7xl items-center gap-12 px-5 py-28 text-center lg:grid-cols-[1.05fr_0.95fr] lg:px-8 lg:text-left"
         >
-          <div>
+          <div className="rounded-3xl border border-white/10 bg-black/35 p-6 shadow-2xl backdrop-blur-md sm:p-8 lg:p-10">
             <motion.span
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
@@ -490,18 +494,18 @@ const RestaurantHome = () => {
               transition={{ delay: 0.1 }}
               className="mt-6 font-heading text-[36px] font-extrabold leading-[1.08] sm:text-[56px] lg:text-[60px]"
             >
-              <span className="bg-gradient-to-r from-amber-200 via-orange-400 to-red-500 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-amber-200 via-orange-400 to-red-500 bg-clip-text text-transparent drop-shadow-sm">
                 Grow your restaurant
               </span>
               <br />
-              <span className="text-white">with ReserveBites</span>
+              <span className="text-white drop-shadow-md">with ReserveBites</span>
             </motion.h1>
 
             <motion.p
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
-              className="mt-5 text-lg text-white/85 sm:text-xl"
+              className="mt-5 text-lg font-medium text-white sm:text-xl"
             >
               Join 10,000+ restaurants reaching more hungry customers every day
             </motion.p>

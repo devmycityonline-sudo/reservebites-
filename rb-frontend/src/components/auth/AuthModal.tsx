@@ -3,11 +3,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, Mail, Phone } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import axios from "axios";
 import { z } from "zod";
 
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/axios";
+import { getApiErrorMessage, isEmailAlreadyRegisteredMessage, isSamePortalRegistrationConflict } from "@/lib/apiErrors";
 import { redirectToGoogleSignIn } from "@/lib/googleAuth";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -124,10 +124,16 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
       });
       await sendOtp(values.email);
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 400) {
-        toast.error("Email may already be registered");
+      const message = getApiErrorMessage(err, "Signup failed. Please try again.");
+      if (isEmailAlreadyRegisteredMessage(message)) {
+        signupForm.setError("email", { message });
+        if (isSamePortalRegistrationConflict(message)) {
+          loginForm.setValue("email", values.email);
+          onTabChange("login");
+        }
+        toast.error(message);
       } else {
-        toast.error("Signup failed. Please try again.");
+        toast.error(message);
       }
     } finally {
       setLoading(false);
@@ -138,8 +144,8 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
     setLoading(true);
     try {
       await sendOtp(values.email);
-    } catch {
-      toast.error("Failed to send OTP. Please try again.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to send OTP. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -154,8 +160,8 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
         otp,
       });
       handleAuthSuccess(data);
-    } catch {
-      toast.error("Invalid or expired OTP");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Invalid or expired OTP"));
     } finally {
       setLoading(false);
     }
@@ -165,8 +171,8 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
     if (otpTimer > 0) return;
     try {
       await sendOtp(otpEmail);
-    } catch {
-      toast.error("Failed to resend OTP");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to resend OTP"));
     }
   };
 

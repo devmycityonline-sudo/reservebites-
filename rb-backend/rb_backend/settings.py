@@ -36,6 +36,12 @@ ALLOWED_HOSTS = [
     '*',  # dev fallback for other LAN IPs
 ]
 
+CSRF_TRUSTED_ORIGINS = [
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
+    'http://192.168.1.22:8080',
+]
+
 
 # Application definition
 
@@ -51,6 +57,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'rb',
+    'menu',
 ]
 
 AUTH_USER_MODEL = 'rb.User'
@@ -71,6 +78,7 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    'EXCEPTION_HANDLER': 'rb.utils.custom_exception_handler',
 }
 
 MIDDLEWARE = [

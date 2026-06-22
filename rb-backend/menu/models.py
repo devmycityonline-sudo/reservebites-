@@ -1,0 +1,141 @@
+from decimal import Decimal
+
+from django.db import models
+from django.utils.text import slugify
+
+
+def unique_slug_for_branch(model_cls, branch_id, name, pk=None):
+    base_slug = slugify(name) or 'item'
+    slug = base_slug
+    counter = 1
+    while model_cls.objects.filter(branch_id=branch_id, slug=slug).exclude(pk=pk).exists():
+        slug = f'{base_slug}-{counter}'
+        counter += 1
+    return slug
+
+
+class MenuCategory(models.Model):
+    branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='menu_categories')
+    name = models.CharField(max_length=150)
+    slug = models.SlugField(max_length=170)
+    description = models.TextField(blank=True, default='')
+    image = models.URLField(blank=True, default='')
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    is_disabled_by_admin = models.BooleanField(default=False)
+    disabled_reason = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'menu_categories'
+        ordering = ['sort_order', 'name']
+        unique_together = ('branch', 'slug')
+
+    def save(self, *args, **kwargs):
+        if self.name and self.branch_id:
+            self.slug = unique_slug_for_branch(MenuCategory, self.branch_id, self.name, self.pk)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.name} ({self.branch_id})'
+
+
+class MenuItem(models.Model):
+    class FoodType(models.TextChoices):
+        VEG = 'veg', 'Veg'
+        NON_VEG = 'non_veg', 'Non Veg'
+        EGG = 'egg', 'Egg'
+        JAIN = 'jain', 'Jain'
+        VEGAN = 'vegan', 'Vegan'
+
+    category = models.ForeignKey(MenuCategory, on_delete=models.CASCADE, related_name='items')
+    branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='menu_items')
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(max_length=220)
+    description = models.TextField(blank=True, default='')
+    image = models.URLField(blank=True, default='')
+    food_type = models.CharField(max_length=20, choices=FoodType.choices, default=FoodType.VEG)
+    base_price = models.DecimalField(max_digits=8, decimal_places=2)
+    discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    is_available = models.BooleanField(default=True)
+    is_featured = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    prep_time_minutes = models.PositiveIntegerField(null=True, blank=True)
+    calories = models.PositiveIntegerField(null=True, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'menu_items'
+        ordering = ['sort_order', 'name']
+        unique_together = ('branch', 'slug')
+
+    @property
+    def discounted_price(self):
+        if self.discount_percent:
+            return self.base_price * (Decimal('1') - (self.discount_percent / Decimal('100')))
+        return self.base_price
+
+    def save(self, *args, **kwargs):
+        if self.name and self.branch_id:
+            self.slug = unique_slug_for_branch(MenuItem, self.branch_id, self.name, self.pk)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class MenuItemVariant(models.Model):
+    item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, related_name='variants')
+    name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+    is_default = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'menu_item_variants'
+        ordering = ['sort_order', 'name']
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_default:
+            MenuItemVariant.objects.filter(item=self.item).exclude(pk=self.pk).update(is_default=False)
+
+    def __str__(self):
+        return f'{self.item.name} — {self.name}'
+
+
+class AddOnGroup(models.Model):
+    item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, related_name='addon_groups')
+    name = models.CharField(max_length=150)
+    is_required = models.BooleanField(default=False)
+    min_select = models.PositiveIntegerField(default=0)
+    max_select = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'addon_groups'
+        ordering = ['sort_order', 'name']
+
+    def __str__(self):
+        return f'{self.item.name} — {self.name}'
+
+
+class AddOnOption(models.Model):
+    group = models.ForeignKey(AddOnGroup, on_delete=models.CASCADE, related_name='options')
+    name = models.CharField(max_length=150)
+    price = models.DecimalField(max_digits=7, decimal_places=2, default=0)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'addon_options'
+        ordering = ['sort_order', 'name']
+
+    def __str__(self):
+        return self.name

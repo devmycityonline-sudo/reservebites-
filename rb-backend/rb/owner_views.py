@@ -3,10 +3,11 @@ import logging
 from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from rb.api_base import PublicAuthAPIView
 from rb.auth_utils import get_owner_primary_restaurant
 from rb.models import Restaurant, RestaurantDraft
 from rb.serializers import (
@@ -145,20 +146,19 @@ def build_owner_registration_detail(restaurant, request=None):
     }
 
 
-class OwnerSendOTPView(APIView):
-    permission_classes = [AllowAny]
-
+class OwnerSendOTPView(PublicAuthAPIView):
     def post(self, request):
-        serializer = SendOTPSerializer(data=request.data)
+        serializer = SendOTPSerializer(
+            data=request.data,
+            context={'portal_role': User.Role.RESTAURANT_OWNER},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()
         return Response({'message': 'OTP sent'})
 
 
-class OwnerVerifyOTPView(APIView):
-    permission_classes = [AllowAny]
-
+class OwnerVerifyOTPView(PublicAuthAPIView):
     def post(self, request):
         logger = logging.getLogger(__name__)
         logger.info(
@@ -168,7 +168,10 @@ class OwnerVerifyOTPView(APIView):
         )
         serializer = OwnerVerifyOTPSerializer(
             data=request.data,
-            context={'enforce_approval_for_login': False},
+            context={
+                'enforce_approval_for_login': False,
+                'portal_role': User.Role.RESTAURANT_OWNER,
+            },
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -178,10 +181,8 @@ class OwnerVerifyOTPView(APIView):
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
-class OwnerResumeSessionView(APIView):
+class OwnerResumeSessionView(PublicAuthAPIView):
     """Resume partner registration without OTP when the email was verified before."""
-
-    permission_classes = [AllowAny]
 
     def post(self, request):
         email = (request.data.get('email') or '').strip().lower()
@@ -453,9 +454,8 @@ class OwnerApprovedRestaurantsView(APIView):
 
 
 
-class OwnerRecoverApplicationViewTokenView(APIView):
+class OwnerRecoverApplicationViewTokenView(PublicAuthAPIView):
     """Issue a read-only view token for the device that submitted (email match)."""
-    permission_classes = [AllowAny]
 
     def post(self, request):
         email = (request.data.get('email') or '').strip().lower()
@@ -473,9 +473,8 @@ class OwnerRecoverApplicationViewTokenView(APIView):
         return Response({'view_token': str(restaurant.application_view_token)})
 
 
-class OwnerApplicationViewByTokenView(APIView):
+class OwnerApplicationViewByTokenView(PublicAuthAPIView):
     """Read-only application view without login (device view token from registration)."""
-    permission_classes = [AllowAny]
 
     def get(self, request, token):
         try:

@@ -179,6 +179,7 @@ const App = () => {
               {/* Restaurant Owner Panel */}
               <Route path="/restaurant-panel" element={<OwnerDashboard />} />
               <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/add" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/branches" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/branches/add" element={<OwnerRestaurantsManagement />} />

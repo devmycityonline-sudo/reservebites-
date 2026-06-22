@@ -1,0 +1,106 @@
+import axios from 'axios';
+
+function firstString(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (Array.isArray(value) && value.length > 0) {
+    const first = value[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+  }
+  return null;
+}
+
+const GENERIC_HTTP_MESSAGES = new Set([
+  'bad request',
+  'forbidden',
+  'unauthorized',
+  'not found',
+  'request failed',
+  'internal server error',
+]);
+
+function isGenericHttpMessage(message: string): boolean {
+  const lower = message.trim().toLowerCase();
+  if (!lower) return true;
+  if (GENERIC_HTTP_MESSAGES.has(lower)) return true;
+  if (lower.includes('status code')) return true;
+  if (/^\d{3}(\s|$)/.test(lower)) return true;
+  return false;
+}
+
+function collectMessages(value: unknown, messages: string[]): void {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text && !isGenericHttpMessage(text)) messages.push(text);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectMessages(item, messages));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    Object.values(value as Record<string, unknown>).forEach((item) => collectMessages(item, messages));
+  }
+}
+
+export function extractApiErrorMessage(data: unknown): string | null {
+  if (!data) return null;
+
+  if (typeof data === 'string') {
+    const text = data.trim();
+    return text && !isGenericHttpMessage(text) ? text : null;
+  }
+
+  if (typeof data !== 'object') return null;
+
+  const record = data as Record<string, unknown>;
+  const prioritized: unknown[] = [
+    record.error,
+    record.detail,
+    record.email,
+    record.otp,
+    record.id_token,
+    record.non_field_errors,
+    record.message,
+  ];
+
+  for (const candidate of prioritized) {
+    const messages: string[] = [];
+    collectMessages(candidate, messages);
+    if (messages.length > 0) return messages.join(' ');
+  }
+
+  const fallbackMessages: string[] = [];
+  collectMessages(record, fallbackMessages);
+  return fallbackMessages.length > 0 ? fallbackMessages.join(' ') : null;
+}
+
+export function getApiFieldError(data: unknown, field: string): string | null {
+  if (!data || typeof data !== 'object') return null;
+  return firstString((data as Record<string, unknown>)[field]);
+}
+
+export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
+  if (axios.isAxiosError(err)) {
+    const parsed = extractApiErrorMessage(err.response?.data);
+    if (parsed) return parsed;
+  }
+
+  if (err instanceof Error && err.message && !isGenericHttpMessage(err.message)) {
+    return err.message;
+  }
+
+  return fallback;
+}
+
+export function isEmailAlreadyRegisteredMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    (lower.includes('already') &&
+      (lower.includes('email') || lower.includes('registered') || lower.includes('exists'))) ||
+    lower.includes('registered as')
+  );
+}
+
+export function isSamePortalRegistrationConflict(message: string): boolean {
+  return message.includes('Please log in instead.');
+}

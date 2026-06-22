@@ -7,6 +7,7 @@ export type AreaAdmin = {
   full_name: string;
   cities: string[];
   states: string[];
+  areas: string[];
   created_at?: string;
 };
 
@@ -18,12 +19,14 @@ export const createOrUpdateAreaAdmin = (payload: {
   full_name?: string;
   cities: string[];
   states: string[];
+  areas?: string[];
 }) => api.post<AreaAdmin>('/api/admin/area-admins/', payload);
 
 export const updateAreaAdmin = (id: number, payload: {
   email?: string;
   cities: string[];
   states: string[];
+  areas?: string[];
 }) => api.patch<AreaAdmin>(`/api/admin/area-admins/${id}/`, payload);
 
 export const deleteAreaAdmin = (id: number) =>

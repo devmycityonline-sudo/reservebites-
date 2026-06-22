@@ -75,6 +75,7 @@
 
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
@@ -98,6 +99,11 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    const parsed = getApiErrorMessage(error, '');
+    if (parsed) {
+      error.message = parsed;
+    }
+
     const originalRequest = error.config as RetryConfig | undefined;
     const status = error.response?.status;
 

@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
-import axios from 'axios';
 import { Loader2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getOwnerApplications, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
 
 const RestaurantLogin = () => {
@@ -53,8 +53,8 @@ const RestaurantLogin = () => {
       setOtp('');
       setOtpResetKey((k) => k + 1);
       startResend();
-    } catch {
-      setError('Failed to send OTP.');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to send OTP.'));
     } finally {
       setSending(false);
     }
@@ -80,15 +80,7 @@ const RestaurantLogin = () => {
       return;
     } catch (err) {
       setOtpError(true);
-      if (axios.isAxiosError(err)) {
-        const body = err.response?.data as {
-          detail?: string;
-          otp?: string[];
-        };
-        setError(body?.otp?.[0] || body?.detail || 'Invalid OTP.');
-        return;
-      }
-      setError('Something went wrong.');
+      setError(getApiErrorMessage(err, 'Invalid OTP.'));
     } finally {
       verifyLock.current = false;
       setLoading(false);

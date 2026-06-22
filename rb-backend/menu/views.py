@@ -1,0 +1,535 @@
+import os
+
+from django.conf import settings
+from django.core.files.storage import default_storage
+from django.shortcuts import get_object_or_404
+from django.utils.text import slugify
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+
+from menu.banned_words import contains_banned_word
+from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from menu.permissions import IsRestaurantOwner, IsSuperAdmin
+from menu.serializers import (
+    AddOnGroupSerializer,
+    AddOnGroupWriteSerializer,
+    AddOnOptionSerializer,
+    MenuCategorySerializer,
+    MenuCategoryWriteSerializer,
+    MenuItemSerializer,
+    MenuItemVariantSerializer,
+    MenuItemWriteSerializer,
+)
+from rb.models import Branch
+from rb.utils import error_response, success_list_response, success_response
+
+
+def get_owner_branch(user, branch_id):
+    return get_object_or_404(
+        Branch.objects.select_related('restaurant'),
+        pk=branch_id,
+        restaurant__owner_id=user.id,
+    )
+
+
+def owner_category_queryset(branch):
+    return MenuCategory.objects.filter(branch=branch, is_disabled_by_admin=False)
+
+
+def get_owner_category(user, branch_id, category_id):
+    branch = get_owner_branch(user, branch_id)
+    return get_object_or_404(owner_category_queryset(branch), pk=category_id)
+
+
+def get_category_by_id(category_id):
+    return get_object_or_404(
+        MenuCategory.objects.select_related('branch__restaurant'),
+        pk=category_id,
+    )
+
+
+def validate_category_name(name):
+    if name and contains_banned_word(name):
+        return error_response('Category name contains inappropriate content', status.HTTP_400_BAD_REQUEST)
+    return None
+
+
+def validate_category_usable(category):
+    if category.is_disabled_by_admin:
+        return error_response('This category has been disabled by an administrator.', status.HTTP_400_BAD_REQUEST)
+    return None
+
+
+def get_owner_item(user, branch_id, item_id):
+    branch = get_owner_branch(user, branch_id)
+    return get_object_or_404(
+        MenuItem.objects.prefetch_related('variants', 'addon_groups__options'),
+        pk=item_id,
+        branch=branch,
+    )
+
+
+def get_owner_item_by_id(user, item_id):
+    return get_object_or_404(
+        MenuItem.objects.select_related('branch__restaurant'),
+        pk=item_id,
+        branch__restaurant__owner_id=user.id,
+    )
+
+
+def get_owner_addon_group(user, item_id, group_id):
+    item = get_owner_item_by_id(user, item_id)
+    return get_object_or_404(AddOnGroup.objects.prefetch_related('options'), pk=group_id, item=item)
+
+
+def get_owner_addon_group_by_id(user, group_id):
+    return get_object_or_404(
+        AddOnGroup.objects.select_related('item__branch__restaurant'),
+        pk=group_id,
+        item__branch__restaurant__owner_id=user.id,
+    )
+
+
+class MenuCategoryListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        categories = (
+            owner_category_queryset(branch)
+            .prefetch_related('items__variants', 'items__addon_groups__options')
+            .order_by('sort_order', 'name')
+        )
+        serializer = MenuCategorySerializer(categories, many=True)
+        return success_list_response(serializer.data)
+
+    def post(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        banned_error = validate_category_name(request.data.get('name', ''))
+        if banned_error:
+            return banned_error
+        serializer = MenuCategoryWriteSerializer(data=request.data, context={'branch': branch})
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        category = serializer.save(branch=branch)
+        return success_response(
+            MenuCategorySerializer(category).data,
+            message='Created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MenuCategoryDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, branch_id, pk):
+        category = get_owner_category(request.user, branch_id, pk)
+        serializer = MenuCategorySerializer(category)
+        return success_response(serializer.data)
+
+    def put(self, request, branch_id, pk):
+        category = get_owner_category(request.user, branch_id, pk)
+        banned_error = validate_category_name(request.data.get('name', ''))
+        if banned_error:
+            return banned_error
+        serializer = MenuCategoryWriteSerializer(
+            category, data=request.data, context={'branch': category.branch}
+        )
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        category = serializer.save()
+        return success_response(
+            MenuCategorySerializer(category).data,
+            message='Updated successfully',
+        )
+
+    def patch(self, request, branch_id, pk):
+        category = get_owner_category(request.user, branch_id, pk)
+        name = request.data.get('name', '')
+        if name:
+            banned_error = validate_category_name(name)
+            if banned_error:
+                return banned_error
+        serializer = MenuCategoryWriteSerializer(
+            category, data=request.data, partial=True, context={'branch': category.branch}
+        )
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        category = serializer.save()
+        return success_response(
+            MenuCategorySerializer(category).data,
+            message='Updated successfully',
+        )
+
+    def delete(self, request, branch_id, pk):
+        category = get_owner_category(request.user, branch_id, pk)
+        category.delete()
+        return success_response(None, message='Deleted successfully')
+
+
+class MenuCategoryDisableView(APIView):
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def post(self, request, branch_id, pk):
+        category = get_category_by_id(pk)
+        if category.branch_id != branch_id:
+            return error_response('Category not found for this branch.', status.HTTP_404_NOT_FOUND)
+        reason = (request.data.get('reason') or '').strip()
+        category.is_disabled_by_admin = True
+        category.disabled_reason = reason
+        category.save(update_fields=['is_disabled_by_admin', 'disabled_reason', 'updated_at'])
+        return success_response(None, message=f"Category '{category.name}' disabled")
+
+
+class MenuCategoryEnableView(APIView):
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def post(self, request, branch_id, pk):
+        category = get_category_by_id(pk)
+        if category.branch_id != branch_id:
+            return error_response('Category not found for this branch.', status.HTTP_404_NOT_FOUND)
+        category.is_disabled_by_admin = False
+        category.disabled_reason = ''
+        category.save(update_fields=['is_disabled_by_admin', 'disabled_reason', 'updated_at'])
+        return success_response(None, message=f"Category '{category.name}' enabled")
+
+
+class MenuCategoryAllListView(APIView):
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def get(self, request):
+        categories = (
+            MenuCategory.objects.select_related('branch__restaurant')
+            .prefetch_related('items__variants', 'items__addon_groups__options')
+            .order_by('-created_at')
+        )
+        if request.query_params.get('flagged') == 'true':
+            categories = categories.filter(is_disabled_by_admin=True)
+        serializer = MenuCategorySerializer(categories, many=True)
+        return success_list_response(serializer.data)
+
+
+class MenuCategoryReorderView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        payload = request.data
+        if not isinstance(payload, list):
+            return error_response('Expected a list of {id, sort_order} objects.', status.HTTP_400_BAD_REQUEST)
+
+        category_ids = [entry.get('id') for entry in payload if isinstance(entry, dict)]
+        categories = {
+            c.id: c
+            for c in owner_category_queryset(branch).filter(id__in=category_ids)
+        }
+
+        updated = []
+        for entry in payload:
+            if not isinstance(entry, dict):
+                continue
+            category = categories.get(entry.get('id'))
+            if not category:
+                continue
+            sort_order = entry.get('sort_order')
+            if sort_order is None:
+                continue
+            category.sort_order = sort_order
+            category.save(update_fields=['sort_order', 'updated_at'])
+            updated.append(category.id)
+
+        return success_response(
+            {'updated_ids': updated},
+            message='Reordered successfully',
+        )
+
+
+class MenuItemImageUploadView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        image = request.FILES.get('image')
+        if not image:
+            return error_response('Image file is required.', status.HTTP_400_BAD_REQUEST)
+        if not (image.content_type or '').startswith('image/'):
+            return error_response('File must be an image.', status.HTTP_400_BAD_REQUEST)
+
+        ext = os.path.splitext(image.name)[1].lower() or '.jpg'
+        if ext not in {'.jpg', '.jpeg', '.png', '.webp', '.gif'}:
+            ext = '.jpg'
+        safe_name = slugify(os.path.splitext(image.name)[0]) or 'item'
+        path = default_storage.save(
+            f'menu/branches/{branch.id}/items/{safe_name}{ext}',
+            image,
+        )
+        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+        return success_response({'url': url}, message='Image uploaded successfully')
+
+
+class MenuItemListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        items = MenuItem.objects.filter(branch=branch).prefetch_related(
+            'variants', 'addon_groups__options'
+        ).order_by('sort_order', 'name')
+
+        category_id = request.query_params.get('category')
+        if category_id:
+            items = items.filter(category_id=category_id)
+
+        food_type = request.query_params.get('food_type')
+        if food_type:
+            items = items.filter(food_type=food_type)
+
+        is_available = request.query_params.get('is_available')
+        if is_available is not None:
+            items = items.filter(is_available=is_available.lower() in ('true', '1', 'yes'))
+
+        is_featured = request.query_params.get('is_featured')
+        if is_featured is not None:
+            items = items.filter(is_featured=is_featured.lower() in ('true', '1', 'yes'))
+
+        serializer = MenuItemSerializer(items, many=True)
+        return success_list_response(serializer.data)
+
+    def post(self, request, branch_id):
+        branch = get_owner_branch(request.user, branch_id)
+        serializer = MenuItemWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+
+        category = serializer.validated_data['category']
+        if category.branch_id != branch.id:
+            return error_response('Category does not belong to this branch.', status.HTTP_400_BAD_REQUEST)
+        disabled_error = validate_category_usable(category)
+        if disabled_error:
+            return disabled_error
+
+        item = serializer.save(branch=branch)
+        return success_response(
+            MenuItemSerializer(item).data,
+            message='Created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MenuItemDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, branch_id, pk):
+        item = get_owner_item(request.user, branch_id, pk)
+        return success_response(MenuItemSerializer(item).data)
+
+    def put(self, request, branch_id, pk):
+        item = get_owner_item(request.user, branch_id, pk)
+        serializer = MenuItemWriteSerializer(item, data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+
+        category = serializer.validated_data.get('category', item.category)
+        if category.branch_id != item.branch_id:
+            return error_response('Category does not belong to this branch.', status.HTTP_400_BAD_REQUEST)
+        disabled_error = validate_category_usable(category)
+        if disabled_error:
+            return disabled_error
+
+        item = serializer.save()
+        return success_response(MenuItemSerializer(item).data, message='Updated successfully')
+
+    def patch(self, request, branch_id, pk):
+        item = get_owner_item(request.user, branch_id, pk)
+        serializer = MenuItemWriteSerializer(item, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+
+        category = serializer.validated_data.get('category', item.category)
+        if category.branch_id != item.branch_id:
+            return error_response('Category does not belong to this branch.', status.HTTP_400_BAD_REQUEST)
+        disabled_error = validate_category_usable(category)
+        if disabled_error:
+            return disabled_error
+
+        item = serializer.save()
+        return success_response(MenuItemSerializer(item).data, message='Updated successfully')
+
+    def delete(self, request, branch_id, pk):
+        item = get_owner_item(request.user, branch_id, pk)
+        item.delete()
+        return success_response(None, message='Deleted successfully')
+
+
+class MenuItemToggleAvailabilityView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, branch_id, pk):
+        item = get_owner_item(request.user, branch_id, pk)
+        item.is_available = not item.is_available
+        item.save(update_fields=['is_available', 'updated_at'])
+        return success_response(
+            MenuItemSerializer(item).data,
+            message=f'Availability set to {item.is_available}',
+        )
+
+
+class MenuItemVariantListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, item_id):
+        item = get_owner_item_by_id(request.user, item_id)
+        variants = item.variants.order_by('sort_order', 'name')
+        return success_list_response(MenuItemVariantSerializer(variants, many=True).data)
+
+    def post(self, request, item_id):
+        item = get_owner_item_by_id(request.user, item_id)
+        serializer = MenuItemVariantSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        variant = serializer.save(item=item)
+        return success_response(
+            MenuItemVariantSerializer(variant).data,
+            message='Created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class MenuItemVariantDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, item_id, pk):
+        item = get_owner_item_by_id(request.user, item_id)
+        variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
+        return success_response(MenuItemVariantSerializer(variant).data)
+
+    def put(self, request, item_id, pk):
+        item = get_owner_item_by_id(request.user, item_id)
+        variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
+        serializer = MenuItemVariantSerializer(variant, data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        variant = serializer.save()
+        return success_response(MenuItemVariantSerializer(variant).data, message='Updated successfully')
+
+    def patch(self, request, item_id, pk):
+        item = get_owner_item_by_id(request.user, item_id)
+        variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
+        serializer = MenuItemVariantSerializer(variant, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        variant = serializer.save()
+        return success_response(MenuItemVariantSerializer(variant).data, message='Updated successfully')
+
+    def delete(self, request, item_id, pk):
+        item = get_owner_item_by_id(request.user, item_id)
+        variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
+        variant.delete()
+        return success_response(None, message='Deleted successfully')
+
+
+class AddOnGroupListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, item_id):
+        item = get_owner_item_by_id(request.user, item_id)
+        groups = item.addon_groups.prefetch_related('options').order_by('sort_order', 'name')
+        return success_list_response(AddOnGroupSerializer(groups, many=True).data)
+
+    def post(self, request, item_id):
+        item = get_owner_item_by_id(request.user, item_id)
+        serializer = AddOnGroupWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        group = serializer.save(item=item)
+        group = AddOnGroup.objects.prefetch_related('options').get(pk=group.pk)
+        return success_response(
+            AddOnGroupSerializer(group).data,
+            message='Created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AddOnGroupDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, item_id, pk):
+        group = get_owner_addon_group(request.user, item_id, pk)
+        return success_response(AddOnGroupSerializer(group).data)
+
+    def put(self, request, item_id, pk):
+        group = get_owner_addon_group(request.user, item_id, pk)
+        serializer = AddOnGroupWriteSerializer(group, data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        group = serializer.save()
+        group = AddOnGroup.objects.prefetch_related('options').get(pk=group.pk)
+        return success_response(AddOnGroupSerializer(group).data, message='Updated successfully')
+
+    def patch(self, request, item_id, pk):
+        group = get_owner_addon_group(request.user, item_id, pk)
+        serializer = AddOnGroupWriteSerializer(group, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        group = serializer.save()
+        return success_response(AddOnGroupSerializer(group).data, message='Updated successfully')
+
+    def delete(self, request, item_id, pk):
+        group = get_owner_addon_group(request.user, item_id, pk)
+        group.delete()
+        return success_response(None, message='Deleted successfully')
+
+
+class AddOnOptionListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, group_id):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        options = group.options.order_by('sort_order', 'name')
+        return success_list_response(AddOnOptionSerializer(options, many=True).data)
+
+    def post(self, request, group_id):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        serializer = AddOnOptionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        option = serializer.save(group=group)
+        return success_response(
+            AddOnOptionSerializer(option).data,
+            message='Created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AddOnOptionDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request, group_id, pk):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        option = get_object_or_404(AddOnOption, pk=pk, group=group)
+        return success_response(AddOnOptionSerializer(option).data)
+
+    def put(self, request, group_id, pk):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        option = get_object_or_404(AddOnOption, pk=pk, group=group)
+        serializer = AddOnOptionSerializer(option, data=request.data)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        option = serializer.save()
+        return success_response(AddOnOptionSerializer(option).data, message='Updated successfully')
+
+    def patch(self, request, group_id, pk):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        option = get_object_or_404(AddOnOption, pk=pk, group=group)
+        serializer = AddOnOptionSerializer(option, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+        option = serializer.save()
+        return success_response(AddOnOptionSerializer(option).data, message='Updated successfully')
+
+    def delete(self, request, group_id, pk):
+        group = get_owner_addon_group_by_id(request.user, group_id)
+        option = get_object_or_404(AddOnOption, pk=pk, group=group)
+        option.delete()
+        return success_response(None, message='Deleted successfully')

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import axios from 'axios';
 import { Loader2, Shield } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { loginAdminWithOtp, sendAdminOtp } from '@/services/adminAuthService';
 
 const AdminLogin = () => {
@@ -76,12 +76,7 @@ const AdminLogin = () => {
       setOtpResetKey((k) => k + 1);
       startResend();
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const body = err.response?.data as { email?: string[] };
-        setError(body?.email?.[0] || 'Failed to send OTP.');
-      } else {
-        setError('Failed to send OTP.');
-      }
+      setError(getApiErrorMessage(err, 'Failed to send OTP.'));
     } finally {
       setSending(false);
     }
@@ -109,12 +104,7 @@ const AdminLogin = () => {
       }
     } catch (err) {
       setOtpError(true);
-      if (axios.isAxiosError(err)) {
-        const body = err.response?.data as { otp?: string[]; email?: string[]; detail?: string };
-        setError(body?.otp?.[0] || body?.email?.[0] || body?.detail || 'Invalid OTP.');
-      } else {
-        setError('Verification failed.');
-      }
+      setError(getApiErrorMessage(err, 'Invalid OTP.'));
     } finally {
       verifyLock.current = false;
       setLoading(false);

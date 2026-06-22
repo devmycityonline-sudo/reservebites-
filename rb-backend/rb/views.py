@@ -2,13 +2,15 @@ from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
-from rest_framework.permissions import AllowAny, IsAuthenticated, BasePermission
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from rb.api_base import PublicAuthAPIView
 from rb.auth_utils import build_auth_user_response, user_can_access_restaurant
-from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, Permission, Restaurant, Role, Notification
+from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, Notification, Permission, Restaurant, Role
+from rb.permissions import IsSuperAdmin
 from rb.serializers import (
     BranchSerializer,
     CustomerAddressSerializer,
@@ -31,9 +33,7 @@ from rb.utils import error_response, success_list_response, success_response
 User = get_user_model()
 
 
-class CustomerRegisterView(APIView):
-    permission_classes = [AllowAny]
-
+class CustomerRegisterView(PublicAuthAPIView):
     def post(self, request):
         serializer = CustomerRegisterSerializer(data=request.data)
         if not serializer.is_valid():
@@ -49,21 +49,25 @@ class CustomerRegisterView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
-class SendOTPView(APIView):
-    permission_classes = [AllowAny]
 
+
+class SendOTPView(PublicAuthAPIView):
     def post(self, request):
-        serializer = SendOTPSerializer(data=request.data)
+        serializer = SendOTPSerializer(
+            data=request.data,
+            context={'portal_role': User.Role.CUSTOMER},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         return Response(serializer.save())
 
 
-class VerifyOTPView(APIView):
-    permission_classes = [AllowAny]
-
+class VerifyOTPView(PublicAuthAPIView):
     def post(self, request):
-        serializer = VerifyOTPSerializer(data=request.data)
+        serializer = VerifyOTPSerializer(
+            data=request.data,
+            context={'portal_role': User.Role.CUSTOMER},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         try:
@@ -72,9 +76,7 @@ class VerifyOTPView(APIView):
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
-class GoogleAuthView(APIView):
-    permission_classes = [AllowAny]
-
+class GoogleAuthView(PublicAuthAPIView):
     def post(self, request):
         serializer = GoogleAuthSerializer(data=request.data)
         if not serializer.is_valid():
@@ -85,8 +87,7 @@ class GoogleAuthView(APIView):
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
-class StaffLoginView(APIView):
-    permission_classes = [AllowAny]
+class StaffLoginView(PublicAuthAPIView):
     allowed_roles: list[str] = []
 
     def post(self, request):
@@ -103,15 +104,10 @@ class StaffLoginView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
         except PermissionDenied as exc:
-            detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-            if 'otp' in detail.lower() or 'google' in detail.lower():
-                return Response({'detail': detail}, status=status.HTTP_403_FORBIDDEN)
-            return Response({'detail': 'Access denied for this panel'}, status=status.HTTP_403_FORBIDDEN)
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
-class RestaurantLoginView(APIView):
-    permission_classes = [AllowAny]
-
+class RestaurantLoginView(PublicAuthAPIView):
     def post(self, request):
         email = request.data.get('email')
         otp = request.data.get('otp')
@@ -121,17 +117,19 @@ class RestaurantLoginView(APIView):
         if email and otp:
             serializer = OwnerVerifyOTPSerializer(
                 data={'email': email, 'otp': otp},
-                context={'enforce_approval_for_login': False},
+                context={
+                    'enforce_approval_for_login': True,
+                    'portal_role': User.Role.RESTAURANT_OWNER,
+                },
             )
             if not serializer.is_valid():
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
             try:
                 return Response(serializer.save())
             except PermissionDenied as exc:
-                detail = exc.detail if isinstance(exc.detail, dict) else {'detail': str(exc.detail)}
-                return Response(detail, status=status.HTTP_403_FORBIDDEN)
+                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
             except ValidationError as exc:
-                return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+                return error_response(exc.detail, status.HTTP_400_BAD_REQUEST)
 
         if username and password:
             staff_serializer = StaffLoginSerializer(
@@ -152,10 +150,7 @@ class RestaurantLoginView(APIView):
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
             except PermissionDenied as exc:
-                detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-                if 'otp' in detail.lower() or 'google' in detail.lower():
-                    return Response({'detail': detail}, status=status.HTTP_403_FORBIDDEN)
-                return Response({'detail': 'Access denied for this panel'}, status=status.HTTP_403_FORBIDDEN)
+                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
         return Response(
             {'detail': 'Provide email and OTP, or username and password for staff.'},
@@ -167,9 +162,7 @@ class DeliveryLoginView(StaffLoginView):
     allowed_roles = [User.Role.DELIVERY_AGENT]
 
 
-class AdminLoginView(APIView):
-    permission_classes = [AllowAny]
-
+class AdminLoginView(PublicAuthAPIView):
     def post(self, request):
         email = request.data.get('email')
         otp = request.data.get('otp')
@@ -195,8 +188,8 @@ class AdminLoginView(APIView):
                     {'detail': 'Invalid username or password.'},
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
-            except PermissionDenied:
-                return Response({'detail': 'Access denied for this panel'}, status=status.HTTP_403_FORBIDDEN)
+            except PermissionDenied as exc:
+                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
         return Response(
             {'detail': 'Provide admin email and OTP, or username and password.'},
@@ -204,9 +197,7 @@ class AdminLoginView(APIView):
         )
 
 
-class AdminSendOTPView(APIView):
-    permission_classes = [AllowAny]
-
+class AdminSendOTPView(PublicAuthAPIView):
     def post(self, request):
         serializer = AdminSendOTPSerializer(data=request.data)
         if not serializer.is_valid():
@@ -455,7 +446,7 @@ class NotificationListView(APIView):
         serializer = NotificationSerializer(notifications, many=True)
         return Response({
             'notifications': serializer.data,
-            'unread_count': unread_count
+            'unread_count': unread_count,
         })
 
 
@@ -505,10 +496,10 @@ class OwnerApplicationsListView(APIView):
             for r in applications
         ]
 
-        # Include DB drafts if RestaurantDraft model exists
         drafts_data = []
         try:
             from rb.models import RestaurantDraft
+
             drafts = RestaurantDraft.objects.filter(owner=request.user).order_by('-updated_at')
             drafts_data = [
                 {
@@ -525,38 +516,10 @@ class OwnerApplicationsListView(APIView):
         return Response({'applications': apps_data, 'drafts': drafts_data})
 
 
-class IsSuperAdmin(BasePermission):
-    def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role == User.Role.SUPER_ADMIN
-
-
-class IsAdminOrAreaAdmin(BasePermission):
-    def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role in (
-            User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN
-        )
-
-
-def get_restaurant_queryset_for_admin(user):
-    """Return restaurant queryset scoped to the admin's coverage."""
-    from rb.area_admin_utils import restaurant_queryset_for_area_admin
-    from rb.models import AreaAdmin
-
-    if user.role == User.Role.SUPER_ADMIN:
-        return Restaurant.objects.all()
-    if user.role == User.Role.AREA_ADMIN:
-        try:
-            return restaurant_queryset_for_area_admin(user.area_admin_profile)
-        except AreaAdmin.DoesNotExist:
-            return Restaurant.objects.none()
-    return Restaurant.objects.none()
-
-
 class AreaAdminListCreateView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
-        from rb.models import AreaAdmin
         admins = AreaAdmin.objects.select_related('user').all()
         data = [
             {
@@ -566,6 +529,7 @@ class AreaAdminListCreateView(APIView):
                 'full_name': a.user.full_name,
                 'cities': a.cities,
                 'states': a.states,
+                'areas': a.areas,
                 'created_at': a.created_at,
             }
             for a in admins
@@ -573,17 +537,16 @@ class AreaAdminListCreateView(APIView):
         return Response(data)
 
     def post(self, request):
-        from rb.models import AreaAdmin
         email = request.data.get('email', '').lower().strip()
         cities = request.data.get('cities', [])
         states = request.data.get('states', [])
+        areas = request.data.get('areas', [])
 
         if not email:
             return Response({'detail': 'email is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         user = User.objects.filter(email__iexact=email).first()
         if not user:
-            # Create new area admin user
             user = User.objects.create_user(
                 username=email,
                 email=email,
@@ -598,6 +561,7 @@ class AreaAdminListCreateView(APIView):
         area_admin, created = AreaAdmin.objects.get_or_create(user=user)
         area_admin.cities = cities
         area_admin.states = states
+        area_admin.areas = areas
         area_admin.save()
 
         return Response({
@@ -607,6 +571,7 @@ class AreaAdminListCreateView(APIView):
             'full_name': user.full_name,
             'cities': area_admin.cities,
             'states': area_admin.states,
+            'areas': area_admin.areas,
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
@@ -614,32 +579,35 @@ class AreaAdminDetailView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def patch(self, request, pk):
-        from rb.models import AreaAdmin
         area_admin = get_object_or_404(AreaAdmin, pk=pk)
         if 'cities' in request.data:
             area_admin.cities = request.data['cities']
         if 'states' in request.data:
             area_admin.states = request.data['states']
+        if 'areas' in request.data:
+            area_admin.areas = request.data['areas']
         area_admin.save()
 
         email = request.data.get('email', '').lower().strip()
         if email and email != area_admin.user.email:
             if User.objects.exclude(pk=area_admin.user.pk).filter(email__iexact=email).exists():
-                from rest_framework.exceptions import ValidationError
                 raise ValidationError({'detail': 'A user with this email already exists.'})
             area_admin.user.email = email
             area_admin.user.username = email
             area_admin.user.save(update_fields=['email', 'username'])
 
-        return Response({'id': area_admin.id, 'cities': area_admin.cities, 'states': area_admin.states, 'email': area_admin.user.email})
+        return Response({
+            'id': area_admin.id,
+            'cities': area_admin.cities,
+            'states': area_admin.states,
+            'areas': area_admin.areas,
+            'email': area_admin.user.email,
+        })
 
     def delete(self, request, pk):
-        from rb.models import AreaAdmin
         area_admin = get_object_or_404(AreaAdmin, pk=pk)
         user = area_admin.user
         area_admin.delete()
-        user.role = User.Role.SUPER_ADMIN  # demote or handle as needed
+        user.role = User.Role.CUSTOMER
         user.save(update_fields=['role'])
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
