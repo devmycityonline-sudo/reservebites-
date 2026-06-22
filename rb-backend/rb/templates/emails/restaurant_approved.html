@@ -1,0 +1,13 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<h2 style="margin: 0 0 16px; color: {{ brand_color }};">You're approved!</h2>
+<p>Hi {{ recipient_name }},</p>
+<p>Your restaurant <strong>{{ restaurant_name }}</strong> has been approved on ReserveBites.</p>
+<p>You can now log in and start managing your restaurant.</p>
+<p style="margin: 24px 0;">
+  <a href="{{ login_url }}" style="background: {{ brand_color }}; color: #fff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600;">
+    Log in to Restaurant Portal
+  </a>
+</p>
+<p>Welcome aboard!</p>
+{% endblock %}

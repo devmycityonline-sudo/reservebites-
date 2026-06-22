@@ -29,7 +29,12 @@ SECRET_KEY = 'django-insecure-@_5m-pa_*eqh(0fc@o&8=41@4!qn4p1)*$*t#6wx2kij9o(n1a
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = [
+    'localhost',
+    '127.0.0.1',
+    '192.168.1.22',
+    '*',  # dev fallback for other LAN IPs
+]
 
 
 # Application definition
@@ -54,7 +59,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(days=int(os.getenv('JWT_ACCESS_DAYS', '365'))),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.getenv('JWT_REFRESH_DAYS', '3650'))),
     'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': True,
+    'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'UPDATE_LAST_LOGIN': False,
 }
@@ -149,12 +154,30 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:3000',
+    'http://localhost:5173',
     'http://localhost:8080',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5173',
     'http://127.0.0.1:8080',
+    'http://192.168.1.22:5173',
+    'http://192.168.1.22:8080',
+    'http://192.168.1.22:8000',
 ]
+
+_extra_cors = os.getenv('CORS_ALLOWED_ORIGINS', '')
+if _extra_cors:
+    CORS_ALLOWED_ORIGINS.extend(
+        origin.strip() for origin in _extra_cors.split(',') if origin.strip()
+    )
+
+# Allow other laptops/phones on the same WiFi during local dev (e.g. http://192.168.1.10:8080)
+if DEBUG:
+    CORS_ALLOW_ALL_ORIGINS = True
 
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 
@@ -166,6 +189,7 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'noreply@reservebites.com'
 
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:8080')
+ADMIN_NOTIFY_EMAIL = os.getenv('ADMIN_NOTIFY_EMAIL', '').strip() or DEFAULT_FROM_EMAIL
 
 if os.getenv('EMAIL_BACKEND'):
     EMAIL_BACKEND = os.getenv('EMAIL_BACKEND')

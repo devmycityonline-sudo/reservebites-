@@ -62,7 +62,7 @@ class CustomerProfileAdmin(admin.ModelAdmin):
 class CustomerAddressAdmin(admin.ModelAdmin):
     list_display = ('label', 'user', 'city', 'is_default', 'created_at')
     list_filter = ('is_default',)
-    search_fields = ('label', 'user__username', 'address_line', 'city')
+    search_fields = ('label', 'user__username', 'house_no', 'building', 'area', 'city')
 
 
 @admin.register(Permission)

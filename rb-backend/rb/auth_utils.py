@@ -1,6 +1,44 @@
 from rb.models import Branch, Restaurant, RestaurantStaff, User
 
 
+def get_owner_primary_restaurant(user):
+    if user.role != User.Role.RESTAURANT_OWNER:
+        return None
+    restaurants = user.owned_restaurants.all()
+    approved = (
+        restaurants.filter(approval_status=Restaurant.ApprovalStatus.APPROVED)
+        .order_by('-approved_at')
+        .first()
+    )
+    if approved:
+        return approved
+    return restaurants.order_by('-submitted_at', '-created_at').first()
+
+
+def owner_approval_payload(user):
+    restaurant = get_owner_primary_restaurant(user)
+    if not restaurant:
+        return {}
+    payload = {'approval_status': restaurant.approval_status}
+    if restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED:
+        payload['rejection_reason'] = restaurant.rejection_reason or ''
+    return payload
+
+
+def check_owner_can_login(user):
+    restaurant = get_owner_primary_restaurant(user)
+    if not restaurant:
+        return None
+    if restaurant.approval_status == Restaurant.ApprovalStatus.PENDING:
+        return {'approval_status': 'pending'}
+    if restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED:
+        return {
+            'approval_status': 'rejected',
+            'rejection_reason': restaurant.rejection_reason or '',
+        }
+    return None
+
+
 def _branch_payload(branch):
     return {
         'id': branch.id,
@@ -43,7 +81,10 @@ def build_auth_user_response(user):
 
     if user.role == User.Role.RESTAURANT_OWNER:
         restaurant = (
-            user.owned_restaurants.filter(is_active=True)
+            user.owned_restaurants.filter(
+                is_active=True,
+                approval_status=Restaurant.ApprovalStatus.APPROVED,
+            )
             .prefetch_related('branches')
             .first()
         )
@@ -57,6 +98,17 @@ def build_auth_user_response(user):
                 data['redirect_to'] = f'/restaurant/{slug}/branch/{code}/dashboard'
             elif len(branches) > 1:
                 data['redirect_to'] = f'/restaurant/{slug}/select-branch'
+            else:
+                data['redirect_to'] = '/restaurant-panel'
+        else:
+            pending_restaurant = get_owner_primary_restaurant(user)
+            if pending_restaurant:
+                if pending_restaurant.approval_status == Restaurant.ApprovalStatus.PENDING:
+                    data['redirect_to'] = '/restaurant/register'
+                elif pending_restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED:
+                    data['redirect_to'] = '/restaurant/register/details'
+            else:
+                data['redirect_to'] = '/restaurant/register/details'
 
     elif user.role in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
         staff = (
@@ -84,7 +136,7 @@ def build_auth_user_response(user):
         data['redirect_to'] = '/'
 
     elif user.role == User.Role.SUPER_ADMIN:
-        data['redirect_to'] = '/admin/dashboard'
+        data['redirect_to'] = '/admin'
 
     return data
 

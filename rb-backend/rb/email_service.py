@@ -2,6 +2,9 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.utils import timezone
+import logging
+
+logger = logging.getLogger(__name__)
 
 BRAND_NAME = 'ReserveBites'
 BRAND_TAGLINE = 'Order food, book tables, and discover the best restaurants around you.'
@@ -34,12 +37,17 @@ def render_branded_email(template_name, context=None):
 
 def send_branded_email(*, subject, template_name, context, recipient_list, from_email=None):
     plain_message, html_message = render_branded_email(template_name, context)
-    sender = from_email or settings.EMAIL_HOST_USER or settings.DEFAULT_FROM_EMAIL
+    sender = from_email or settings.DEFAULT_FROM_EMAIL or settings.EMAIL_HOST_USER
+    recipients = [e.strip() for e in recipient_list if e and str(e).strip()]
+    if not recipients:
+        logger.warning('send_branded_email skipped: empty recipient_list for %s', subject)
+        return
     send_mail(
         subject=subject,
         message=plain_message,
         from_email=sender,
-        recipient_list=recipient_list,
+        recipient_list=recipients,
         html_message=html_message,
         fail_silently=False,
     )
+    logger.info('Email sent: subject=%r recipients=%s', subject, recipients)

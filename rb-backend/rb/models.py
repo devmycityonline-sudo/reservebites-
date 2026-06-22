@@ -1,6 +1,15 @@
+import uuid
+
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.utils.text import slugify
+
+from rb.storage_paths import (
+    restaurant_cheque_upload_to,
+    restaurant_fssai_upload_to,
+    restaurant_gst_upload_to,
+    restaurant_pan_upload_to,
+)
 
 
 class Permission(models.Model):
@@ -69,6 +78,7 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     class Role(models.TextChoices):
         SUPER_ADMIN = 'super_admin', 'Super Admin'
+        AREA_ADMIN = 'area_admin', 'Area Admin'
         RESTAURANT_OWNER = 'restaurant_owner', 'Restaurant Owner'
         RESTAURANT_STAFF = 'restaurant_staff', 'Restaurant Staff'
         KITCHEN_STAFF = 'kitchen_staff', 'Kitchen Staff'
@@ -107,6 +117,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     def panel(self):
         mapping = {
             self.Role.SUPER_ADMIN: 'Admin',
+            self.Role.AREA_ADMIN: 'Admin',
             self.Role.RESTAURANT_OWNER: 'Restaurant',
             self.Role.RESTAURANT_STAFF: 'Restaurant',
             self.Role.KITCHEN_STAFF: 'Restaurant',
@@ -119,14 +130,104 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.username
 
 
+class AreaAdmin(models.Model):
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name='area_admin_profile'
+    )
+    cities = models.JSONField(default=list)   # ["Delhi", "Noida"]
+    states = models.JSONField(default=list)   # ["Delhi", "UP"] — fallback
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'area_admins'
+
+    def __str__(self):
+        return f"{self.user.email} → cities={self.cities}"
+
+
 class Restaurant(models.Model):
+    class ApprovalStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    class PriceRange(models.TextChoices):
+        BUDGET = 'budget', 'Budget'
+        MID = 'mid', 'Mid-range'
+        PREMIUM = 'premium', 'Premium'
+
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='owned_restaurants')
-    description = models.TextField(blank=True, null=True)
+    assigned_area_admin = models.ForeignKey(
+        'AreaAdmin',
+        null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='assigned_restaurants',
+    )
+    description = models.TextField(blank=True, default='')
     logo = models.URLField(blank=True, null=True)
     banner = models.URLField(blank=True, null=True)
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=False)
+    approval_status = models.CharField(
+        max_length=20,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.PENDING,
+    )
+    rejection_reason = models.TextField(null=True, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='approved_restaurants',
+    )
+    fssai_number = models.CharField(max_length=20, blank=True, default='')
+    fssai_document = models.FileField(upload_to=restaurant_fssai_upload_to, null=True, blank=True)
+    gst_number = models.CharField(max_length=15, blank=True, default='')
+    pan_number = models.CharField(max_length=10, blank=True, default='')
+    pan_document = models.FileField(upload_to=restaurant_pan_upload_to, null=True, blank=True)
+    service_types = models.JSONField(default=list)
+    cuisine_types = models.JSONField(default=list)
+    avg_cost_for_two = models.PositiveIntegerField(null=True, blank=True)
+    price_range = models.CharField(
+        max_length=10,
+        choices=PriceRange.choices,
+        blank=True,
+        default='',
+    )
+    operating_hours = models.JSONField(default=dict)
+    seating_capacity = models.PositiveIntegerField(null=True, blank=True)
+    seating_type = models.CharField(max_length=10, blank=True, default='')
+    delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
+    delivery_type = models.CharField(max_length=20, blank=True, default='')
+    bank_account_number = models.CharField(max_length=20, blank=True, default='')
+    ifsc_code = models.CharField(max_length=11, blank=True, default='')
+    account_holder_name = models.CharField(max_length=100, blank=True, default='')
+    outlet_type = models.CharField(max_length=20, blank=True, default='')
+    locality = models.CharField(max_length=120, blank=True, default='')
+    address_line1 = models.CharField(max_length=255, blank=True, default='')
+    address_line2 = models.CharField(max_length=255, blank=True, default='')
+    city = models.CharField(max_length=100, blank=True, default='')
+    state = models.CharField(max_length=100, blank=True, default='')
+    pincode = models.CharField(max_length=10, blank=True, default='')
+    google_maps_link = models.URLField(blank=True, default='')
+    fssai_expiry = models.DateField(null=True, blank=True)
+    owner_name_on_pan = models.CharField(max_length=150, blank=True, default='')
+    gst_document = models.FileField(upload_to=restaurant_gst_upload_to, null=True, blank=True)
+    business_type = models.CharField(max_length=30, blank=True, default='')
+    account_type = models.CharField(max_length=20, blank=True, default='')
+    bank_name = models.CharField(max_length=150, blank=True, default='')
+    cancelled_cheque_document = models.FileField(
+        upload_to=restaurant_cheque_upload_to, null=True, blank=True
+    )
+    application_view_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    restaurant_gallery = models.JSONField(default=list, blank=True)
+    food_gallery = models.JSONField(default=list, blank=True)
+    menu_gallery = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -152,11 +253,17 @@ class Branch(models.Model):
     branch_code = models.SlugField(max_length=100, unique=True)
     name = models.CharField(max_length=200)
     address = models.TextField(blank=True, default='')
+    address_line1 = models.CharField(max_length=255, blank=True, default='')
+    address_line2 = models.CharField(max_length=255, blank=True, default='')
     city = models.CharField(max_length=100, blank=True, default='')
     state = models.CharField(max_length=100, blank=True, default='')
     pincode = models.CharField(max_length=10, blank=True, default='')
     phone = models.CharField(max_length=20, blank=True, default='')
-    is_active = models.BooleanField(default=True)
+    email = models.EmailField(blank=True, default='')
+    google_maps_link = models.URLField(blank=True, default='')
+    operating_hours = models.JSONField(default=dict)
+    is_primary = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -231,12 +338,24 @@ class CustomerProfile(models.Model):
 
 
 class CustomerAddress(models.Model):
+    ADDRESS_TYPES = [
+        ('home', 'Home'),
+        ('work', 'Work'),
+        ('other', 'Other'),
+    ]
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='addresses')
-    label = models.CharField(max_length=50)
-    address_line = models.TextField()
-    city = models.CharField(max_length=100, blank=True, default='')
-    state = models.CharField(max_length=100, blank=True, default='')
-    pincode = models.CharField(max_length=10, blank=True, default='')
+    label = models.CharField(max_length=10, choices=ADDRESS_TYPES, default='home')
+    house_no = models.CharField(max_length=100)
+    floor = models.CharField(max_length=50, blank=True, default='')
+    building = models.CharField(max_length=200, blank=True, default='')
+    landmark = models.CharField(max_length=200, blank=True, default='')
+    area = models.CharField(max_length=200)
+    city = models.CharField(max_length=100)
+    state = models.CharField(max_length=100)
+    pincode = models.CharField(max_length=6)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -247,10 +366,55 @@ class CustomerAddress(models.Model):
 
     def save(self, *args, **kwargs):
         if self.is_default:
-            CustomerAddress.objects.filter(user=self.user, is_default=True).exclude(pk=self.pk).update(
-                is_default=False,
-            )
+            CustomerAddress.objects.filter(
+                user=self.user, is_default=True,
+            ).exclude(pk=self.pk).update(is_default=False)
         super().save(*args, **kwargs)
+
+    @property
+    def full_address(self):
+        parts = filter(None, [
+            self.house_no,
+            self.floor,
+            self.building,
+            self.landmark,
+            self.area,
+            self.city,
+            f'{self.state} - {self.pincode}',
+        ])
+        return ', '.join(parts)
 
     def __str__(self):
         return f'{self.label} ({self.user.username})'
+
+
+class RestaurantDraft(models.Model):
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='drafts')
+    data = models.JSONField(default=dict)
+    restaurant_name = models.CharField(max_length=200, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'restaurant_drafts'
+
+
+class Notification(models.Model):
+    class NotificationType(models.TextChoices):
+        APPLICATION_APPROVED = 'application_approved', 'Application Approved'
+        APPLICATION_REJECTED = 'application_rejected', 'Application Rejected'
+        NEW_RESTAURANT_APPLICATION = 'new_restaurant_application', 'New Restaurant Application'
+        NEW_ORDER = 'new_order', 'New Order'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
+    type = models.CharField(max_length=40, choices=NotificationType.choices)
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+    redirect_url = models.CharField(max_length=500, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'notifications'
+        ordering = ['-created_at']
+

@@ -1,0 +1,9 @@
+Hi {{ recipient_name }},
+
+Thank you for applying to partner with {{ brand_name }}.
+
+We have received your application for {{ restaurant_name }}. Our team will review your documents and notify you by email within 24–48 hours.
+
+Track your application: {{ status_url }}
+
+— {{ brand_name }}

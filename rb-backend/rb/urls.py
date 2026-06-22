@@ -1,10 +1,32 @@
 from django.urls import path
 
+from rb.admin_restaurant_views import (
+    AdminApproveRestaurantView,
+    AdminPendingRestaurantsView,
+    AdminRejectRestaurantView,
+    AdminApplicationDetailView,
+)
+from rb.owner_views import (
+    OwnerApplicationViewByTokenView,
+    OwnerRecoverApplicationViewTokenView,
+    OwnerRegisterView,
+    OwnerRegistrationDetailView,
+    OwnerRegistrationStatusView,
+    OwnerResumeSessionView,
+    OwnerSendOTPView,
+    OwnerVerifyOTPView,
+    RestaurantDraftListView,
+    RestaurantDraftDetailView,
+    OwnerApplicationsView,
+    OwnerApprovedRestaurantsView,
+)
 from rb.views import (
     AdminLoginView,
+    AdminSendOTPView,
     BranchListView,
     CustomerAddressDetailView,
     CustomerAddressListCreateView,
+    CustomerAddressSetDefaultView,
     CustomerRegisterView,
     DeliveryLoginView,
     GoogleAuthView,
@@ -19,6 +41,12 @@ from rb.views import (
     RoleListCreateView,
     SendOTPView,
     VerifyOTPView,
+    NotificationListView,
+    NotificationMarkReadView,
+    NotificationMarkAllReadView,
+    OwnerApplicationsListView,
+    AreaAdminListCreateView,
+    AreaAdminDetailView,
 )
 
 urlpatterns = [
@@ -26,15 +54,34 @@ urlpatterns = [
     path('auth/customer/send-otp/', SendOTPView.as_view()),
     path('auth/customer/verify-otp/', VerifyOTPView.as_view()),
     path('auth/customer/google/', GoogleAuthView.as_view()),
+    path('auth/owner/send-otp/', OwnerSendOTPView.as_view()),
+    path('auth/owner/verify-otp/', OwnerVerifyOTPView.as_view()),
+    path('auth/owner/resume-session/', OwnerResumeSessionView.as_view()),
+    path('auth/admin/send-otp/', AdminSendOTPView.as_view()),
     path('auth/login/restaurant/', RestaurantLoginView.as_view()),
     path('auth/login/delivery/', DeliveryLoginView.as_view()),
     path('auth/login/admin/', AdminLoginView.as_view()),
     path('auth/logout/', LogoutView.as_view()),
     path('auth/me/', MeView.as_view()),
 
+    path('owner/register/', OwnerRegisterView.as_view()),
+    path('owner/registration-status/', OwnerRegistrationStatusView.as_view()),
+    path('owner/registration-detail/', OwnerRegistrationDetailView.as_view()),
+    path('owner/application-view-token/', OwnerRecoverApplicationViewTokenView.as_view()),
+    path('owner/application-view/<uuid:token>/', OwnerApplicationViewByTokenView.as_view()),
+
+    path('admin/restaurants/pending/', AdminPendingRestaurantsView.as_view()),
+    path('admin/restaurants/<int:pk>/detail/', AdminApplicationDetailView.as_view()),
+    path('admin/restaurants/<int:pk>/approve/', AdminApproveRestaurantView.as_view()),
+    path('admin/restaurants/<int:pk>/reject/', AdminRejectRestaurantView.as_view()),
+
+    path('admin/area-admins/', AreaAdminListCreateView.as_view()),
+    path('admin/area-admins/<int:pk>/', AreaAdminDetailView.as_view()),
+
     path('profile/', ProfileView.as_view()),
     path('profile/addresses/', CustomerAddressListCreateView.as_view()),
     path('profile/addresses/<int:pk>/', CustomerAddressDetailView.as_view()),
+    path('profile/addresses/<int:pk>/set-default/', CustomerAddressSetDefaultView.as_view()),
 
     path('restaurant/<slug:slug>/branches/', BranchListView.as_view()),
 
@@ -44,4 +91,13 @@ urlpatterns = [
     path('roles/', RoleListCreateView.as_view()),
     path('roles/<int:pk>/', RoleDetailView.as_view()),
     path('roles/<int:pk>/assign-permissions/', RoleAssignPermissionsView.as_view()),
+
+    path('restaurant/drafts/', RestaurantDraftListView.as_view()),
+    path('restaurant/drafts/<int:pk>/', RestaurantDraftDetailView.as_view()),
+    path('restaurant/applications/', OwnerApplicationsListView.as_view(), name='owner-applications-list'),
+    path('restaurant/applications/<int:pk>/detail/', OwnerRegistrationDetailView.as_view()),
+    path('restaurant/owner/restaurants/', OwnerApprovedRestaurantsView.as_view()),
+    path('notifications/', NotificationListView.as_view()),
+    path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
+    path('notifications/read-all/', NotificationMarkAllReadView.as_view()),
 ]

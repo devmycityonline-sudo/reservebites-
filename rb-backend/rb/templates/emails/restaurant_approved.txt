@@ -1,0 +1,8 @@
+Hi {{ recipient_name }},
+
+Your restaurant {{ restaurant_name }} has been approved on ReserveBites.
+
+You can now log in at: {{ login_url }}
+
+Welcome aboard!
+— {{ brand_name }}

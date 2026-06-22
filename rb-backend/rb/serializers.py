@@ -1,18 +1,66 @@
+import json
+import logging
 import random
+import re
 import string
 
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
+from django.core.files.storage import default_storage
+from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from rb.auth_utils import build_auth_user_response
+from rb.auth_utils import (
+    build_auth_user_response,
+    check_owner_can_login,
+    get_owner_primary_restaurant,
+    owner_approval_payload,
+)
+from rb.area_admin_utils import get_area_admin_for_restaurant
 from rb.email_service import send_branded_email
-from rb.models import Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, Role
+from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, Role, Notification
+from rb.storage_paths import restaurant_folder
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+
+def _normalize_otp(value):
+    digits = re.sub(r'\D', '', str(value).strip())
+    if len(digits) != 6:
+        raise serializers.ValidationError('OTP must be exactly 6 digits.')
+    return digits
+
+
+def _find_valid_otp(email, otp_received):
+    email = email.lower().strip()
+    otp_received = _normalize_otp(otp_received)
+
+    for candidate in OTP.objects.filter(email__iexact=email, is_used=False).order_by('-created_at'):
+        if str(candidate.otp).strip() == otp_received:
+            if candidate.expires_at < timezone.now():
+                raise serializers.ValidationError({'otp': 'OTP has expired. Request a new code.'})
+            return candidate
+
+    if OTP.objects.filter(email__iexact=email, otp=otp_received, is_used=True).exists():
+        raise serializers.ValidationError({
+            'otp': 'This code was already used. Click Resend OTP for a new one.',
+        })
+
+    raise serializers.ValidationError({'otp': 'Invalid OTP.'})
+
+
+def _lock_otp_for_use(otp_record):
+    locked = OTP.objects.select_for_update().get(pk=otp_record.pk)
+    if locked.is_used:
+        raise ValidationError({'otp': 'This code was already used. Click Resend OTP for a new one.'})
+    if locked.expires_at < timezone.now():
+        raise ValidationError({'otp': 'OTP has expired. Request a new code.'})
+    return locked
 
 
 def build_login_response(user):
@@ -100,10 +148,16 @@ class CustomerRegisterSerializer(serializers.ModelSerializer):
 class SendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
+    def validate_email(self, value):
+        return value.lower().strip()
+
     def create(self, validated_data):
-        email = validated_data['email'].lower()
+        email = validated_data['email'].lower().strip()
         otp_code = ''.join(random.choices(string.digits, k=6))
         expires_at = timezone.now() + timezone.timedelta(minutes=10)
+
+        # Invalidate older unused OTPs so only the latest email code is valid.
+        OTP.objects.filter(email__iexact=email, is_used=False).update(is_used=True)
 
         OTP.objects.create(
             email=email,
@@ -137,22 +191,15 @@ class VerifyOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
     otp = serializers.CharField(max_length=6, min_length=6)
 
+    def validate_email(self, value):
+        return value.lower().strip()
+
+    def validate_otp(self, value):
+        return _normalize_otp(value)
+
     def validate(self, attrs):
-        email = attrs['email'].lower()
-        otp_code = attrs['otp']
-
-        otp_record = (
-            OTP.objects.filter(email=email, otp=otp_code, is_used=False)
-            .order_by('-created_at')
-            .first()
-        )
-
-        if not otp_record:
-            raise serializers.ValidationError({'otp': 'Invalid OTP.'})
-
-        if otp_record.expires_at < timezone.now():
-            raise serializers.ValidationError({'otp': 'OTP has expired.'})
-
+        email = attrs['email']
+        otp_record = _find_valid_otp(email, attrs['otp'])
         attrs['otp_record'] = otp_record
         attrs['email'] = email
         return attrs
@@ -161,23 +208,28 @@ class VerifyOTPSerializer(serializers.Serializer):
         otp_record = validated_data['otp_record']
         email = validated_data['email']
 
-        otp_record.is_used = True
-        otp_record.save(update_fields=['is_used'])
+        with transaction.atomic():
+            locked_otp = _lock_otp_for_use(otp_record)
 
-        user = User.objects.filter(email__iexact=email).first()
-        if not user:
-            user = User.objects.create_user(
-                username=email,
-                email=email,
-                full_name=email.split('@')[0],
-                role=User.Role.CUSTOMER,
-                auth_provider=User.AuthProvider.EMAIL_OTP,
-            )
+            user = User.objects.filter(email__iexact=email).first()
+            if not user:
+                user = User.objects.create_user(
+                    username=email,
+                    email=email,
+                    full_name=email.split('@')[0],
+                    role=User.Role.CUSTOMER,
+                    auth_provider=User.AuthProvider.EMAIL_OTP,
+                )
 
-        if user.role != User.Role.CUSTOMER:
-            raise ValidationError({'email': 'Use staff login for this account.'})
+            if user.role != User.Role.CUSTOMER:
+                raise ValidationError({'email': 'Use staff login for this account.'})
 
-        return build_login_response(user)
+            response = build_login_response(user)
+
+            locked_otp.is_used = True
+            locked_otp.save(update_fields=['is_used'])
+
+        return response
 
 
 class GoogleAuthSerializer(serializers.Serializer):
@@ -280,26 +332,53 @@ class StaffLoginSerializer(serializers.Serializer):
 
 
 class CustomerAddressSerializer(serializers.ModelSerializer):
-    address = serializers.CharField(source='address_line', required=False)
+    full_address = serializers.ReadOnlyField()
 
     class Meta:
         model = CustomerAddress
         fields = [
-            'id', 'label', 'address', 'address_line', 'city',
-            'state', 'pincode', 'is_default', 'created_at', 'updated_at',
+            'id', 'label', 'house_no', 'floor', 'building',
+            'landmark', 'area', 'city', 'state', 'pincode',
+            'latitude', 'longitude', 'is_default',
+            'full_address', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
-        extra_kwargs = {
-            'address_line': {'required': False},
-        }
+        read_only_fields = ['id', 'created_at', 'updated_at', 'full_address']
+
+    def validate_pincode(self, value):
+        if not value.isdigit() or len(value) != 6:
+            raise serializers.ValidationError('Pincode must be exactly 6 digits.')
+        return value
+
+    def validate_label(self, value):
+        allowed = {choice[0] for choice in CustomerAddress.ADDRESS_TYPES}
+        if value not in allowed:
+            raise serializers.ValidationError('Label must be home, work, or other.')
+        return value
 
     def validate(self, attrs):
-        address_line = attrs.get('address_line')
-        if address_line is None and self.instance:
-            address_line = self.instance.address_line
-        if not address_line:
-            raise serializers.ValidationError({'address': 'Address is required.'})
-        attrs['address_line'] = address_line
+        instance = self.instance
+
+        def field_value(name):
+            if name in attrs:
+                return attrs[name]
+            if instance is not None:
+                return getattr(instance, name)
+            return ''
+
+        required_fields = {
+            'house_no': 'House / flat number is required.',
+            'building': 'Building / street is required.',
+            'area': 'Area is required.',
+            'city': 'City is required.',
+            'state': 'State is required.',
+            'pincode': 'Pincode is required.',
+        }
+        errors = {}
+        for field, message in required_fields.items():
+            if not str(field_value(field)).strip():
+                errors[field] = message
+        if errors:
+            raise serializers.ValidationError(errors)
         return attrs
 
 
@@ -333,3 +412,523 @@ class ProfileSerializer(serializers.Serializer):
 
     def get_addresses(self, obj):
         return CustomerAddressSerializer(obj['addresses'], many=True).data
+
+
+def build_owner_token_response(user, *, is_new_user):
+    refresh = RefreshToken.for_user(user)
+    restaurant = get_owner_primary_restaurant(user)
+    needs_registration = (
+        restaurant is None
+        or restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED
+    )
+    payload = {
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'user_id': user.id,
+        'is_new_user': is_new_user,
+        'needs_registration': needs_registration,
+        'user': build_auth_user_response(user),
+    }
+    if not is_new_user:
+        payload.update(owner_approval_payload(user))
+    return payload
+
+
+class OwnerVerifyOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(max_length=6, min_length=6)
+
+    def validate_email(self, value):
+        return value.lower().strip()
+
+    def validate_otp(self, value):
+        return _normalize_otp(value)
+
+    def validate(self, attrs):
+        email = attrs['email']
+        attrs['otp_record'] = _find_valid_otp(email, attrs['otp'])
+        attrs['email'] = email
+        return attrs
+
+    def create(self, validated_data):
+        otp_record = validated_data['otp_record']
+        email = validated_data['email']
+        enforce_approval = self.context.get('enforce_approval_for_login', False)
+
+        with transaction.atomic():
+            locked_otp = _lock_otp_for_use(otp_record)
+
+            user = User.objects.filter(email__iexact=email).first()
+            is_new_user = user is None
+
+            if user and user.role not in (User.Role.RESTAURANT_OWNER, User.Role.CUSTOMER):
+                raise ValidationError({'email': 'Use staff login for this account.'})
+
+            if user and user.role == User.Role.CUSTOMER:
+                raise ValidationError({'email': 'This email is registered as a customer. Use customer login.'})
+
+            if not user:
+                user = User.objects.create_user(
+                    username=email,
+                    email=email,
+                    full_name=email.split('@')[0],
+                    role=User.Role.RESTAURANT_OWNER,
+                    auth_provider=User.AuthProvider.EMAIL_OTP,
+                )
+            elif user.role != User.Role.RESTAURANT_OWNER:
+                user.role = User.Role.RESTAURANT_OWNER
+                user.auth_provider = User.AuthProvider.EMAIL_OTP
+                user.save(update_fields=['role', 'auth_provider'])
+
+            if enforce_approval and not is_new_user:
+                blocked = check_owner_can_login(user)
+                if blocked:
+                    raise PermissionDenied(blocked)
+
+            response = build_owner_token_response(user, is_new_user=is_new_user)
+
+            locked_otp.is_used = True
+            locked_otp.save(update_fields=['is_used'])
+
+        return response
+
+
+class AdminSendOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        email = value.lower().strip()
+        user = User.objects.filter(email__iexact=email).first()
+        if not user or user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            raise serializers.ValidationError('No admin account found for this email.')
+        return email
+
+    def create(self, validated_data):
+        return SendOTPSerializer().create(validated_data)
+
+
+class AdminVerifyOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(max_length=6, min_length=6)
+
+    def validate_email(self, value):
+        email = value.lower().strip()
+        user = User.objects.filter(email__iexact=email).first()
+        if not user or user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            raise serializers.ValidationError('No admin account found for this email.')
+        return email
+
+    def validate_otp(self, value):
+        return _normalize_otp(value)
+
+    def validate(self, attrs):
+        attrs['otp_record'] = _find_valid_otp(attrs['email'], attrs['otp'])
+        return attrs
+
+    def create(self, validated_data):
+        otp_record = validated_data['otp_record']
+        email = validated_data['email']
+
+        with transaction.atomic():
+            locked_otp = _lock_otp_for_use(otp_record)
+            user = User.objects.get(email__iexact=email)
+            if user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+                raise ValidationError({'email': 'Access denied.'})
+
+            response = build_login_response(user)
+
+            locked_otp.is_used = True
+            locked_otp.save(update_fields=['is_used'])
+
+        return response
+
+
+class OwnerRegisterSerializer(serializers.Serializer):
+    full_name = serializers.CharField(max_length=150)
+    phone = serializers.CharField(max_length=20)
+    name = serializers.CharField(max_length=200, required=False)
+    restaurant_name = serializers.CharField(max_length=200, required=False)
+    description = serializers.CharField(required=False, allow_blank=True, default='')
+    outlet_type = serializers.CharField(required=False, allow_blank=True, default='')
+    cuisine_types = serializers.CharField()
+    service_types = serializers.CharField()
+    avg_cost_for_two = serializers.IntegerField(required=False, allow_null=True)
+    price_range = serializers.CharField(required=False, allow_blank=True, default='')
+    operating_hours = serializers.CharField()
+    seating_capacity = serializers.IntegerField(required=False, allow_null=True)
+    seating_type = serializers.CharField(required=False, allow_blank=True, default='')
+    delivery_radius_km = serializers.IntegerField(required=False, allow_null=True)
+    delivery_type = serializers.CharField(required=False, allow_blank=True, default='')
+    address_line1 = serializers.CharField(required=False, allow_blank=True, default='')
+    address_line2 = serializers.CharField(required=False, allow_blank=True, default='')
+    locality = serializers.CharField(required=False, allow_blank=True, default='')
+    city = serializers.CharField(required=False, allow_blank=True, default='')
+    state = serializers.CharField(required=False, allow_blank=True, default='')
+    pincode = serializers.CharField(required=False, allow_blank=True, default='')
+    google_maps_link = serializers.CharField(required=False, allow_blank=True, default='')
+    maps_link = serializers.CharField(required=False, allow_blank=True, default='')
+    fssai_number = serializers.CharField(max_length=20)
+    fssai_expiry = serializers.DateField(required=False, allow_null=True)
+    fssai_document = serializers.FileField()
+    gst_number = serializers.CharField(required=False, allow_blank=True, default='')
+    gst_document = serializers.FileField(required=False, allow_null=True)
+    pan_number = serializers.CharField(max_length=10)
+    owner_name_on_pan = serializers.CharField(required=False, allow_blank=True, default='')
+    pan_document = serializers.FileField()
+    business_type = serializers.CharField(required=False, allow_blank=True, default='')
+    bank_account_number = serializers.CharField(max_length=20)
+    ifsc_code = serializers.CharField(max_length=11)
+    account_holder_name = serializers.CharField(max_length=100)
+    account_type = serializers.CharField(required=False, allow_blank=True, default='')
+    bank_name = serializers.CharField(required=False, allow_blank=True, default='')
+    cancelled_cheque = serializers.FileField(required=False, allow_null=True)
+    cancelled_cheque_document = serializers.FileField(required=False, allow_null=True)
+    branches = serializers.CharField(required=False, allow_blank=True, default='')
+
+    def validate_phone(self, value):
+        digits = re.sub(r'\D', '', value or '')
+        if len(digits) != 10:
+            raise serializers.ValidationError('Phone must be exactly 10 digits.')
+        return digits
+
+    def _parse_json_list(self, value, field_name):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise serializers.ValidationError({field_name: 'Must be valid JSON.'}) from exc
+        if not isinstance(parsed, list):
+            raise serializers.ValidationError({field_name: 'Must be a JSON array.'})
+        return parsed
+
+    def _parse_json_dict(self, value, field_name):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise serializers.ValidationError({field_name: 'Must be valid JSON.'}) from exc
+        if not isinstance(parsed, dict):
+            raise serializers.ValidationError({field_name: 'Must be a JSON object.'})
+        return parsed
+
+    def validate(self, attrs):
+        restaurant_name = attrs.get('restaurant_name') or attrs.get('name')
+        if not restaurant_name:
+            raise serializers.ValidationError({'restaurant_name': 'Restaurant name is required.'})
+        attrs['name'] = restaurant_name
+
+        maps = attrs.get('google_maps_link') or attrs.get('maps_link') or ''
+        attrs['google_maps_link'] = maps
+
+        cheque = attrs.get('cancelled_cheque') or attrs.get('cancelled_cheque_document')
+        if not cheque:
+            raise serializers.ValidationError({'cancelled_cheque': 'Cancelled cheque is required.'})
+        attrs['cancelled_cheque_document'] = cheque
+
+        attrs['cuisine_types'] = self._parse_json_list(attrs['cuisine_types'], 'cuisine_types')
+        attrs['service_types'] = self._parse_json_list(attrs['service_types'], 'service_types')
+        attrs['operating_hours'] = self._parse_json_dict(attrs['operating_hours'], 'operating_hours')
+
+        if not str(attrs.get('address_line1', '')).strip():
+            attrs['address_line1'] = str(attrs.get('locality', '')).strip()
+
+        branches_raw = attrs.get('branches', '')
+        if branches_raw:
+            attrs['branches'] = self._parse_json_list(branches_raw, 'branches')
+        else:
+            attrs['branches'] = [{
+                'name': f"{restaurant_name} — Main Branch",
+                'address_line1': (
+                    attrs.get('address_line1', '').strip()
+                    or attrs.get('locality', '').strip()
+                ),
+                'address_line2': attrs.get('address_line2', ''),
+                'city': attrs.get('city', ''),
+                'state': attrs.get('state', ''),
+                'pincode': attrs.get('pincode', ''),
+                'phone': attrs.get('phone', ''),
+                'email': '',
+                'google_maps_link': maps,
+                'same_as_restaurant_hours': True,
+            }]
+
+        if not attrs['cuisine_types']:
+            raise serializers.ValidationError({'cuisine_types': 'Select at least one cuisine type.'})
+        if not attrs['service_types']:
+            raise serializers.ValidationError({'service_types': 'Select at least one service type.'})
+
+        open_days = [
+            day
+            for day, hours in attrs['operating_hours'].items()
+            if hours.get('is_open')
+        ]
+        if not open_days:
+            raise serializers.ValidationError({'operating_hours': 'At least one day must be open.'})
+
+        if len(attrs['branches']) > 10:
+            raise serializers.ValidationError({'branches': 'Maximum 10 branches allowed.'})
+
+        branch_errors = []
+        for index, branch in enumerate(attrs['branches']):
+            errors = {}
+            for field in ('name', 'address_line1', 'city', 'state', 'pincode'):
+                if not str(branch.get(field, '')).strip():
+                    errors[field] = 'This field is required.'
+            if errors:
+                branch_errors.append({'index': index, 'errors': errors})
+        if branch_errors:
+            raise serializers.ValidationError({'branches': branch_errors})
+
+        return attrs
+
+    def _unique_branch_code(self, name):
+        base = slugify(name) or 'branch'
+        code = base
+        counter = 1
+        while Branch.objects.filter(branch_code=code).exists():
+            code = f'{base}-{counter}'
+            counter += 1
+        return code
+
+    def _save_upload_list(self, uploads, restaurant, category):
+        saved = []
+        folder = restaurant_folder(restaurant)
+        for upload in uploads:
+            if not upload:
+                continue
+            path = default_storage.save(f'{folder}/gallery/{category}/{upload.name}', upload)
+            saved.append(path)
+        return saved
+
+    def create(self, validated_data):
+        request = self.context['request']
+        user = request.user
+        existing = self.context.get('existing_restaurant')
+
+        user.full_name = validated_data['full_name']
+        user.phone = validated_data['phone']
+        user.save(update_fields=['full_name', 'phone'])
+
+        restaurant_fields = {
+            'name': validated_data['name'],
+            'description': validated_data.get('description', ''),
+            'outlet_type': validated_data.get('outlet_type', ''),
+            'cuisine_types': validated_data['cuisine_types'],
+            'service_types': validated_data['service_types'],
+            'avg_cost_for_two': validated_data.get('avg_cost_for_two'),
+            'price_range': validated_data.get('price_range', ''),
+            'operating_hours': validated_data['operating_hours'],
+            'seating_capacity': validated_data.get('seating_capacity'),
+            'seating_type': validated_data.get('seating_type', ''),
+            'delivery_radius_km': validated_data.get('delivery_radius_km'),
+            'delivery_type': validated_data.get('delivery_type', ''),
+            'address_line1': validated_data.get('address_line1', ''),
+            'address_line2': validated_data.get('address_line2', ''),
+            'locality': validated_data.get('locality', ''),
+            'city': validated_data.get('city', ''),
+            'state': validated_data.get('state', ''),
+            'pincode': validated_data.get('pincode', ''),
+            'google_maps_link': validated_data.get('google_maps_link', ''),
+            'fssai_number': validated_data['fssai_number'],
+            'fssai_expiry': validated_data.get('fssai_expiry'),
+            'fssai_document': validated_data['fssai_document'],
+            'gst_number': validated_data.get('gst_number', ''),
+            'gst_document': validated_data.get('gst_document'),
+            'pan_number': validated_data['pan_number'],
+            'owner_name_on_pan': validated_data.get('owner_name_on_pan', ''),
+            'pan_document': validated_data['pan_document'],
+            'business_type': validated_data.get('business_type', ''),
+            'bank_account_number': validated_data.get('bank_account_number', ''),
+            'ifsc_code': validated_data.get('ifsc_code', ''),
+            'account_holder_name': validated_data.get('account_holder_name', ''),
+            'account_type': validated_data.get('account_type', ''),
+            'bank_name': validated_data.get('bank_name', ''),
+            'cancelled_cheque_document': validated_data['cancelled_cheque_document'],
+            'approval_status': Restaurant.ApprovalStatus.PENDING,
+            'is_active': False,
+            'submitted_at': timezone.now(),
+            'rejection_reason': None,
+        }
+
+        if existing and existing.approval_status == Restaurant.ApprovalStatus.REJECTED:
+            restaurant = existing
+            for key, value in restaurant_fields.items():
+                setattr(restaurant, key, value)
+            restaurant.owner = user
+            restaurant.save()
+            restaurant.branches.all().delete()
+        else:
+            restaurant = Restaurant.objects.create(owner=user, **restaurant_fields)
+
+        restaurant_uploads = list(request.FILES.getlist('restaurant_images'))
+        profile_image = request.FILES.get('profile_image')
+        if profile_image:
+            restaurant_uploads.insert(0, profile_image)
+        menu_uploads = list(request.FILES.getlist('menu_images'))
+        menu_uploads.extend(request.FILES.getlist('dining_menu_images'))
+        restaurant.restaurant_gallery = self._save_upload_list(
+            restaurant_uploads,
+            restaurant,
+            'restaurant',
+        )
+        restaurant.food_gallery = self._save_upload_list(
+            request.FILES.getlist('food_images'),
+            restaurant,
+            'food',
+        )
+        restaurant.menu_gallery = self._save_upload_list(
+            menu_uploads,
+            restaurant,
+            'menu',
+        )
+        restaurant.save(update_fields=['restaurant_gallery', 'food_gallery', 'menu_gallery'])
+
+        for index, branch_data in enumerate(validated_data['branches']):
+            hours = validated_data['operating_hours']
+            if not branch_data.get('same_as_restaurant_hours', True):
+                hours = branch_data.get('operating_hours') or validated_data['operating_hours']
+
+            line1 = branch_data.get('address_line1', '')
+            line2 = branch_data.get('address_line2', '')
+            address = ', '.join(part for part in (line1, line2) if part)
+
+            Branch.objects.create(
+                restaurant=restaurant,
+                branch_code=self._unique_branch_code(branch_data['name']),
+                name=branch_data['name'],
+                address=address,
+                address_line1=line1,
+                address_line2=line2 or '',
+                city=branch_data.get('city', ''),
+                state=branch_data.get('state', ''),
+                pincode=branch_data.get('pincode', ''),
+                phone=branch_data.get('phone', '') or validated_data['phone'],
+                email=branch_data.get('email', '') or user.email,
+                google_maps_link=branch_data.get('google_maps_link', ''),
+                operating_hours=hours,
+                is_primary=index == 0,
+                is_active=False,
+            )
+
+        # Assign area admin and create in-app notification
+        from rb.models import AreaAdmin, Notification as Notif
+        area_admin = get_area_admin_for_restaurant(restaurant)
+        if area_admin:
+            restaurant.assigned_area_admin = area_admin
+            restaurant.save(update_fields=['assigned_area_admin'])
+            Notif.objects.create(
+                user=area_admin.user,
+                type='new_restaurant_application',
+                title='New Restaurant Application',
+                message=f'New application from {restaurant.city or restaurant.state}: {restaurant.name}',
+                redirect_url=f'/admin/restaurants/pending',
+            )
+        else:
+            restaurant.assigned_area_admin = None
+            restaurant.save(update_fields=['assigned_area_admin'])
+
+        # Also notify superadmins
+        for su in User.objects.filter(role=User.Role.SUPER_ADMIN).exclude(email=''):
+            Notif.objects.create(
+                user=su,
+                type='new_restaurant_application',
+                title='New Restaurant Application',
+                message=f'New application from {restaurant.city}: {restaurant.name}',
+                redirect_url=f'/admin/restaurants/pending',
+            )
+
+        restaurant_id = restaurant.id
+        transaction.on_commit(lambda: _send_registration_submitted_emails_by_id(restaurant_id))
+
+        return restaurant
+
+
+def _send_registration_submitted_emails_by_id(restaurant_id):
+    try:
+        restaurant = Restaurant.objects.select_related('owner').get(pk=restaurant_id)
+    except Restaurant.DoesNotExist:
+        logger.error('Registration email skipped: restaurant %s not found', restaurant_id)
+        return
+    _send_registration_submitted_emails(restaurant, restaurant.owner)
+
+
+def _admin_notification_emails(restaurant=None):
+    """
+    Returns list of admin emails to notify.
+    Always includes superadmins.
+    If restaurant provided, also includes matched area admin.
+    """
+    emails = list(
+        User.objects.filter(role=User.Role.SUPER_ADMIN)
+        .exclude(email__isnull=True).exclude(email='')
+        .values_list('email', flat=True)
+        .distinct()
+    )
+    notify = (getattr(settings, 'ADMIN_NOTIFY_EMAIL', '') or '').strip()
+    if notify and notify not in emails:
+        emails.append(notify)
+
+    if restaurant:
+        area_admin = get_area_admin_for_restaurant(restaurant)
+        if area_admin and area_admin.user.email and area_admin.user.email not in emails:
+            emails.append(area_admin.user.email)
+
+    if not emails and settings.DEFAULT_FROM_EMAIL:
+        emails = [settings.DEFAULT_FROM_EMAIL]
+    return emails
+
+
+def _send_registration_submitted_emails(restaurant, owner):
+    frontend = settings.FRONTEND_URL.rstrip('/')
+    owner_email = (owner.email or '').strip()
+    if owner_email:
+        try:
+            send_branded_email(
+                subject=f'Application received — {restaurant.name}',
+                template_name='restaurant_application_submitted',
+                context={
+                    'recipient_name': owner.full_name or owner_email.split('@')[0],
+                    'restaurant_name': restaurant.name,
+                    'status_url': f'{frontend}/restaurant/application',
+                },
+                recipient_list=[owner_email],
+            )
+        except Exception:
+            logger.exception(
+                'Failed to send owner registration email for restaurant %s (%s)',
+                restaurant.id,
+                owner_email,
+            )
+
+    admin_emails = _admin_notification_emails(restaurant=restaurant)
+    if admin_emails:
+        try:
+            send_branded_email(
+                subject=f'[Action required] New restaurant application: {restaurant.name}',
+                template_name='admin_new_restaurant_application',
+                context={
+                    'restaurant_name': restaurant.name,
+                    'owner_name': owner.full_name or owner.email,
+                    'owner_email': owner.email,
+                    'owner_phone': owner.phone or '',
+                    'fssai_number': restaurant.fssai_number or '',
+                    'admin_panel_url': f'{frontend}/admin/restaurants/pending',
+                },
+                recipient_list=admin_emails,
+            )
+        except Exception:
+            logger.exception(
+                'Failed to send admin notification email for restaurant %s to %s',
+                restaurant.id,
+                admin_emails,
+            )
+    else:
+        logger.warning(
+            'No admin notification emails configured for restaurant %s application',
+            restaurant.id,
+        )
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
+        fields = ['id', 'type', 'title', 'message', 'is_read', 'redirect_url', 'created_at']
+
