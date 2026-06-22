@@ -1,73 +1,96 @@
-import { ChevronDown, Store, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronDown, Loader2, Store } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+
+import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import PanelLayout from "@/components/panel/PanelLayout";
-import { getOwnerRestaurants } from "@/services/ownerRegisterService";
+import {
+  getActiveBranchId,
+  getActiveRestaurantId,
+  getBranches,
+  getMyRestaurants,
+  setActiveRestaurantAndBranch,
+} from "@/services/restaurantService";
+import type { Branch, RestaurantListItem } from "@/types/restaurant";
+
+type RestaurantWithBranches = RestaurantListItem & { branches: Branch[] };
 
 const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [restaurants, setRestaurants] = useState<any[]>([]);
-  const [activeRestaurant, setActiveRestaurant] = useState<any>(null);
-  const [activeBranch, setActiveBranch] = useState<any>(null);
+  const [restaurants, setRestaurants] = useState<RestaurantWithBranches[]>([]);
+  const [activeRestaurant, setActiveRestaurant] = useState<RestaurantWithBranches | null>(null);
+  const [activeBranch, setActiveBranch] = useState<Branch | null>(null);
+
+  const loadPanelContext = useCallback(async () => {
+    const list = await getMyRestaurants();
+    if (!list.length) {
+      navigate("/restaurant/application");
+      return null;
+    }
+
+    const withBranches = await Promise.all(
+      list.map(async (restaurant) => {
+        const branches = await getBranches(restaurant.id);
+        return { ...restaurant, branches };
+      }),
+    );
+
+    const storedRestId = getActiveRestaurantId();
+    const storedBranchId = getActiveBranchId();
+
+    let selectedRest =
+      withBranches.find((r) => r.id === storedRestId) ?? withBranches[0];
+    let selectedBranch =
+      selectedRest.branches.find((b) => b.id === storedBranchId) ??
+      selectedRest.branches.find((b) => b.is_primary) ??
+      selectedRest.branches[0] ??
+      null;
+
+    if (!selectedBranch) {
+      for (const restaurant of withBranches) {
+        if (restaurant.branches.length) {
+          selectedRest = restaurant;
+          selectedBranch = restaurant.branches[0];
+          break;
+        }
+      }
+    }
+
+    if (!selectedBranch) {
+      navigate("/restaurant-panel/restaurants");
+      return withBranches;
+    }
+
+    setActiveRestaurantAndBranch(selectedRest.id, selectedBranch.id);
+    setRestaurants(withBranches);
+    setActiveRestaurant(selectedRest);
+    setActiveBranch(selectedBranch);
+    return withBranches;
+  }, [navigate]);
 
   useEffect(() => {
-    const fetchRestaurants = async () => {
+    const run = async () => {
       try {
-        const { data } = await getOwnerRestaurants();
-        if (!data || data.length === 0) {
-          navigate('/restaurant/application');
-          return;
-        }
-        setRestaurants(data);
-
-        // Try to restore from localStorage
-        const storedRestId = localStorage.getItem('rb_owner_active_restaurant_id');
-        const storedBranchId = localStorage.getItem('rb_owner_active_branch_id');
-
-        let selectedRest = data.find((r: any) => String(r.id) === storedRestId);
-        let selectedBranch = null;
-
-        if (selectedRest) {
-          selectedBranch = selectedRest.branches.find((b: any) => String(b.id) === storedBranchId);
-        }
-
-        if (!selectedRest || !selectedBranch) {
-          // Default to first restaurant and its first branch
-          selectedRest = data[0];
-          selectedBranch = selectedRest.branches[0] || null;
-        }
-
-        setActiveRestaurant(selectedRest);
-        setActiveBranch(selectedBranch);
-
-        if (selectedRest) {
-          localStorage.setItem('rb_owner_active_restaurant_id', String(selectedRest.id));
-        }
-        if (selectedBranch) {
-          localStorage.setItem('rb_owner_active_branch_id', String(selectedBranch.id));
-        }
+        await loadPanelContext();
       } catch (err) {
-        console.error('Failed to fetch owner restaurants:', err);
-        navigate('/restaurant/application');
+        console.error("Failed to load owner panel context:", err);
+        navigate("/restaurant/application");
       } finally {
         setLoading(false);
       }
     };
-    void fetchRestaurants();
-  }, [navigate]);
+    void run();
+  }, [loadPanelContext, navigate]);
 
-  const handleSwitch = (restaurant: any, branch: any) => {
+  const handleSwitch = (restaurant: RestaurantWithBranches, branch: Branch) => {
     setActiveRestaurant(restaurant);
     setActiveBranch(branch);
-    localStorage.setItem('rb_owner_active_restaurant_id', String(restaurant.id));
-    localStorage.setItem('rb_owner_active_branch_id', String(branch.id));
+    setActiveRestaurantAndBranch(restaurant.id, branch.id);
     setOpen(false);
-    // Reload dashboard data
     window.location.reload();
   };
 
@@ -76,15 +99,16 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-10 w-10 animate-spin text-orange-500" />
-          <p className="text-sm text-slate-500 font-medium">Verifying panel access...</p>
+          <p className="text-sm font-medium text-slate-500">Loading panel...</p>
         </div>
       </div>
     );
   }
 
-  const currentBranchLabel = activeRestaurant && activeBranch
-    ? `${activeRestaurant.name} › ${activeBranch.name}`
-    : "Loading...";
+  const currentBranchLabel =
+    activeRestaurant && activeBranch
+      ? `${activeRestaurant.name} › ${activeBranch.name}`
+      : "Select branch";
 
   return (
     <PanelLayout
@@ -100,7 +124,9 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
           >
             <Store className="h-4 w-4 text-orange-500" />
             <span className="max-w-[260px] truncate">{currentBranchLabel}</span>
-            <ChevronDown className={cn("h-4 w-4 transition-transform duration-200", open && "rotate-180")} />
+            <ChevronDown
+              className={cn("h-4 w-4 transition-transform duration-200", open && "rotate-180")}
+            />
           </Button>
 
           <AnimatePresence initial={false} mode="wait">
@@ -114,42 +140,46 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
               >
                 <div className="p-3">
                   {restaurants.map((restaurant) => (
-                    <div key={restaurant.id} className="mb-2 rounded-xl border border-slate-100 bg-slate-50 p-3 last:mb-0">
+                    <div
+                      key={restaurant.id}
+                      className="mb-2 rounded-xl border border-slate-100 bg-slate-50 p-3 last:mb-0"
+                    >
                       <p className="text-sm font-semibold text-slate-800">{restaurant.name}</p>
                       <div className="mt-2 space-y-1">
-                        {restaurant.branches.map((branch: any, index: number) => {
-                          const isLast = index === restaurant.branches.length - 1;
-                          const treeChar = isLast ? "└──" : "├──";
-                          const isCurrent = activeBranch?.id === branch.id;
-                          return (
-                            <button
-                              key={branch.id}
-                              type="button"
-                              className={cn(
-                                "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-all duration-300",
-                                isCurrent
-                                  ? "bg-orange-100 text-orange-600 font-medium"
-                                  : "text-slate-600 hover:bg-orange-50 hover:text-orange-600"
-                              )}
-                              onClick={() => handleSwitch(restaurant, branch)}
-                            >
-                              <span className="inline-flex items-center gap-2">
-                                <span className="text-slate-400 font-mono">{treeChar}</span>
-                                <Store className="h-4 w-4 shrink-0" />
-                                <span className="truncate max-w-[150px]">{branch.name}</span>
-                              </span>
-                              <span className="text-xs text-slate-400">
-                                {isCurrent ? "Active" : "Switch"}
-                              </span>
-                            </button>
-                          );
-                        })}
+                        {restaurant.branches.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-slate-400">No branches yet</p>
+                        ) : (
+                          restaurant.branches.map((branch, index) => {
+                            const isLast = index === restaurant.branches.length - 1;
+                            const treeChar = isLast ? "└──" : "├──";
+                            const isCurrent = activeBranch?.id === branch.id;
+                            return (
+                              <button
+                                key={branch.id}
+                                type="button"
+                                className={cn(
+                                  "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-all duration-300",
+                                  isCurrent
+                                    ? "bg-orange-100 font-medium text-orange-600"
+                                    : "text-slate-600 hover:bg-orange-50 hover:text-orange-600",
+                                )}
+                                onClick={() => handleSwitch(restaurant, branch)}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <span className="font-mono text-slate-400">{treeChar}</span>
+                                  <Store className="h-4 w-4 shrink-0" />
+                                  <span className="max-w-[150px] truncate">{branch.name}</span>
+                                </span>
+                                <span className="text-xs text-slate-400">
+                                  {isCurrent ? "Active" : "Switch"}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
                       </div>
                     </div>
                   ))}
-                  <div className="mt-2 rounded-xl bg-orange-50 p-3 text-xs text-orange-700">
-                    Switching branch will reload dashboard data with a smooth loading state.
-                  </div>
                 </div>
               </motion.div>
             ) : null}

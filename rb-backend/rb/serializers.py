@@ -22,6 +22,15 @@ from rb.auth_utils import (
 )
 from rb.area_admin_utils import get_area_admin_for_restaurant
 from rb.email_service import send_branded_email
+from rb.email_role_utils import (
+    assert_user_matches_portal,
+    email_registered_message,
+    get_user_by_email,
+    normalize_email,
+    validate_admin_email,
+    validate_email_available_for_role,
+    validate_email_for_portal,
+)
 from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, Role, Notification
 from rb.storage_paths import restaurant_folder
 
@@ -116,9 +125,7 @@ class CustomerRegisterSerializer(serializers.ModelSerializer):
         fields = ['full_name', 'email', 'phone']
 
     def validate_email(self, value):
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError('A user with this email already exists.')
-        return value.lower()
+        return validate_email_available_for_role(value, User.Role.CUSTOMER)
 
     def create(self, validated_data):
         email = validated_data['email']
@@ -149,7 +156,11 @@ class SendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        return value.lower().strip()
+        email = normalize_email(value)
+        portal_role = self.context.get('portal_role')
+        if portal_role:
+            validate_email_for_portal(email, portal_role)
+        return email
 
     def create(self, validated_data):
         email = validated_data['email'].lower().strip()
@@ -192,7 +203,11 @@ class VerifyOTPSerializer(serializers.Serializer):
     otp = serializers.CharField(max_length=6, min_length=6)
 
     def validate_email(self, value):
-        return value.lower().strip()
+        email = normalize_email(value)
+        portal_role = self.context.get('portal_role')
+        if portal_role:
+            validate_email_for_portal(email, portal_role)
+        return email
 
     def validate_otp(self, value):
         return _normalize_otp(value)
@@ -211,7 +226,7 @@ class VerifyOTPSerializer(serializers.Serializer):
         with transaction.atomic():
             locked_otp = _lock_otp_for_use(otp_record)
 
-            user = User.objects.filter(email__iexact=email).first()
+            user = get_user_by_email(email)
             if not user:
                 user = User.objects.create_user(
                     username=email,
@@ -221,8 +236,7 @@ class VerifyOTPSerializer(serializers.Serializer):
                     auth_provider=User.AuthProvider.EMAIL_OTP,
                 )
 
-            if user.role != User.Role.CUSTOMER:
-                raise ValidationError({'email': 'Use staff login for this account.'})
+            assert_user_matches_portal(user, User.Role.CUSTOMER)
 
             response = build_login_response(user)
 
@@ -280,11 +294,16 @@ class GoogleAuthSerializer(serializers.Serializer):
         if not email:
             raise serializers.ValidationError({'id_token': 'Email not provided by Google.'})
 
-        user = User.objects.filter(email__iexact=email).first()
+        user = get_user_by_email(email)
         if user:
             if not user.google_id:
                 user.google_id = validated_data['google_id']
                 user.save(update_fields=['google_id'])
+            try:
+                assert_user_matches_portal(user, User.Role.CUSTOMER)
+            except ValidationError as exc:
+                detail = exc.detail.get('email') if isinstance(exc.detail, dict) else str(exc.detail)
+                raise serializers.ValidationError({'id_token': detail}) from exc
         else:
             user = User.objects.create_user(
                 username=email,
@@ -294,9 +313,6 @@ class GoogleAuthSerializer(serializers.Serializer):
                 auth_provider=User.AuthProvider.GOOGLE,
                 google_id=validated_data['google_id'],
             )
-
-        if user.role != User.Role.CUSTOMER:
-            raise serializers.ValidationError({'id_token': 'Use staff login for this account.'})
 
         return build_login_response(user)
 
@@ -318,11 +334,11 @@ class StaffLoginSerializer(serializers.Serializer):
             raise AuthenticationFailed('User account is disabled.')
 
         if user.role == User.Role.CUSTOMER:
-            raise PermissionDenied('Use email OTP or Google to login')
+            raise PermissionDenied(email_registered_message(user))
 
         allowed_roles = self.context.get('allowed_roles', [])
         if allowed_roles and user.role not in allowed_roles:
-            raise PermissionDenied('Access denied for this panel')
+            raise PermissionDenied(email_registered_message(user))
 
         attrs['user'] = user
         return attrs
@@ -439,7 +455,11 @@ class OwnerVerifyOTPSerializer(serializers.Serializer):
     otp = serializers.CharField(max_length=6, min_length=6)
 
     def validate_email(self, value):
-        return value.lower().strip()
+        email = normalize_email(value)
+        portal_role = self.context.get('portal_role')
+        if portal_role:
+            validate_email_for_portal(email, portal_role)
+        return email
 
     def validate_otp(self, value):
         return _normalize_otp(value)
@@ -458,14 +478,8 @@ class OwnerVerifyOTPSerializer(serializers.Serializer):
         with transaction.atomic():
             locked_otp = _lock_otp_for_use(otp_record)
 
-            user = User.objects.filter(email__iexact=email).first()
+            user = get_user_by_email(email)
             is_new_user = user is None
-
-            if user and user.role not in (User.Role.RESTAURANT_OWNER, User.Role.CUSTOMER):
-                raise ValidationError({'email': 'Use staff login for this account.'})
-
-            if user and user.role == User.Role.CUSTOMER:
-                raise ValidationError({'email': 'This email is registered as a customer. Use customer login.'})
 
             if not user:
                 user = User.objects.create_user(
@@ -475,10 +489,8 @@ class OwnerVerifyOTPSerializer(serializers.Serializer):
                     role=User.Role.RESTAURANT_OWNER,
                     auth_provider=User.AuthProvider.EMAIL_OTP,
                 )
-            elif user.role != User.Role.RESTAURANT_OWNER:
-                user.role = User.Role.RESTAURANT_OWNER
-                user.auth_provider = User.AuthProvider.EMAIL_OTP
-                user.save(update_fields=['role', 'auth_provider'])
+            else:
+                assert_user_matches_portal(user, User.Role.RESTAURANT_OWNER)
 
             if enforce_approval and not is_new_user:
                 blocked = check_owner_can_login(user)
@@ -497,11 +509,7 @@ class AdminSendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
-        email = value.lower().strip()
-        user = User.objects.filter(email__iexact=email).first()
-        if not user or user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-            raise serializers.ValidationError('No admin account found for this email.')
-        return email
+        return validate_admin_email(value)
 
     def create(self, validated_data):
         return SendOTPSerializer().create(validated_data)
@@ -512,11 +520,7 @@ class AdminVerifyOTPSerializer(serializers.Serializer):
     otp = serializers.CharField(max_length=6, min_length=6)
 
     def validate_email(self, value):
-        email = value.lower().strip()
-        user = User.objects.filter(email__iexact=email).first()
-        if not user or user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-            raise serializers.ValidationError('No admin account found for this email.')
-        return email
+        return validate_admin_email(value)
 
     def validate_otp(self, value):
         return _normalize_otp(value)
@@ -533,7 +537,9 @@ class AdminVerifyOTPSerializer(serializers.Serializer):
             locked_otp = _lock_otp_for_use(otp_record)
             user = User.objects.get(email__iexact=email)
             if user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-                raise ValidationError({'email': 'Access denied.'})
+                raise ValidationError({
+                    'email': email_registered_message(user, User.Role.SUPER_ADMIN),
+                })
 
             response = build_login_response(user)
 

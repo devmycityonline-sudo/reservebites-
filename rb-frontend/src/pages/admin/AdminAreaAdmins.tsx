@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { Loader2, Plus, Pencil, Trash2, MapPin, ShieldCheck } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import GeoSelector from "@/components/ui/GeoSelector";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -27,11 +27,11 @@ export default function AdminAreaAdmins() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingAdmin, setEditingAdmin] = useState<AreaAdmin | null>(null);
 
-  // Form State
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [cities, setCities] = useState("");
-  const [states, setStates] = useState("");
+  const [selectedStates, setSelectedStates] = useState<string[]>([]);
+  const [selectedCities, setSelectedCities] = useState<string[]>([]);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -49,12 +49,17 @@ export default function AdminAreaAdmins() {
     }
   };
 
+  const resetGeoSelection = () => {
+    setSelectedStates([]);
+    setSelectedCities([]);
+    setSelectedAreas([]);
+  };
+
   const openAddDialog = () => {
     setEditingAdmin(null);
     setEmail("");
     setFullName("");
-    setCities("");
-    setStates("");
+    resetGeoSelection();
     setIsDialogOpen(true);
   };
 
@@ -62,8 +67,9 @@ export default function AdminAreaAdmins() {
     setEditingAdmin(admin);
     setEmail(admin.email);
     setFullName(admin.full_name);
-    setCities(admin.cities.join(", "));
-    setStates(admin.states.join(", "));
+    setSelectedStates(admin.states ?? []);
+    setSelectedCities(admin.cities ?? []);
+    setSelectedAreas(admin.areas ?? []);
     setIsDialogOpen(true);
   };
 
@@ -78,37 +84,42 @@ export default function AdminAreaAdmins() {
     }
   };
 
+  const handleGeoChange = (states: string[], cities: string[], areas: string[]) => {
+    setSelectedStates(states);
+    setSelectedCities(cities);
+    setSelectedAreas(areas);
+  };
+
   const handleSave = async () => {
-    if (!email || !cities) {
-      toast.error("Email and cities are required");
+    if (!email || selectedStates.length === 0 || selectedCities.length === 0) {
+      toast.error("Email, at least one state, and at least one city are required");
       return;
     }
 
-    const parsedCities = cities.split(",").map((c) => c.trim()).filter(Boolean);
-    const parsedStates = states.split(",").map((s) => s.trim()).filter(Boolean);
-
     setIsSaving(true);
     try {
+      const payload = {
+        email,
+        cities: selectedCities,
+        states: selectedStates,
+        areas: selectedAreas,
+      };
+
       if (editingAdmin) {
-        await updateAreaAdmin(editingAdmin.id, {
-          email,
-          cities: parsedCities,
-          states: parsedStates,
-        });
+        await updateAreaAdmin(editingAdmin.id, payload);
         toast.success("Updated");
       } else {
         await createOrUpdateAreaAdmin({
-          email,
+          ...payload,
           full_name: fullName,
-          cities: parsedCities,
-          states: parsedStates,
         });
         toast.success("Area admin added");
       }
       setIsDialogOpen(false);
       loadAdmins();
-    } catch (error: any) {
-      toast.error(error?.response?.data?.detail || "Failed to save area admin");
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { detail?: string } } };
+      toast.error(err?.response?.data?.detail || "Failed to save area admin");
     } finally {
       setIsSaving(false);
     }
@@ -137,8 +148,9 @@ export default function AdminAreaAdmins() {
               <tr>
                 <th className="px-6 py-4 font-medium">Email</th>
                 <th className="px-6 py-4 font-medium">Full Name</th>
-                <th className="px-6 py-4 font-medium">Cities</th>
                 <th className="px-6 py-4 font-medium">States</th>
+                <th className="px-6 py-4 font-medium">Cities</th>
+                <th className="px-6 py-4 font-medium">Areas</th>
                 <th className="px-6 py-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
@@ -148,14 +160,15 @@ export default function AdminAreaAdmins() {
                   <tr key={i} className="animate-pulse">
                     <td className="px-6 py-4"><div className="h-4 w-32 rounded bg-gray-200" /></td>
                     <td className="px-6 py-4"><div className="h-4 w-24 rounded bg-gray-200" /></td>
-                    <td className="px-6 py-4"><div className="h-4 w-48 rounded bg-gray-200" /></td>
                     <td className="px-6 py-4"><div className="h-4 w-24 rounded bg-gray-200" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-48 rounded bg-gray-200" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-32 rounded bg-gray-200" /></td>
                     <td className="px-6 py-4 text-right"><div className="ml-auto h-8 w-16 rounded bg-gray-200" /></td>
                   </tr>
                 ))
               ) : admins.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-gray-500">
+                  <td colSpan={6} className="px-6 py-12 text-center text-gray-500">
                     No area admins found.
                   </td>
                 </tr>
@@ -164,6 +177,15 @@ export default function AdminAreaAdmins() {
                   <tr key={admin.id} className="transition-colors hover:bg-gray-50">
                     <td className="px-6 py-4 font-medium text-gray-900">{admin.email}</td>
                     <td className="px-6 py-4">{admin.full_name}</td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-wrap gap-1">
+                        {admin.states.map((state) => (
+                          <span key={state} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
+                            {state}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-wrap gap-1">
                         {admin.cities.map((city) => (
@@ -175,11 +197,15 @@ export default function AdminAreaAdmins() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-wrap gap-1">
-                        {admin.states.map((state) => (
-                          <span key={state} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
-                            {state}
-                          </span>
-                        ))}
+                        {(admin.areas ?? []).length === 0 ? (
+                          <span className="text-xs text-gray-400">All areas</span>
+                        ) : (
+                          admin.areas.map((area) => (
+                            <span key={area} className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                              {area}
+                            </span>
+                          ))
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">
@@ -201,60 +227,52 @@ export default function AdminAreaAdmins() {
       </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingAdmin ? "Edit Area Admin" : "Add Area Admin"}</DialogTitle>
-            <DialogDescription>
-              Assign an admin to specific cities or states.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-lg">
+          <div className="max-h-[80vh] overflow-y-auto px-1">
+            <DialogHeader>
+              <DialogTitle>{editingAdmin ? "Edit Area Admin" : "Add Area Admin"}</DialogTitle>
+              <DialogDescription>
+                Assign coverage by state, city, and optionally specific areas.
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Email</label>
-              <Input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@example.com"
-              />
-            </div>
-            {!editingAdmin && (
+            <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-700">Full Name</label>
+                <label className="text-sm font-medium text-gray-700">Email</label>
                 <Input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="John Doe"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@example.com"
                 />
               </div>
-            )}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Cities (comma-separated)</label>
-              <Input
-                value={cities}
-                onChange={(e) => setCities(e.target.value)}
-                placeholder="Delhi, Noida, Gurgaon"
+              {!editingAdmin && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-gray-700">Full Name</label>
+                  <Input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="John Doe"
+                  />
+                </div>
+              )}
+              <GeoSelector
+                selectedStates={selectedStates}
+                selectedCities={selectedCities}
+                selectedAreas={selectedAreas}
+                onChange={handleGeoChange}
               />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">States (comma-separated, optional)</label>
-              <Input
-                value={states}
-                onChange={(e) => setStates(e.target.value)}
-                placeholder="Delhi, UP"
-              />
-            </div>
-          </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDialogOpen(false)} disabled={isSaving}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave} disabled={isSaving} className="bg-orange-500 hover:bg-orange-600 text-white">
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {editingAdmin ? "Update" : "Add"}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsDialogOpen(false)} disabled={isSaving}>
+                Cancel
+              </Button>
+              <Button onClick={handleSave} disabled={isSaving} className="bg-orange-500 hover:bg-orange-600 text-white">
+                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {editingAdmin ? "Update" : "Add"}
+              </Button>
+            </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </AdminPanelLayout>

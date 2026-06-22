@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { sendOwnerOtp, verifyOwnerOtp } from '@/services/ownerRegisterService';
 import type { OwnerVerifyResponse } from '@/types/restaurantRegister';
 
@@ -62,8 +63,8 @@ const OtpGate = ({ onVerified }: OtpGateProps) => {
       setOtp('');
       setOtpResetKey((k) => k + 1);
       startResend();
-    } catch {
-      setError('Failed to send OTP. Please try again.');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to send OTP. Please try again.'));
     } finally {
       setSending(false);
     }
@@ -99,9 +100,10 @@ const OtpGate = ({ onVerified }: OtpGateProps) => {
           setOtp('');
         }
         setError(
-          otpMsg ||
-            (Array.isArray(d?.email) ? String(d.email[0]) : null) ||
+          getApiErrorMessage(
+            err,
             'Invalid OTP. Use the latest code or click Resend OTP.',
+          ),
         );
       } else {
         setError('Verification failed. Try again.');

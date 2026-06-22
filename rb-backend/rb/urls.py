@@ -20,6 +20,15 @@ from rb.owner_views import (
     OwnerApplicationsView,
     OwnerApprovedRestaurantsView,
 )
+from rb.restaurant_views import (
+    OwnerBranchDetailView,
+    OwnerBranchListCreateView,
+    OwnerBranchSetPrimaryView,
+    OwnerBranchToggleActiveView,
+    OwnerRestaurantDetailView,
+    OwnerRestaurantListView,
+    OwnerRestaurantStatsView,
+)
 from rb.views import (
     AdminLoginView,
     AdminSendOTPView,
@@ -97,6 +106,21 @@ urlpatterns = [
     path('restaurant/applications/', OwnerApplicationsListView.as_view(), name='owner-applications-list'),
     path('restaurant/applications/<int:pk>/detail/', OwnerRegistrationDetailView.as_view()),
     path('restaurant/owner/restaurants/', OwnerApprovedRestaurantsView.as_view()),
+
+    path('restaurants/my/', OwnerRestaurantListView.as_view()),
+    path('restaurants/my/<int:pk>/', OwnerRestaurantDetailView.as_view()),
+    path('restaurants/my/<int:pk>/stats/', OwnerRestaurantStatsView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/branches/', OwnerBranchListCreateView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/branches/<int:pk>/', OwnerBranchDetailView.as_view()),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:pk>/set_primary/',
+        OwnerBranchSetPrimaryView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:pk>/toggle_active/',
+        OwnerBranchToggleActiveView.as_view(),
+    ),
+
     path('notifications/', NotificationListView.as_view()),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
     path('notifications/read-all/', NotificationMarkAllReadView.as_view()),

@@ -9,6 +9,7 @@ from rb.email_service import send_branded_email
 from rb.models import Branch, Restaurant
 from rb.owner_views import restaurant_cover_url
 from rb.area_admin_utils import get_area_admin_for_restaurant
+from rb.permissions import IsAdminOrAreaAdmin, get_restaurant_queryset_for_admin
 
 User = get_user_model()
 
@@ -20,8 +21,6 @@ class IsSuperAdmin(IsAuthenticated):
             and request.user.role == User.Role.SUPER_ADMIN
         )
 
-
-from rb.views import IsAdminOrAreaAdmin, get_restaurant_queryset_for_admin
 
 def _resolve_area_admin(restaurant):
     if restaurant.assigned_area_admin_id:

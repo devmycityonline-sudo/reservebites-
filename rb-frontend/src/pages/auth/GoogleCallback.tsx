@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { useAuth } from "@/context/AuthContext";
+import { getApiErrorMessage } from "@/lib/apiErrors";
 import { authenticateWithGoogle, parseGoogleCallbackParams } from "@/lib/googleAuth";
 
 const GoogleCallback = () => {
@@ -30,8 +31,8 @@ const GoogleCallback = () => {
         login(data.access, data.refresh, data.user);
         toast.success("Signed in with Google");
         navigate(data.user.redirect_to || "/", { replace: true });
-      } catch {
-        toast.error("Google sign-in failed");
+      } catch (err) {
+        toast.error(getApiErrorMessage(err, "Google sign-in failed"));
         navigate("/", { replace: true });
       }
     };

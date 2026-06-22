@@ -135,7 +135,8 @@ class AreaAdmin(models.Model):
         User, on_delete=models.CASCADE, related_name='area_admin_profile'
     )
     cities = models.JSONField(default=list)   # ["Delhi", "Noida"]
-    states = models.JSONField(default=list)   # ["Delhi", "UP"] — fallback
+    states = models.JSONField(default=list)
+    areas = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
