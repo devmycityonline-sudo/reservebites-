@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { Search as SearchIcon, TrendingUp, Clock, X } from "lucide-react";
 import { restaurants, cuisines } from "@/data/mockData";
 import RestaurantCard from "@/components/home/RestaurantCard";
@@ -34,7 +35,7 @@ const SearchPage = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-3xl py-4">
+      <PageContainer className="py-4">
         <div className="relative mb-6">
           <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
           <input
@@ -94,7 +95,7 @@ const SearchPage = () => {
             )}
           </div>
         )}
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };

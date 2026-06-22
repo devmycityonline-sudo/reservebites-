@@ -25,6 +25,7 @@ import {
   Users,
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { restaurants } from "@/data/mockData";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -183,6 +184,16 @@ const RestaurantDetail = () => {
     });
     return map;
   }, [items]);
+
+  const restaurantCartItems = useMemo(
+    () => items.filter((ci) => ci.restaurantId === restaurant.id),
+    [items, restaurant.id],
+  );
+
+  const restaurantCartTotal = useMemo(
+    () => restaurantCartItems.reduce((sum, ci) => sum + ci.item.price * ci.quantity, 0),
+    [restaurantCartItems],
+  );
 
   const restaurantItemCount = useMemo(
     () => items.filter((ci) => ci.restaurantId === restaurant.id).reduce((sum, ci) => sum + ci.quantity, 0),
@@ -378,7 +389,7 @@ const RestaurantDetail = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-4xl bg-white py-4">
+      <PageContainer className="bg-white py-4">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
           <div className="mb-4 flex items-center gap-4">
             <Link to="/restaurants">
@@ -391,7 +402,7 @@ const RestaurantDetail = () => {
             </Button>
           </div>
 
-          <div className="relative mb-6 h-80 overflow-hidden rounded-2xl">
+          <div className="relative mb-6 h-72 overflow-hidden rounded-2xl sm:h-80 lg:h-96">
             <img src={restaurant.image} alt={restaurant.name} className="h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
             <div className="absolute bottom-5 left-5">
@@ -403,7 +414,7 @@ const RestaurantDetail = () => {
             ) : null}
           </div>
 
-          <div className="sticky top-16 z-20 -mx-4 mb-6 border-y bg-white/95 px-4 py-3 shadow-md backdrop-blur supports-[backdrop-filter]:bg-white/90">
+          <div className="sticky top-16 z-20 mb-6 rounded-2xl border border-gray-100 bg-white/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90">
             <div className="flex items-center justify-between gap-2 overflow-x-auto text-sm text-gray-700 md:gap-3">
               <div className="flex min-w-max items-center gap-1.5 font-semibold text-gray-900">
                 <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
@@ -421,6 +432,8 @@ const RestaurantDetail = () => {
             </div>
           </div>
 
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-8 xl:gap-10">
+            <div className="min-w-0">
           {currentMode === "dine-in" ? (
             <div className="mb-28 space-y-6">
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
@@ -513,7 +526,7 @@ const RestaurantDetail = () => {
                       <h3 className="text-xl font-bold tracking-tight text-gray-900">{group.category}</h3>
                       <p className="text-xs text-gray-500">{group.items.length} items</p>
                     </div>
-                    <div className="space-y-5">
+                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
                       {group.items.map((item, index) => {
                         const qty = quantityByItem[item.id] || 0;
                         return (
@@ -573,6 +586,93 @@ const RestaurantDetail = () => {
               </div>
             </>
           )}
+            </div>
+
+            <aside className="hidden lg:block">
+              <div className="sticky top-24 space-y-4">
+                <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+                  <img
+                    src={restaurant.image}
+                    alt=""
+                    className="h-32 w-full object-cover"
+                    aria-hidden
+                  />
+                  <div className="p-4">
+                    <h3 className="text-lg font-bold text-gray-900">{restaurant.name}</h3>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
+                      <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
+                        <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
+                        {restaurant.rating}
+                      </span>
+                      <span>·</span>
+                      <span>{restaurant.deliveryTime}</span>
+                      <span>·</span>
+                      <span>{restaurant.priceRange}</span>
+                    </div>
+                    <p className="mt-2 text-sm text-gray-500">{restaurant.cuisine.join(", ")}</p>
+                    <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {restaurant.distance}
+                    </p>
+                  </div>
+                </div>
+
+                {currentMode === "dine-in" ? (
+                  <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                    <h4 className="text-sm font-bold text-gray-900">Dine-in</h4>
+                    <p className="mt-1 text-sm text-gray-500">Book a table or join the walk-in queue.</p>
+                    <div className="mt-4 space-y-2">
+                      <Button
+                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                        onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}
+                      >
+                        <CalendarDays className="mr-2 h-4 w-4" />
+                        Book Table
+                      </Button>
+                      <Button variant="outline" className="w-full" onClick={() => setQueueSheetOpen(true)}>
+                        <Users className="mr-2 h-4 w-4" />
+                        Join Queue
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                    <h4 className="text-sm font-bold text-gray-900">Your order</h4>
+                    {restaurantCartItems.length === 0 ? (
+                      <p className="mt-2 text-sm text-gray-500">Add items from the menu to get started.</p>
+                    ) : (
+                      <>
+                        <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
+                          {restaurantCartItems.map((ci) => (
+                            <li key={ci.item.id} className="flex items-start justify-between gap-2 text-sm">
+                              <span className="text-gray-700">
+                                {ci.quantity}× {ci.item.name}
+                              </span>
+                              <span className="shrink-0 font-semibold text-gray-900">
+                                INR {ci.item.price * ci.quantity}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="mt-4 border-t pt-3">
+                          <div className="flex items-center justify-between text-sm font-semibold text-gray-900">
+                            <span>{restaurantItemCount} items</span>
+                            <span>INR {restaurantCartTotal}</span>
+                          </div>
+                          <Button
+                            className="mt-3 w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                            onClick={handleProceedFromMenu}
+                          >
+                            Proceed to Checkout
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
         </motion.div>
 
         <AnimatePresence>
@@ -582,7 +682,7 @@ const RestaurantDetail = () => {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
-              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
+              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
             >
               <div className="grid grid-cols-3 gap-2">
                 <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}>
@@ -603,7 +703,7 @@ const RestaurantDetail = () => {
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
               onClick={handleProceedFromMenu}
-              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl bg-[#f05a28] px-5 py-4 text-left shadow-xl md:bottom-6 md:left-auto md:right-6 md:w-[380px]"
+              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl bg-[#f05a28] px-5 py-4 text-left shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[380px]"
             >
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-white">{restaurantItemCount} items | INR {totalPrice}</p>
@@ -1042,8 +1142,8 @@ const RestaurantDetail = () => {
 
         {currentMode !== "dine-in" ? (
   <div className={cn(
-    "fixed right-4 z-50 flex flex-col items-end md:right-[calc(50%-26rem)] lg:right-[calc(50%-26rem)]",
-    restaurantItemCount > 0 ? "bottom-36" : "bottom-24",
+    "fixed right-4 z-50 flex flex-col items-end lg:right-8",
+    restaurantItemCount > 0 ? "bottom-36 lg:bottom-8" : "bottom-24 lg:bottom-8",
   )}>
     {menuNavigatorOpen && (
       <div className="mb-4 w-56 max-w-[calc(100vw-1.5rem)] rounded-2xl border-0 bg-[#070b12] p-0 text-white shadow-2xl">
@@ -1079,7 +1179,7 @@ const RestaurantDetail = () => {
     </button>
   </div>
 ) : null}
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };

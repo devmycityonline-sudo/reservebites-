@@ -1,5 +1,6 @@
 import { useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { restaurants, cuisines } from "@/data/mockData";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { SlidersHorizontal, Star } from "lucide-react";
@@ -23,7 +24,7 @@ const RestaurantListing = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-7xl py-6">
+      <PageContainer>
         <div className="flex items-center gap-3 mb-4">
           <h1 className="text-2xl font-heading font-bold">Restaurants</h1>
           <span className="text-muted-foreground text-sm">{filtered.length} places</span>
@@ -81,7 +82,7 @@ const RestaurantListing = () => {
             </button>
           </div>
         )}
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Clock, MapPin, Minus, Plus, Tag, Trash2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
@@ -59,7 +60,7 @@ const Cart = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-3xl py-4">
+      <PageContainer className="py-4">
         <div className="flex items-center gap-3 mb-6">
           <Link to="/">
             <Button variant="ghost" size="icon">
@@ -232,7 +233,7 @@ const Cart = () => {
             </div>
           </div>
         )}
-      </div>
+      </PageContainer>
 
     </AppLayout>
   );

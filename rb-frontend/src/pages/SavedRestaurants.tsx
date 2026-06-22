@@ -1,4 +1,5 @@
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { restaurants } from "@/data/mockData";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Heart } from "lucide-react";
@@ -8,7 +9,7 @@ const SavedRestaurants = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-3xl py-4">
+      <PageContainer className="py-4">
         <h1 className="text-2xl font-heading font-bold mb-6 flex items-center gap-2">
           <Heart className="h-6 w-6 text-primary" /> Saved Restaurants
         </h1>
@@ -24,7 +25,7 @@ const SavedRestaurants = () => {
             <p className="text-muted-foreground">Tap the heart icon on any restaurant to save it</p>
           </div>
         )}
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };

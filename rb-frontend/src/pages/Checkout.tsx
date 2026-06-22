@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
@@ -96,21 +97,21 @@ const Checkout = () => {
   if (items.length === 0) {
     return (
       <AppLayout>
-        <div className="container mx-auto max-w-4xl py-20 text-center">
+        <PageContainer className="py-20 text-center">
           <p className="text-5xl mb-4">🛒</p>
           <h2 className="font-heading font-semibold text-xl mb-2">Nothing to checkout</h2>
           <p className="text-muted-foreground mb-4">Add items to your cart first</p>
           <Link to="/">
             <Button className="gradient-primary text-primary-foreground">Browse Restaurants</Button>
           </Link>
-        </div>
+        </PageContainer>
       </AppLayout>
     );
   }
 
   return (
     <AppLayout>
-      <div className="container mx-auto max-w-4xl pb-32 pt-6">
+      <PageContainer className="pb-32 pt-6">
         <div className="mb-6">
           <h1 className="font-heading text-2xl font-bold">Checkout</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -258,10 +259,10 @@ const Checkout = () => {
             </div>
           </section>
         </div>
-      </div>
+      </PageContainer>
 
       <div className="fixed bottom-0 left-0 right-0 z-20 border-t bg-background/95 backdrop-blur">
-        <div className="container mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+        <PageContainer className="flex items-center justify-between gap-3 py-3">
           <div>
             <p className="text-xs text-muted-foreground">To Pay</p>
             <p className="text-lg font-bold">Rs {total}</p>
@@ -273,7 +274,7 @@ const Checkout = () => {
               {isAuthenticated ? "Place Order" : "Login to Order"}
             </Button>
           </div>
-        </div>
+        </PageContainer>
       </div>
 
     </AppLayout>

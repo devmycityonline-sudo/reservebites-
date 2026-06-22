@@ -1,4 +1,5 @@
 import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
@@ -22,7 +23,7 @@ const statusMap: Record<string, { label: string; className: string }> = {
 const OrderHistory = () => {
   return (
     <AppLayout>
-      <div className="container max-w-3xl py-4">
+      <PageContainer className="py-4">
         <h1 className="text-2xl font-heading font-bold mb-6">Order History</h1>
 
         <div className="space-y-3">
@@ -55,7 +56,7 @@ const OrderHistory = () => {
             );
           })}
         </div>
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };
