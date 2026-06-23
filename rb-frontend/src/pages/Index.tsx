@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Clock, Flame, Leaf, Star, Tag, Zap } from "lucide-react";
+import { Clock, Flame, Leaf, Loader2, Star, Tag, Zap } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import HeroBanner from "@/components/home/HeroBanner";
 import ServiceCards from "@/components/home/ServiceCards";
 import TrendingRestaurants from "@/components/home/TrendingRestaurants";
-import { restaurants, type Restaurant } from "@/data/mockData";
-
-type HomeRestaurant = Restaurant & { category: string[]; price: number };
+import { restaurantApi } from "@/services/customerApi";
+import type { RestaurantCard } from "@/types/customer";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { getRestaurantBranchLabel, getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 
 const foodCategories = [
   { id: "biryani", label: "Biryani", img: "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=200&q=80" },
@@ -38,54 +39,53 @@ const filterChips = [
   { id: "offers", label: "Offers", icon: Flame },
 ];
 
-const homeRestaurants: HomeRestaurant[] = restaurants.map((restaurant) => {
-  const categoryMap: Record<string, string[]> = {
-    "1": ["biryani", "thali", "south-indian"],
-    "2": ["pizza", "pasta", "desserts", "beverages"],
-    "3": ["chinese", "rolls", "sushi"],
-    "4": ["healthy", "sandwich", "beverages"],
-    "5": ["burger", "sandwich", "beverages"],
-    "6": ["sushi", "healthy", "rolls"],
-    "7": ["south-indian", "thali", "beverages"],
-    "8": ["sandwich", "rolls", "beverages"],
-  };
-
-  return {
-    ...restaurant,
-    category: categoryMap[restaurant.id] ?? ["healthy"],
-    price: restaurant.avgCostForTwo,
-  };
-});
+const priceRangeLabel: Record<string, string> = {
+  budget: "₹",
+  mid: "₹₹",
+  premium: "₹₹₹",
+  "": "₹₹",
+};
 
 const Index = () => {
   const navigate = useNavigate();
   const [activeFilter, setActiveFilter] = useState("all");
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [restaurants, setRestaurants] = useState<RestaurantCard[]>([]);
+  const [restaurantsLoading, setRestaurantsLoading] = useState(true);
+
+  useEffect(() => {
+    restaurantApi
+      .list()
+      .then((res) => setRestaurants(res.data))
+      .catch(() => setRestaurants([]))
+      .finally(() => setRestaurantsLoading(false));
+  }, []);
 
   const filteredRestaurants = useMemo(() => {
-    let list = homeRestaurants;
+    let list = restaurants;
 
     if (activeCategory) {
-      list = list.filter((restaurant) => restaurant.category.includes(activeCategory));
+      const cat = foodCategories.find((c) => c.id === activeCategory);
+      if (cat) {
+        list = list.filter((r) =>
+          r.cuisine_types.some((cuisine) => cuisine.toLowerCase().includes(cat.label.toLowerCase())),
+        );
+      }
     }
 
     switch (activeFilter) {
       case "rating":
-        return list.filter((restaurant) => restaurant.rating >= 4.5);
+        return list.filter((r) => r.avg_rating >= 4);
       case "veg":
-        return list.filter((restaurant) => restaurant.isVeg);
-      case "fast":
-        return list.filter((restaurant) => parseInt(restaurant.deliveryTime) <= 30);
+        return list.filter((r) => r.cuisine_types.some((c) => c.toLowerCase().includes("veg")));
       case "budget":
-        return list.filter((restaurant) => restaurant.price <= 200);
+        return list.filter((r) => (r.avg_cost_for_two ?? 999) <= 400);
       case "open":
-        return list.filter((restaurant) => restaurant.isOpen);
-      case "offers":
-        return list.filter((restaurant) => Boolean(restaurant.offer));
+        return list.filter((r) => r.is_open_now);
       default:
         return list;
     }
-  }, [activeCategory, activeFilter]);
+  }, [activeCategory, activeFilter, restaurants]);
 
   return (
     <AppLayout>
@@ -189,58 +189,66 @@ const Index = () => {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
-            {filteredRestaurants.map((restaurant) => (
-              <button
-                key={restaurant.id}
-                type="button"
-                onClick={() => navigate(`/restaurant/${restaurant.id}`)}
-                className="group text-left"
-              >
-                <div className="relative overflow-hidden rounded-2xl bg-white shadow-sm transition-shadow hover:shadow-lg">
-                  <div className="relative h-32 overflow-hidden rounded-t-2xl">
-                    <img
-                      src={restaurant.image}
-                      alt={restaurant.name}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    {restaurant.offer && (
-                      <div className="absolute top-0 left-0 rounded-br-xl bg-orange-500 px-2 py-1 text-[10px] font-bold text-white">
-                        {restaurant.offer}
+          {restaurantsLoading ? (
+            <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="h-48 rounded-2xl bg-muted animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+              {filteredRestaurants.map((restaurant) => {
+                const image = getRestaurantCoverImage(restaurant);
+                const branchLabel = getRestaurantBranchLabel(restaurant);
+                return (
+                  <button
+                    key={getRestaurantCardKey(restaurant)}
+                    type="button"
+                    onClick={() => navigate(getRestaurantDetailPath(restaurant.slug, restaurant.branch_id))}
+                    className="group text-left"
+                  >
+                    <div className="relative overflow-hidden rounded-2xl bg-white shadow-sm transition-shadow hover:shadow-lg">
+                      <div className="relative h-32 overflow-hidden rounded-t-2xl">
+                        <img
+                          src={image}
+                          alt={restaurant.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <div className="absolute top-0 right-0 flex items-center gap-1 rounded-bl-xl bg-[#1D9E75] px-2 py-1 text-[11px] font-bold text-white">
+                          <Star className="h-3 w-3 fill-current" />
+                          {restaurant.avg_rating.toFixed(1)}
+                        </div>
+                        {!restaurant.is_open_now && (
+                          <div className="absolute inset-0 flex items-center justify-center rounded-t-2xl bg-black/40 text-sm font-semibold text-white">
+                            Currently Closed
+                          </div>
+                        )}
                       </div>
-                    )}
-                    <div className="absolute top-0 right-0 flex items-center gap-1 rounded-bl-xl bg-[#1D9E75] px-2 py-1 text-[11px] font-bold text-white">
-                      <Star className="h-3 w-3 fill-current" />
-                      {restaurant.rating}
-                    </div>
-                    {!restaurant.isOpen && (
-                      <div className="absolute inset-0 flex items-center justify-center rounded-t-2xl bg-black/40 text-sm font-semibold text-white">
-                        Currently Closed
-                      </div>
-                    )}
-                  </div>
 
-                  <div className="p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-gray-900 line-clamp-1">{restaurant.name}</h3>
+                      <div className="p-3">
+                        <h3 className="text-sm font-semibold text-gray-900 line-clamp-1">{restaurant.name}</h3>
+                        <p className="mt-0.5 text-[11px] font-medium text-[#f05a28] line-clamp-1">{branchLabel}</p>
+                        <div className="mt-1 flex items-center gap-1 text-[11px] text-gray-500 line-clamp-1">
+                          <span>{restaurant.cuisine_types.join(", ")}</span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500">
+                          <span>~30 min</span>
+                          <span>{restaurant.branch_city || restaurant.locality}</span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-gray-500">
+                          {priceRangeLabel[restaurant.price_range] ?? "₹₹"}
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center gap-1 text-[11px] text-gray-500 line-clamp-1">
-                      <span>{restaurant.cuisine.join(", ")}</span>
-                      {restaurant.isVeg && <span className="inline-block h-2 w-2 rounded-[2px] bg-green-600" />}
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500">
-                      <span>{restaurant.deliveryTime}</span>
-                      <span>{restaurant.distance}</span>
-                    </div>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
-        <TrendingRestaurants />
+        <TrendingRestaurants restaurants={restaurants} loading={restaurantsLoading} />
       </div>
     </AppLayout>
   );

@@ -1,10 +1,73 @@
 import { Star, Clock, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { Restaurant } from "@/data/mockData";
+import type { Restaurant as MockRestaurant } from "@/data/mockData";
+import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
+import { getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { Badge } from "@/components/ui/badge";
 
-const RestaurantCard = ({ restaurant }: { restaurant: Restaurant }) => {
-  const { id, name, cuisine, rating, reviewCount, priceRange, deliveryTime, distance, image, offer } = restaurant;
+const priceRangeLabel: Record<string, string> = {
+  budget: "₹",
+  mid: "₹₹",
+  premium: "₹₹₹",
+  "": "₹₹",
+};
+
+function isApiRestaurant(
+  restaurant: CustomerRestaurantCard | MockRestaurant,
+): restaurant is CustomerRestaurantCard {
+  return typeof restaurant.id === "number";
+}
+
+const RestaurantCard = ({ restaurant }: { restaurant: CustomerRestaurantCard | MockRestaurant }) => {
+  if (isApiRestaurant(restaurant)) {
+    const image = getRestaurantCoverImage(restaurant);
+    const branchLabel = getRestaurantBranchLabel(restaurant);
+
+    return (
+      <Link to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)} className="group block">
+        <div className="relative overflow-hidden rounded-xl bg-card border transition-shadow hover:shadow-lg hover:shadow-primary/5">
+          <div className="relative h-44 overflow-hidden">
+            <img
+              src={image}
+              alt={restaurant.name}
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            />
+            {!restaurant.is_open_now && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
+                Closed
+              </div>
+            )}
+          </div>
+          <div className="p-3">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="font-heading font-semibold text-foreground truncate">{restaurant.name}</h3>
+              <div className="flex items-center gap-1 bg-green-600 text-primary-foreground px-1.5 py-0.5 rounded-md text-xs font-bold shrink-0">
+                <Star className="h-3 w-3 fill-current" />
+                {restaurant.avg_rating.toFixed(1)}
+              </div>
+            </div>
+            <p className="text-xs font-medium text-[#f05a28] mt-1 truncate">{branchLabel}</p>
+            <p className="text-xs text-muted-foreground mt-1 truncate">{restaurant.cuisine_types.join(", ")}</p>
+            <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                ~30 min
+              </span>
+              <span className="flex items-center gap-1 truncate">
+                <MapPin className="h-3 w-3 shrink-0" />
+                {restaurant.branch_city || restaurant.locality}
+              </span>
+              <span>{priceRangeLabel[restaurant.price_range] ?? "₹₹"}</span>
+            </div>
+          </div>
+        </div>
+      </Link>
+    );
+  }
+
+  const { id, name, cuisine, rating, priceRange, deliveryTime, distance, image, offer } = restaurant;
 
   return (
     <Link to={`/restaurant/${id}`} className="group block">

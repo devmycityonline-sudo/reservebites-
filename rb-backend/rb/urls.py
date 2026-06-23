@@ -6,6 +6,19 @@ from rb.admin_restaurant_views import (
     AdminRejectRestaurantView,
     AdminApplicationDetailView,
 )
+from rb.customer_views import (
+    CancelOrderView,
+    CartAddView,
+    CartClearView,
+    CartItemUpdateView,
+    CartView,
+    OrderDetailView,
+    OrderListView,
+    PlaceOrderView,
+    PublicBranchMenuView,
+    PublicRestaurantDetailView,
+    PublicRestaurantListView,
+)
 from rb.owner_views import (
     OwnerApplicationViewByTokenView,
     OwnerRecoverApplicationViewTokenView,
@@ -194,4 +207,21 @@ urlpatterns = [
     path('notifications/', NotificationListView.as_view()),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
     path('notifications/read-all/', NotificationMarkAllReadView.as_view()),
+
+    # Customer: Public restaurant endpoints
+    path('restaurants/', PublicRestaurantListView.as_view()),
+    path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
+    path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
+
+    # Customer: Cart
+    path('cart/', CartView.as_view()),
+    path('cart/add/', CartAddView.as_view()),
+    path('cart/items/<int:item_id>/', CartItemUpdateView.as_view()),
+    path('cart/clear/', CartClearView.as_view()),
+
+    # Customer: Orders
+    path('orders/', OrderListView.as_view()),
+    path('orders/place/', PlaceOrderView.as_view()),
+    path('orders/<str:order_number>/', OrderDetailView.as_view()),
+    path('orders/<str:order_number>/cancel/', CancelOrderView.as_view()),
 ]

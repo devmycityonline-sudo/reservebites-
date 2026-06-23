@@ -19,16 +19,17 @@ const Cart = () => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { items, restaurantName, updateQuantity, removeItem, clearCart, totalPrice } = useCartContext();
+  const { cart, items, restaurantName, updateQuantity, removeItem, loading } = useCartContext();
 
   const [coupon, setCoupon] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("ASAP");
   const [couponApplied, setCouponApplied] = useState(false);
 
-  const subtotal = totalPrice;
+  const subtotal = parseFloat(cart?.subtotal ?? "0");
+  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
+  const taxAmount = parseFloat(cart?.tax_amount ?? "0");
   const discount = couponApplied ? Math.min(subtotal * 0.15, 150) : 0;
-  const deliveryFee = subtotal > 500 ? 0 : 40;
-  const total = subtotal - discount + deliveryFee;
+  const total = parseFloat(cart?.total_amount ?? "0") - discount;
 
   const applyCoupon = () => {
     if (coupon.toUpperCase() === "SAVE15") {
@@ -39,23 +40,16 @@ const Cart = () => {
     }
   };
 
-  const placeOrder = () => {
-    const orderId = `DL${Math.floor(1000 + Math.random() * 9000)}`;
-    clearCart();
-    toast.success("Order placed successfully!");
-    navigate(`/order-tracking/${orderId}`);
-  };
-
   const handlePlaceOrder = () => {
     if (items.length === 0) {
       toast.error("Your cart is empty");
       return;
     }
     if (!isAuthenticated) {
-      openLogin(placeOrder);
+      openLogin(() => navigate("/checkout"));
       return;
     }
-    placeOrder();
+    navigate("/checkout");
   };
 
   return (
@@ -75,7 +69,11 @@ const Cart = () => {
           </div>
         </div>
 
-        {items.length === 0 ? (
+        {loading && items.length === 0 ? (
+          <div className="text-center py-20">
+            <p className="text-muted-foreground">Loading cart...</p>
+          </div>
+        ) : items.length === 0 ? (
           <div className="text-center py-20">
             <p className="text-5xl mb-4">🛒</p>
             <h2 className="font-heading font-semibold text-xl mb-2">Your cart is empty</h2>
@@ -133,33 +131,47 @@ const Cart = () => {
 
               <div className="bg-card rounded-xl border divide-y">
                 {items.map((cartItem) => (
-                  <div key={cartItem.item.id} className="flex items-center gap-3 p-4">
-                    <span
-                      className={cn(
-                        "h-4 w-4 rounded-sm border-2 flex items-center justify-center text-[8px]",
-                        cartItem.item.isVeg
-                          ? "border-green-600 text-green-600"
-                          : "border-red-600 text-red-600"
-                      )}
-                    >
-                      ●
-                    </span>
+                  <div key={cartItem.id} className="flex items-center gap-3 p-4">
+                    {cartItem.menu_item_image ? (
+                      <img
+                        src={cartItem.menu_item_image}
+                        alt=""
+                        className="h-12 w-12 rounded-lg object-cover shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={cn(
+                          "h-4 w-4 rounded-sm border-2 flex items-center justify-center text-[8px] shrink-0",
+                          "border-green-600 text-green-600"
+                        )}
+                      >
+                        ●
+                      </span>
+                    )}
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{cartItem.item.name}</p>
-                      <p className="text-sm font-semibold">₹{cartItem.item.price}</p>
+                      <p className="text-sm font-medium truncate">{cartItem.menu_item_name}</p>
+                      {cartItem.variant_name && (
+                        <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
+                      )}
+                      {cartItem.addon_labels?.length > 0 && (
+                        <p className="text-xs text-muted-foreground line-clamp-2">
+                          {cartItem.addon_labels.join(", ")}
+                        </p>
+                      )}
+                      <p className="text-sm font-semibold">₹{cartItem.unit_price}</p>
                     </div>
                     <div className="flex items-center gap-2 bg-muted rounded-lg px-2 py-1">
-                      <button type="button" onClick={() => updateQuantity(cartItem.item.id, cartItem.quantity - 1)}>
+                      <button type="button" onClick={() => void updateQuantity(cartItem.id, cartItem.quantity - 1)}>
                         <Minus className="h-3.5 w-3.5" />
                       </button>
                       <span className="text-sm font-bold w-5 text-center">{cartItem.quantity}</span>
-                      <button type="button" onClick={() => updateQuantity(cartItem.item.id, cartItem.quantity + 1)}>
+                      <button type="button" onClick={() => void updateQuantity(cartItem.id, cartItem.quantity + 1)}>
                         <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
                     <button
                       type="button"
-                      onClick={() => removeItem(cartItem.item.id)}
+                      onClick={() => void removeItem(cartItem.id)}
                       className="text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -196,7 +208,7 @@ const Cart = () => {
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Subtotal</span>
-                    <span>₹{subtotal}</span>
+                    <span>₹{subtotal.toFixed(0)}</span>
                   </div>
                   {couponApplied && (
                     <div className="flex justify-between text-green-600">
@@ -207,8 +219,12 @@ const Cart = () => {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Delivery</span>
                     <span>
-                      {deliveryFee === 0 ? <span className="text-green-600">FREE</span> : `₹${deliveryFee}`}
+                      {deliveryFee === 0 ? <span className="text-green-600">FREE</span> : `₹${deliveryFee.toFixed(0)}`}
                     </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Taxes</span>
+                    <span>₹{taxAmount.toFixed(0)}</span>
                   </div>
                   <Separator />
                   <div className="flex justify-between font-heading font-bold text-base">
@@ -226,8 +242,9 @@ const Cart = () => {
                 <Button
                   className="w-full h-12 gradient-primary text-primary-foreground font-bold text-base"
                   onClick={handlePlaceOrder}
+                  disabled={loading}
                 >
-                  {isAuthenticated ? `Place Order — ₹${total.toFixed(0)}` : "Login to Place Order"}
+                  {isAuthenticated ? `Proceed to Checkout — ₹${total.toFixed(0)}` : "Login to Checkout"}
                 </Button>
               </div>
             </div>

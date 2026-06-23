@@ -1,26 +1,10 @@
 import { useCallback } from "react";
+import { loadGoogleMapsScript } from "@/lib/loadGoogleMaps";
 
 export type PlaceSearchType = "state" | "city" | "area";
 
-function waitForGoogleMaps(timeoutMs = 10000): Promise<void> {
-  if (window.google?.maps?.places) {
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve, reject) => {
-    const startedAt = Date.now();
-    const interval = window.setInterval(() => {
-      if (window.google?.maps?.places) {
-        window.clearInterval(interval);
-        resolve();
-        return;
-      }
-      if (Date.now() - startedAt >= timeoutMs) {
-        window.clearInterval(interval);
-        reject(new Error("Google Maps Places API failed to load"));
-      }
-    }, 100);
-  });
+async function waitForGoogleMaps(): Promise<void> {
+  await loadGoogleMapsScript();
 }
 
 export function useGooglePlaces() {

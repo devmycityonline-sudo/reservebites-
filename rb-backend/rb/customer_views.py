@@ -1,0 +1,262 @@
+from django.db.models import Q
+from rest_framework import generics, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from rb.customer_serializers import (
+    AddToCartSerializer,
+    CartReadSerializer,
+    OrderSerializer,
+    PlaceOrderSerializer,
+    PublicMenuCategorySerializer,
+    PublicRestaurantBranchCardSerializer,
+    PublicRestaurantDetailSerializer,
+    filter_branches_by_service_type,
+)
+
+
+class PublicRestaurantListView(generics.ListAPIView):
+    """
+    GET /api/restaurants/
+    No auth. Returns one card per active branch.
+    Query params: city, search, cuisine, service_type, price_range, pure_veg, is_open
+    """
+    permission_classes = [AllowAny]
+    serializer_class = PublicRestaurantBranchCardSerializer
+
+    def get_queryset(self):
+        from rb.models import Branch
+        qs = Branch.objects.filter(
+            is_active=True,
+            restaurant__is_active=True,
+            restaurant__approval_status='approved',
+        ).select_related('restaurant').prefetch_related('restaurant__branches')
+
+        p = self.request.query_params
+
+        if city := p.get('city'):
+            qs = qs.filter(
+                Q(city__icontains=city) |
+                Q(restaurant__city__icontains=city) |
+                Q(restaurant__locality__icontains=city)
+            )
+
+        if search := p.get('search'):
+            qs = qs.filter(
+                Q(restaurant__name__icontains=search) |
+                Q(name__icontains=search) |
+                Q(city__icontains=search) |
+                Q(restaurant__locality__icontains=search) |
+                Q(restaurant__cuisine_types__icontains=search)
+            )
+
+        if cuisine := p.get('cuisine'):
+            qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)
+
+        if service := p.get('service_type'):
+            qs = filter_branches_by_service_type(qs, service)
+
+        if price_range := p.get('price_range'):
+            qs = qs.filter(restaurant__price_range=price_range)
+
+        if p.get('pure_veg') == 'true':
+            qs = qs.filter(restaurant__cuisine_types__icontains='veg')
+
+        return qs.order_by('restaurant__name', 'name')
+
+
+class PublicRestaurantDetailView(generics.RetrieveAPIView):
+    """GET /api/restaurants/<slug>/ — No auth."""
+    permission_classes = [AllowAny]
+    serializer_class = PublicRestaurantDetailSerializer
+    lookup_field = 'slug'
+
+    def get_queryset(self):
+        from rb.models import Restaurant
+        return Restaurant.objects.filter(
+            is_active=True, approval_status='approved'
+        ).prefetch_related('branches')
+
+
+class PublicBranchMenuView(APIView):
+    """
+    GET /api/restaurants/<slug>/branches/<branch_id>/menu/
+    No auth. Returns full menu grouped by categories.
+    """
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug, branch_id):
+        from rb.models import Branch
+        from menu.models import MenuCategory
+
+        try:
+            branch = Branch.objects.get(
+                id=branch_id,
+                restaurant__slug=slug,
+                restaurant__is_active=True,
+                restaurant__approval_status='approved',
+                is_active=True,
+            )
+        except Branch.DoesNotExist:
+            return Response({'detail': 'Branch not found.'}, status=404)
+
+        categories = MenuCategory.objects.filter(
+            branch=branch,
+            is_active=True,
+            is_disabled_by_admin=False,
+        ).prefetch_related(
+            'items__variants',
+            'items__addon_groups__options',
+        )
+
+        return Response(PublicMenuCategorySerializer(categories, many=True).data)
+
+
+class CartView(APIView):
+    """GET /api/cart/ — get current cart."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from rb.order_models import Cart
+        cart, _ = Cart.objects.prefetch_related(
+            'items__menu_item', 'items__variant', 'branch__restaurant'
+        ).get_or_create(user=request.user)
+        return Response(CartReadSerializer(cart).data)
+
+
+class CartAddView(APIView):
+    """POST /api/cart/add/ — add item."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AddToCartSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cart = serializer.save(user=request.user)
+        return Response(CartReadSerializer(cart).data)
+
+
+class CartItemUpdateView(APIView):
+    """
+    PATCH /api/cart/items/<item_id>/ — update quantity (0 = remove)
+    DELETE /api/cart/items/<item_id>/ — remove item
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _get_item(self, request, item_id):
+        from rb.order_models import CartItem
+        try:
+            return CartItem.objects.get(id=item_id, cart__user=request.user)
+        except CartItem.DoesNotExist:
+            return None
+
+    def patch(self, request, item_id):
+        item = self._get_item(request, item_id)
+        if not item:
+            return Response({'detail': 'Item not found.'}, status=404)
+
+        qty = request.data.get('quantity')
+        if qty is not None:
+            qty = int(qty)
+            if qty <= 0:
+                item.delete()
+            else:
+                item.quantity = qty
+                item.save(update_fields=['quantity'])
+
+        from rb.order_models import Cart
+        cart = Cart.objects.get(user=request.user)
+        return Response(CartReadSerializer(cart).data)
+
+    def delete(self, request, item_id):
+        item = self._get_item(request, item_id)
+        if not item:
+            return Response({'detail': 'Item not found.'}, status=404)
+        item.delete()
+
+        from rb.order_models import Cart
+        cart = Cart.objects.get(user=request.user)
+        return Response(CartReadSerializer(cart).data)
+
+
+class CartClearView(APIView):
+    """DELETE /api/cart/clear/"""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request):
+        from rb.order_models import Cart
+        try:
+            cart = Cart.objects.get(user=request.user)
+            cart.items.all().delete()
+            cart.branch = None
+            cart.save(update_fields=['branch', 'updated_at'])
+        except Cart.DoesNotExist:
+            pass
+        return Response({'detail': 'Cart cleared.'})
+
+
+class PlaceOrderView(APIView):
+    """POST /api/orders/place/"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = PlaceOrderSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        order = serializer.save()
+        return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
+
+class OrderListView(generics.ListAPIView):
+    """
+    GET /api/orders/
+    Filters: service_type, status
+    """
+    permission_classes = [IsAuthenticated]
+    serializer_class = OrderSerializer
+
+    def get_queryset(self):
+        from rb.order_models import Order
+        qs = Order.objects.filter(user=self.request.user).prefetch_related('items').select_related(
+            'restaurant', 'branch'
+        )
+
+        if service := self.request.query_params.get('service_type'):
+            qs = qs.filter(service_type=service)
+        if s := self.request.query_params.get('status'):
+            qs = qs.filter(status=s)
+        return qs
+
+
+class OrderDetailView(generics.RetrieveAPIView):
+    """GET /api/orders/<order_number>/"""
+    permission_classes = [IsAuthenticated]
+    serializer_class = OrderSerializer
+    lookup_field = 'order_number'
+
+    def get_queryset(self):
+        from rb.order_models import Order
+        return Order.objects.filter(user=self.request.user).prefetch_related('items').select_related(
+            'restaurant', 'branch'
+        )
+
+
+class CancelOrderView(APIView):
+    """POST /api/orders/<order_number>/cancel/"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_number):
+        from rb.order_models import Order
+        try:
+            order = Order.objects.get(order_number=order_number, user=request.user)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=404)
+
+        if order.status not in (Order.Status.PENDING, Order.Status.CONFIRMED):
+            return Response(
+                {'detail': f'Cannot cancel order with status: {order.status}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.status = Order.Status.CANCELLED
+        order.save(update_fields=['status', 'updated_at'])
+        return Response(OrderSerializer(order).data)

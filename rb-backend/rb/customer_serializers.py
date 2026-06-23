@@ -1,0 +1,590 @@
+import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import serializers
+
+from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from rb.models import Branch, CustomerAddress, Restaurant
+from rb.order_models import Cart, CartItem, Order, OrderItem
+
+DELIVERY_FEE = Decimal('40.00')
+GST_RATE = Decimal('0.05')
+IST = ZoneInfo('Asia/Kolkata')
+
+SERVICE_TYPE_ALIASES = {
+    'dine-in': 'dine_in',
+    'dine_in': 'dine_in',
+    'drive-through': 'drive_through',
+    'drive_through': 'drive_through',
+    'delivery': 'delivery',
+    'takeaway': 'takeaway',
+}
+
+
+def normalize_service_type(value: str) -> str:
+    cleaned = (value or '').strip().lower().replace('-', '_')
+    return SERVICE_TYPE_ALIASES.get(cleaned, cleaned)
+
+
+def filter_branches_by_service_type(qs, service_type: str):
+    """Keep branches whose restaurant registered for this service."""
+    normalized = normalize_service_type(service_type)
+    if not normalized:
+        return qs
+
+    qs = qs.exclude(
+        Q(restaurant__service_types=[]) | Q(restaurant__service_types__isnull=True)
+    )
+
+    # JSON array membership — works on MySQL 8+ / PostgreSQL JSON fields.
+    return qs.filter(restaurant__service_types__contains=[normalized])
+
+
+def _absolute_media_url(request, path_or_url):
+    if not path_or_url:
+        return None
+    value = str(path_or_url).strip()
+    if not value:
+        return None
+    if value.startswith(('http://', 'https://')):
+        return value
+    media_path = value if value.startswith('/media/') else f'/media/{value.lstrip("/")}'
+    if request:
+        return request.build_absolute_uri(media_path)
+    return media_path
+
+
+def _restaurant_cover_image(restaurant, request=None):
+    for candidate in (restaurant.banner, restaurant.logo):
+        url = _absolute_media_url(request, candidate)
+        if url:
+            return url
+    for gallery in (restaurant.restaurant_gallery, restaurant.food_gallery):
+        if gallery:
+            url = _absolute_media_url(request, gallery[0])
+            if url:
+                return url
+    return None
+
+
+def _is_branch_open(branch):
+    """Check if branch is open now using India local time and operating_hours JSON."""
+    if not branch or not branch.is_active:
+        return False
+
+    hours_map = branch.operating_hours or {}
+    if not hours_map:
+        return True
+
+    now = timezone.now().astimezone(IST)
+    day_name = now.strftime('%A').lower()
+    hours = hours_map.get(day_name, {})
+    if not hours:
+        return True
+    if not hours.get('is_open'):
+        return False
+
+    open_raw = hours.get('open') or ''
+    close_raw = hours.get('close') or ''
+    if not open_raw or not close_raw:
+        return True
+
+    try:
+        open_t = datetime.time.fromisoformat(open_raw)
+        close_t = datetime.time.fromisoformat(close_raw)
+        return open_t <= now.time() <= close_t
+    except (ValueError, TypeError):
+        return True
+
+
+class PublicBranchSerializer(serializers.ModelSerializer):
+    is_open_now = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Branch
+        fields = [
+            'id', 'name', 'city', 'address', 'address_line1',
+            'phone', 'google_maps_link', 'operating_hours',
+            'is_active', 'is_primary', 'is_open_now',
+        ]
+
+    def get_is_open_now(self, obj):
+        return _is_branch_open(obj)
+
+
+class PublicRestaurantCardSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for homepage restaurant cards."""
+    primary_branch = serializers.SerializerMethodField()
+    is_open_now = serializers.SerializerMethodField()
+    avg_rating = serializers.SerializerMethodField()
+    cover_image = serializers.SerializerMethodField()
+    branch_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Restaurant
+        fields = [
+            'id', 'name', 'slug', 'logo', 'banner', 'cover_image',
+            'cuisine_types', 'service_types', 'price_range',
+            'avg_cost_for_two', 'city', 'locality',
+            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating',
+        ]
+
+    def get_cover_image(self, obj):
+        return _restaurant_cover_image(obj, self.context.get('request'))
+
+    def get_primary_branch(self, obj):
+        branch = self._get_primary_branch(obj)
+        if branch:
+            return {'id': branch.id, 'name': branch.name, 'city': branch.city, 'address': branch.address}
+        return None
+
+    def get_branch_count(self, obj):
+        return sum(1 for branch in obj.branches.all() if branch.is_active)
+
+    def get_is_open_now(self, obj):
+        branch = self._get_primary_branch(obj)
+        return _is_branch_open(branch) if branch else False
+
+    def get_avg_rating(self, obj):
+        return 4.0
+
+    def _get_primary_branch(self, obj):
+        branches = list(obj.branches.all())
+        primary = next((b for b in branches if b.is_primary and b.is_active), None)
+        return primary or next((b for b in branches if b.is_active), None)
+
+
+class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
+    """One listing card per active branch — same restaurant name, branch-specific location."""
+    id = serializers.IntegerField(source='restaurant.id', read_only=True)
+    name = serializers.CharField(source='restaurant.name', read_only=True)
+    slug = serializers.CharField(source='restaurant.slug', read_only=True)
+    logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    banner = serializers.CharField(source='restaurant.banner', read_only=True)
+    cover_image = serializers.SerializerMethodField()
+    cuisine_types = serializers.JSONField(source='restaurant.cuisine_types', read_only=True)
+    service_types = serializers.JSONField(source='restaurant.service_types', read_only=True)
+    price_range = serializers.CharField(source='restaurant.price_range', read_only=True)
+    avg_cost_for_two = serializers.IntegerField(source='restaurant.avg_cost_for_two', read_only=True, allow_null=True)
+    city = serializers.CharField(source='restaurant.city', read_only=True)
+    locality = serializers.SerializerMethodField()
+    branch_id = serializers.IntegerField(source='id', read_only=True)
+    branch_name = serializers.CharField(source='name', read_only=True)
+    branch_city = serializers.CharField(source='city', read_only=True)
+    branch_address = serializers.SerializerMethodField()
+    primary_branch = serializers.SerializerMethodField()
+    branch_count = serializers.SerializerMethodField()
+    is_open_now = serializers.SerializerMethodField()
+    avg_rating = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Branch
+        fields = [
+            'id', 'name', 'slug', 'logo', 'banner', 'cover_image',
+            'cuisine_types', 'service_types', 'price_range',
+            'avg_cost_for_two', 'city', 'locality',
+            'branch_id', 'branch_name', 'branch_city', 'branch_address',
+            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating',
+        ]
+
+    def get_cover_image(self, obj):
+        return _restaurant_cover_image(obj.restaurant, self.context.get('request'))
+
+    def get_locality(self, obj):
+        return obj.city or obj.address_line1 or obj.restaurant.locality or obj.restaurant.city
+
+    def get_branch_address(self, obj):
+        return obj.address_line1 or obj.address or ''
+
+    def get_primary_branch(self, obj):
+        return {'id': obj.id, 'name': obj.name, 'city': obj.city, 'address': obj.address}
+
+    def get_branch_count(self, obj):
+        return sum(1 for branch in obj.restaurant.branches.all() if branch.is_active)
+
+    def get_is_open_now(self, obj):
+        return _is_branch_open(obj)
+
+    def get_avg_rating(self, obj):
+        return 4.0
+
+
+class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
+    """Full detail for restaurant page."""
+    branches = PublicBranchSerializer(many=True)
+    avg_rating = serializers.SerializerMethodField()
+    cover_image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Restaurant
+        fields = [
+            'id', 'name', 'slug', 'description', 'logo', 'banner', 'cover_image',
+            'cuisine_types', 'service_types', 'price_range',
+            'avg_cost_for_two', 'city', 'locality', 'address_line1',
+            'operating_hours', 'seating_capacity', 'seating_type',
+            'delivery_radius_km', 'delivery_type',
+            'restaurant_gallery', 'food_gallery', 'menu_gallery',
+            'branches', 'avg_rating',
+        ]
+
+    def get_cover_image(self, obj):
+        return _restaurant_cover_image(obj, self.context.get('request'))
+
+    def get_avg_rating(self, obj):
+        return 4.0
+
+
+class PublicAddOnOptionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AddOnOption
+        fields = ['id', 'name', 'price']
+
+
+class PublicAddOnGroupSerializer(serializers.ModelSerializer):
+    options = PublicAddOnOptionSerializer(many=True)
+
+    class Meta:
+        model = AddOnGroup
+        fields = ['id', 'name', 'is_required', 'min_select', 'max_select', 'options']
+
+
+class PublicMenuItemVariantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MenuItemVariant
+        fields = ['id', 'name', 'price', 'is_default']
+
+
+class PublicMenuItemSerializer(serializers.ModelSerializer):
+    variants = PublicMenuItemVariantSerializer(many=True)
+    addon_groups = PublicAddOnGroupSerializer(many=True)
+    discounted_price = serializers.ReadOnlyField()
+
+    class Meta:
+        model = MenuItem
+        fields = [
+            'id', 'name', 'slug', 'description', 'image',
+            'food_type', 'base_price', 'discount_percent', 'discounted_price',
+            'is_available', 'is_featured', 'prep_time_minutes', 'calories',
+            'tags', 'variants', 'addon_groups',
+        ]
+
+
+class PublicMenuCategorySerializer(serializers.ModelSerializer):
+    items = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MenuCategory
+        fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'items']
+
+    def get_items(self, obj):
+        items = obj.items.filter(is_active=True, is_available=True).prefetch_related(
+            'variants', 'addon_groups__options'
+        )
+        return PublicMenuItemSerializer(items, many=True).data
+
+
+class CartItemReadSerializer(serializers.ModelSerializer):
+    menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
+    menu_item_image = serializers.CharField(source='menu_item.image', read_only=True)
+    variant_name = serializers.CharField(source='variant.name', read_only=True, allow_null=True)
+    addon_labels = serializers.SerializerMethodField()
+    unit_price = serializers.SerializerMethodField()
+    item_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CartItem
+        fields = [
+            'id', 'menu_item', 'menu_item_name', 'menu_item_image',
+            'variant', 'variant_name', 'quantity',
+            'selected_addons', 'addon_labels', 'special_instructions',
+            'unit_price', 'item_total',
+        ]
+
+    def get_addon_labels(self, obj):
+        if not obj.selected_addons:
+            return []
+        options = AddOnOption.objects.filter(id__in=obj.selected_addons)
+        by_id = {opt.id: opt for opt in options}
+        labels = []
+        for addon_id in obj.selected_addons:
+            opt = by_id.get(addon_id)
+            if opt:
+                labels.append(f'{opt.name} (+₹{opt.price})')
+        return labels
+
+    def get_unit_price(self, obj):
+        return str(obj.variant.price if obj.variant else obj.menu_item.discounted_price)
+
+    def get_item_total(self, obj):
+        price = obj.variant.price if obj.variant else obj.menu_item.discounted_price
+        addons_total = Decimal('0')
+        if obj.selected_addons:
+            addons_total = sum(
+                opt.price for opt in AddOnOption.objects.filter(id__in=obj.selected_addons)
+            )
+        return str((price + addons_total) * obj.quantity)
+
+
+class CartReadSerializer(serializers.ModelSerializer):
+    items = CartItemReadSerializer(many=True, read_only=True)
+    subtotal = serializers.SerializerMethodField()
+    delivery_fee = serializers.SerializerMethodField()
+    tax_amount = serializers.SerializerMethodField()
+    total_amount = serializers.SerializerMethodField()
+    item_count = serializers.SerializerMethodField()
+    restaurant = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Cart
+        fields = [
+            'id', 'branch', 'service_type', 'restaurant',
+            'items', 'item_count',
+            'subtotal', 'delivery_fee', 'tax_amount', 'total_amount',
+            'updated_at',
+        ]
+
+    def _subtotal(self, obj):
+        total = Decimal('0')
+        for item in obj.items.all():
+            price = item.variant.price if item.variant else item.menu_item.discounted_price
+            addons = Decimal('0')
+            if item.selected_addons:
+                addons = sum(opt.price for opt in AddOnOption.objects.filter(id__in=item.selected_addons))
+            total += (price + addons) * item.quantity
+        return total
+
+    def get_subtotal(self, obj):
+        return str(self._subtotal(obj))
+
+    def get_delivery_fee(self, obj):
+        return str(DELIVERY_FEE if obj.service_type == 'delivery' else Decimal('0'))
+
+    def get_tax_amount(self, obj):
+        return str((self._subtotal(obj) * GST_RATE).quantize(Decimal('0.01')))
+
+    def get_total_amount(self, obj):
+        sub = self._subtotal(obj)
+        fee = DELIVERY_FEE if obj.service_type == 'delivery' else Decimal('0')
+        tax = (sub * GST_RATE).quantize(Decimal('0.01'))
+        return str(sub + fee + tax)
+
+    def get_item_count(self, obj):
+        return obj.items.count()
+
+    def get_restaurant(self, obj):
+        if obj.branch:
+            r = obj.branch.restaurant
+            return {'id': r.id, 'name': r.name, 'slug': r.slug, 'logo': r.logo}
+        return None
+
+
+class AddToCartSerializer(serializers.Serializer):
+    branch_id = serializers.IntegerField()
+    menu_item_id = serializers.IntegerField()
+    variant_id = serializers.IntegerField(required=False, allow_null=True)
+    quantity = serializers.IntegerField(min_value=1, default=1)
+    selected_addons = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+    service_type = serializers.ChoiceField(choices=['delivery', 'dine_in'], default='delivery')
+
+    def validate(self, attrs):
+        try:
+            branch = Branch.objects.get(id=attrs['branch_id'], is_active=True)
+        except Branch.DoesNotExist:
+            raise serializers.ValidationError({'branch_id': 'Branch not found or inactive.'})
+
+        try:
+            item = MenuItem.objects.get(
+                id=attrs['menu_item_id'], branch=branch, is_active=True, is_available=True
+            )
+        except MenuItem.DoesNotExist:
+            raise serializers.ValidationError({'menu_item_id': 'Item not available at this branch.'})
+
+        variant = None
+        if attrs.get('variant_id'):
+            try:
+                variant = MenuItemVariant.objects.get(id=attrs['variant_id'], item=item, is_active=True)
+            except MenuItemVariant.DoesNotExist:
+                raise serializers.ValidationError({'variant_id': 'Variant not found.'})
+
+        attrs['branch'] = branch
+        attrs['menu_item'] = item
+        attrs['variant'] = variant
+        return attrs
+
+    def save(self, user):
+        cart, _ = Cart.objects.get_or_create(user=user)
+
+        if cart.branch_id and cart.branch_id != self.validated_data['branch'].id:
+            cart.items.all().delete()
+
+        cart.branch = self.validated_data['branch']
+        cart.service_type = self.validated_data['service_type']
+        cart.save(update_fields=['branch', 'service_type', 'updated_at'])
+
+        existing = None
+        desired_addons = sorted(self.validated_data.get('selected_addons', []))
+        for cart_item in cart.items.filter(
+            menu_item=self.validated_data['menu_item'],
+            variant=self.validated_data['variant'],
+        ):
+            if sorted(cart_item.selected_addons or []) == desired_addons:
+                existing = cart_item
+                break
+
+        if existing:
+            existing.quantity += self.validated_data['quantity']
+            if self.validated_data.get('special_instructions'):
+                existing.special_instructions = self.validated_data['special_instructions']
+            existing.save(update_fields=['quantity', 'special_instructions'])
+        else:
+            CartItem.objects.create(
+                cart=cart,
+                menu_item=self.validated_data['menu_item'],
+                variant=self.validated_data['variant'],
+                quantity=self.validated_data['quantity'],
+                selected_addons=self.validated_data.get('selected_addons', []),
+                special_instructions=self.validated_data.get('special_instructions', ''),
+            )
+        return cart
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItem
+        fields = [
+            'id', 'menu_item', 'menu_item_name', 'variant_name',
+            'quantity', 'unit_price', 'addons_snapshot',
+            'addons_total', 'item_total', 'special_instructions',
+        ]
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'order_number',
+            'restaurant', 'restaurant_name', 'restaurant_logo',
+            'branch', 'branch_name',
+            'service_type', 'status', 'payment_status', 'payment_method',
+            'subtotal', 'discount_amount', 'delivery_fee', 'tax_amount', 'total_amount',
+            'delivery_address', 'delivery_instructions', 'estimated_delivery_minutes',
+            'table_number', 'number_of_guests',
+            'special_instructions', 'items', 'created_at', 'updated_at',
+        ]
+
+
+class PlaceOrderSerializer(serializers.Serializer):
+    service_type = serializers.ChoiceField(choices=['delivery', 'dine_in'])
+    payment_method = serializers.CharField(default='cash')
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+
+    delivery_address_id = serializers.IntegerField(required=False, allow_null=True)
+    delivery_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+
+    table_number = serializers.CharField(required=False, allow_blank=True, default='')
+    number_of_guests = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+
+        try:
+            cart = Cart.objects.prefetch_related(
+                'items__menu_item', 'items__variant'
+            ).get(user=user)
+        except Cart.DoesNotExist:
+            raise serializers.ValidationError('Cart is empty.')
+
+        if not cart.items.exists():
+            raise serializers.ValidationError('Cart is empty.')
+
+        if not cart.branch:
+            raise serializers.ValidationError('No branch selected in cart.')
+
+        if attrs['service_type'] == 'delivery':
+            if not attrs.get('delivery_address_id'):
+                raise serializers.ValidationError({'delivery_address_id': 'Required for delivery.'})
+            try:
+                attrs['delivery_address'] = CustomerAddress.objects.get(
+                    id=attrs['delivery_address_id'], user=user
+                )
+            except CustomerAddress.DoesNotExist:
+                raise serializers.ValidationError({'delivery_address_id': 'Address not found.'})
+        else:
+            attrs['delivery_address'] = None
+
+        attrs['cart'] = cart
+        return attrs
+
+    def create(self, validated_data):
+        from django.db import transaction
+
+        user = self.context['request'].user
+        cart = validated_data['cart']
+        service_type = validated_data['service_type']
+
+        subtotal = Decimal('0')
+        order_items_data = []
+
+        for cart_item in cart.items.select_related('menu_item', 'variant').all():
+            unit_price = cart_item.variant.price if cart_item.variant else cart_item.menu_item.discounted_price
+            addons_total = Decimal('0')
+            addons_snapshot = []
+
+            if cart_item.selected_addons:
+                for opt in AddOnOption.objects.filter(id__in=cart_item.selected_addons):
+                    addons_total += opt.price
+                    addons_snapshot.append({'name': opt.name, 'price': str(opt.price)})
+
+            item_total = (unit_price + addons_total) * cart_item.quantity
+            subtotal += item_total
+
+            order_items_data.append({
+                'menu_item': cart_item.menu_item,
+                'menu_item_name': cart_item.menu_item.name,
+                'variant_name': cart_item.variant.name if cart_item.variant else '',
+                'quantity': cart_item.quantity,
+                'unit_price': unit_price,
+                'addons_snapshot': addons_snapshot,
+                'addons_total': addons_total,
+                'item_total': item_total,
+                'special_instructions': cart_item.special_instructions,
+            })
+
+        delivery_fee = DELIVERY_FEE if service_type == 'delivery' else Decimal('0')
+        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
+        total_amount = subtotal + delivery_fee + tax_amount
+
+        with transaction.atomic():
+            order = Order.objects.create(
+                user=user,
+                restaurant=cart.branch.restaurant,
+                branch=cart.branch,
+                service_type=service_type,
+                subtotal=subtotal,
+                delivery_fee=delivery_fee,
+                tax_amount=tax_amount,
+                total_amount=total_amount,
+                payment_method=validated_data.get('payment_method', 'cash'),
+                delivery_address=validated_data.get('delivery_address'),
+                delivery_instructions=validated_data.get('delivery_instructions', ''),
+                table_number=validated_data.get('table_number', ''),
+                number_of_guests=validated_data.get('number_of_guests'),
+                special_instructions=validated_data.get('special_instructions', ''),
+            )
+            for item_data in order_items_data:
+                OrderItem.objects.create(order=order, **item_data)
+
+            cart.items.all().delete()
+            cart.branch = None
+            cart.save(update_fields=['branch', 'updated_at'])
+
+        return order

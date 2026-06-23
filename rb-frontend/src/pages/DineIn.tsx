@@ -28,7 +28,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { restaurants } from "@/data/mockData";
+import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
+import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import type { RestaurantCard } from "@/types/customer";
 
 const dishImageFallbacks = [
   "https://images.unsplash.com/photo-1515003197210-e0cd71810b5f?w=800&q=80&auto=format&fit=crop",
@@ -69,9 +73,6 @@ const vibePills: Array<{
   { id: "birthday", label: "Birthday", icon: Gift },
 ];
 
-const rooftopRestaurantIds = new Set(["1", "2", "6"]);
-const petFriendlyRestaurantIds = new Set(["4", "6"]);
-
 const defaultFilters: DineFilters = {
   sortBy: "popularity",
   cuisines: [],
@@ -92,6 +93,7 @@ const getDishImage = (imageUrl: string | undefined, index: number) => {
 
 const DineIn = () => {
   const navigate = useNavigate();
+  const { restaurants: dineInRestaurants, loading } = useServiceRestaurants("dine_in");
   const [activeVibe, setActiveVibe] = useState<VibeId>("all");
   const [draftVibe, setDraftVibe] = useState<VibeId>("all");
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
@@ -99,12 +101,11 @@ const DineIn = () => {
   const [appliedFilters, setAppliedFilters] = useState<DineFilters>(defaultFilters);
   const [draftFilters, setDraftFilters] = useState<DineFilters>(defaultFilters);
 
-  const dineInRestaurants = useMemo(() => restaurants.filter((restaurant) => restaurant.hasDineIn), []);
-  const featuredRestaurantId = dineInRestaurants[0]?.id ?? "1";
+  const dineInRestaurantsList = dineInRestaurants;
 
   const availableCuisines = useMemo(
-    () => [...new Set(dineInRestaurants.flatMap((restaurant) => restaurant.cuisine))].sort(),
-    [dineInRestaurants],
+    () => getRestaurantCuisines(dineInRestaurantsList),
+    [dineInRestaurantsList],
   );
 
   const appliedFilterCount = useMemo(() => {
@@ -160,18 +161,19 @@ const DineIn = () => {
 
   const [isAdvanceDialogOpen, setIsAdvanceDialogOpen] = useState(false);
 
-  const handleSelectForReserve = (id: string) => {
+  const handleSelectForReserve = (restaurant: RestaurantCard) => {
     setIsAdvanceDialogOpen(false);
-    navigate(`/restaurant/${id}/reserve`);
+    navigate(`${getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}&mode=dine-in`);
   };
 
   const [advanceQuery, setAdvanceQuery] = useState("");
-  const advanceFiltered = dineInRestaurants.filter((r) => {
+  const advanceFiltered = dineInRestaurantsList.filter((restaurant) => {
     const q = advanceQuery.trim().toLowerCase();
     if (!q) return true;
     return (
-      r.name.toLowerCase().includes(q) ||
-      r.cuisine.join(", ").toLowerCase().includes(q)
+      restaurant.name.toLowerCase().includes(q) ||
+      restaurant.cuisine_types.join(", ").toLowerCase().includes(q) ||
+      getRestaurantBranchLabel(restaurant).toLowerCase().includes(q)
     );
   });
 
@@ -300,48 +302,51 @@ const DineIn = () => {
   };
 
   const filteredRestaurants = useMemo(() => {
-    const base = dineInRestaurants.filter((restaurant) => {
+    const base = dineInRestaurantsList.filter((restaurant) => {
       const cuisinePass =
         appliedFilters.cuisines.length === 0 ||
-        appliedFilters.cuisines.some((selectedCuisine) => restaurant.cuisine.includes(selectedCuisine));
+        appliedFilters.cuisines.some((selectedCuisine) => restaurant.cuisine_types.includes(selectedCuisine));
 
-      const ratingPass = appliedFilters.ratingMin === null || restaurant.rating >= appliedFilters.ratingMin;
+      const ratingPass = appliedFilters.ratingMin === null || restaurant.avg_rating >= appliedFilters.ratingMin;
 
+      const cost = restaurant.avg_cost_for_two ?? 0;
       const costPass = (() => {
         switch (appliedFilters.costRange) {
           case "lt500":
-            return restaurant.avgCostForTwo < 500;
+            return cost < 500;
           case "500to900":
-            return restaurant.avgCostForTwo >= 500 && restaurant.avgCostForTwo <= 900;
+            return cost >= 500 && cost <= 900;
           case "gt900":
-            return restaurant.avgCostForTwo > 900;
+            return cost > 900;
           default:
             return true;
         }
       })();
 
       const morePass =
-        (!appliedFilters.offersOnly || Boolean(restaurant.offer)) &&
-        (!appliedFilters.outdoorSeating || rooftopRestaurantIds.has(restaurant.id)) &&
-        (!appliedFilters.openNow || restaurant.isOpen) &&
-        (!appliedFilters.petFriendly || petFriendlyRestaurantIds.has(restaurant.id));
+        !appliedFilters.offersOnly &&
+        !appliedFilters.outdoorSeating &&
+        (!appliedFilters.openNow || restaurant.is_open_now) &&
+        !appliedFilters.petFriendly;
 
       const vibePass = (() => {
         switch (activeVibe) {
           case "romantic":
-            return restaurant.avgCostForTwo >= 700;
+            return cost >= 700;
           case "family":
-            return restaurant.cuisine.includes("North Indian") || restaurant.cuisine.includes("South Indian");
+            return restaurant.cuisine_types.some((cuisine) =>
+              ["North Indian", "South Indian"].some((label) => cuisine.includes(label)),
+            );
           case "business":
-            return restaurant.avgCostForTwo >= 800;
+            return cost >= 800;
           case "celebration":
-            return Boolean(restaurant.offer) || restaurant.rating >= 4.4;
+            return restaurant.avg_rating >= 4.4;
           case "outdoor":
-            return rooftopRestaurantIds.has(restaurant.id) || restaurant.tags.includes("Trending");
+            return /outdoor|rooftop|patio/i.test(restaurant.branch_name);
           case "luxury":
-            return restaurant.avgCostForTwo >= 900;
+            return cost >= 900;
           case "birthday":
-            return restaurant.tags.includes("Offers Available") || restaurant.rating >= 4.3;
+            return restaurant.avg_rating >= 4.3;
           default:
             return true;
         }
@@ -353,68 +358,66 @@ const DineIn = () => {
     return [...base].sort((a, b) => {
       switch (appliedFilters.sortBy) {
         case "rating_desc":
-          return b.rating - a.rating;
+          return b.avg_rating - a.avg_rating;
         case "cost_asc":
-          return a.avgCostForTwo - b.avgCostForTwo;
+          return (a.avg_cost_for_two ?? 0) - (b.avg_cost_for_two ?? 0);
         case "cost_desc":
-          return b.avgCostForTwo - a.avgCostForTwo;
-        case "distance":
-          return a.distanceKm - b.distanceKm;
+          return (b.avg_cost_for_two ?? 0) - (a.avg_cost_for_two ?? 0);
         default:
-          return b.reviewCount - a.reviewCount;
+          return b.avg_rating - a.avg_rating;
       }
     });
-  }, [activeVibe, appliedFilters, dineInRestaurants]);
+  }, [activeVibe, appliedFilters, dineInRestaurantsList]);
 
   const dineCollections = useMemo(() => {
-    const premiumCount = dineInRestaurants.filter((restaurant) => restaurant.avgCostForTwo >= 900).length;
-    const familyCount = dineInRestaurants.filter(
-      (restaurant) => restaurant.cuisine.includes("North Indian") || restaurant.cuisine.includes("South Indian"),
+    const premiumCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) >= 900).length;
+    const familyCount = dineInRestaurantsList.filter((restaurant) =>
+      restaurant.cuisine_types.some((cuisine) =>
+        ["North Indian", "South Indian"].some((label) => cuisine.includes(label)),
+      ),
     ).length;
-    const rooftopCount = dineInRestaurants.filter((restaurant) => rooftopRestaurantIds.has(restaurant.id)).length;
-    const luxuryCount = dineInRestaurants.filter((restaurant) => restaurant.avgCostForTwo > 1000).length;
-    const offersCount = dineInRestaurants.filter((restaurant) => Boolean(restaurant.offer)).length;
-    const openNowCount = dineInRestaurants.filter((restaurant) => restaurant.isOpen).length;
+    const rooftopCount = dineInRestaurantsList.filter((restaurant) =>
+      /outdoor|rooftop|patio/i.test(restaurant.branch_name),
+    ).length;
+    const luxuryCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) > 1000).length;
+    const openNowCount = dineInRestaurantsList.filter((restaurant) => restaurant.is_open_now).length;
+
+    const coverFor = (index: number) =>
+      getRestaurantCoverImage(dineInRestaurantsList[index] ?? dineInRestaurantsList[0]);
 
     return [
       {
         id: "premium-evenings",
         title: "Premium Evenings",
         subtitle: `${premiumCount} curated fine-dine spots`,
-        image: dineInRestaurants[1]?.image ?? dineOutImage,
+        image: dineInRestaurantsList.length ? coverFor(1) : dineOutImage,
       },
       {
         id: "family-favorites",
         title: "Family Favorites",
         subtitle: `${familyCount} trusted family restaurants`,
-        image: dineInRestaurants[0]?.image ?? dineOutImage,
+        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
       },
       {
         id: "rooftop-vibes",
         title: "Rooftop Vibes",
         subtitle: `${rooftopCount} scenic rooftop experiences`,
-        image: dineInRestaurants[2]?.image ?? dineOutImage,
+        image: dineInRestaurantsList.length ? coverFor(2) : dineOutImage,
       },
       {
         id: "luxury-table",
         title: "Luxury Table Bookings",
         subtitle: `${luxuryCount} premium dining destinations`,
-        image: "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1200&q=80&auto=format&fit=crop",
-      },
-      {
-        id: "best-deals",
-        title: "Best Dining Deals",
-        subtitle: `${offersCount} restaurants with active offers`,
-        image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=1200&q=80&auto=format&fit=crop",
+        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
       },
       {
         id: "open-now",
         title: "Open Right Now",
         subtitle: `${openNowCount} spots currently serving`,
-        image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=1200&q=80&auto=format&fit=crop",
+        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
       },
     ];
-  }, [dineInRestaurants]);
+  }, [dineInRestaurantsList]);
 
   return (
     <AppLayout>
@@ -452,18 +455,24 @@ const DineIn = () => {
               />
               <p className="mt-2 text-xs text-muted-foreground">{advanceFiltered.length} results</p>
               <div className="mt-3 overflow-y-auto max-h-[60vh] grid gap-2">
-                {advanceFiltered.map((r, idx) => (
+                {advanceFiltered.map((restaurant, idx) => (
                   <button
-                    key={r.id}
+                    key={getRestaurantCardKey(restaurant)}
                     type="button"
-                    onClick={() => handleSelectForReserve(r.id)}
+                    onClick={() => handleSelectForReserve(restaurant)}
                     className="w-full flex items-center gap-3 rounded-lg p-3 hover:bg-muted transition-colors text-left"
                   >
-                    <img src={getDishImage(r.image, idx)} alt={r.name} className="h-12 w-12 rounded-md object-cover" />
+                    <img
+                      src={getRestaurantCoverImage(restaurant) ?? getDishImage(undefined, idx)}
+                      alt={restaurant.name}
+                      className="h-12 w-12 rounded-md object-cover"
+                    />
                     <div className="min-w-0">
-                      <p className="font-medium text-sm truncate">{r.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{r.cuisine.join(", ")}</p>
-                      <p className="text-xs text-muted-foreground truncate">{r.priceRange} • {r.avgCostForTwo} for two • {r.rating}★</p>
+                      <p className="font-medium text-sm truncate">{restaurant.name}</p>
+                      <p className="text-xs text-muted-foreground truncate">{getRestaurantBranchLabel(restaurant)}</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two • {restaurant.avg_rating}★
+                      </p>
                     </div>
                   </button>
                 ))}
@@ -569,7 +578,14 @@ const DineIn = () => {
             </button>
           </div>
 
-          <motion.div
+            {loading ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <div key={index} className="h-56 rounded-xl bg-muted animate-pulse" />
+                ))}
+              </div>
+            ) : (
+            <motion.div
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
             initial="hidden"
             animate="show"
@@ -580,9 +596,11 @@ const DineIn = () => {
           >
             {filteredRestaurants.map((restaurant) => (
               <motion.button
-                key={restaurant.id}
+                key={getRestaurantCardKey(restaurant)}
                 type="button"
-                onClick={() => navigate(`/restaurant/${restaurant.id}?mode=dine-in`)}
+                onClick={() =>
+                  navigate(`${getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}&mode=dine-in`)
+                }
                 className="text-left [&>a]:pointer-events-none"
                 variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
               >
@@ -590,6 +608,7 @@ const DineIn = () => {
               </motion.button>
             ))}
           </motion.div>
+            )}
         </section>
       </div>
 
@@ -916,7 +935,7 @@ const DineIn = () => {
             setBookingWizardFromScan(false);
           }
         }}
-        restaurants={dineInRestaurants}
+        restaurants={[]}
         initialRestaurantId={bookingWizardRestaurantId}
         fromScan={bookingWizardFromScan}
       />

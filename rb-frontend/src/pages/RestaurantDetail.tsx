@@ -23,10 +23,13 @@ import {
   Sunset,
   UtensilsCrossed,
   Users,
+  Loader2,
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { restaurants } from "@/data/mockData";
+import { restaurantApi } from "@/services/customerApi";
+import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
@@ -37,9 +40,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useCartContext } from "@/components/cart/CartContext";
+import { useAuth } from "@/context/AuthContext";
+import { useAuthModal } from "@/context/AuthModalContext";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-const RESERVATIONS_KEY = "reservations";
+import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+const ALL_CATEGORY_ID = "all";
+
 
 type BookingStep = 1 | 2 | 3 | 4 | 5;
 type Seating = "Indoor" | "Outdoor" | "Rooftop";
@@ -78,19 +85,87 @@ const getTimeAvailable = (slot: string) => {
   return checksum % 4 !== 0;
 };
 
+const priceRangeLabels: Record<string, string> = {
+  budget: "₹",
+  mid: "₹₹",
+  premium: "₹₹₹",
+  "": "₹₹",
+};
+
 const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
-  const { id } = useParams();
-  const { items, addItem, updateQuantity, totalItems, totalPrice } = useCartContext();
+  const { id: slug } = useParams();
+  const { user } = useAuth();
+  const { openLogin } = useAuthModal();
+  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart } = useCartContext();
 
-  const restaurant = restaurants.find((r) => r.id === id) || restaurants[0];
+  const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
+  const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(true);
+
   const query = new URLSearchParams(routerLocation.search);
   const modeParam = query.get("mode");
   const currentMode: "delivery" | "dine-in" | "takeaway" | "drive-through" =
     modeParam === "dine-in" || modeParam === "takeaway" || modeParam === "drive-through"
       ? modeParam
       : "delivery";
+
+  useEffect(() => {
+    if (!slug) {
+      setPageLoading(false);
+      return;
+    }
+    setPageLoading(true);
+    const branchParam = new URLSearchParams(routerLocation.search).get("branch");
+    const branchIdFromUrl = branchParam ? Number(branchParam) : NaN;
+
+    restaurantApi
+      .detail(slug)
+      .then((res) => {
+        setRestaurant(res.data);
+        const activeBranches = res.data.branches.filter((branch) => branch.is_active);
+        const selectedBranch =
+          (Number.isFinite(branchIdFromUrl) && activeBranches.find((branch) => branch.id === branchIdFromUrl)) ||
+          activeBranches.find((branch) => branch.is_primary) ||
+          activeBranches[0];
+
+        if (selectedBranch) {
+          setSelectedBranchId(selectedBranch.id);
+          return restaurantApi.branchMenu(slug, selectedBranch.id);
+        }
+        return null;
+      })
+      .then((menuRes) => {
+        if (menuRes) setMenuCategories(menuRes.data);
+      })
+      .catch(() => {
+        setRestaurant(null);
+        setMenuCategories([]);
+      })
+      .finally(() => setPageLoading(false));
+  }, [slug, routerLocation.search]);
+
+  useEffect(() => {
+    if (!slug || !restaurant || !cart?.branch) return;
+    if (cart.restaurant?.id !== restaurant.id) return;
+    if (cart.branch === selectedBranchId) return;
+
+    const branch = restaurant.branches.find((b) => b.id === cart.branch && b.is_active);
+    if (!branch) return;
+
+    setMenuLoading(true);
+    restaurantApi
+      .branchMenu(slug, branch.id)
+      .then((res) => {
+        setMenuCategories(res.data);
+        setSelectedBranchId(branch.id);
+      })
+      .catch(() => toast.error("Failed to load cart branch menu"))
+      .finally(() => setMenuLoading(false));
+  }, [slug, restaurant, cart?.branch, cart?.restaurant?.id, selectedBranchId]);
 
   useEffect(() => {
     const focus = query.get("focus");
@@ -119,8 +194,10 @@ const RestaurantDetail = () => {
   }, [routerLocation.search]);
 
   const [liked, setLiked] = useState(false);
-  const [activeCategory, setActiveCategory] = useState("All");
+  const [activeCategory, setActiveCategory] = useState(ALL_CATEGORY_ID);
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
+  const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const [reserveSheetOpen, setReserveSheetOpen] = useState(false);
   const [scanDialogOpen, setScanDialogOpen] = useState(false);
@@ -164,59 +241,97 @@ const RestaurantDetail = () => {
     return () => clearInterval(interval);
   }, [queueJoined, queueSheetOpen]);
 
-  const categories = useMemo(() => ["All", ...new Set(restaurant.menu.map((item) => item.category))], [restaurant.menu]);
+  const flatMenu = useMemo(() => menuCategories.flatMap((c) => c.items), [menuCategories]);
+
+  const menuTabs = useMemo(
+    () => [
+      { id: ALL_CATEGORY_ID, name: "All" },
+      ...menuCategories.map((c) => ({ id: String(c.id), name: c.name })),
+    ],
+    [menuCategories],
+  );
 
   const groupedMenu = useMemo(
     () =>
-      categories
-        .filter((category) => category !== "All")
-        .map((category) => ({
-          category,
-          items: restaurant.menu.filter((item) => item.category === category),
-        })),
-    [categories, restaurant.menu],
+      menuCategories.map((category) => ({
+        id: String(category.id),
+        name: category.name,
+        items: category.items,
+      })),
+    [menuCategories],
   );
 
   const quantityByItem = useMemo(() => {
-    const map: Record<string, number> = {};
+    const map: Record<number, number> = {};
     items.forEach((ci) => {
-      map[ci.item.id] = ci.quantity;
+      map[ci.menu_item] = (map[ci.menu_item] || 0) + ci.quantity;
     });
     return map;
   }, [items]);
 
+  const itemNeedsCustomization = (item: APIMenuItem) =>
+    item.variants.length > 0 || item.addon_groups.some((group) => group.options.length > 0);
+
+  const getDisplayPrice = (item: APIMenuItem) => {
+    if (item.variants.length > 0) {
+      const prices = item.variants.map((variant) => parseFloat(variant.price));
+      const minPrice = Math.min(...prices);
+      return `From INR ${Number.isFinite(minPrice) ? minPrice : item.discounted_price || item.base_price}`;
+    }
+    return `INR ${item.discounted_price || item.base_price}`;
+  };
+
   const restaurantCartItems = useMemo(
-    () => items.filter((ci) => ci.restaurantId === restaurant.id),
-    [items, restaurant.id],
+    () => items.filter(() => cartRestaurantId === restaurant?.id),
+    [items, cartRestaurantId, restaurant?.id],
   );
 
   const restaurantCartTotal = useMemo(
-    () => restaurantCartItems.reduce((sum, ci) => sum + ci.item.price * ci.quantity, 0),
+    () => restaurantCartItems.reduce((sum, ci) => sum + parseFloat(ci.item_total), 0),
     [restaurantCartItems],
   );
 
   const restaurantItemCount = useMemo(
-    () => items.filter((ci) => ci.restaurantId === restaurant.id).reduce((sum, ci) => sum + ci.quantity, 0),
-    [items, restaurant.id],
+    () => restaurantCartItems.reduce((sum, ci) => sum + ci.quantity, 0),
+    [restaurantCartItems],
   );
 
   const totalGuests = adults + children;
 
   const preOrderStarters = useMemo(() => {
-    const bestseller = restaurant.menu.filter((item) => item.isBestseller);
+    const bestseller = flatMenu.filter((item) => item.is_featured);
     return bestseller.slice(0, 3);
-  }, [restaurant.menu]);
+  }, [flatMenu]);
 
   const dineOutOffers = useMemo(
-    () => [
-      restaurant.offer || "Flat 20% OFF",
-      "Flat 15% OFF",
-      "Flat 10% Cashback",
-    ],
-    [restaurant.offer],
+    () => ["Flat 20% OFF", "Flat 15% OFF", "Flat 10% Cashback"],
+    [],
   );
 
-  const dineOutFoodGallery = useMemo(() => restaurant.menu.slice(0, 8), [restaurant.menu]);
+  const dineOutFoodGallery = useMemo(() => flatMenu.slice(0, 8), [flatMenu]);
+
+  const activeBranches = useMemo(
+    () => (restaurant?.branches ?? []).filter((branch) => branch.is_active),
+    [restaurant?.branches],
+  );
+
+  const selectedBranch = useMemo(
+    () => activeBranches.find((branch) => branch.id === selectedBranchId) ?? activeBranches[0] ?? null,
+    [activeBranches, selectedBranchId],
+  );
+
+  const restaurantImage = restaurant ? getRestaurantCoverImage(restaurant) : "";
+  const restaurantRating = restaurant?.avg_rating ?? 0;
+  const restaurantCuisine = restaurant?.cuisine_types ?? [];
+  const locationLabel = selectedBranch
+    ? [selectedBranch.city, selectedBranch.address_line1 || selectedBranch.address].filter(Boolean).join(" · ")
+    : restaurant?.locality || restaurant?.city || "";
+  const isOpenNow = selectedBranch?.is_open_now ?? restaurant?.is_open_now ?? true;
+  const deliveryTimeLabel = "~30 min";
+  const priceRangeLabel = priceRangeLabels[restaurant?.price_range ?? ""] ?? "₹₹";
+  const restaurantSlug = restaurant?.slug ?? slug ?? "";
+
+  const cartServiceType = currentMode === "dine-in" ? "dine_in" : "delivery";
 
   const getMenuImage = (imageUrl: string | undefined, index: number) => {
     if (imageUrl && imageUrl.includes("images.unsplash.com")) {
@@ -236,16 +351,65 @@ const RestaurantDetail = () => {
       }
     : null;
 
-  const handleAddItem = (itemId: string) => {
-    const item = restaurant.menu.find((m) => m.id === itemId);
-    if (!item) return;
-    addItem(item, restaurant.id, restaurant.name, currentMode);
-    toast.success(`${item.name} added`);
+  const addToCart = async (payload: AddToCartPayload, itemName?: string) => {
+    try {
+      await addItem(payload);
+      toast.success(itemName ? `${itemName} added` : "Added to cart");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add item");
+    }
   };
 
-  const handleDecreaseItem = (itemId: string) => {
-    const current = quantityByItem[itemId] || 0;
-    updateQuantity(itemId, current - 1);
+  const handleConfirmCustomize = async (payload: AddToCartPayload) => {
+    if (!user) {
+      openLogin(() => {
+        void addToCart(payload, customizeItem?.name);
+      });
+      return;
+    }
+    await addToCart(payload, customizeItem?.name);
+  };
+
+  const handleAddItem = async (item: APIMenuItem) => {
+    if (!selectedBranchId || !restaurant) return;
+
+    const payload: AddToCartPayload = {
+      branch_id: selectedBranchId,
+      menu_item_id: item.id,
+      variant_id: null,
+      quantity: 1,
+      selected_addons: [],
+      special_instructions: "",
+      service_type: cartServiceType,
+    };
+
+    const doAdd = async () => {
+      await addToCart(payload, item.name);
+    };
+
+    if (!user) {
+      openLogin(() => {
+        void doAdd();
+      });
+      return;
+    }
+    await doAdd();
+  };
+
+  const openCustomizeOrAdd = (item: APIMenuItem) => {
+    if (!selectedBranchId || !restaurant) return;
+    if (itemNeedsCustomization(item)) {
+      setCustomizeItem(item);
+      setCustomizeOpen(true);
+      return;
+    }
+    void handleAddItem(item);
+  };
+
+  const handleDecreaseItem = async (menuItemId: number) => {
+    const line = [...items].reverse().find((ci) => ci.menu_item === menuItemId);
+    if (!line) return;
+    await updateQuantity(line.id, line.quantity - 1);
   };
 
   const goNext = () => {
@@ -283,9 +447,9 @@ const RestaurantDetail = () => {
     const bookingId = `#RB${Math.floor(1000 + Math.random() * 9000)}`;
     const reservation: ReservationRecord = {
       bookingId,
-      restaurantId: restaurant.id,
+      restaurantId: String(restaurant.id),
       restaurantName: restaurant.name,
-      restaurantImage: restaurant.image,
+      restaurantImage: restaurantImage,
       date: format(bookingDate, "PPP"),
       time: bookingTime,
       guests: totalGuests,
@@ -363,29 +527,52 @@ const RestaurantDetail = () => {
 
   const handleProceedFromMenu = () => {
     if (currentMode === "dine-in") {
-      navigate(`/restaurant/${restaurant.id}/reserve`);
+      navigate(`/restaurant/${restaurantSlug}/reserve`);
       return;
     }
     if (currentMode === "takeaway") {
-      navigate(`/restaurant/${restaurant.id}/takeaway`);
+      navigate(`/restaurant/${restaurantSlug}/takeaway`);
       return;
     }
     if (currentMode === "drive-through") {
-      navigate(`/restaurant/${restaurant.id}/drive-through`);
+      navigate(`/restaurant/${restaurantSlug}/drive-through`);
       return;
     }
     navigate("/cart");
   };
 
-  const scrollToCategory = (category: string) => {
-    setActiveCategory(category);
+  const scrollToCategory = (categoryId: string) => {
+    setActiveCategory(categoryId);
     setMenuNavigatorOpen(false);
-    if (category === "All") {
+    if (categoryId === ALL_CATEGORY_ID) {
       menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    categorySectionRefs.current[category]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  if (pageLoading) {
+    return (
+      <AppLayout>
+        <PageContainer className="flex items-center justify-center py-32">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
+  if (!restaurant) {
+    return (
+      <AppLayout>
+        <PageContainer className="py-20 text-center">
+          <p className="text-muted-foreground mb-4">Restaurant not found</p>
+          <Link to="/restaurants">
+            <Button variant="outline">Browse restaurants</Button>
+          </Link>
+        </PageContainer>
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -403,14 +590,14 @@ const RestaurantDetail = () => {
           </div>
 
           <div className="relative mb-6 h-72 overflow-hidden rounded-2xl sm:h-80 lg:h-96">
-            <img src={restaurant.image} alt={restaurant.name} className="h-full w-full object-cover" />
+            <img src={restaurantImage} alt={restaurant.name} className="h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
             <div className="absolute bottom-5 left-5">
               <p className="text-xs font-semibold text-[#ffd8ca]">ReserveBites</p>
               <h1 className="text-4xl font-extrabold tracking-tight text-white">{restaurant.name}</h1>
             </div>
-            {restaurant.offer ? (
-              <Badge className="absolute left-4 top-4 bg-[#f05a28] text-white">{restaurant.offer}</Badge>
+            {isOpenNow === false ? (
+              <Badge className="absolute left-4 top-4 bg-gray-800 text-white">Closed</Badge>
             ) : null}
           </div>
 
@@ -418,17 +605,17 @@ const RestaurantDetail = () => {
             <div className="flex items-center justify-between gap-2 overflow-x-auto text-sm text-gray-700 md:gap-3">
               <div className="flex min-w-max items-center gap-1.5 font-semibold text-gray-900">
                 <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                {restaurant.rating}
-                <span className="text-xs font-medium text-gray-500">({restaurant.reviewCount})</span>
+                {restaurantRating.toFixed(1)}
+                <span className="text-xs font-medium text-gray-500">(reviews)</span>
               </div>
               <span className="h-5 w-px bg-gray-200" />
-              <span className="min-w-max font-medium text-gray-600">{restaurant.cuisine.join(", ")}</span>
+              <span className="min-w-max font-medium text-gray-600">{restaurantCuisine.join(", ")}</span>
               <span className="h-5 w-px bg-gray-200" />
-              <span className="flex min-w-max items-center gap-1 text-gray-600"><MapPin className="h-4 w-4" />{restaurant.distance}</span>
+              <span className="flex min-w-max items-center gap-1 text-gray-600"><MapPin className="h-4 w-4" />{locationLabel}</span>
               <span className="h-5 w-px bg-gray-200" />
-              <span className="flex min-w-max items-center gap-1 text-gray-600"><Clock className="h-4 w-4" />{restaurant.deliveryTime}</span>
+              <span className="flex min-w-max items-center gap-1 text-gray-600"><Clock className="h-4 w-4" />{deliveryTimeLabel}</span>
               <span className="h-5 w-px bg-gray-200" />
-              <span className="min-w-max font-semibold text-gray-800">{restaurant.priceRange}</span>
+              <span className="min-w-max font-semibold text-gray-800">{priceRangeLabel}</span>
             </div>
           </div>
 
@@ -439,7 +626,7 @@ const RestaurantDetail = () => {
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
                 <div className="grid grid-cols-3 gap-2">
-                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}>
+                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}>
                     <CalendarDays className="mr-1 h-4 w-4" />Book Table
                   </Button>
                   <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
@@ -480,35 +667,61 @@ const RestaurantDetail = () => {
                     />
                   ))}
                 </div>
-                <p className="mt-3 text-xs text-gray-500">{restaurant.cuisine.join(", ")}</p>
+                <p className="mt-3 text-xs text-gray-500">{restaurantCuisine.join(", ")}</p>
               </section>
 
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h3 className="mb-2 text-sm font-bold text-gray-900">Location</h3>
-                <p className="text-sm text-gray-600">Ground Floor, {restaurant.distance} from you</p>
-                <Button variant="link" className="h-auto px-0 py-0 text-xs text-[#f05a28]">View on Maps</Button>
+                <p className="text-sm font-medium text-gray-900">{selectedBranch?.name ?? restaurant.name}</p>
+                <p className="text-sm text-gray-600">
+                  {selectedBranch?.address_line1 || selectedBranch?.address || restaurant.address_line1 || locationLabel}
+                </p>
+                {selectedBranch?.phone ? (
+                  <p className="mt-1 text-xs text-gray-500">{selectedBranch.phone}</p>
+                ) : null}
+                {selectedBranch?.google_maps_link ? (
+                  <a
+                    href={selectedBranch.google_maps_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-block text-xs text-[#f05a28] hover:underline"
+                  >
+                    View on Maps
+                  </a>
+                ) : (
+                  <Button variant="link" className="h-auto px-0 py-0 text-xs text-[#f05a28]">View on Maps</Button>
+                )}
               </section>
             </div>
           ) : (
             <>
               <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
                 <h2 className="text-lg font-bold tracking-tight text-gray-900">Menu</h2>
-                <p className="text-sm text-gray-500">Curated dishes for every craving</p>
+                <p className="text-sm text-gray-500">
+                  {selectedBranch ? `Ordering from ${selectedBranch.name}` : "Curated dishes for every craving"}
+                </p>
               </div>
 
+              {menuLoading ? (
+                <div className="mb-6 flex items-center justify-center py-10">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : (
+              <>
+
               <div className="sticky top-[7.25rem] z-10 mb-6 flex gap-5 overflow-x-auto border-b bg-white px-1 py-2 scrollbar-hide">
-                {categories.map((category) => (
+                {menuTabs.map((tab) => (
                   <button
-                    key={category}
-                    onClick={() => scrollToCategory(category)}
+                    key={tab.id}
+                    onClick={() => scrollToCategory(tab.id)}
                     className={cn(
                       "whitespace-nowrap border-b-2 px-1 pb-2 text-sm font-semibold transition-colors",
-                      activeCategory === category
+                      activeCategory === tab.id
                         ? "border-[#f05a28] text-[#f05a28]"
                         : "border-transparent text-gray-500 hover:text-gray-800",
                     )}
                   >
-                    {category}
+                    {tab.name}
                   </button>
                 ))}
               </div>
@@ -516,14 +729,14 @@ const RestaurantDetail = () => {
               <div className="mb-24 space-y-8">
                 {groupedMenu.map((group) => (
                   <section
-                    key={group.category}
+                    key={group.id}
                     ref={(el) => {
-                      categorySectionRefs.current[group.category] = el;
+                      categorySectionRefs.current[group.id] = el;
                     }}
                     className="scroll-mt-40 space-y-4"
                   >
                     <div className="px-1">
-                      <h3 className="text-xl font-bold tracking-tight text-gray-900">{group.category}</h3>
+                      <h3 className="text-xl font-bold tracking-tight text-gray-900">{group.name}</h3>
                       <p className="text-xs text-gray-500">{group.items.length} items</p>
                     </div>
                     <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -539,8 +752,8 @@ const RestaurantDetail = () => {
                           >
                             <div className="min-w-0 flex-1">
                               <div className="mb-2 flex items-center gap-2">
-                                <span className={cn("inline-flex h-3.5 w-3.5 rounded-full", item.isVeg ? "bg-green-600" : "bg-red-600")} />
-                                {item.isBestseller ? (
+                                <span className={cn("inline-flex h-3.5 w-3.5 rounded-full", item.food_type === "veg" || item.food_type === "jain" || item.food_type === "vegan" ? "bg-green-600" : "bg-red-600")} />
+                                {item.is_featured ? (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#f05a28]">
                                     <Flame className="h-3.5 w-3.5" /> Bestseller
                                   </span>
@@ -548,25 +761,28 @@ const RestaurantDetail = () => {
                               </div>
                               <h4 className="text-base font-bold text-gray-900">{item.name}</h4>
                               <p className="mt-2 text-sm leading-relaxed text-gray-500 line-clamp-2">{item.description}</p>
-                              <p className="mt-3 text-base font-bold text-[#f05a28]">INR {item.price}</p>
+                              <p className="mt-3 text-base font-bold text-[#f05a28]">{getDisplayPrice(item)}</p>
+                              {itemNeedsCustomization(item) ? (
+                                <p className="mt-1 text-[11px] font-medium text-gray-500">Customizable · variants & add-ons</p>
+                              ) : null}
                             </div>
 
                             <div className="relative w-28 shrink-0">
                               <img src={getMenuImage(item.image, index)} alt={item.name} className="h-24 w-28 rounded-xl object-cover" />
                               {qty > 0 ? (
                                 <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2 py-1 shadow">
-                                  <button type="button" onClick={() => handleDecreaseItem(item.id)}>
+                                  <button type="button" onClick={() => void handleDecreaseItem(item.id)}>
                                     <Minus className="h-3.5 w-3.5 text-[#f05a28]" />
                                   </button>
                                   <span className="w-4 text-center text-xs font-bold text-[#f05a28]">{qty}</span>
-                                  <button type="button" onClick={() => handleAddItem(item.id)}>
+                                  <button type="button" onClick={() => openCustomizeOrAdd(item)}>
                                     <Plus className="h-3.5 w-3.5 text-[#f05a28]" />
                                   </button>
                                 </div>
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => handleAddItem(item.id)}
+                                  onClick={() => openCustomizeOrAdd(item)}
                                   className="absolute -bottom-2 -right-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f05a28] text-white shadow-md"
                                   aria-label={`Add ${item.name}`}
                                 >
@@ -584,6 +800,8 @@ const RestaurantDetail = () => {
                   </section>
                 ))}
               </div>
+              </>
+              )}
             </>
           )}
             </div>
@@ -592,7 +810,7 @@ const RestaurantDetail = () => {
               <div className="sticky top-24 space-y-4">
                 <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                   <img
-                    src={restaurant.image}
+                    src={restaurantImage}
                     alt=""
                     className="h-32 w-full object-cover"
                     aria-hidden
@@ -602,18 +820,21 @@ const RestaurantDetail = () => {
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
                       <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
                         <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                        {restaurant.rating}
+                        {restaurantRating.toFixed(1)}
                       </span>
                       <span>·</span>
-                      <span>{restaurant.deliveryTime}</span>
+                      <span>{deliveryTimeLabel}</span>
                       <span>·</span>
-                      <span>{restaurant.priceRange}</span>
+                      <span>{priceRangeLabel}</span>
                     </div>
-                    <p className="mt-2 text-sm text-gray-500">{restaurant.cuisine.join(", ")}</p>
+                    <p className="mt-2 text-sm text-gray-500">{restaurantCuisine.join(", ")}</p>
                     <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
                       <MapPin className="h-3.5 w-3.5" />
-                      {restaurant.distance}
+                      {locationLabel}
                     </p>
+                    {selectedBranch ? (
+                      <p className="mt-1 text-xs font-medium text-[#f05a28]">{selectedBranch.name}</p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -624,7 +845,7 @@ const RestaurantDetail = () => {
                     <div className="mt-4 space-y-2">
                       <Button
                         className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                        onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}
+                        onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}
                       >
                         <CalendarDays className="mr-2 h-4 w-4" />
                         Book Table
@@ -644,12 +865,12 @@ const RestaurantDetail = () => {
                       <>
                         <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
                           {restaurantCartItems.map((ci) => (
-                            <li key={ci.item.id} className="flex items-start justify-between gap-2 text-sm">
+                            <li key={ci.id} className="flex items-start justify-between gap-2 text-sm">
                               <span className="text-gray-700">
-                                {ci.quantity}× {ci.item.name}
+                                {ci.quantity}× {ci.menu_item_name}
                               </span>
                               <span className="shrink-0 font-semibold text-gray-900">
-                                INR {ci.item.price * ci.quantity}
+                                INR {ci.item_total}
                               </span>
                             </li>
                           ))}
@@ -685,7 +906,7 @@ const RestaurantDetail = () => {
               className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
             >
               <div className="grid grid-cols-3 gap-2">
-                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurant.id}/reserve`)}>
+                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}>
                   <CalendarDays className="mr-1 h-4 w-4" />Book Table
                 </Button>
                 <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
@@ -1020,9 +1241,9 @@ const RestaurantDetail = () => {
                       <div key={item.id} className="flex items-center justify-between rounded-lg border p-2">
                         <div>
                           <p className="text-sm font-medium">{item.name}</p>
-                          <p className="text-xs text-gray-500">INR {item.price}</p>
+                          <p className="text-xs text-gray-500">INR {item.discounted_price || item.base_price}</p>
                         </div>
-                        <Button size="sm" variant="outline" onClick={() => handleAddItem(item.id)}>+</Button>
+                        <Button size="sm" variant="outline" onClick={() => openCustomizeOrAdd(item)}>+</Button>
                       </div>
                     ))}
                   </div>
@@ -1152,15 +1373,15 @@ const RestaurantDetail = () => {
           <div className="space-y-0.5">
             {groupedMenu.map((group) => (
               <button
-                key={group.category}
+                key={group.id}
                 type="button"
-                onClick={() => scrollToCategory(group.category)}
+                onClick={() => scrollToCategory(group.id)}
                 className={cn(
                   "flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm transition-colors",
-                  activeCategory === group.category ? "bg-white/10 text-white" : "text-white/90 hover:bg-white/5",
+                  activeCategory === group.id ? "bg-white/10 text-white" : "text-white/90 hover:bg-white/5",
                 )}
               >
-                <span className="font-medium">{group.category}</span>
+                <span className="font-medium">{group.name}</span>
                 <span className="text-xs font-semibold text-white/70">{group.items.length}</span>
               </button>
             ))}
@@ -1179,6 +1400,14 @@ const RestaurantDetail = () => {
     </button>
   </div>
 ) : null}
+      <MenuItemCustomizeSheet
+        item={customizeItem}
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        branchId={selectedBranchId}
+        serviceType={cartServiceType}
+        onConfirm={handleConfirmCustomize}
+      />
       </PageContainer>
     </AppLayout>
   );

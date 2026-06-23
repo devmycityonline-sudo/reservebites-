@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useState } from "react";
+import { Minus, Plus } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { APIMenuItem, AddToCartPayload } from "@/types/customer";
+
+type Props = {
+  item: APIMenuItem | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  branchId: number | null;
+  serviceType: AddToCartPayload["service_type"];
+  onConfirm: (payload: AddToCartPayload) => Promise<void>;
+};
+
+function parsePrice(value: string): number {
+  const n = parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function computeUnitPrice(item: APIMenuItem, variantId: number | null, addonIds: number[]): number {
+  const variant = item.variants.find((v) => v.id === variantId);
+  const base = variant ? parsePrice(variant.price) : parsePrice(item.discounted_price || item.base_price);
+
+  let addonsTotal = 0;
+  for (const group of item.addon_groups) {
+    for (const option of group.options) {
+      if (addonIds.includes(option.id)) {
+        addonsTotal += parsePrice(option.price);
+      }
+    }
+  }
+  return base + addonsTotal;
+}
+
+const MenuItemCustomizeSheet = ({
+  item,
+  open,
+  onOpenChange,
+  branchId,
+  serviceType,
+  onConfirm,
+}: Props) => {
+  const [variantId, setVariantId] = useState<string>("");
+  const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [instructions, setInstructions] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!item || !open) return;
+    const defaultVariant = item.variants.find((v) => v.is_default) ?? item.variants[0];
+    setVariantId(defaultVariant ? String(defaultVariant.id) : "");
+    setSelectedAddons([]);
+    setQuantity(1);
+    setInstructions("");
+  }, [item, open]);
+
+  const unitPrice = useMemo(() => {
+    if (!item) return 0;
+    const vId = variantId ? Number(variantId) : null;
+    return computeUnitPrice(item, vId, selectedAddons);
+  }, [item, variantId, selectedAddons]);
+
+  const lineTotal = unitPrice * quantity;
+
+  const toggleAddon = (groupId: number, optionId: number, maxSelect: number, checked: boolean) => {
+    if (!item) return;
+    const group = item.addon_groups.find((g) => g.id === groupId);
+    if (!group) return;
+
+    const groupOptionIds = group.options.map((o) => o.id);
+    const currentInGroup = selectedAddons.filter((id) => groupOptionIds.includes(id));
+
+    if (checked) {
+      if (maxSelect === 1) {
+        setSelectedAddons((prev) => [...prev.filter((id) => !groupOptionIds.includes(id)), optionId]);
+        return;
+      }
+      if (currentInGroup.length >= maxSelect) {
+        toast.error(`You can pick at most ${maxSelect} from ${group.name}`);
+        return;
+      }
+      setSelectedAddons((prev) => [...prev, optionId]);
+    } else {
+      setSelectedAddons((prev) => prev.filter((id) => id !== optionId));
+    }
+  };
+
+  const validate = (): boolean => {
+    if (!item) return false;
+    if (item.variants.length > 0 && !variantId) {
+      toast.error("Please select a size / variant");
+      return false;
+    }
+    for (const group of item.addon_groups) {
+      const groupOptionIds = group.options.map((o) => o.id);
+      const picked = selectedAddons.filter((id) => groupOptionIds.includes(id)).length;
+      if (group.is_required && picked < Math.max(1, group.min_select)) {
+        toast.error(`Please select ${group.name}`);
+        return false;
+      }
+      if (picked < group.min_select) {
+        toast.error(`Select at least ${group.min_select} option(s) for ${group.name}`);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handleAdd = async () => {
+    if (!item || !branchId) return;
+    if (!validate()) return;
+
+    setSubmitting(true);
+    try {
+      await onConfirm({
+        branch_id: branchId,
+        menu_item_id: item.id,
+        variant_id: variantId ? Number(variantId) : null,
+        quantity,
+        selected_addons: selectedAddons,
+        special_instructions: instructions.trim(),
+        service_type: serviceType,
+      });
+      onOpenChange(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!item) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{item.name}</DialogTitle>
+          <DialogDescription>{item.description || "Customize your order"}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-6">
+          {item.variants.length > 0 ? (
+            <section>
+              <h3 className="mb-2 text-sm font-semibold">Choose size</h3>
+              <RadioGroup value={variantId} onValueChange={setVariantId} className="space-y-2">
+                {item.variants.map((variant) => (
+                  <label
+                    key={variant.id}
+                    htmlFor={`variant-${variant.id}`}
+                    className={cn(
+                      "flex cursor-pointer items-center justify-between rounded-xl border p-3",
+                      variantId === String(variant.id) && "border-[#f05a28] bg-orange-50",
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value={String(variant.id)} id={`variant-${variant.id}`} />
+                      <span className="text-sm font-medium">{variant.name}</span>
+                    </div>
+                    <span className="text-sm font-semibold">₹{parsePrice(variant.price).toFixed(0)}</span>
+                  </label>
+                ))}
+              </RadioGroup>
+            </section>
+          ) : null}
+
+          {item.addon_groups.map((group) => (
+            <section key={group.id}>
+              <div className="mb-2">
+                <h3 className="text-sm font-semibold">
+                  {group.name}
+                  {group.is_required ? <span className="text-red-500"> *</span> : null}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {group.max_select === 1
+                    ? "Pick one"
+                    : `Pick ${group.min_select}–${group.max_select}`}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {group.options.map((option) => {
+                  const checked = selectedAddons.includes(option.id);
+                  const useRadio = group.max_select === 1;
+                  return (
+                    <label
+                      key={option.id}
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between rounded-xl border p-3",
+                        checked && "border-[#f05a28] bg-orange-50",
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        {useRadio ? (
+                          <input
+                            type="radio"
+                            name={`addon-group-${group.id}`}
+                            checked={checked}
+                            onChange={() => toggleAddon(group.id, option.id, group.max_select, true)}
+                            className="h-4 w-4 accent-[#f05a28]"
+                          />
+                        ) : (
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(v) => toggleAddon(group.id, option.id, group.max_select, Boolean(v))}
+                          />
+                        )}
+                        <span className="text-sm">{option.name}</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground">
+                        {parsePrice(option.price) > 0 ? `+₹${parsePrice(option.price).toFixed(0)}` : "Free"}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+
+          <section>
+            <Label className="text-sm font-semibold">Special instructions</Label>
+            <Textarea
+              className="mt-2"
+              placeholder="E.g. less spicy, no onion..."
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              rows={2}
+            />
+          </section>
+
+          <section className="flex items-center justify-between rounded-xl border bg-muted/40 p-3">
+            <span className="text-sm font-medium">Quantity</span>
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              >
+                <Minus className="h-4 w-4" />
+              </Button>
+              <span className="w-6 text-center font-bold">{quantity}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setQuantity((q) => q + 1)}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </section>
+        </div>
+
+        <DialogFooter>
+          <Button
+            className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+            onClick={() => void handleAdd()}
+            disabled={submitting}
+          >
+            Add to cart — ₹{lineTotal.toFixed(0)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default MenuItemCustomizeSheet;

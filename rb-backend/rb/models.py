@@ -132,9 +132,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 class AreaAdmin(models.Model):
     user = models.OneToOneField(
-        User, on_delete=models.CASCADE, related_name='area_admin_profile'
+        User,
+        on_delete=models.CASCADE,
+        related_name='area_admin_profile',
     )
-    cities = models.JSONField(default=list)   # ["Delhi", "Noida"]
+    cities = models.JSONField(default=list)
     states = models.JSONField(default=list)
     areas = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -144,7 +146,7 @@ class AreaAdmin(models.Model):
         db_table = 'area_admins'
 
     def __str__(self):
-        return f"{self.user.email} → cities={self.cities}"
+        return f'AreaAdmin ({self.user.username})'
 
 
 class Restaurant(models.Model):
@@ -161,12 +163,6 @@ class Restaurant(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='owned_restaurants')
-    assigned_area_admin = models.ForeignKey(
-        'AreaAdmin',
-        null=True, blank=True,
-        on_delete=models.SET_NULL,
-        related_name='assigned_restaurants',
-    )
     description = models.TextField(blank=True, default='')
     logo = models.URLField(blank=True, null=True)
     banner = models.URLField(blank=True, null=True)
@@ -229,6 +225,13 @@ class Restaurant(models.Model):
     restaurant_gallery = models.JSONField(default=list, blank=True)
     food_gallery = models.JSONField(default=list, blank=True)
     menu_gallery = models.JSONField(default=list, blank=True)
+    assigned_area_admin = models.ForeignKey(
+        AreaAdmin,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='assigned_restaurants',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -247,6 +250,9 @@ class Restaurant(models.Model):
 
     def __str__(self):
         return self.name
+
+
+
 
 
 class Branch(models.Model):
@@ -469,14 +475,21 @@ class CustomerAddress(models.Model):
 
 
 class RestaurantDraft(models.Model):
-    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='drafts')
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='drafts',
+    )
     data = models.JSONField(default=dict)
     restaurant_name = models.CharField(max_length=200, blank=True, default='')
-    updated_at = models.DateTimeField(auto_now=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'restaurant_drafts'
+
+    def __str__(self):
+        return self.restaurant_name or f'Draft {self.pk}'
 
 
 class Notification(models.Model):
@@ -486,7 +499,11 @@ class Notification(models.Model):
         NEW_RESTAURANT_APPLICATION = 'new_restaurant_application', 'New Restaurant Application'
         NEW_ORDER = 'new_order', 'New Order'
 
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
     type = models.CharField(max_length=40, choices=NotificationType.choices)
     title = models.CharField(max_length=200)
     message = models.TextField()
@@ -498,3 +515,9 @@ class Notification(models.Model):
         db_table = 'notifications'
         ordering = ['-created_at']
 
+    def __str__(self):
+        return f'{self.type} → {self.user.username}'
+
+
+# Order models imported here to keep them in the rb app namespace
+from rb.order_models import Cart, CartItem, Order, OrderItem  # noqa: E402, F401

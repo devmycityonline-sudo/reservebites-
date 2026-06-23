@@ -20,13 +20,13 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { restaurants } from "@/data/mockData";
 import { useLocation2 } from "@/components/location/LocationContext";
+import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { applyBasicRestaurantFilter, sortServiceRestaurants, type BasicFilterId, type SortId } from "@/lib/serviceRestaurantFilters";
+import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import type { RestaurantCard } from "@/types/customer";
 
-type FilterId = "all" | "rating" | "veg" | "fast" | "budget" | "open" | "offers";
-type SortId = "relevance" | "rating" | "fastest" | "costLow";
-
-const filterChips: Array<{ id: FilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
+const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
   { id: "all", label: "All" },
   { id: "rating", label: "Rating 4+", icon: Star },
   { id: "veg", label: "Pure Veg", icon: Leaf },
@@ -45,11 +45,12 @@ const flashDeals = [
 const Delivery = () => {
   const navigate = useNavigate();
   const { location } = useLocation2();
-  const [activeFilter, setActiveFilter] = useState<FilterId>("all");
+  const { restaurants, loading } = useServiceRestaurants("delivery");
+  const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
   const [sortBy, setSortBy] = useState<SortId>("relevance");
   const [timeLeft, setTimeLeft] = useState({ hours: 2, minutes: 34, seconds: 15 });
   const [addressModalOpen, setAddressModalOpen] = useState(false);
-  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null);
+  const [selectedRestaurant, setSelectedRestaurant] = useState<RestaurantCard | null>(null);
 
   // Countdown timer for flash deals
   useEffect(() => {
@@ -76,59 +77,23 @@ const Delivery = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleCardClick = (restaurantId: string) => {
-    setSelectedRestaurantId(restaurantId);
+  const handleCardClick = (restaurant: RestaurantCard) => {
+    setSelectedRestaurant(restaurant);
     setAddressModalOpen(true);
   };
 
   const handleConfirmDelivery = () => {
-    if (selectedRestaurantId) {
-      navigate(`/restaurant/${selectedRestaurantId}`);
+    if (selectedRestaurant) {
+      navigate(getRestaurantDetailPath(selectedRestaurant.slug, selectedRestaurant.branch_id));
       setAddressModalOpen(false);
-      setSelectedRestaurantId(null);
+      setSelectedRestaurant(null);
     }
   };
 
-  const deliveryRestaurants = useMemo(() => restaurants.filter((restaurant) => restaurant.hasDelivery), []);
-
   const filteredRestaurants = useMemo(() => {
-    const filtered = deliveryRestaurants.filter((restaurant) => {
-      switch (activeFilter) {
-        case "rating":
-          return restaurant.rating >= 4;
-        case "veg":
-          return Boolean(restaurant.isVeg);
-        case "fast":
-          return parseInt(restaurant.deliveryTime, 10) <= 30;
-        case "budget":
-          return restaurant.avgCostForTwo <= 200;
-        case "open":
-          return restaurant.isOpen;
-        case "offers":
-          return Boolean(restaurant.offer);
-        default:
-          return true;
-      }
-    });
-
-    const sorted = [...filtered];
-
-    switch (sortBy) {
-      case "rating":
-        sorted.sort((a, b) => b.rating - a.rating);
-        break;
-      case "fastest":
-        sorted.sort((a, b) => parseInt(a.deliveryTime, 10) - parseInt(b.deliveryTime, 10));
-        break;
-      case "costLow":
-        sorted.sort((a, b) => a.avgCostForTwo - b.avgCostForTwo);
-        break;
-      default:
-        break;
-    }
-
-    return sorted;
-  }, [activeFilter, sortBy, deliveryRestaurants]);
+    const filtered = applyBasicRestaurantFilter(restaurants, activeFilter);
+    return sortServiceRestaurants(filtered, sortBy);
+  }, [activeFilter, sortBy, restaurants]);
 
   return (
     <AppLayout>
@@ -249,6 +214,13 @@ const Delivery = () => {
           </div>
 
           {/* Restaurant Grid with Animations */}
+          {loading ? (
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div key={index} className="h-56 rounded-xl bg-muted animate-pulse" />
+              ))}
+            </div>
+          ) : (
           <motion.div
             layout
             className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
@@ -256,23 +228,24 @@ const Delivery = () => {
             <AnimatePresence mode="popLayout">
               {filteredRestaurants.map((restaurant, index) => (
                 <motion.div
-                  key={restaurant.id}
+                  key={getRestaurantCardKey(restaurant)}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
                   transition={{ duration: 0.3, delay: index * 0.05 }}
                   layout
-                  onClick={() => handleCardClick(restaurant.id)}
-                  className="cursor-pointer"
+                  onClick={() => handleCardClick(restaurant)}
+                  className="cursor-pointer [&>a]:pointer-events-none"
                 >
                   <RestaurantCard restaurant={restaurant} />
                 </motion.div>
               ))}
             </AnimatePresence>
           </motion.div>
+          )}
 
           {/* Empty State */}
-          {filteredRestaurants.length === 0 && (
+          {!loading && filteredRestaurants.length === 0 && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

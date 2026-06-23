@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Clock, Flame, Leaf, Star, Tag, Zap } from "lucide-react";
+import { ArrowLeft, Clock, Flame, Leaf, Loader2, Star, Tag, Zap } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
-import { restaurants } from "@/data/mockData";
+import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { applyBasicRestaurantFilter, type BasicFilterId } from "@/lib/serviceRestaurantFilters";
+import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 
-type FilterId = "all" | "rating" | "veg" | "fast" | "budget" | "open" | "offers";
-
-const filterChips: Array<{ id: FilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
+const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
   { id: "all", label: "All" },
   { id: "rating", label: "Rating 4+", icon: Star },
   { id: "veg", label: "Pure Veg", icon: Leaf },
@@ -20,30 +20,13 @@ const filterChips: Array<{ id: FilterId; label: string; icon?: React.ComponentTy
 
 const DriveThrough = () => {
   const navigate = useNavigate();
-  const [activeFilter, setActiveFilter] = useState<FilterId>("all");
+  const { restaurants, loading } = useServiceRestaurants("drive_through");
+  const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
 
-  const driveThroughRestaurants = useMemo(() => restaurants.filter((restaurant) => restaurant.hasDriveThrough), []);
-
-  const filteredRestaurants = useMemo(() => {
-    return driveThroughRestaurants.filter((restaurant) => {
-      switch (activeFilter) {
-        case "rating":
-          return restaurant.rating >= 4;
-        case "veg":
-          return Boolean(restaurant.isVeg);
-        case "fast":
-          return parseInt(restaurant.deliveryTime, 10) <= 30;
-        case "budget":
-          return restaurant.avgCostForTwo <= 200;
-        case "open":
-          return restaurant.isOpen;
-        case "offers":
-          return Boolean(restaurant.offer);
-        default:
-          return true;
-      }
-    });
-  }, [activeFilter, driveThroughRestaurants]);
+  const filteredRestaurants = useMemo(
+    () => applyBasicRestaurantFilter(restaurants, activeFilter),
+    [activeFilter, restaurants],
+  );
 
   return (
     <AppLayout>
@@ -90,13 +73,19 @@ const DriveThrough = () => {
           </div>
         </div>
 
-        {filteredRestaurants.length > 0 ? (
+        {loading ? (
+          <div className="mt-6 flex items-center justify-center py-20">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        ) : filteredRestaurants.length > 0 ? (
           <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredRestaurants.map((restaurant) => (
               <button
-                key={restaurant.id}
+                key={getRestaurantCardKey(restaurant)}
                 type="button"
-                onClick={() => navigate(`/restaurant/${restaurant.id}?mode=drive-through`)}
+                onClick={() =>
+                  navigate(`${getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}&mode=drive-through`)
+                }
                 className="text-left [&>a]:pointer-events-none"
               >
                 <RestaurantCard restaurant={restaurant} />
