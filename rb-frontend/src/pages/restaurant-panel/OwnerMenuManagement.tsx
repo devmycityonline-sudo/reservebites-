@@ -29,6 +29,7 @@ import {
   deleteAddOnOption,
   deleteMenuItem,
   deleteMenuItemVariant,
+  deleteMenuCategory,
   getActiveBranchId,
   getAddOnGroups,
   getMenuCategories,
@@ -404,6 +405,32 @@ const OwnerMenuManagement = () => {
     }
   };
 
+  const handleEditCategory = async (category: MenuCategory) => {
+    if (!branchId) return;
+    const newName = window.prompt("Rename category", category.name);
+    if (!newName?.trim() || newName.trim() === category.name) return;
+    try {
+      await updateMenuCategory(branchId, category.id, { name: newName.trim() });
+      toast.success("Category renamed");
+      await loadCategories();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to rename category");
+    }
+  };
+
+  const handleDeleteCategory = async (categoryId: number) => {
+    if (!branchId) return;
+    if (!window.confirm("Delete this category? All items in it will also be deleted.")) return;
+    try {
+      await deleteMenuCategory(branchId, categoryId);
+      toast.success("Category deleted");
+      if (activeCategoryId === categoryId) setActiveCategoryId(null);
+      await loadCategories();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete category");
+    }
+  };
+
   const addVariant = async () => {
     if (!variantForm.name.trim() || !variantForm.price) {
       toast.error("Variant name and price are required");
@@ -704,6 +731,22 @@ const OwnerMenuManagement = () => {
                         ▼
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      className="text-slate-400 hover:text-orange-600"
+                      onClick={() => void handleEditCategory(category)}
+                      aria-label={`Edit ${category.name}`}
+                    >
+                      <PenLine className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      className="text-slate-400 hover:text-red-500"
+                      onClick={() => void handleDeleteCategory(category.id)}
+                      aria-label={`Delete ${category.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>
