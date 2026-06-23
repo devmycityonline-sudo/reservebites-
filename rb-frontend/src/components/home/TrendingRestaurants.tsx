@@ -1,10 +1,17 @@
-import { restaurants } from "@/data/mockData";
+import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
+import { getRestaurantCardKey } from "@/lib/restaurantBranch";
 import RestaurantCard from "./RestaurantCard";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 
-const TrendingRestaurants = () => {
-  const featured = restaurants.filter((r) => r.featured);
+type TrendingRestaurantsProps = {
+  restaurants: CustomerRestaurantCard[];
+  loading?: boolean;
+};
+
+const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps) => {
+  const featured = restaurants.filter((r) => r.avg_rating >= 4.3).slice(0, 6);
+
   return (
     <section className="px-4 mt-8">
       <div className="flex items-center justify-between mb-4">
@@ -13,11 +20,19 @@ const TrendingRestaurants = () => {
           See all <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {featured.map((r) => (
-          <RestaurantCard key={r.id} restaurant={r} />
-        ))}
-      </div>
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {featured.map((r) => (
+            <RestaurantCard key={getRestaurantCardKey(r)} restaurant={r} />
+          ))}
+        </div>
+      )}
     </section>
   );
 };

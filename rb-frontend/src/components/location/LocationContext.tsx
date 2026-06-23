@@ -245,7 +245,7 @@ export async function reverseGeocode(
 
   // ── Attempt 3: Google Maps (only if key available) ────────────────────────
   try {
-    const googleKey = import.meta.env.VITE_GOOGLE_MAPS_KEY;
+    const googleKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
     if (googleKey) {
       const res = await fetch(
         `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${googleKey}&language=en&result_type=sublocality|neighborhood|locality`,

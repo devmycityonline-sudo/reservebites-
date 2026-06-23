@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck } from "lucide-react";
+import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck, Loader2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
@@ -11,20 +11,12 @@ import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-
-type Address = {
-  id: string;
-  label: string;
-  line1: string;
-  line2: string;
-};
+import { addressService } from "@/services/addressService";
+import { orderApi } from "@/services/customerApi";
+import type { PlaceOrderPayload } from "@/types/customer";
+import type { CustomerAddress } from "@/types/profile";
 
 const steps = ["Address", "Summary", "Coupon", "Payment"];
-
-const initialAddresses: Address[] = [
-  { id: "a1", label: "Home", line1: "14, Palm Residency", line2: "Bodakdev, Ahmedabad" },
-  { id: "a2", label: "Work", line1: "9th Floor, Zenith Tower", line2: "SG Highway, Ahmedabad" },
-];
 
 const paymentModes = [
   { id: "upi", label: "UPI", icon: Smartphone, hint: "Pay via GPay, PhonePe, Paytm" },
@@ -35,63 +27,81 @@ const paymentModes = [
 
 const Checkout = () => {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { items, clearCart, totalPrice } = useCartContext();
+  const { cart, items, mode, clearCart } = useCartContext();
 
   const [activeStep, setActiveStep] = useState(0);
-  const [addresses, setAddresses] = useState(initialAddresses);
-  const [selectedAddressId, setSelectedAddressId] = useState(initialAddresses[0].id);
-  const [showNewAddress, setShowNewAddress] = useState(false);
-  const [newAddressLabel, setNewAddressLabel] = useState("");
-  const [newAddressLine1, setNewAddressLine1] = useState("");
-  const [newAddressLine2, setNewAddressLine2] = useState("");
+  const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const [addressesLoading, setAddressesLoading] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
+  const [deliveryInstructions, setDeliveryInstructions] = useState("");
+  const [specialInstructions, setSpecialInstructions] = useState("");
   const [couponCode, setCouponCode] = useState("");
   const [isCouponApplied, setIsCouponApplied] = useState(false);
   const [paymentMode, setPaymentMode] = useState("upi");
+  const [placingOrder, setPlacingOrder] = useState(false);
 
-  const subtotal = totalPrice;
-  const deliveryFee = 39;
-  const taxes = Math.round(subtotal * 0.05);
+  const subtotal = parseFloat(cart?.subtotal ?? "0");
+  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
+  const taxes = parseFloat(cart?.tax_amount ?? "0");
   const discount = isCouponApplied ? 120 : 0;
-  const total = subtotal + deliveryFee + taxes - discount;
+  const total = parseFloat(cart?.total_amount ?? "0") - discount;
+
+  const loadAddresses = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setAddressesLoading(true);
+    try {
+      const data = await addressService.getAll();
+      setAddresses(data);
+      const defaultAddr = data.find((a) => a.is_default) ?? data[0];
+      if (defaultAddr) setSelectedAddressId(defaultAddr.id);
+    } catch {
+      toast.error("Failed to load addresses");
+    } finally {
+      setAddressesLoading(false);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    void loadAddresses();
+  }, [loadAddresses]);
 
   const goNext = () => setActiveStep((prev) => Math.min(prev + 1, steps.length - 1));
   const goBack = () => setActiveStep((prev) => Math.max(prev - 1, 0));
 
-  const addAddress = () => {
-    if (!newAddressLabel.trim() || !newAddressLine1.trim() || !newAddressLine2.trim()) return;
-    const entry = {
-      id: `a${Date.now()}`,
-      label: newAddressLabel.trim(),
-      line1: newAddressLine1.trim(),
-      line2: newAddressLine2.trim(),
-    };
-    setAddresses((prev) => [...prev, entry]);
-    setSelectedAddressId(entry.id);
-    setShowNewAddress(false);
-    setNewAddressLabel("");
-    setNewAddressLine1("");
-    setNewAddressLine2("");
-  };
-
-  const placeOrder = () => {
-    const orderId = `DL${Math.floor(1000 + Math.random() * 9000)}`;
-    clearCart();
-    toast.success("Order placed successfully!");
-    navigate(`/order-tracking/${orderId}`);
-  };
-
-  const handlePlaceOrder = () => {
+  const handlePlaceOrder = async () => {
     if (items.length === 0) {
       toast.error("Your cart is empty");
       return;
     }
-    if (!isAuthenticated) {
-      openLogin(placeOrder);
+    if (!user) {
+      openLogin(() => void handlePlaceOrder());
       return;
     }
-    placeOrder();
+    if (mode !== "dine_in" && !selectedAddressId) {
+      toast.error("Please select a delivery address");
+      return;
+    }
+
+    try {
+      setPlacingOrder(true);
+      const payload: PlaceOrderPayload = {
+        service_type: mode === "dine_in" ? "dine_in" : "delivery",
+        payment_method: paymentMode,
+        delivery_address_id: selectedAddressId ?? undefined,
+        delivery_instructions: deliveryInstructions,
+        special_instructions: specialInstructions,
+      };
+      const res = await orderApi.place(payload);
+      await clearCart();
+      toast.success("Order placed successfully!");
+      navigate(`/order-tracking/${res.data.order_number}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to place order");
+    } finally {
+      setPlacingOrder(false);
+    }
   };
 
   if (items.length === 0) {
@@ -143,14 +153,22 @@ const Checkout = () => {
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-semibold">1. Delivery Address</h2>
               {isAuthenticated && (
-                <Button variant="outline" size="sm" onClick={() => setShowNewAddress((prev) => !prev)}>
-                  {showNewAddress ? "Close" : "Add New"}
-                </Button>
+                <Link to="/profile">
+                  <Button variant="outline" size="sm">Manage</Button>
+                </Link>
               )}
             </div>
 
             {isAuthenticated ? (
-              <>
+              addressesLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : addresses.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No saved addresses. Add one from your profile before checkout.
+                </p>
+              ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {addresses.map((address) => (
                     <button
@@ -163,27 +181,26 @@ const Checkout = () => {
                     >
                       <div className="mb-1 flex items-center gap-2">
                         <MapPin className="h-4 w-4 text-primary" />
-                        <p className="text-sm font-semibold">{address.label}</p>
+                        <p className="text-sm font-semibold capitalize">{address.label}</p>
                       </div>
-                      <p className="text-sm">{address.line1}</p>
-                      <p className="text-sm text-muted-foreground">{address.line2}</p>
+                      <p className="text-sm">{address.full_address}</p>
                     </button>
                   ))}
                 </div>
-
-                {showNewAddress && (
-                  <div className="mt-3 grid gap-2 rounded-xl border bg-background p-3 sm:grid-cols-2">
-                    <Input value={newAddressLabel} onChange={(e) => setNewAddressLabel(e.target.value)} placeholder="Label (Home / Work)" />
-                    <Input value={newAddressLine1} onChange={(e) => setNewAddressLine1(e.target.value)} placeholder="Flat, Street, Landmark" />
-                    <Input className="sm:col-span-2" value={newAddressLine2} onChange={(e) => setNewAddressLine2(e.target.value)} placeholder="Area, City" />
-                    <Button className="sm:col-span-2" onClick={addAddress}>Save Address</Button>
-                  </div>
-                )}
-              </>
+              )
             ) : (
               <p className="text-sm text-muted-foreground">
                 Login to select or add a delivery address when placing your order.
               </p>
+            )}
+
+            {isAuthenticated && mode !== "dine_in" && (
+              <Input
+                className="mt-3"
+                value={deliveryInstructions}
+                onChange={(e) => setDeliveryInstructions(e.target.value)}
+                placeholder="Delivery instructions (optional)"
+              />
             )}
           </section>
 
@@ -191,12 +208,20 @@ const Checkout = () => {
             <h2 className="mb-3 text-base font-semibold">2. Order Summary</h2>
             <div className="space-y-2">
               {items.map((cartItem) => (
-                <div key={cartItem.item.id} className="flex items-center justify-between rounded-xl border bg-background p-3">
+                <div key={cartItem.id} className="flex items-center justify-between rounded-xl border bg-background p-3">
                   <div>
-                    <p className="text-sm font-medium">{cartItem.item.name}</p>
+                    <p className="text-sm font-medium">{cartItem.menu_item_name}</p>
+                    {cartItem.variant_name ? (
+                      <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
+                    ) : null}
+                    {cartItem.addon_labels?.length > 0 ? (
+                      <p className="text-xs text-muted-foreground line-clamp-2">
+                        {cartItem.addon_labels.join(", ")}
+                      </p>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">Qty {cartItem.quantity}</p>
                   </div>
-                  <p className="text-sm font-semibold">Rs {cartItem.quantity * cartItem.item.price}</p>
+                  <p className="text-sm font-semibold">Rs {cartItem.item_total}</p>
                 </div>
               ))}
             </div>
@@ -223,20 +248,20 @@ const Checkout = () => {
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">4. Payment Options</h2>
             <div className="grid gap-2 sm:grid-cols-2">
-              {paymentModes.map((mode) => (
+              {paymentModes.map((modeOption) => (
                 <button
-                  key={mode.id}
+                  key={modeOption.id}
                   type="button"
-                  onClick={() => setPaymentMode(mode.id)}
+                  onClick={() => setPaymentMode(modeOption.id)}
                   className={`rounded-xl border p-3 text-left transition ${
-                    paymentMode === mode.id ? "border-primary bg-primary/5" : "border-border"
+                    paymentMode === modeOption.id ? "border-primary bg-primary/5" : "border-border"
                   }`}
                 >
                   <div className="mb-1 flex items-center gap-2">
-                    <mode.icon className="h-4 w-4 text-primary" />
-                    <p className="text-sm font-semibold">{mode.label}</p>
+                    <modeOption.icon className="h-4 w-4 text-primary" />
+                    <p className="text-sm font-semibold">{modeOption.label}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">{mode.hint}</p>
+                  <p className="text-xs text-muted-foreground">{modeOption.hint}</p>
                 </button>
               ))}
             </div>
@@ -245,18 +270,24 @@ const Checkout = () => {
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">Price Breakdown</h2>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between"><span>Subtotal</span><span>Rs {subtotal}</span></div>
-              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee}</span></div>
-              <div className="flex items-center justify-between"><span>Taxes</span><span>Rs {taxes}</span></div>
+              <div className="flex items-center justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Taxes</span><span>Rs {taxes.toFixed(0)}</span></div>
               <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- Rs {discount}</span></div>
               <div className="border-t pt-2 text-base font-bold">
-                <div className="flex items-center justify-between"><span>Total</span><span>Rs {total}</span></div>
+                <div className="flex items-center justify-between"><span>Total</span><span>Rs {total.toFixed(0)}</span></div>
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <Badge variant="secondary" className="gap-1 px-3 py-1"><ShieldCheck className="h-3.5 w-3.5" /> Secure Payment</Badge>
               <Badge variant="secondary" className="gap-1 px-3 py-1"><Truck className="h-3.5 w-3.5" /> Fast Delivery</Badge>
             </div>
+            <Input
+              className="mt-3"
+              value={specialInstructions}
+              onChange={(e) => setSpecialInstructions(e.target.value)}
+              placeholder="Special instructions (optional)"
+            />
           </section>
         </div>
       </PageContainer>
@@ -265,13 +296,19 @@ const Checkout = () => {
         <PageContainer className="flex items-center justify-between gap-3 py-3">
           <div>
             <p className="text-xs text-muted-foreground">To Pay</p>
-            <p className="text-lg font-bold">Rs {total}</p>
+            <p className="text-lg font-bold">Rs {total.toFixed(0)}</p>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={goBack} disabled={activeStep === 0}>Back</Button>
             <Button variant="outline" onClick={goNext} disabled={activeStep === steps.length - 1}>Next</Button>
-            <Button className="min-w-36" onClick={handlePlaceOrder}>
-              {isAuthenticated ? "Place Order" : "Login to Order"}
+            <Button className="min-w-36" onClick={() => void handlePlaceOrder()} disabled={placingOrder}>
+              {placingOrder ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isAuthenticated ? (
+                "Place Order"
+              ) : (
+                "Login to Order"
+              )}
             </Button>
           </div>
         </PageContainer>

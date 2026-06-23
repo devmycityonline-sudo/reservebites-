@@ -1,26 +1,60 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { restaurants, cuisines } from "@/data/mockData";
+import { cuisines } from "@/data/mockData";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { SlidersHorizontal, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { restaurantApi } from "@/services/customerApi";
+import type { RestaurantCard as CustomerRestaurantCard, RestaurantListParams } from "@/types/customer";
+import { getRestaurantCardKey } from "@/lib/restaurantBranch";
 
 const filters = ["All", "Rating 4.0+", "Pure Veg", "Offers", "₹₹", "₹₹₹"];
 
 const RestaurantListing = () => {
+  const [searchParams] = useSearchParams();
   const [activeFilter, setActiveFilter] = useState("All");
   const [activeCuisine, setActiveCuisine] = useState<string | null>(null);
+  const [restaurants, setRestaurants] = useState<CustomerRestaurantCard[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const filtered = restaurants.filter((r) => {
-    if (activeFilter === "Rating 4.0+" && r.rating < 4.0) return false;
-    if (activeFilter === "Pure Veg" && !r.isVeg) return false;
-    if (activeFilter === "Offers" && !r.offer) return false;
-    if (activeFilter === "₹₹" && r.priceRange !== "₹₹") return false;
-    if (activeFilter === "₹₹₹" && r.priceRange !== "₹₹₹") return false;
-    if (activeCuisine && !r.cuisine.includes(activeCuisine)) return false;
-    return true;
-  });
+  const apiParams = useMemo((): RestaurantListParams => {
+    const params: RestaurantListParams = {};
+    const city = searchParams.get("city");
+    const search = searchParams.get("search");
+    const cuisine = searchParams.get("cuisine");
+    const serviceType = searchParams.get("service_type");
+    const priceRange = searchParams.get("price_range");
+
+    if (city) params.city = city;
+    if (search) params.search = search;
+    if (cuisine) params.cuisine = cuisine;
+    if (serviceType) params.service_type = serviceType;
+    if (priceRange) params.price_range = priceRange;
+    if (activeCuisine) params.cuisine = activeCuisine;
+    if (activeFilter === "Pure Veg") params.pure_veg = true;
+    if (activeFilter === "₹₹") params.price_range = "mid";
+    if (activeFilter === "₹₹₹") params.price_range = "premium";
+    return params;
+  }, [searchParams, activeCuisine, activeFilter]);
+
+  useEffect(() => {
+    setLoading(true);
+    restaurantApi
+      .list(apiParams)
+      .then((res) => setRestaurants(res.data))
+      .catch(() => setRestaurants([]))
+      .finally(() => setLoading(false));
+  }, [apiParams]);
+
+  const filtered = useMemo(() => {
+    return restaurants.filter((r) => {
+      if (activeFilter === "Rating 4.0+" && r.avg_rating < 4.0) return false;
+      if (activeFilter === "Offers") return false;
+      return true;
+    });
+  }, [restaurants, activeFilter]);
 
   return (
     <AppLayout>
@@ -68,13 +102,21 @@ const RestaurantListing = () => {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((r) => (
-            <RestaurantCard key={r.id} restaurant={r} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filtered.map((r) => (
+              <RestaurantCard key={getRestaurantCardKey(r)} restaurant={r} />
+            ))}
+          </div>
+        )}
 
-        {filtered.length === 0 && (
+        {!loading && filtered.length === 0 && (
           <div className="text-center py-20">
             <p className="text-muted-foreground text-lg">No restaurants match your filters</p>
             <button onClick={() => { setActiveFilter("All"); setActiveCuisine(null); }} className="text-primary font-medium mt-2">

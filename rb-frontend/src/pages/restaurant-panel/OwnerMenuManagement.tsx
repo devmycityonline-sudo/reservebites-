@@ -7,9 +7,20 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -148,6 +159,12 @@ const OwnerMenuManagement = () => {
   const [itemForm, setItemForm] = useState<ItemFormState>(emptyItemForm());
   const [imageFile, setImageFile] = useState<File | null>(null);
 
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
+  const [categoryNameInput, setCategoryNameInput] = useState("");
+  const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
+  const [categorySaving, setCategorySaving] = useState(false);
+
   const [variants, setVariants] = useState<MenuItemVariant[]>([]);
   const [addonGroups, setAddonGroups] = useState<AddOnGroup[]>([]);
   const [pendingVariants, setPendingVariants] = useState<DraftVariant[]>([]);
@@ -247,6 +264,7 @@ const OwnerMenuManagement = () => {
     setPendingVariants([]);
     setPendingAddonGroups([]);
     setOptionForms({});
+    setItemModalOpen(true);
     await loadItemExtras(item.id);
   };
 
@@ -386,48 +404,78 @@ const OwnerMenuManagement = () => {
     }
   };
 
-  const handleAddCategory = async () => {
+  const openAddCategory = () => {
+    setEditingCategory(null);
+    setCategoryNameInput("");
+    setCategoryDialogOpen(true);
+  };
+
+  const openEditCategory = (category: MenuCategory) => {
+    setEditingCategory(category);
+    setCategoryNameInput(category.name);
+    setCategoryDialogOpen(true);
+  };
+
+  const submitCategory = async () => {
     if (!branchId) return;
-    const name = window.prompt("Category name");
-    if (!name?.trim()) return;
-    const trimmed = name.trim();
-    if (categories.some((c) => c.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+    const trimmed = categoryNameInput.trim();
+    if (!trimmed) {
+      toast.error("Category name is required");
+      return;
+    }
+    if (
+      categories.some(
+        (c) => c.name.trim().toLowerCase() === trimmed.toLowerCase() && c.id !== editingCategory?.id,
+      )
+    ) {
       toast.error(`Category "${trimmed}" already exists`);
       return;
     }
+
+    setCategorySaving(true);
     try {
-      const created = await createMenuCategory(branchId, { name: trimmed, is_active: true });
-      toast.success("Category created");
+      if (editingCategory) {
+        await updateMenuCategory(branchId, editingCategory.id, { name: trimmed });
+        toast.success("Category renamed");
+      } else {
+        const created = await createMenuCategory(branchId, { name: trimmed, is_active: true });
+        toast.success("Category created");
+        setActiveCategoryId(created.id);
+      }
+      setCategoryDialogOpen(false);
       await loadCategories();
-      setActiveCategoryId(created.id);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create category");
+      toast.error(err instanceof Error ? err.message : "Failed to save category");
+    } finally {
+      setCategorySaving(false);
     }
   };
 
-  const handleEditCategory = async (category: MenuCategory) => {
-    if (!branchId) return;
-    const newName = window.prompt("Rename category", category.name);
-    if (!newName?.trim() || newName.trim() === category.name) return;
+  const confirmDeleteCategory = async () => {
+    if (!branchId || deleteCategoryId == null) return;
+    setCategorySaving(true);
     try {
-      await updateMenuCategory(branchId, category.id, { name: newName.trim() });
-      toast.success("Category renamed");
-      await loadCategories();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to rename category");
-    }
-  };
-
-  const handleDeleteCategory = async (categoryId: number) => {
-    if (!branchId) return;
-    if (!window.confirm("Delete this category? All items in it will also be deleted.")) return;
-    try {
-      await deleteMenuCategory(branchId, categoryId);
+      await deleteMenuCategory(branchId, deleteCategoryId);
       toast.success("Category deleted");
-      if (activeCategoryId === categoryId) setActiveCategoryId(null);
+      if (activeCategoryId === deleteCategoryId) setActiveCategoryId(null);
+      setDeleteCategoryId(null);
       await loadCategories();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete category");
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const toggleCategoryActive = async (category: MenuCategory, isActive: boolean) => {
+    if (!branchId) return;
+    try {
+      await updateMenuCategory(branchId, category.id, { is_active: isActive });
+      setCategories((prev) =>
+        prev.map((c) => (c.id === category.id ? { ...c, is_active: isActive } : c)),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update category");
     }
   };
 
@@ -683,7 +731,7 @@ const OwnerMenuManagement = () => {
           <div className="rounded-2xl bg-white p-3 shadow-sm">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-sm font-bold text-slate-800">Categories</p>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void handleAddCategory()}>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openAddCategory}>
                 <Plus className="mr-1 h-3 w-3" /> Add
               </Button>
             </div>
@@ -702,17 +750,20 @@ const OwnerMenuManagement = () => {
                       type="button"
                       onClick={() => setActiveCategoryId(category.id)}
                       className={
-                        "flex flex-1 items-center justify-between rounded-xl px-3 py-2 text-sm transition-all duration-300 " +
+                        "min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm transition-all duration-300 " +
                         (activeCategoryId === category.id
                           ? "bg-orange-50 text-orange-600 shadow-sm"
                           : "text-slate-600 hover:bg-slate-100")
                       }
                     >
                       <span className="truncate">{category.name}</span>
-                      <span className={"text-xs " + (category.is_active ? "text-emerald-600" : "text-red-500")}>
-                        {category.is_active ? "On" : "Off"}
-                      </span>
                     </button>
+                    <Switch
+                      checked={category.is_active}
+                      onCheckedChange={(checked) => void toggleCategoryActive(category, checked)}
+                      aria-label={`${category.is_active ? "Disable" : "Enable"} ${category.name}`}
+                      className="shrink-0 scale-90"
+                    />
                     <div className="flex flex-col">
                       <button
                         type="button"
@@ -734,7 +785,7 @@ const OwnerMenuManagement = () => {
                     <button
                       type="button"
                       className="text-slate-400 hover:text-orange-600"
-                      onClick={() => void handleEditCategory(category)}
+                      onClick={() => openEditCategory(category)}
                       aria-label={`Edit ${category.name}`}
                     >
                       <PenLine className="h-3.5 w-3.5" />
@@ -742,7 +793,7 @@ const OwnerMenuManagement = () => {
                     <button
                       type="button"
                       className="text-slate-400 hover:text-red-500"
-                      onClick={() => void handleDeleteCategory(category.id)}
+                      onClick={() => setDeleteCategoryId(category.id)}
                       aria-label={`Delete ${category.name}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1122,6 +1173,70 @@ const OwnerMenuManagement = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingCategory ? "Rename category" : "Add category"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="category-name">Category name</Label>
+            <Input
+              id="category-name"
+              value={categoryNameInput}
+              onChange={(e) => setCategoryNameInput(e.target.value)}
+              placeholder="e.g. Starters, Desserts"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submitCategory();
+              }}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCategoryDialogOpen(false)} disabled={categorySaving}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-orange-500 text-white hover:bg-orange-600"
+              disabled={categorySaving}
+              onClick={() => void submitCategory()}
+            >
+              {categorySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {editingCategory ? "Save" : "Add"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={deleteCategoryId != null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteCategoryId(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete category?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the category and all items in it. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={categorySaving}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              disabled={categorySaving}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDeleteCategory();
+              }}
+            >
+              {categorySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OwnerPanelLayout>
   );
 };
