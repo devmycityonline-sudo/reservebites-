@@ -1,0 +1,633 @@
+import uuid
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Count, F, Q, Sum
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.views import APIView
+
+from rb.models import Floor, RestaurantStaff, Table
+from rb.restaurant_permissions import (
+    IsBranchOwnerTableStructure,
+    IsBranchStaffOrOwner,
+    get_branch_for_user,
+    get_branch_table_or_404,
+    get_owner_branch_or_404,
+    user_owns_branch,
+)
+from rb.table_serializers import (
+    BranchStaffMemberSerializer,
+    PublicTableSerializer,
+    TableAssignWaiterSerializer,
+    TableBulkCreateSerializer,
+    TableGuestCountSerializer,
+    TableMergeSerializer,
+    TableSerializer,
+    TableStatusSerializer,
+    TableWriteSerializer,
+)
+from rb.utils import error_response, success_list_response, success_response, validation_error_response
+
+# Normal flow: available -> reserved -> occupied -> cleaning -> available
+# No-show/cancel: reserved -> available
+# Manual overrides: any -> inactive, inactive -> available
+STATUS_TRANSITIONS = {
+    Table.Status.AVAILABLE: {Table.Status.RESERVED, Table.Status.INACTIVE},
+    Table.Status.RESERVED: {Table.Status.OCCUPIED, Table.Status.AVAILABLE, Table.Status.INACTIVE},
+    Table.Status.OCCUPIED: {Table.Status.CLEANING, Table.Status.INACTIVE},
+    Table.Status.CLEANING: {Table.Status.AVAILABLE, Table.Status.INACTIVE},
+    Table.Status.INACTIVE: {Table.Status.AVAILABLE},
+}
+
+
+def get_owner_table_or_404(user, restaurant_id, branch_id, table_id):
+    return get_branch_table_or_404(user, restaurant_id, branch_id, table_id)
+
+
+def _table_queryset(branch):
+    return Table.objects.filter(branch=branch, is_active=True).select_related(
+        'floor',
+        'assigned_waiter__user',
+    )
+
+
+def _format_table_numbers(starting_number, count):
+    numbers = []
+    if isinstance(starting_number, int):
+        for offset in range(count):
+            numbers.append(str(starting_number + offset))
+    else:
+        prefix = starting_number
+        for offset in range(count):
+            numbers.append(f'{prefix}{offset + 1}')
+    return numbers
+
+
+def _table_has_active_dependencies(table):
+    # TODO: return True when Order or Reservation models reference this table with active status.
+    return False
+
+
+def _merge_group_label(tables):
+    return '+'.join(sorted(table.table_number for table in tables))
+
+
+def _merge_group_status_error(table, branch):
+    if not table.merge_group_id:
+        return None
+    return (
+        f'Table {table.table_number} is part of a merged group. '
+        'Use the split endpoint first to change status individually.'
+    )
+
+
+def _can_merge_table(table):
+    if table.status in (Table.Status.INACTIVE, Table.Status.CLEANING):
+        return f'Table {table.table_number} cannot be merged (status: {table.status}).'
+    if table.status not in (Table.Status.AVAILABLE, Table.Status.RESERVED):
+        return f'Table {table.table_number} cannot be merged (status: {table.status}).'
+    return None
+
+
+def _build_merge_response_payload(merge_group_id, primary, tables):
+    return {
+        'merge_id': str(merge_group_id),
+        'primary_table_id': primary.id,
+        'table_ids': [table.id for table in tables],
+        'combined_capacity': sum(table.capacity for table in tables),
+        'label': _merge_group_label(tables),
+    }
+
+
+def _build_merge_group_stats(tables):
+    groups = {}
+    by_group = {}
+    for table in tables:
+        if not table.merge_group_id:
+            continue
+        by_group.setdefault(table.merge_group_id, []).append(table)
+    for group_id, members in by_group.items():
+        groups[group_id] = {
+            'merged_group_capacity': sum(member.capacity for member in members),
+            'merged_group_min_capacity': sum(member.min_capacity for member in members),
+            'merged_table_numbers': sorted(member.table_number for member in members),
+        }
+    return groups
+
+
+def _matching_merge_group_ids(queryset, party_size):
+    branch_ids = queryset.values_list('branch_id', flat=True).distinct()
+    return (
+        Table.objects.filter(
+            branch_id__in=branch_ids,
+            is_active=True,
+            merge_group_id__isnull=False,
+        )
+        .values('merge_group_id')
+        .annotate(
+            total_capacity=Sum('capacity'),
+            total_min=Sum('min_capacity'),
+            member_count=Count('id'),
+            available_count=Count('id', filter=Q(status=Table.Status.AVAILABLE)),
+        )
+        .filter(
+            total_capacity__gte=party_size,
+            total_min__lte=party_size,
+            member_count=F('available_count'),
+        )
+        .values_list('merge_group_id', flat=True)
+    )
+
+
+def _apply_table_list_filters(queryset, request):
+    floor_id = request.query_params.get('floor_id')
+    if floor_id is not None:
+        if floor_id in ('none', 'null', ''):
+            queryset = queryset.filter(floor__isnull=True)
+        else:
+            queryset = queryset.filter(floor_id=floor_id)
+
+    available_for = request.query_params.get('available_for')
+    if available_for is not None:
+        try:
+            party_size = int(available_for)
+        except (TypeError, ValueError):
+            return queryset.none()
+
+        individual_match = Q(
+            status=Table.Status.AVAILABLE,
+            merge_group_id__isnull=True,
+            capacity__gte=party_size,
+            min_capacity__lte=party_size,
+        )
+        merged_group_ids = _matching_merge_group_ids(queryset, party_size)
+        merged_match = Q(
+            status=Table.Status.AVAILABLE,
+            merge_group_id__in=merged_group_ids,
+        )
+        return queryset.filter(individual_match | merged_match)
+    return queryset
+
+
+def _create_or_reactivate_table(branch, validated_data):
+    """Create a new table, or reactivate a soft-deleted row with the same number."""
+    table_number = validated_data['table_number']
+    inactive = Table.objects.filter(
+        branch=branch,
+        table_number=table_number,
+        is_active=False,
+    ).first()
+    if inactive is not None:
+        for field, value in validated_data.items():
+            setattr(inactive, field, value)
+        inactive.is_active = True
+        inactive.status = Table.Status.AVAILABLE
+        inactive.merge_group_id = None
+        inactive.is_merge_primary = False
+        inactive.version = 0
+        if inactive.min_capacity is None or inactive.min_capacity < 1:
+            inactive.min_capacity = 1
+        inactive.save()
+        return inactive
+    return Table.objects.create(branch=branch, **validated_data)
+
+
+class TableListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+        return [IsAuthenticated(), IsBranchOwnerTableStructure()]
+
+    def get(self, request, restaurant_id, branch_id):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        tables_qs = _table_queryset(branch)
+        tables_qs = _apply_table_list_filters(tables_qs, request).order_by('table_number')
+        table_list = list(tables_qs)
+        serializer = TableSerializer(
+            table_list,
+            many=True,
+            context={
+                'request': request,
+                'merge_group_stats': _build_merge_group_stats(table_list),
+            },
+        )
+        return success_list_response(serializer.data)
+
+    def post(self, request, restaurant_id, branch_id):
+        branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        serializer = TableWriteSerializer(data=request.data, context={'branch': branch})
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        table = _create_or_reactivate_table(branch, serializer.validated_data)
+        return success_response(
+            TableSerializer(table, context={'request': request}).data,
+            message='Table created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TableDetailView(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+        return [IsAuthenticated(), IsBranchOwnerTableStructure()]
+
+    def get(self, request, restaurant_id, branch_id, pk):
+        table = get_branch_table_or_404(request.user, restaurant_id, branch_id, pk)
+        return success_response(TableSerializer(table, context={'request': request}).data)
+
+    def patch(self, request, restaurant_id, branch_id, pk):
+        branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        serializer = TableWriteSerializer(
+            table,
+            data=request.data,
+            partial=True,
+            context={'branch': branch},
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        table = serializer.save()
+        return success_response(
+            TableSerializer(table, context={'request': request}).data,
+            message='Table updated successfully',
+        )
+
+    def delete(self, request, restaurant_id, branch_id, pk):
+        branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        if _table_has_active_dependencies(table):
+            return error_response(
+                'This table has an active order or reservation and cannot be removed.',
+                status=status.HTTP_409_CONFLICT,
+            )
+        if table.merge_group_id:
+            Table.objects.filter(merge_group_id=table.merge_group_id).update(
+                merge_group_id=None,
+                is_merge_primary=False,
+            )
+        table.is_active = False
+        table.save(update_fields=['is_active', 'updated_at'])
+        return success_response({'id': table.id}, message='Table removed successfully')
+
+
+class TableStatusUpdateView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    @transaction.atomic
+    def patch(self, request, restaurant_id, branch_id, pk):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        table = (
+            Table.objects.select_for_update()
+            .filter(id=pk, branch=branch, is_active=True)
+            .first()
+        )
+        if table is None:
+            return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+
+        serializer = TableStatusSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        submitted_version = serializer.validated_data['version']
+        new_status = serializer.validated_data['status']
+
+        merge_error = _merge_group_status_error(table, branch)
+        if merge_error:
+            return error_response(merge_error, status=status.HTTP_409_CONFLICT)
+
+        if submitted_version != table.version:
+            return error_response(
+                'This table was just updated by someone else. Please refresh.',
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        is_owner = user_owns_branch(request.user, restaurant_id, branch_id)
+        if new_status == Table.Status.INACTIVE or (
+            table.status == Table.Status.INACTIVE and new_status == Table.Status.AVAILABLE
+        ):
+            if not is_owner:
+                return error_response(
+                    'Only the owner can mark a table inactive or reactivate it.',
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        allowed = STATUS_TRANSITIONS.get(table.status, set())
+        if new_status not in allowed:
+            return error_response(
+                f'Cannot move table from \'{table.status}\' to \'{new_status}\'.',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        table.status = new_status
+        table.version += 1
+        table.save(update_fields=['status', 'version', 'updated_at'])
+        return success_response(
+            TableSerializer(table, context={'request': request}).data,
+            message='Table status updated successfully',
+        )
+
+
+class TableBulkCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchOwnerTableStructure]
+
+    @transaction.atomic
+    def post(self, request, restaurant_id, branch_id):
+        branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        serializer = TableBulkCreateSerializer(data=request.data, context={'branch': branch})
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        count = serializer.validated_data['count']
+        starting_number = serializer.validated_data['starting_number']
+        capacity = serializer.validated_data['capacity']
+        min_capacity = serializer.validated_data.get('min_capacity', 1)
+        zone = serializer.validated_data.get('zone', '')
+        shape = serializer.validated_data.get('shape', Table.Shape.SQUARE)
+        floor_id = serializer.validated_data.get('floor')
+        floor = None
+        if floor_id is not None:
+            floor = get_object_or_404(Floor, id=floor_id, branch=branch, is_active=True)
+
+        table_numbers = _format_table_numbers(starting_number, count)
+        active_existing = set(
+            Table.objects.filter(
+                branch=branch,
+                table_number__in=table_numbers,
+                is_active=True,
+            ).values_list('table_number', flat=True)
+        )
+        if active_existing:
+            collision = ', '.join(sorted(active_existing))
+            return validation_error_response(
+                {
+                    'table_number': (
+                        f'The following table numbers already exist in this branch: {collision}'
+                    )
+                },
+                message='Table number collision',
+            )
+
+        created_tables = []
+        for number in table_numbers:
+            inactive = Table.objects.filter(
+                branch=branch,
+                table_number=number,
+                is_active=False,
+            ).first()
+            if inactive is not None:
+                inactive.capacity = capacity
+                inactive.min_capacity = min_capacity
+                inactive.zone = zone
+                inactive.shape = shape
+                inactive.floor = floor
+                inactive.is_active = True
+                inactive.status = Table.Status.AVAILABLE
+                inactive.merge_group_id = None
+                inactive.is_merge_primary = False
+                inactive.version = 0
+                inactive.save()
+                created_tables.append(inactive)
+            else:
+                created_tables.append(
+                    Table.objects.create(
+                        branch=branch,
+                        table_number=number,
+                        capacity=capacity,
+                        min_capacity=min_capacity,
+                        zone=zone,
+                        shape=shape,
+                        floor=floor,
+                    )
+                )
+
+        created_tables.sort(key=lambda row: row.table_number)
+        return success_response(
+            TableSerializer(created_tables, many=True, context={'request': request}).data,
+            message=f'{count} tables created successfully',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TableQrView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchOwnerTableStructure]
+
+    def get(self, request, restaurant_id, branch_id, pk):
+        table = get_owner_table_or_404(request.user, restaurant_id, branch_id, pk)
+        frontend_base = getattr(settings, 'FRONTEND_URL', '').rstrip('/')
+        return success_response(
+            {
+                'qr_token': str(table.qr_token),
+                'qr_url': f'{frontend_base}/table/{table.qr_token}',
+                'api_url': f'/api/table/{table.qr_token}/',
+            }
+        )
+
+
+class TableMergeView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    @transaction.atomic
+    def post(self, request, restaurant_id, branch_id):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        serializer = TableMergeSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        table_ids = serializer.validated_data['table_ids']
+        primary_id = serializer.validated_data['primary_table_id']
+        tables = list(
+            Table.objects.select_for_update().filter(
+                id__in=table_ids,
+                branch=branch,
+                is_active=True,
+            )
+        )
+        if len(tables) != len(table_ids):
+            return error_response('One or more tables were not found in this branch.', status=400)
+
+        if any(table.merge_group_id for table in tables):
+            blocked = next(table for table in tables if table.merge_group_id)
+            return error_response(
+                f'Table {blocked.table_number} is already part of a merged group.',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        floor_ids = {table.floor_id for table in tables}
+        if len(floor_ids) > 1:
+            return error_response(
+                'All tables must be on the same floor to merge.',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        for table in tables:
+            merge_error = _can_merge_table(table)
+            if merge_error:
+                return error_response(merge_error, status=status.HTTP_400_BAD_REQUEST)
+
+        # TODO: wire merged capacity to active orders when Order model exists.
+        merge_group_id = uuid.uuid4()
+        for table in tables:
+            table.merge_group_id = merge_group_id
+            table.is_merge_primary = table.id == primary_id
+            table.status = Table.Status.OCCUPIED
+            table.version += 1
+            table.save(
+                update_fields=[
+                    'merge_group_id',
+                    'is_merge_primary',
+                    'status',
+                    'version',
+                    'updated_at',
+                ]
+            )
+
+        primary = next(table for table in tables if table.id == primary_id)
+        return success_response(
+            _build_merge_response_payload(merge_group_id, primary, tables),
+            message='Tables merged successfully',
+        )
+
+
+class TableSplitView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    @transaction.atomic
+    def post(self, request, restaurant_id, branch_id, pk):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        if not table.merge_group_id:
+            return error_response('This table is not part of a merge group.', status=400)
+
+        # TODO: validate no active merged order before splitting.
+        group_id = table.merge_group_id
+        group_tables = Table.objects.select_for_update().filter(
+            merge_group_id=group_id,
+            branch=branch,
+            is_active=True,
+        )
+        updated = []
+        for row in group_tables:
+            row.merge_group_id = None
+            row.is_merge_primary = False
+            row.status = Table.Status.CLEANING
+            row.version += 1
+            row.save(
+                update_fields=[
+                    'merge_group_id',
+                    'is_merge_primary',
+                    'status',
+                    'version',
+                    'updated_at',
+                ]
+            )
+            updated.append(row)
+
+        return success_response(
+            {
+                'split_tables': [
+                    {
+                        'id': row.id,
+                        'table_number': row.table_number,
+                        'status': row.status,
+                        'version': row.version,
+                    }
+                    for row in updated
+                ]
+            },
+            message='Tables split successfully',
+        )
+
+
+class TableAssignWaiterView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    def patch(self, request, restaurant_id, branch_id, pk):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        serializer = TableAssignWaiterSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        waiter_id = serializer.validated_data['waiter_id']
+        if waiter_id is None:
+            table.assigned_waiter = None
+        else:
+            waiter = RestaurantStaff.objects.filter(
+                id=waiter_id,
+                branch=branch,
+                is_active=True,
+            ).select_related('user').first()
+            if waiter is None:
+                return error_response(
+                    'This staff member does not belong to this branch.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            table.assigned_waiter = waiter
+        table.save(update_fields=['assigned_waiter', 'updated_at'])
+        return success_response(
+            TableSerializer(table, context={'request': request}).data,
+            message='Waiter assignment updated successfully',
+        )
+
+
+class TableGuestCountView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    def patch(self, request, restaurant_id, branch_id, pk):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        serializer = TableGuestCountSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        guest_count = serializer.validated_data['guest_count']
+        if guest_count > table.capacity:
+            return error_response(
+                f'Guest count cannot exceed table capacity ({table.capacity}).',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        table.guest_count = guest_count
+        table.save(update_fields=['guest_count', 'updated_at'])
+        return success_response(
+            TableSerializer(table, context={'request': request}).data,
+            message='Guest count updated successfully',
+        )
+
+
+class BranchStaffListView(APIView):
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+
+    def get(self, request, restaurant_id, branch_id):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        staff_members = (
+            RestaurantStaff.objects.filter(branch=branch, is_active=True)
+            .select_related('user')
+            .order_by('user__full_name', 'user__username')
+        )
+        payload = [
+            {
+                'id': member.id,
+                'waiter_id': member.id,
+                'name': member.user.full_name or member.user.username,
+                'role': member.role,
+            }
+            for member in staff_members
+        ]
+        return success_list_response(BranchStaffMemberSerializer(payload, many=True).data)
+
+
+class PublicTableResolveView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        table = (
+            Table.objects.select_related('floor', 'branch', 'branch__restaurant')
+            .filter(qr_token=token, is_active=True)
+            .first()
+        )
+        if table is None:
+            return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+        return success_response(PublicTableSerializer(table).data)

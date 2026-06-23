@@ -2,7 +2,7 @@ BANNED_WORDS = [
     # sexual / explicit
     'sex', 'porn', 'nude', 'naked', 'adult', 'xxx', 'erotic',
     # drugs
-    'weed', 'cocaine', 'drugs', 'ganja', 'marijuana',
+    'weed', 'cocaine', 'drug', 'drugs', 'ganja', 'marijuana',
     # hate / offensive
     'hate', 'kill', 'rape', 'terror', 'bomb',
 ]

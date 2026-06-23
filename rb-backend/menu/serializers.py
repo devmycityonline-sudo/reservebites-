@@ -91,10 +91,15 @@ class MenuCategoryWriteSerializer(serializers.ModelSerializer):
         fields = ('name', 'description', 'image', 'sort_order', 'is_active')
 
     def validate_name(self, value):
+        from menu.banned_words import contains_banned_word
+
         branch = self.context.get('branch')
         name = (value or '').strip()
         if not name:
             raise serializers.ValidationError('Category name is required.')
+
+        if contains_banned_word(name):
+            raise serializers.ValidationError('Category name contains inappropriate content.')
 
         if branch:
             qs = MenuCategory.objects.filter(

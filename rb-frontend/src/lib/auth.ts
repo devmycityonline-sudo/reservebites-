@@ -40,7 +40,11 @@ export const getAccessToken = () => {
   if (typeof window !== 'undefined') {
     const { pathname } = window.location;
     if (pathname.startsWith('/admin')) return getAdminAccessToken() ?? null;
-    if (pathname.startsWith('/restaurant') || pathname.startsWith('/restaurant-panel')) {
+    if (
+      pathname.startsWith('/restaurant-staff') ||
+      pathname.startsWith('/restaurant') ||
+      pathname.startsWith('/restaurant-panel')
+    ) {
       return getOwnerAccessToken() ?? null;
     }
     // Customer pages (/, /search, /cart, /orders etc) — never use admin token
@@ -57,7 +61,12 @@ export const getRefreshToken = () => {
   if (typeof window !== 'undefined') {
     const { pathname } = window.location;
     if (pathname.startsWith('/admin')) return getAdminRefreshToken();
-    if (pathname.startsWith('/restaurant')) return getOwnerRefreshToken();
+    if (
+      pathname.startsWith('/restaurant-staff') ||
+      pathname.startsWith('/restaurant')
+    ) {
+      return getOwnerRefreshToken();
+    }
   }
   for (const role of rolePriority()) {
     const token = localStorage.getItem(keys(role).refresh);
@@ -71,10 +80,14 @@ export const getUser = (): AuthUser | null => {
   const { pathname } = window.location;
 
   if (pathname.startsWith('/admin')) {
-    return getAdminUser(); // admin pages: ONLY admin user, never owner
+    return getAdminUser();
   }
-  if (pathname.startsWith('/restaurant') || pathname.startsWith('/restaurant-panel')) {
-    return getOwnerUser(); // restaurant pages: ONLY owner user, never admin
+  if (
+    pathname.startsWith('/restaurant-staff') ||
+    pathname.startsWith('/restaurant') ||
+    pathname.startsWith('/restaurant-panel')
+  ) {
+    return getOwnerUser();
   }
   // other pages: priority order
   for (const role of rolePriority()) {
@@ -104,7 +117,13 @@ export const getPreferredSessionRole = (): SessionRole | null => {
   if (typeof window === 'undefined') return null;
   const { pathname } = window.location;
   if (pathname.startsWith('/admin')) return 'super_admin';
-  if (pathname.startsWith('/restaurant-panel') || pathname.startsWith('/restaurant')) return 'restaurant_owner';
+  if (
+    pathname.startsWith('/restaurant-staff') ||
+    pathname.startsWith('/restaurant-panel') ||
+    pathname.startsWith('/restaurant')
+  ) {
+    return 'restaurant_owner';
+  }
   return null;
 };
 

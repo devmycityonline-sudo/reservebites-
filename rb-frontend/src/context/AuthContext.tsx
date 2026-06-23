@@ -39,7 +39,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     if (pathname.startsWith('/admin')) {
       currentUser = getAdminUser();
-    } else if (pathname.startsWith('/restaurant') || pathname.startsWith('/restaurant-panel')) {
+    } else if (
+      pathname.startsWith('/restaurant-staff') ||
+      pathname.startsWith('/restaurant') ||
+      pathname.startsWith('/restaurant-panel')
+    ) {
       currentUser = getOwnerUser();
     } else {
       currentUser = getOwnerUser();

@@ -274,6 +274,85 @@ class Branch(models.Model):
         return self.name
 
 
+class Floor(models.Model):
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='floors')
+    name = models.CharField(max_length=100)
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'floors'
+        ordering = ['display_order', 'name']
+
+    def __str__(self):
+        return f'{self.name} @ {self.branch.name}'
+
+
+class Table(models.Model):
+    class Status(models.TextChoices):
+        AVAILABLE = 'available', 'Available'
+        RESERVED = 'reserved', 'Reserved'
+        OCCUPIED = 'occupied', 'Occupied'
+        CLEANING = 'cleaning', 'Cleaning'
+        INACTIVE = 'inactive', 'Inactive'
+
+    class Shape(models.TextChoices):
+        SQUARE = 'square', 'Square'
+        ROUND = 'round', 'Round'
+        RECTANGLE = 'rectangle', 'Rectangle'
+
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='tables')
+    floor = models.ForeignKey(
+        Floor,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tables',
+    )
+    table_number = models.CharField(max_length=50)
+    capacity = models.PositiveIntegerField()
+    min_capacity = models.PositiveIntegerField(default=1)
+    zone = models.CharField(max_length=100, blank=True, default='')
+    shape = models.CharField(max_length=20, choices=Shape.choices, default=Shape.SQUARE)
+    position_x = models.FloatField(null=True, blank=True)
+    position_y = models.FloatField(null=True, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.AVAILABLE,
+    )
+    qr_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    merge_group_id = models.UUIDField(null=True, blank=True, db_index=True)
+    is_merge_primary = models.BooleanField(default=False)
+    guest_count = models.PositiveIntegerField(default=0)
+    assigned_waiter = models.ForeignKey(
+        'RestaurantStaff',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_tables',
+    )
+    notes = models.TextField(blank=True, default='')
+    is_active = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'tables'
+        unique_together = ('branch', 'table_number')
+
+    def __str__(self):
+        return f'{self.table_number} @ {self.branch.name}'
+
+    def save(self, *args, **kwargs):
+        if not self.qr_token:
+            self.qr_token = uuid.uuid4()
+        super().save(*args, **kwargs)
+
+
 class RestaurantStaff(models.Model):
     class StaffRole(models.TextChoices):
         MANAGER = 'manager', 'Manager'

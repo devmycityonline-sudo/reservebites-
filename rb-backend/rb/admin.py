@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from rb.models import Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, RestaurantStaff, Role, User
+from rb.models import Branch, CustomerAddress, CustomerProfile, Floor, OTP, Permission, Restaurant, RestaurantStaff, Role, Table, User
 
 
 @admin.register(User)
@@ -36,6 +36,31 @@ class BranchAdmin(admin.ModelAdmin):
     list_display = ('name', 'branch_code', 'restaurant', 'city', 'is_active', 'created_at')
     search_fields = ('name', 'branch_code', 'restaurant__name')
     list_filter = ('is_active', 'city')
+
+
+@admin.register(Floor)
+class FloorAdmin(admin.ModelAdmin):
+    list_display = ('name', 'branch', 'display_order', 'is_active', 'created_at')
+    list_filter = ('is_active',)
+    search_fields = ('name', 'branch__name')
+
+
+@admin.register(Table)
+class TableAdmin(admin.ModelAdmin):
+    list_display = (
+        'table_number',
+        'branch',
+        'floor',
+        'capacity',
+        'min_capacity',
+        'shape',
+        'status',
+        'is_active',
+        'version',
+    )
+    list_filter = ('status', 'is_active', 'shape', 'zone')
+    search_fields = ('table_number', 'branch__name', 'branch__restaurant__name')
+    readonly_fields = ('qr_token', 'merge_group_id')
 
 
 @admin.register(RestaurantStaff)

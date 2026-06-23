@@ -29,6 +29,20 @@ from rb.restaurant_views import (
     OwnerRestaurantListView,
     OwnerRestaurantStatsView,
 )
+from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderView
+from rb.table_views import (
+    BranchStaffListView,
+    PublicTableResolveView,
+    TableAssignWaiterView,
+    TableBulkCreateView,
+    TableDetailView,
+    TableGuestCountView,
+    TableListCreateView,
+    TableMergeView,
+    TableQrView,
+    TableSplitView,
+    TableStatusUpdateView,
+)
 from rb.views import (
     AdminLoginView,
     AdminSendOTPView,
@@ -120,6 +134,62 @@ urlpatterns = [
         'restaurants/my/<int:restaurant_id>/branches/<int:pk>/toggle_active/',
         OwnerBranchToggleActiveView.as_view(),
     ),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/floors/',
+        FloorListCreateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/floors/reorder/',
+        FloorReorderView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/floors/<int:pk>/',
+        FloorDetailView.as_view(),
+    ),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/',
+        TableListCreateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/bulk/',
+        TableBulkCreateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/merge/',
+        TableMergeView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/',
+        TableDetailView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/status/',
+        TableStatusUpdateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/qr/',
+        TableQrView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/split/',
+        TableSplitView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/assign-waiter/',
+        TableAssignWaiterView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/tables/<int:pk>/guest-count/',
+        TableGuestCountView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/staff-members/',
+        BranchStaffListView.as_view(),
+    ),
+
+    path('table/<uuid:token>/', PublicTableResolveView.as_view()),
 
     path('notifications/', NotificationListView.as_view()),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),

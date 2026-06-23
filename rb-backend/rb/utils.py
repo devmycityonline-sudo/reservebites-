@@ -45,6 +45,18 @@ def error_response(message='Request failed', status=400):
     )
 
 
+def validation_error_response(errors, message='Validation failed', status=400):
+    return Response(
+        {
+            'success': False,
+            'error': message,
+            'message': message,
+            'errors': errors,
+        },
+        status=status,
+    )
+
+
 def custom_exception_handler(exc, context):
     response = exception_handler(exc, context)
     if response is None:

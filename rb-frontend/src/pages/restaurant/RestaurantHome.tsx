@@ -256,7 +256,6 @@ const RestaurantHome = () => {
       />
 
       <PartnerBenefitsSection />
-
       <PartnerHowItWorksSection />
 
       <PartnerLandingFooter />

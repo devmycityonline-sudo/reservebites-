@@ -2,15 +2,18 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import TableShapeSelect from "@/components/panel/TableShapeSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DEFAULT_TABLE_SHAPE } from "@/constants/tableShapes";
+import type { TableShape } from "@/types/table";
 import { cn } from "@/lib/utils";
 
 const OwnerAddTable = () => {
   const [tableNumber, setTableNumber] = useState("");
   const [capacity, setCapacity] = useState("");
-  const [shape, setShape] = useState("");
+  const [shape, setShape] = useState<TableShape>(DEFAULT_TABLE_SHAPE);
   const [section, setSection] = useState("");
   const [errors, setErrors] = useState<{ tableNumber?: string; capacity?: string; shape?: string; section?: string }>({});
 
@@ -60,18 +63,15 @@ const OwnerAddTable = () => {
             {errors.capacity ? <p className="mt-1 text-xs text-red-500">{errors.capacity}</p> : null}
           </div>
 
-          <div>
-            <Select value={shape} onValueChange={(value) => { setShape(value); setErrors((prev) => ({ ...prev, shape: undefined })); }}>
-              <SelectTrigger className={cn(errors.shape ? "border-red-500 field-shake" : "")}>
-                <SelectValue placeholder="Shape" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="round">Round</SelectItem>
-                <SelectItem value="square">Square</SelectItem>
-              </SelectContent>
-            </Select>
-            {errors.shape ? <p className="mt-1 text-xs text-red-500">{errors.shape}</p> : null}
-          </div>
+          <TableShapeSelect
+            value={shape}
+            onChange={(value) => {
+              setShape(value);
+              setErrors((prev) => ({ ...prev, shape: undefined }));
+            }}
+            triggerClassName={cn(errors.shape ? "border-red-500 field-shake" : "")}
+          />
+          {errors.shape ? <p className="mt-1 text-xs text-red-500">{errors.shape}</p> : null}
 
           <div>
             <Select value={section} onValueChange={(value) => { setSection(value); setErrors((prev) => ({ ...prev, section: undefined })); }}>
