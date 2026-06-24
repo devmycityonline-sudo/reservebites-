@@ -17,7 +17,11 @@ from rb.reservation_serializers import (
     TimeSlotSerializer,
     _reservation_overlaps,
 )
-from rb.restaurant_permissions import get_branch_for_user, user_owns_branch
+from rb.restaurant_permissions import (
+    IsBranchStaffOrOwnerForReservations,
+    get_branch_for_user,
+    user_owns_branch,
+)
 from rb.utils import error_response, success_response, validation_error_response
 
 
@@ -195,7 +199,7 @@ class CustomerCancelReservationView(APIView):
 class BranchReservationListView(APIView):
     """GET /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
 
     def get(self, request, restaurant_id, branch_id):
         get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -234,7 +238,7 @@ class BranchReservationListView(APIView):
 class BranchReservationUpdateView(APIView):
     """PATCH /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/<pk>/"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
 
     def patch(self, request, restaurant_id, branch_id, pk):
         get_branch_for_user(request.user, restaurant_id, branch_id)

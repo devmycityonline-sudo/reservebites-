@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
+import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
 
 import PanelLayout, { type PanelNavItem, type PanelRole } from "@/components/panel/PanelLayout";
+import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,17 @@ const staffModules: StaffModule[] = [
   { key: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList },
   { key: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store },
 ];
+
+const buildStaffNavItemsWithPos = (
+  permissions: StaffPermissionMap,
+  includePos: boolean,
+): PanelNavItem[] => {
+  const items = buildStaffNavItems(permissions);
+  if (includePos) {
+    items.push({ label: "POS", path: "/pos", icon: Monitor });
+  }
+  return items;
+};
 
 export const staffPermissionKeys = defaultStaffPermissions;
 
@@ -141,9 +153,17 @@ const StaffEmptyState = ({ fallbackPath }: { fallbackPath: string }) => {
 
 export const AppPanelLayout = ({ role, permissions = defaultStaffPermissions, restaurantName = "Spice Garden", branchName = "MG Road Branch", profileName, pageTitle, children }: AppPanelLayoutProps) => {
   const { pathname } = useLocation();
-  const navItems = useMemo(() => (role === "restaurant_staff" ? buildStaffNavItems(permissions) : []), [permissions, role]);
+  const { canAccess, logout } = useStaffPermission();
+  const includePos = role === "restaurant_staff" && canAccess("pos");
+  const navItems = useMemo(
+    () => (role === "restaurant_staff" ? buildStaffNavItemsWithPos(permissions, includePos) : []),
+    [permissions, role, includePos],
+  );
   const fallbackPath = firstPermittedStaffPath(permissions);
-  const isAllowed = canAccessStaffRoute(pathname, permissions) || pathname === "/restaurant-staff";
+  const isAllowed =
+    canAccessStaffRoute(pathname, permissions) ||
+    pathname === "/restaurant-staff" ||
+    (includePos && pathname === "/pos");
   const topbarLeft = (
     <div className="min-w-0">
       <p className="truncate text-sm font-semibold text-slate-800">{restaurantName}</p>
@@ -156,7 +176,15 @@ export const AppPanelLayout = ({ role, permissions = defaultStaffPermissions, re
   }
 
   return (
-    <PanelLayout role="restaurant_staff" navItems={navItems} brand="ReserveBites Staff" profileName={profileName} pageTitle={pageTitle} topbarLeft={topbarLeft}>
+    <PanelLayout
+      role="restaurant_staff"
+      navItems={navItems}
+      brand="ReserveBites Staff"
+      profileName={profileName}
+      pageTitle={pageTitle}
+      topbarLeft={topbarLeft}
+      onLogout={() => void logout()}
+    >
       {navItems.length ? (isAllowed ? children : <StaffAccessDenied fallbackPath={fallbackPath} />) : <StaffEmptyState fallbackPath={fallbackPath} />}
     </PanelLayout>
   );

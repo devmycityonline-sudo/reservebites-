@@ -218,6 +218,7 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+    kiosk_name = serializers.CharField(source='kiosk.name', read_only=True, allow_null=True)
 
     class Meta:
         model = Order
@@ -247,6 +248,10 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'version',
             'customer_name',
             'customer_phone',
+            'order_source',
+            'token_number',
+            'table_number',
+            'kiosk_name',
             'items',
             'status_logs',
             'created_at',

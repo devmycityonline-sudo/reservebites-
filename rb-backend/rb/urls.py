@@ -70,7 +70,25 @@ from rb.restaurant_views import (
     OwnerRestaurantDetailView,
     OwnerRestaurantListView,
     OwnerRestaurantStatsView,
+    RestaurantSettingsView,
 )
+from rb.kiosk_views import (
+    KioskActivateView,
+    KioskContextView,
+    KioskHeartbeatView,
+    KioskMenuView,
+    KioskOrderCreateView,
+    OwnerKioskDetailView,
+    OwnerKioskListCreateView,
+)
+from rb.kiosk_payment_views import (
+    KioskPaymentAcknowledgeView,
+    KioskPaymentConfigView,
+    KioskPaymentDetailView,
+    KioskPaymentInitiateView,
+    RazorpayWebhookView,
+)
+from rb.kds_views import KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
 from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderView
 from rb.table_views import (
     BranchStaffListView,
@@ -101,6 +119,8 @@ from rb.views import (
     PermissionListCreateView,
     ProfileView,
     RestaurantLoginView,
+    StaffLoginInfoView,
+    StaffPortalLoginView,
     RoleAssignPermissionsView,
     RoleDetailView,
     RoleListCreateView,
@@ -131,6 +151,11 @@ from rb.offer_views import (
     OfferValidateView,
     RestaurantMenuItemsListView,
 )
+from rb.staff_views import (
+    RestaurantStaffDetailView,
+    RestaurantStaffListCreateView,
+    RestaurantStaffResetPasswordView,
+)
 
 urlpatterns = [
     path('auth/customer/register/', CustomerRegisterView.as_view()),
@@ -142,6 +167,12 @@ urlpatterns = [
     path('auth/owner/resume-session/', OwnerResumeSessionView.as_view()),
     path('auth/admin/send-otp/', AdminSendOTPView.as_view()),
     path('auth/login/restaurant/', RestaurantLoginView.as_view()),
+    path('auth/login/staff/', StaffPortalLoginView.as_view()),
+    path(
+        'auth/staff-login-info/<slug:restaurant_slug>/<slug:branch_code>/',
+        StaffLoginInfoView.as_view(),
+        name='staff-login-info',
+    ),
     path('auth/login/delivery/', DeliveryLoginView.as_view()),
     path('auth/login/admin/', AdminLoginView.as_view()),
     path('auth/logout/', LogoutView.as_view()),
@@ -212,6 +243,17 @@ urlpatterns = [
     path('restaurants/my/', OwnerRestaurantListView.as_view()),
     path('restaurants/my/<int:pk>/', OwnerRestaurantDetailView.as_view()),
     path('restaurants/my/<int:pk>/stats/', OwnerRestaurantStatsView.as_view()),
+    path(
+        'restaurants/my/<int:restaurant_id>/settings/',
+        RestaurantSettingsView.as_view(),
+        name='restaurant-settings',
+    ),
+    path('restaurants/my/<int:restaurant_id>/staff/', RestaurantStaffListCreateView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/staff/<int:pk>/', RestaurantStaffDetailView.as_view()),
+    path(
+        'restaurants/my/<int:restaurant_id>/staff/<int:pk>/reset-password/',
+        RestaurantStaffResetPasswordView.as_view(),
+    ),
     path('restaurants/my/<int:restaurant_id>/branches/', OwnerBranchListCreateView.as_view()),
     path('restaurants/my/<int:restaurant_id>/branches/<int:pk>/', OwnerBranchDetailView.as_view()),
     path(
@@ -221,6 +263,38 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:pk>/toggle_active/',
         OwnerBranchToggleActiveView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kiosks/',
+        OwnerKioskListCreateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kiosks/<uuid:pk>/',
+        OwnerKioskDetailView.as_view(),
+    ),
+
+    path('kiosk/activate/', KioskActivateView.as_view()),
+    path('kiosk/heartbeat/', KioskHeartbeatView.as_view()),
+    path('kiosk/context/', KioskContextView.as_view()),
+    path('kiosk/menu/', KioskMenuView.as_view()),
+    path('kiosk/orders/', KioskOrderCreateView.as_view()),
+    path('kiosk/payments/config/', KioskPaymentConfigView.as_view()),
+    path('kiosk/payments/initiate/', KioskPaymentInitiateView.as_view()),
+    path('kiosk/payments/<uuid:session_id>/', KioskPaymentDetailView.as_view()),
+    path('kiosk/payments/<uuid:session_id>/acknowledge/', KioskPaymentAcknowledgeView.as_view()),
+    path('kiosk/payments/razorpay/webhook/', RazorpayWebhookView.as_view()),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/queue/',
+        KdsQueueView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/',
+        KdsOrderDetailView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/status/',
+        KdsOrderStatusView.as_view(),
     ),
 
     path(

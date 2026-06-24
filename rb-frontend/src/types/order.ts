@@ -62,6 +62,10 @@ export interface TakeawayOrder {
   version: number;
   customer_name: string;
   customer_phone: string | null;
+  order_source?: 'app' | 'kiosk' | 'pos' | 'staff';
+  token_number?: number | null;
+  table_number?: string;
+  kiosk_name?: string | null;
   items: TakeawayOrderItem[];
   status_logs?: OrderStatusLog[];
   created_at: string;

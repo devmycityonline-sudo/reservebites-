@@ -78,6 +78,8 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
+import { getStaffAccessToken } from '@/lib/staffAuth';
+import { getKioskToken, clearKioskSession } from '@/lib/kioskAuth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
@@ -90,6 +92,26 @@ const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const pathname = window.location.pathname;
+  if (pathname.startsWith('/kiosk')) {
+    const kioskToken = getKioskToken();
+    const isActivate = config.url?.includes('/kiosk/activate');
+    if (kioskToken && !isActivate) {
+      config.headers.Authorization = `Bearer ${kioskToken}`;
+    } else {
+      delete config.headers.Authorization;
+    }
+    return config;
+  }
+  const isStaffLoginPage =
+    /^\/restaurant-staff\/[^/]+\/[^/]+\/login\/?$/.test(pathname) ||
+    pathname === '/restaurant-staff/invalid';
+  if (pathname.startsWith('/restaurant-staff') && !isStaffLoginPage) {
+    const staffToken = getStaffAccessToken();
+    if (staffToken) {
+      config.headers.Authorization = `Bearer ${staffToken}`;
+      return config;
+    }
+  }
   const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
   const token = getAccessToken(role);
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -107,6 +129,18 @@ api.interceptors.response.use(
     const originalRequest = error.config as RetryConfig | undefined;
     const status = error.response?.status;
 
+    const pathname = window.location.pathname;
+    if (pathname.startsWith('/kiosk')) {
+      if (status === 401) {
+        clearKioskSession();
+        if (!pathname.startsWith('/kiosk/setup')) {
+          window.location.replace('/kiosk/setup');
+        }
+        return Promise.reject(error);
+      }
+      return Promise.reject(error);
+    }
+
     if (
       status !== 401 ||
       !originalRequest ||
@@ -118,7 +152,6 @@ api.interceptors.response.use(
 
     originalRequest._retry = true;
 
-    const pathname = window.location.pathname;
     const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
     const newAccessToken = await refreshAccessToken(role);
 

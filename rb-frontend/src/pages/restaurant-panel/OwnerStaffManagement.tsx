@@ -1,151 +1,676 @@
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, Clock3, Mail, MapPin, Plus, Search, ShieldCheck, Star, UserCircle2 } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+
+import { Link } from "react-router-dom";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { Check, Copy, Link2, Loader2, Pencil, Plus, Search } from "lucide-react";
+
+import { toast } from "sonner";
+
+
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
 import StatusPill from "@/components/panel/StatusPill";
 
-const staffSeed = [
-  { id: "ST-201", name: "Aditi Shah", role: "Manager", shift: "10:00 AM - 7:00 PM", branch: "MG Road", email: "aditi@reservebites.com", rating: 4.9, status: "active" },
-  { id: "ST-202", name: "Rahul Mehta", role: "Chef", shift: "12:00 PM - 10:00 PM", branch: "Kitchen", email: "rahul@reservebites.com", rating: 4.8, status: "active" },
-  { id: "ST-203", name: "Neha Patel", role: "Supervisor", shift: "8:00 AM - 5:00 PM", branch: "Patio", email: "neha@reservebites.com", rating: 4.7, status: "on leave" },
-  { id: "ST-204", name: "Arjun Rao", role: "Waiter", shift: "4:00 PM - 1:00 AM", branch: "Floor", email: "arjun@reservebites.com", rating: 4.6, status: "active" },
-  { id: "ST-205", name: "Isha Khan", role: "Cashier", shift: "11:00 AM - 8:00 PM", branch: "Front Desk", email: "isha@reservebites.com", rating: 4.5, status: "training" },
-];
+import { Button } from "@/components/ui/button";
 
-const OwnerStaffManagement = () => {
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<(typeof staffSeed)[number] | null>(staffSeed[0]);
-  const [isInviteOpen, setIsInviteOpen] = useState(false);
+import {
 
-  const staff = useMemo(
-    () =>
-      staffSeed.filter((member) => {
-        const search = query.trim().toLowerCase();
-        if (!search) return true;
-        return [member.name, member.role, member.branch, member.email].some((field) => field.toLowerCase().includes(search));
-      }),
-    [query],
-  );
+  Dialog,
 
-  return (
-    <OwnerPanelLayout>
-      <motion.div className="space-y-6" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800">Staff Management</h1>
-            <p className="mt-1 text-sm text-slate-500">Coordinate shifts, roles, and performance across your floor team.</p>
-          </div>
-          <Button className="rounded-xl bg-orange-500 text-white transition-all duration-300 hover:scale-[1.02] hover:bg-orange-600 active:scale-[0.98]" onClick={() => setIsInviteOpen(true)}>
-            <Plus className="mr-1 h-4 w-4" /> Invite Staff
-          </Button>
-        </div>
+  DialogContent,
 
-        <div className="grid gap-4 xl:grid-cols-[1fr_330px]">
-          <div className="space-y-4 rounded-2xl bg-white p-4 shadow-sm">
-            <div className="relative max-w-md">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search staff, role, branch, email..." className="h-11 rounded-xl border-slate-200 pl-10" />
-            </div>
+  DialogFooter,
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {staff.map((member) => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => setSelected(member)}
-                  className="rounded-2xl border border-slate-100 bg-gradient-to-br from-white to-orange-50/40 p-4 text-left transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-lg"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-800">{member.name}</p>
-                      <p className="text-xs text-slate-500">{member.role} • {member.branch}</p>
-                    </div>
-                    <UserCircle2 className="h-9 w-9 text-orange-500" />
-                  </div>
-                  <div className="mt-3 flex items-center gap-2">
-                    <StatusPill label={member.status} tone={member.status === "active" ? "green" : member.status === "training" ? "amber" : "slate"} />
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500"><Star className="h-3.5 w-3.5 text-amber-500" /> {member.rating}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
+  DialogHeader,
 
-          <div className="space-y-4 rounded-2xl bg-white p-4 shadow-sm">
-            <h2 className="text-lg font-bold text-slate-800">Team Snapshot</h2>
-            {selected ? (
-              <div className="space-y-4 text-sm text-slate-600">
-                <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-400">Selected member</p>
-                  <p className="mt-1 text-xl font-bold text-slate-800">{selected.name}</p>
-                  <p className="text-sm text-slate-500">{selected.role}</p>
-                </div>
+  DialogTitle,
 
-                <div className="space-y-2 rounded-xl bg-slate-50 p-3">
-                  <p className="inline-flex items-center gap-2"><Mail className="h-4 w-4 text-orange-500" /> {selected.email}</p>
-                  <p className="inline-flex items-center gap-2"><MapPin className="h-4 w-4 text-orange-500" /> {selected.branch}</p>
-                  <p className="inline-flex items-center gap-2"><Clock3 className="h-4 w-4 text-orange-500" /> {selected.shift}</p>
-                  <p className="inline-flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-orange-500" /> {selected.id}</p>
-                </div>
+} from "@/components/ui/dialog";
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-slate-100 p-3">
-                    <p className="text-xs text-slate-400">Weekly rating</p>
-                    <p className="mt-1 text-lg font-bold text-slate-800">{selected.rating}/5</p>
-                  </div>
-                  <div className="rounded-xl border border-slate-100 p-3">
-                    <p className="text-xs text-slate-400">Training status</p>
-                    <p className="mt-1 text-lg font-bold text-slate-800">{selected.status}</p>
-                  </div>
-                </div>
+import { Input } from "@/components/ui/input";
 
-                <div className="flex gap-2">
-                  <Button variant="outline" className="rounded-xl transition-all duration-300 hover:bg-orange-50">Edit Shift</Button>
-                  <Button className="rounded-xl bg-orange-500 text-white transition-all duration-300 hover:bg-orange-600">Message</Button>
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">Select a staff member to inspect profile details.</p>
-            )}
-          </div>
-        </div>
+import { Label } from "@/components/ui/label";
 
-        <div className="grid gap-4 md:grid-cols-3">
-          {[
-            { label: "Active Team", value: "18" },
-            { label: "Shifts Today", value: "12" },
-            { label: "Avg Rating", value: "4.8" },
-          ].map((stat) => (
-            <div key={stat.label} className="rounded-2xl bg-white p-4 shadow-sm">
-              <p className="text-sm text-slate-500">{stat.label}</p>
-              <p className="mt-2 text-2xl font-bold text-slate-800">{stat.value}</p>
-            </div>
-          ))}
-        </div>
-      </motion.div>
+import {
 
-      <Dialog open={isInviteOpen} onOpenChange={setIsInviteOpen}>
-        <DialogContent className="max-w-lg rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>Invite Staff</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Input placeholder="Full name" />
-            <Input placeholder="Phone or email" />
-            <Input placeholder="Role" />
-            <Input placeholder="Shift window" />
-            <Button className="w-full rounded-xl bg-orange-500 text-white transition-all duration-300 hover:bg-orange-600" onClick={() => setIsInviteOpen(false)}>
-              Send Invite
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </OwnerPanelLayout>
-  );
+  Select,
+
+  SelectContent,
+
+  SelectItem,
+
+  SelectTrigger,
+
+  SelectValue,
+
+} from "@/components/ui/select";
+
+import { useBranchContext } from "@/hooks/useBranchContext";
+
+import { getBranches, getMyRestaurant } from "@/services/restaurantService";
+
+import staffApi, { type StaffMember } from "@/services/staffApi";
+
+
+
+const permissionLabels: Record<string, string> = {
+
+  orders: "Orders",
+
+  menu: "Menu",
+
+  tables: "Tables",
+
+  reservations: "Reservations",
+
+  takeaway: "Takeaway",
+
+  pos: "POS",
+
+  kds: "KDS",
+
 };
 
+
+
+const OwnerStaffManagement = () => {
+
+  const { restaurantId, branchId } = useBranchContext();
+
+  const queryClient = useQueryClient();
+
+  const [query, setQuery] = useState("");
+
+  const [resetTarget, setResetTarget] = useState<StaffMember | null>(null);
+
+  const [newPassword, setNewPassword] = useState("");
+
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const [shareBranchId, setShareBranchId] = useState<number | null>(null);
+
+  const [copied, setCopied] = useState(false);
+
+
+
+  const { data: restaurant } = useQuery({
+
+    queryKey: ["owner-restaurant", restaurantId],
+
+    queryFn: () => getMyRestaurant(restaurantId!),
+
+    enabled: Boolean(restaurantId),
+
+  });
+
+
+
+  const { data: branches = [] } = useQuery({
+
+    queryKey: ["owner-branches", restaurantId],
+
+    queryFn: () => getBranches(restaurantId!),
+
+    enabled: Boolean(restaurantId),
+
+  });
+
+
+
+  const activeBranches = useMemo(
+
+    () => branches.filter((branch) => branch.is_active),
+
+    [branches],
+
+  );
+
+
+
+  const selectedShareBranch = useMemo(() => {
+
+    const id = shareBranchId ?? branchId ?? activeBranches[0]?.id ?? null;
+
+    return activeBranches.find((branch) => branch.id === id) ?? null;
+
+  }, [activeBranches, branchId, shareBranchId]);
+
+
+
+  const staffLoginUrl = useMemo(() => {
+
+    if (!restaurant?.slug || !selectedShareBranch?.branch_code) {
+
+      return "";
+
+    }
+
+    return `${window.location.origin}/restaurant-staff/${restaurant.slug}/${selectedShareBranch.branch_code}/login`;
+
+  }, [restaurant?.slug, selectedShareBranch?.branch_code]);
+
+
+
+  const whatsappShareUrl = useMemo(() => {
+
+    if (!staffLoginUrl) return "";
+
+    const text = `Here is your ReserveBites staff login link: ${staffLoginUrl}`;
+
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+  }, [staffLoginUrl]);
+
+
+
+  const { data: staffList = [], isLoading } = useQuery({
+
+    queryKey: ["owner-staff", restaurantId],
+
+    queryFn: () => staffApi.list(restaurantId!),
+
+    enabled: Boolean(restaurantId),
+
+  });
+
+
+
+  const deactivateMutation = useMutation({
+
+    mutationFn: (staffId: number) => staffApi.deactivate(restaurantId!, staffId),
+
+    onSuccess: () => {
+
+      toast.success("Staff member deactivated");
+
+      void queryClient.invalidateQueries({ queryKey: ["owner-staff"] });
+
+    },
+
+    onError: (err: Error) => toast.error(err.message),
+
+  });
+
+
+
+  const activateMutation = useMutation({
+
+    mutationFn: (staffId: number) => staffApi.update(restaurantId!, staffId, { is_active: true }),
+
+    onSuccess: () => {
+
+      toast.success("Staff member activated");
+
+      void queryClient.invalidateQueries({ queryKey: ["owner-staff"] });
+
+    },
+
+    onError: (err: Error) => toast.error(err.message),
+
+  });
+
+
+
+  const resetMutation = useMutation({
+
+    mutationFn: ({ staffId, password }: { staffId: number; password: string }) =>
+
+      staffApi.resetPassword(restaurantId!, staffId, password),
+
+    onSuccess: () => {
+
+      toast.success("Password updated");
+
+      setResetTarget(null);
+
+      setNewPassword("");
+
+    },
+
+    onError: (err: Error) => toast.error(err.message),
+
+  });
+
+
+
+  const filtered = useMemo(() => {
+
+    const term = query.trim().toLowerCase();
+
+    if (!term) return staffList;
+
+    return staffList.filter((member) =>
+
+      [member.name, member.username, member.email, member.branch_name ?? ""].some((field) =>
+
+        field.toLowerCase().includes(term),
+
+      ),
+
+    );
+
+  }, [staffList, query]);
+
+
+
+  const handleCopyLink = async () => {
+
+    if (!staffLoginUrl) return;
+
+    try {
+
+      await navigator.clipboard.writeText(staffLoginUrl);
+
+      setCopied(true);
+
+      toast.success("Login link copied");
+
+      window.setTimeout(() => setCopied(false), 2000);
+
+    } catch {
+
+      toast.error("Could not copy link");
+
+    }
+
+  };
+
+
+
+  if (!restaurantId) {
+
+    return (
+
+      <OwnerPanelLayout>
+
+        <p className="text-sm text-muted-foreground">Select a restaurant to manage staff.</p>
+
+      </OwnerPanelLayout>
+
+    );
+
+  }
+
+
+
+  return (
+
+    <OwnerPanelLayout>
+
+      <div className="space-y-6">
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+
+          <div>
+
+            <h1 className="text-2xl font-bold text-slate-800">Staff Management</h1>
+
+            <p className="mt-1 text-sm text-slate-500">Create accounts and control module access for your team.</p>
+
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+
+            <Button
+
+              variant="outline"
+
+              className="rounded-xl"
+
+              onClick={() => {
+
+                setShareBranchId(branchId ?? activeBranches[0]?.id ?? null);
+
+                setShareOpen(true);
+
+              }}
+
+              disabled={!restaurant?.slug || activeBranches.length === 0}
+
+            >
+
+              <Link2 className="mr-1 h-4 w-4" /> Share Login Link
+
+            </Button>
+
+            <Button asChild className="rounded-xl bg-orange-500 text-white hover:bg-orange-600">
+
+              <Link to="/restaurant-panel/staff/add">
+
+                <Plus className="mr-1 h-4 w-4" /> Add Staff
+
+              </Link>
+
+            </Button>
+
+          </div>
+
+        </div>
+
+
+
+        <div className="relative max-w-md">
+
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
+          <Input
+
+            value={query}
+
+            onChange={(e) => setQuery(e.target.value)}
+
+            placeholder="Search staff..."
+
+            className="pl-10"
+
+          />
+
+        </div>
+
+
+
+        {isLoading ? (
+
+          <div className="flex justify-center py-16">
+
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+
+          </div>
+
+        ) : filtered.length === 0 ? (
+
+          <p className="text-sm text-muted-foreground">No staff members yet.</p>
+
+        ) : (
+
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+
+            {filtered.map((member) => (
+
+              <div key={member.id} className="rounded-2xl border bg-white p-4 shadow-sm">
+
+                <div className="flex items-start justify-between gap-2">
+
+                  <div>
+
+                    <p className="font-semibold">{member.name}</p>
+
+                    <p className="text-xs text-slate-500">@{member.username}</p>
+
+                    <p className="text-xs text-slate-500">{member.branch_name ?? "All branches"}</p>
+
+                  </div>
+
+                  <StatusPill label={member.is_active ? "active" : "inactive"} tone={member.is_active ? "green" : "slate"} />
+
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1">
+
+                  {Object.entries(member.permissions)
+
+                    .filter(([, enabled]) => enabled)
+
+                    .map(([key]) => (
+
+                      <span key={key} className="rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-medium text-orange-700">
+
+                        {permissionLabels[key] ?? key}
+
+                      </span>
+
+                    ))}
+
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+
+                  <Button size="sm" variant="outline" asChild>
+
+                    <Link to={`/restaurant-panel/staff/${member.id}/edit`}>
+
+                      <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
+
+                    </Link>
+
+                  </Button>
+
+                  <Button size="sm" variant="outline" onClick={() => setResetTarget(member)}>
+
+                    Reset password
+
+                  </Button>
+
+                  {member.is_active ? (
+
+                    <Button
+
+                      size="sm"
+
+                      variant="outline"
+
+                      className="text-red-600"
+
+                      onClick={() => {
+
+                        if (window.confirm(`Deactivate ${member.name}?`)) {
+
+                          void deactivateMutation.mutateAsync(member.id);
+
+                        }
+
+                      }}
+
+                    >
+
+                      Deactivate
+
+                    </Button>
+
+                  ) : (
+
+                    <Button
+
+                      size="sm"
+
+                      variant="outline"
+
+                      className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+
+                      disabled={activateMutation.isPending}
+
+                      onClick={() => {
+
+                        if (window.confirm(`Reactivate ${member.name}? They will be able to sign in again.`)) {
+
+                          void activateMutation.mutateAsync(member.id);
+
+                        }
+
+                      }}
+
+                    >
+
+                      Activate
+
+                    </Button>
+
+                  )}
+
+                </div>
+
+              </div>
+
+            ))}
+
+          </div>
+
+        )}
+
+      </div>
+
+
+
+      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
+
+        <DialogContent className="max-w-lg">
+
+          <DialogHeader>
+
+            <DialogTitle>Staff Login Link</DialogTitle>
+
+          </DialogHeader>
+
+          <div className="space-y-4">
+
+            {activeBranches.length > 1 ? (
+
+              <div className="space-y-2">
+
+                <Label htmlFor="share-branch">Branch</Label>
+
+                <Select
+
+                  value={String(selectedShareBranch?.id ?? "")}
+
+                  onValueChange={(value) => setShareBranchId(Number(value))}
+
+                >
+
+                  <SelectTrigger id="share-branch">
+
+                    <SelectValue placeholder="Select branch" />
+
+                  </SelectTrigger>
+
+                  <SelectContent>
+
+                    {activeBranches.map((branch) => (
+
+                      <SelectItem key={branch.id} value={String(branch.id)}>
+
+                        {branch.name}
+
+                      </SelectItem>
+
+                    ))}
+
+                  </SelectContent>
+
+                </Select>
+
+              </div>
+
+            ) : null}
+
+            <div className="space-y-2">
+
+              <Label htmlFor="staff-login-url">Login URL</Label>
+
+              <Input id="staff-login-url" readOnly value={staffLoginUrl} />
+
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+
+              Share this link with your staff members. They will use their username and password to sign in.
+
+            </p>
+
+          </div>
+
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
+
+            <Button type="button" variant="outline" onClick={() => void handleCopyLink()} disabled={!staffLoginUrl}>
+
+              {copied ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}
+
+              {copied ? "Copied!" : "Copy Link"}
+
+            </Button>
+
+            {whatsappShareUrl ? (
+
+              <Button asChild className="bg-emerald-600 hover:bg-emerald-700">
+
+                <a href={whatsappShareUrl} target="_blank" rel="noopener noreferrer">
+
+                  Share via WhatsApp
+
+                </a>
+
+              </Button>
+
+            ) : null}
+
+          </DialogFooter>
+
+        </DialogContent>
+
+      </Dialog>
+
+
+
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(open) => !open && setResetTarget(null)}>
+
+        <DialogContent>
+
+          <DialogHeader>
+
+            <DialogTitle>Reset password for {resetTarget?.name}</DialogTitle>
+
+          </DialogHeader>
+
+          <Input
+
+            type="password"
+
+            placeholder="New password (min 8 chars)"
+
+            value={newPassword}
+
+            onChange={(e) => setNewPassword(e.target.value)}
+
+          />
+
+          <DialogFooter>
+
+            <Button
+
+              disabled={newPassword.length < 8 || resetMutation.isPending}
+
+              onClick={() => {
+
+                if (resetTarget) {
+
+                  void resetMutation.mutateAsync({ staffId: resetTarget.id, password: newPassword });
+
+                }
+
+              }}
+
+            >
+
+              Update password
+
+            </Button>
+
+          </DialogFooter>
+
+        </DialogContent>
+
+      </Dialog>
+
+    </OwnerPanelLayout>
+
+  );
+
+};
+
+
+
 export default OwnerStaffManagement;
+

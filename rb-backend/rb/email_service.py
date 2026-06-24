@@ -4,6 +4,8 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 import logging
 
+from rb.email_config import refresh_email_settings_from_env
+
 logger = logging.getLogger(__name__)
 
 BRAND_NAME = 'ReserveBites'
@@ -36,6 +38,7 @@ def render_branded_email(template_name, context=None):
 
 
 def send_branded_email(*, subject, template_name, context, recipient_list, from_email=None):
+    refresh_email_settings_from_env()
     plain_message, html_message = render_branded_email(template_name, context)
     sender = from_email or settings.DEFAULT_FROM_EMAIL or settings.EMAIL_HOST_USER
     recipients = [e.strip() for e in recipient_list if e and str(e).strip()]

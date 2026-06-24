@@ -1,7 +1,28 @@
+from django.db.models import Q
 from rest_framework.permissions import BasePermission
 
 from menu.models import AddOnGroup, MenuItem
-from rb.models import Branch, User
+from rb.models import Branch, RestaurantStaff, User
+
+
+def staff_has_menu_branch_access(user, branch_id):
+    branch = Branch.objects.filter(pk=branch_id).select_related('restaurant').first()
+    if branch is None:
+        return False
+    if user.role == User.Role.RESTAURANT_OWNER and branch.restaurant.owner_id == user.id:
+        return True
+    if user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+        return False
+    staff = (
+        RestaurantStaff.objects.filter(
+            user=user,
+            restaurant_id=branch.restaurant_id,
+            is_active=True,
+        )
+        .filter(Q(branch_id=branch_id) | Q(branch__isnull=True))
+        .first()
+    )
+    return staff is not None and bool(staff.get_permissions().get('menu'))
 
 
 class IsSuperAdmin(BasePermission):
@@ -44,3 +65,26 @@ class IsRestaurantOwner(BasePermission):
                 item__branch__restaurant__owner_id=request.user.id,
             ).exists()
         return True
+
+
+class IsRestaurantOwnerOrStaffMenuRead(BasePermission):
+    """Owners or staff with menu permission may read branch menu data."""
+
+    message = 'You do not have permission to view this branch menu.'
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        branch_id = view.kwargs.get('branch_id')
+        if branch_id is None:
+            return False
+        return staff_has_menu_branch_access(request.user, branch_id)
+
+
+class IsRestaurantOwnerOrStaffMenuToggle(BasePermission):
+    """Owners or staff with menu permission may toggle item availability."""
+
+    message = 'You do not have permission to update menu availability.'
+
+    def has_permission(self, request, view):
+        return IsRestaurantOwnerOrStaffMenuRead().has_permission(request, view)

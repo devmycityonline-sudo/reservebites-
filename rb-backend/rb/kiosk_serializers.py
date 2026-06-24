@@ -1,0 +1,348 @@
+from decimal import Decimal
+
+from django.utils import timezone
+from rest_framework import serializers
+
+from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret
+from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, build_upi_uri, get_branch_upi_vpa
+from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order
+from rb.models import Kiosk, KioskPaymentSession
+from rb.order_models import Order
+from rb.takeaway_serializers import TakeawayOrderItemInputSerializer
+from rb.takeaway_services import compute_takeaway_totals
+
+
+class OwnerKioskSerializer(serializers.ModelSerializer):
+    branch_id = serializers.IntegerField(source='branch.id', read_only=True)
+    restaurant_id = serializers.IntegerField(source='branch.restaurant_id', read_only=True)
+    restaurant_slug = serializers.CharField(source='branch.restaurant.slug', read_only=True)
+    restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    is_online = serializers.SerializerMethodField()
+    qr_payload = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Kiosk
+        fields = (
+            'id',
+            'name',
+            'pin',
+            'status',
+            'branch_id',
+            'branch_name',
+            'restaurant_id',
+            'restaurant_slug',
+            'restaurant_name',
+            'last_sync',
+            'is_online',
+            'qr_payload',
+            'created_at',
+        )
+        read_only_fields = (
+            'id',
+            'pin',
+            'branch_id',
+            'branch_name',
+            'restaurant_id',
+            'restaurant_slug',
+            'restaurant_name',
+            'last_sync',
+            'is_online',
+            'qr_payload',
+            'created_at',
+        )
+
+    def get_is_online(self, obj):
+        if not obj.last_sync:
+            return False
+        return (timezone.now() - obj.last_sync).total_seconds() < KIOSK_ONLINE_THRESHOLD_SECONDS
+
+    def get_qr_payload(self, obj):
+        return {
+            'kiosk_id': str(obj.id),
+            'qr_secret': obj.qr_secret,
+            'branch_id': obj.branch_id,
+        }
+
+
+class OwnerKioskCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Kiosk
+        fields = ('name',)
+
+    def validate_name(self, value):
+        name = (value or '').strip()
+        if not name:
+            raise serializers.ValidationError('Kiosk name is required.')
+        if len(name) > 120:
+            raise serializers.ValidationError('Kiosk name is too long.')
+        return name
+
+    def create(self, validated_data):
+        branch = self.context['branch']
+        request = self.context['request']
+        return Kiosk.objects.create(
+            branch=branch,
+            name=validated_data['name'],
+            pin=generate_kiosk_pin(branch),
+            qr_secret=generate_qr_secret(),
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+
+
+class OwnerKioskUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Kiosk
+        fields = ('name', 'status')
+
+    def validate_name(self, value):
+        if value is None:
+            return value
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError('Kiosk name cannot be empty.')
+        return name
+
+    def validate_status(self, value):
+        allowed = {choice for choice, _ in Kiosk.Status.choices}
+        if value not in allowed:
+            raise serializers.ValidationError('Invalid kiosk status.')
+        return value
+
+
+class KioskActivateSerializer(serializers.Serializer):
+    pin = serializers.CharField(required=False, allow_blank=True, max_length=6)
+    qr_secret = serializers.CharField(required=False, allow_blank=True)
+    branch_id = serializers.IntegerField(required=False)
+
+    def validate(self, attrs):
+        pin = (attrs.get('pin') or '').strip()
+        qr_secret = (attrs.get('qr_secret') or '').strip()
+        if not pin and not qr_secret:
+            raise serializers.ValidationError('Provide a PIN or scan the kiosk QR code.')
+        if pin and len(pin) != 6:
+            raise serializers.ValidationError({'pin': 'PIN must be exactly 6 digits.'})
+        attrs['pin'] = pin
+        attrs['qr_secret'] = qr_secret
+        return attrs
+
+    def save(self):
+        pin = self.validated_data.get('pin')
+        qr_secret = self.validated_data.get('qr_secret')
+        branch_id = self.validated_data.get('branch_id')
+
+        qs = Kiosk.objects.select_related('branch', 'branch__restaurant').filter(
+            status=Kiosk.Status.ACTIVE,
+        )
+        if qr_secret:
+            kiosk = qs.filter(qr_secret=qr_secret).first()
+        else:
+            qs = qs.filter(pin=pin)
+            if branch_id:
+                qs = qs.filter(branch_id=branch_id)
+            kiosk = qs.first()
+
+        if kiosk is None:
+            raise serializers.ValidationError({'pin': 'Invalid kiosk credentials.'})
+
+        from rb.kiosk_auth import issue_kiosk_token
+
+        kiosk.last_sync = timezone.now()
+        kiosk.save(update_fields=['last_sync'])
+        token = issue_kiosk_token(kiosk)
+        restaurant = kiosk.branch.restaurant
+        return {
+            'kiosk_token': token,
+            'kiosk': {
+                'id': str(kiosk.id),
+                'name': kiosk.name,
+                'status': kiosk.status,
+            },
+            'branch': {
+                'id': kiosk.branch_id,
+                'name': kiosk.branch.name,
+                'branch_code': kiosk.branch.branch_code,
+                'city': kiosk.branch.city,
+            },
+            'restaurant': {
+                'id': restaurant.id,
+                'name': restaurant.name,
+                'slug': restaurant.slug,
+                'logo': restaurant.logo or '',
+            },
+        }
+
+
+class KioskPaymentInitiateSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
+    payment_method = serializers.ChoiceField(choices=['card', 'upi'])
+
+
+class KioskPaymentAcknowledgeSerializer(serializers.Serializer):
+    pass
+
+
+class KioskPaymentSessionSerializer(serializers.ModelSerializer):
+    upi_uri = serializers.SerializerMethodField()
+    merchant_name = serializers.SerializerMethodField()
+    upi_vpa = serializers.SerializerMethodField()
+    razorpay_enabled = serializers.SerializerMethodField()
+
+    class Meta:
+        model = KioskPaymentSession
+        fields = (
+            'id',
+            'reference',
+            'amount',
+            'payment_method',
+            'status',
+            'upi_uri',
+            'upi_vpa',
+            'merchant_name',
+            'razorpay_order_id',
+            'razorpay_enabled',
+            'expires_at',
+            'acknowledged_at',
+            'paid_at',
+            'created_at',
+        )
+
+    def get_razorpay_enabled(self, obj):
+        from rb.kiosk_razorpay import razorpay_configured
+
+        return razorpay_configured() and bool(obj.razorpay_order_id)
+
+    def get_merchant_name(self, obj):
+        return obj.kiosk.branch.restaurant.name
+
+    def get_upi_vpa(self, obj):
+        return get_branch_upi_vpa(obj.kiosk)
+
+    def get_upi_uri(self, obj):
+        if obj.payment_method != KioskPaymentSession.Method.UPI:
+            return ''
+        vpa = get_branch_upi_vpa(obj.kiosk)
+        return build_upi_uri(
+            vpa=vpa,
+            merchant_name=obj.kiosk.branch.restaurant.name,
+            amount=obj.amount,
+            reference=obj.reference,
+        )
+
+
+class KioskOrderCreateSerializer(serializers.Serializer):
+    service_type = serializers.ChoiceField(choices=['dine_in', 'takeaway'])
+    items = TakeawayOrderItemInputSerializer(many=True)
+    payment_method = serializers.ChoiceField(
+        choices=['cash', 'card', 'upi', 'online'],
+        default='cash',
+        required=False,
+    )
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+    idempotency_key = serializers.CharField(max_length=64)
+    payment_session_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate_items(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one item is required.')
+        return value
+
+    def validate(self, attrs):
+        kiosk = self.context['kiosk']
+        branch = kiosk.branch
+        service_type = attrs['service_type']
+
+        if service_type == Order.ServiceType.TAKEAWAY and not branch.accepts_takeaway:
+            raise serializers.ValidationError(
+                {'service_type': 'This branch does not accept takeaway orders.'}
+            )
+
+        existing = Order.objects.filter(
+            idempotency_key=attrs['idempotency_key'],
+            order_source=Order.OrderSource.KIOSK,
+            kiosk=kiosk,
+        ).first()
+        if existing:
+            attrs['existing_order'] = existing
+            return attrs
+
+        try:
+            attrs['line_items'] = build_kiosk_line_items(branch.id, attrs['items'])
+        except ValueError as exc:
+            payload = exc.args[0] if exc.args else str(exc)
+            if isinstance(payload, dict):
+                raise serializers.ValidationError(payload) from exc
+            raise serializers.ValidationError({'items': str(payload)}) from exc
+
+        attrs['special_instructions'] = (attrs.get('special_instructions') or '').strip()
+        attrs['service_type'] = (
+            Order.ServiceType.DINE_IN
+            if service_type == 'dine_in'
+            else Order.ServiceType.TAKEAWAY
+        )
+
+        payment_method = attrs.get('payment_method', 'cash')
+        payment_session_id = attrs.get('payment_session_id')
+        if payment_method in ('card', 'upi', 'online'):
+            if not payment_session_id:
+                raise serializers.ValidationError(
+                    {'payment_session_id': 'Digital payments require a confirmed payment session.'}
+                )
+            from rb.kiosk_payments import get_payment_session_for_kiosk
+
+            session = get_payment_session_for_kiosk(kiosk, payment_session_id)
+            if session is None:
+                raise serializers.ValidationError(
+                    {'payment_session_id': 'Invalid payment session.'}
+                )
+            if session.payment_method != payment_method:
+                raise serializers.ValidationError(
+                    {'payment_session_id': 'Payment session method does not match.'}
+                )
+            _, _, total_amount = compute_takeaway_totals(attrs['line_items'])
+            from rb.kiosk_payments import validate_payment_session_for_order
+
+            try:
+                validate_payment_session_for_order(session, expected_amount=total_amount)
+            except ValueError as exc:
+                raise serializers.ValidationError({'payment_session_id': str(exc)}) from exc
+            attrs['payment_session'] = session
+        elif payment_session_id:
+            raise serializers.ValidationError(
+                {'payment_session_id': 'Payment session is only used for card/UPI payments.'}
+            )
+
+        return attrs
+
+    def create(self, validated_data):
+        if validated_data.get('existing_order'):
+            return validated_data['existing_order']
+        kiosk = self.context['kiosk']
+        return create_kiosk_order(kiosk, validated_data)
+
+
+class KioskOrderResponseSerializer(serializers.ModelSerializer):
+    items_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Order
+        fields = (
+            'id',
+            'order_number',
+            'service_type',
+            'status',
+            'subtotal',
+            'tax_amount',
+            'total_amount',
+            'payment_method',
+            'payment_status',
+            'token_number',
+            'table_number',
+            'estimated_ready_at',
+            'order_source',
+            'items_count',
+            'created_at',
+        )
+
+    def get_items_count(self, obj):
+        return obj.items.count()

@@ -38,7 +38,12 @@ function collectMessages(value: unknown, messages: string[]): void {
     return;
   }
   if (value && typeof value === 'object') {
-    Object.values(value as Record<string, unknown>).forEach((item) => collectMessages(item, messages));
+    const record = value as Record<string, unknown>;
+    if (typeof record.string === 'string' && record.string.trim()) {
+      messages.push(record.string.trim());
+      return;
+    }
+    Object.values(record).forEach((item) => collectMessages(item, messages));
   }
 }
 
@@ -61,6 +66,7 @@ export function extractApiErrorMessage(data: unknown): string | null {
     record.id_token,
     record.non_field_errors,
     record.message,
+    record.errors,
   ];
 
   for (const candidate of prioritized) {
@@ -76,7 +82,14 @@ export function extractApiErrorMessage(data: unknown): string | null {
 
 export function getApiFieldError(data: unknown, field: string): string | null {
   if (!data || typeof data !== 'object') return null;
-  return firstString((data as Record<string, unknown>)[field]);
+  const record = data as Record<string, unknown>;
+  const direct = firstString(record[field]);
+  if (direct) return direct;
+  const nested = record.errors;
+  if (nested && typeof nested === 'object') {
+    return firstString((nested as Record<string, unknown>)[field]);
+  }
+  return null;
 }
 
 export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong'): string {

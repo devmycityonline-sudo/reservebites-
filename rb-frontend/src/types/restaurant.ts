@@ -95,6 +95,7 @@ export type Branch = {
   operating_hours: OperatingHours | Record<string, unknown>;
   is_primary: boolean;
   is_active: boolean;
+  kiosk_upi_vpa?: string;
   created_at: string;
 };
 
@@ -112,5 +113,6 @@ export type BranchWrite = Partial<
     | 'google_maps_link'
     | 'operating_hours'
     | 'is_active'
+    | 'kiosk_upi_vpa'
   >
 >;

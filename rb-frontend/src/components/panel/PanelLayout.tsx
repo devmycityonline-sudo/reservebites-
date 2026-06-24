@@ -46,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import PanelPageSkeleton from "@/components/panel/PanelPageSkeleton";
+import StaffHeader from "@/components/staff/StaffHeader";
 import { cn } from "@/lib/utils";
 
 export type PanelRole = "admin" | "restaurant_owner" | "delivery_agent" | "restaurant_staff";
@@ -369,6 +370,9 @@ const PanelLayout = ({
       {open ? <button type="button" className="fixed inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setOpen(false)} /> : null}
 
       <div className={sidebarWidthClass}>
+        {role === "restaurant_staff" ? (
+          <StaffHeader onMenuClick={() => setOpen(true)} />
+        ) : (
         <header className="sticky top-0 z-20 border-b bg-white/95 backdrop-blur-md">
           <div className="flex h-16 items-center gap-3 px-4 lg:px-6">
             <Button variant="ghost" size="icon" className="shrink-0 lg:hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]" onClick={() => setOpen(true)}>
@@ -504,6 +508,7 @@ const PanelLayout = ({
             </div>
           </div>
         </header>
+        )}
 
         <main className="panel-page p-4 lg:p-6">
           <AnimatePresence mode="wait">

@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from menu.models import MenuItem
 from rb.models import Branch, RestaurantStaff
 from rb.restaurant_permissions import (
+    IsOwnerOfRestaurant,
     IsRestaurantOwner,
     get_owner_branch_or_404,
     get_owner_restaurant_or_404,
@@ -17,8 +18,9 @@ from rb.restaurant_serializers import (
     OwnerRestaurantDetailSerializer,
     OwnerRestaurantListSerializer,
     OwnerRestaurantUpdateSerializer,
+    RestaurantSettingsSerializer,
 )
-from rb.utils import error_response, success_list_response, success_response
+from rb.utils import error_response, success_list_response, success_response, validation_error_response
 
 
 def generate_branch_code(name, restaurant_id):
@@ -65,6 +67,30 @@ class OwnerRestaurantDetailView(APIView):
         return success_response(
             OwnerRestaurantDetailSerializer(restaurant).data,
             message='Restaurant updated successfully',
+        )
+
+
+class RestaurantSettingsView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+
+    def get(self, request, restaurant_id):
+        restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
+        serializer = RestaurantSettingsSerializer(restaurant)
+        return success_response(serializer.data, message='Settings fetched successfully')
+
+    def patch(self, request, restaurant_id):
+        restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
+        serializer = RestaurantSettingsSerializer(
+            restaurant,
+            data=request.data,
+            partial=True,
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        restaurant = serializer.save()
+        return success_response(
+            RestaurantSettingsSerializer(restaurant).data,
+            message='Settings saved successfully',
         )
 
 

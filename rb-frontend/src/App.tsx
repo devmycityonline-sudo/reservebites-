@@ -47,6 +47,10 @@ import RestaurantStaffMenuManagement from "./pages/restaurant-staff/RestaurantSt
 import RestaurantStaffTables from "./pages/restaurant-staff/RestaurantStaffTables";
 import RestaurantStaffReservations from "./pages/restaurant-staff/RestaurantStaffReservations";
 import RestaurantStaffTakeaway from "./pages/restaurant-staff/RestaurantStaffTakeaway";
+import StaffLogin from "./pages/staff/StaffLogin";
+import StaffLoginInvalid from "./pages/staff/StaffLoginInvalid";
+import StaffRequireAuth from "./components/guards/StaffRequireAuth";
+import { StaffPermissionProvider } from "./contexts/StaffPermissionContext";
 
 // Restaurant owner panel
 import OwnerDashboard from "./pages/restaurant-panel/OwnerDashboard";
@@ -64,6 +68,7 @@ import OwnerRestaurantsManagement from "./pages/restaurant-panel/OwnerRestaurant
 import OwnerAddMenuItem from "./pages/restaurant-panel/OwnerAddMenuItem";
 import OwnerAddTable from "./pages/restaurant-panel/OwnerAddTable";
 import OwnerAddStaff from "./pages/restaurant-panel/OwnerAddStaff";
+import OwnerEditStaff from "./pages/restaurant-panel/OwnerEditStaff";
 
 // Admin pages
 import  AdminDashboard from "./pages/admin/AdminDashboard";
@@ -99,6 +104,7 @@ import DeliveryLogin from "./pages/delivery/DeliveryLogin";
 import DeliveryDashboard from "./pages/delivery/DeliveryDashboard";
 import POS from "./pages/pos/POS";
 import KioskApp from "./pages/kiosk/Kiosk";
+import KioskSetup from "./pages/kiosk/KioskSetup";
 import GoogleCallback from "./pages/auth/GoogleCallback";
 
 const queryClient = new QueryClient();
@@ -167,12 +173,25 @@ const App = () => {
               <Route path="/delivery-agent/profile" element={<DeliveryAgentProfile />} />
 
               {/* Restaurant Staff Panel */}
-              <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
-              <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
-              <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
-              <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
-              <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
-              <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
+              <Route path="/restaurant-staff/invalid" element={<StaffLoginInvalid />} />
+              <Route
+                path="/restaurant-staff/:restaurantSlug/:branchCode/login"
+                element={<StaffLogin />}
+              />
+              <Route
+                element={
+                  <StaffPermissionProvider>
+                    <StaffRequireAuth />
+                  </StaffPermissionProvider>
+                }
+              >
+                <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
+                <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
+                <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
+                <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
+                <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
+                <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
+              </Route>
 
               <Route path="/delivery-agent-panel" element={<Navigate to="/delivery-agent" replace />} />
               <Route path="/agent-panel" element={<Navigate to="/delivery-agent" replace />} />
@@ -200,6 +219,7 @@ const App = () => {
               <Route path="/restaurant-panel/offers/add" element={<Navigate to="/restaurant-panel/offers" replace />} />
               <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
               <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
+              <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
 
               {/* Legacy partner routes -> owner panel */}
               <Route path="/partner" element={<Navigate to="/restaurant-panel" replace />} />
@@ -235,6 +255,7 @@ const App = () => {
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>
               <Route path="/pos" element={<POS />} />
+              <Route path="/kiosk/setup" element={<KioskSetup />} />
               <Route path="/kiosk" element={<KioskApp />} />
 
               <Route path="*" element={<NotFound />} />

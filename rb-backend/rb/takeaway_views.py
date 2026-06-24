@@ -10,7 +10,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from rb.order_models import Order
-from rb.restaurant_permissions import IsBranchOwner, IsBranchStaffOrOwner, get_branch_for_user, get_owner_branch_or_404
+from rb.restaurant_permissions import (
+    IsBranchOwner,
+    IsBranchStaffOrOwnerForTakeaway,
+    get_branch_for_user,
+    get_owner_branch_or_404,
+)
 from rb.takeaway_serializers import (
     OrderTrackSerializer,
     TakeawayOrderCancelSerializer,
@@ -47,17 +52,23 @@ def _get_pickup_order_for_branch(branch, pk):
 
 
 def _pickup_queue_queryset(branch, request):
+    from django.db.models import Q
+
     qs = (
         Order.objects.filter(branch=branch)
-        .select_related('user', 'restaurant', 'branch')
+        .select_related('user', 'restaurant', 'branch', 'kiosk')
         .prefetch_related('items')
         .order_by('-created_at')
     )
     if request.query_params.get('pickup_queue') in ('true', '1', 'yes'):
         return qs.filter(
-            service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH]
+            Q(service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH])
+            | Q(service_type=Order.ServiceType.DINE_IN, order_source=Order.OrderSource.KIOSK)
         )
-    return qs.filter(service_type=Order.ServiceType.TAKEAWAY)
+    return qs.filter(
+        Q(service_type=Order.ServiceType.TAKEAWAY)
+        | Q(service_type=Order.ServiceType.DINE_IN, order_source=Order.OrderSource.KIOSK)
+    )
 
 
 class CreateTakeawayOrderView(APIView):
@@ -87,7 +98,7 @@ class CreateTakeawayOrderView(APIView):
 class TakeawayOrderListView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway-orders/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -137,7 +148,7 @@ class TakeawayOrderListView(APIView):
 class TakeawayOrderDetailView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway-orders/<id>/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -151,7 +162,7 @@ class TakeawayOrderDetailView(APIView):
 class TakeawayOrderStatusUpdateView(APIView):
     """PATCH /api/restaurants/my/<rid>/branches/<bid>/takeaway-orders/<id>/status/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     @transaction.atomic
     def patch(self, request, restaurant_id, branch_id, pk):
@@ -238,7 +249,7 @@ class TakeawayOrderStatusUpdateView(APIView):
 class TakeawayOrderCancelView(APIView):
     """POST /api/restaurants/my/<rid>/branches/<bid>/takeaway-orders/<id>/cancel/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     @transaction.atomic
     def post(self, request, restaurant_id, branch_id, pk):
@@ -441,7 +452,7 @@ class OwnerTakeawayOrderCancelView(APIView):
 class TakeawayQueueView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway/queue/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -463,7 +474,7 @@ class TakeawayQueueView(APIView):
 class TakeawayStaffOrderDetailView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway/orders/<id>/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)

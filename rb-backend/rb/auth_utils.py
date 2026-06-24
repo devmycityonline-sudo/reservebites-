@@ -119,15 +119,15 @@ def build_auth_user_response(user):
         if staff and staff.restaurant.is_active:
             restaurant = staff.restaurant
             data['restaurant'] = _restaurant_payload(restaurant)
+            data['permissions'] = staff.get_permissions()
+            data['staff_id'] = staff.id
             slug = restaurant.slug
             if staff.branch_id and staff.branch.is_active:
                 data['branch'] = _branch_payload(staff.branch)
-                data['redirect_to'] = (
-                    f'/restaurant/{slug}/branch/{staff.branch.branch_code}/dashboard'
-                )
+                data['redirect_to'] = '/restaurant-staff'
             else:
                 data['branches'] = _active_branches(restaurant)
-                data['redirect_to'] = f'/restaurant/{slug}/select-branch'
+                data['redirect_to'] = '/restaurant-staff'
 
     elif user.role == User.Role.DELIVERY_AGENT:
         data['redirect_to'] = '/delivery/dashboard'
@@ -139,6 +139,123 @@ def build_auth_user_response(user):
         data['redirect_to'] = '/admin'
 
     return data
+
+
+def _format_branch_address(branch):
+    if branch is None:
+        return None
+    if branch.address and branch.address.strip():
+        return branch.address.strip()
+    parts = [
+        branch.address_line1,
+        branch.address_line2,
+        branch.city,
+        branch.state,
+        branch.pincode,
+    ]
+    formatted = ', '.join(part.strip() for part in parts if part and str(part).strip())
+    return formatted or None
+
+
+class StaffLoginError(Exception):
+    def __init__(self, message, status_code=401):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+STAFF_LOGIN_ROLES = (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF)
+STAFF_INVALID_CREDENTIALS_MSG = 'Invalid username or password.'
+STAFF_DEACTIVATED_MSG = 'Your account has been deactivated. Contact your restaurant manager.'
+
+
+def authenticate_staff_for_login(username, password, restaurant_slug=None, branch_code=None):
+    """Validate staff credentials. Raises StaffLoginError on failure."""
+    normalized = (username or '').strip()
+    if not normalized or not password:
+        raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+    user = User.objects.filter(username__iexact=normalized).first()
+    if user is None:
+        raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+    if user.role not in STAFF_LOGIN_ROLES:
+        raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+    if not user.check_password(password):
+        raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+    if not user.is_active:
+        raise StaffLoginError(STAFF_DEACTIVATED_MSG, 403)
+
+    staff = (
+        RestaurantStaff.objects.filter(user=user)
+        .select_related('restaurant', 'branch')
+        .first()
+    )
+    if staff is None or not staff.is_active or not staff.restaurant.is_active:
+        raise StaffLoginError(STAFF_DEACTIVATED_MSG, 403)
+
+    login_branch = None
+    if restaurant_slug and branch_code:
+        restaurant = staff.restaurant
+        if restaurant.slug != restaurant_slug:
+            raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+        login_branch = (
+            Branch.objects.filter(
+                restaurant=restaurant,
+                branch_code=branch_code,
+                is_active=True,
+            )
+            .first()
+        )
+        if login_branch is None:
+            raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+        if staff.branch_id is not None and staff.branch.branch_code != branch_code:
+            raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
+
+    return user, staff, login_branch
+
+
+def build_staff_login_payload(user, staff=None, login_branch=None):
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    if staff is None:
+        staff = (
+            RestaurantStaff.objects.filter(user=user, is_active=True)
+            .select_related('restaurant', 'branch')
+            .first()
+        )
+    if staff is None or not staff.restaurant.is_active:
+        raise StaffLoginError(STAFF_DEACTIVATED_MSG, 403)
+
+    refresh = RefreshToken.for_user(user)
+    restaurant = staff.restaurant
+    if staff.branch_id:
+        branch = staff.branch
+    else:
+        branch = login_branch
+
+    return {
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'role': 'staff',
+        'staff_id': staff.id,
+        'user_id': user.id,
+        'name': user.full_name or user.username,
+        'username': user.username,
+        'restaurant_id': staff.restaurant_id,
+        'restaurant_name': restaurant.name,
+        'restaurant_slug': restaurant.slug,
+        'restaurant_logo': restaurant.logo,
+        'branch_id': branch.id if branch else None,
+        'branch_name': branch.name if branch else None,
+        'branch_code': branch.branch_code if branch else None,
+        'branch_address': _format_branch_address(branch),
+        'permissions': staff.get_permissions(),
+    }
 
 
 def user_can_access_restaurant(user, restaurant):

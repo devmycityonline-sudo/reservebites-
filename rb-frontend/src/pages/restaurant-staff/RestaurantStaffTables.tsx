@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { Link2, Loader2, RefreshCw, Sparkles, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
-import { AppPageTransition, defaultStaffPermissions, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
+import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,7 @@ import {
 } from "@/constants/tableManagement";
 import { TABLE_SHAPE_LABELS } from "@/constants/tableShapes";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { listFloors } from "@/services/floorsService";
 import {
   assignTableWaiter,
@@ -201,6 +202,7 @@ function StaffTableStatusActions({
 }
 
 const RestaurantStaffTables = () => {
+  const panel = useStaffPanelProps("Table Management");
   const queryClient = useQueryClient();
   const { restaurantId, branchId } = useBranchContext();
   const [activeFloor, setActiveFloor] = useState<FloorFilter>(ALL_FLOORS);
@@ -416,12 +418,7 @@ const RestaurantStaffTables = () => {
 
   if (!restaurantId || !branchId) {
     return (
-      <RestaurantPanelLayout
-        role="restaurant_staff"
-        permissions={defaultStaffPermissions}
-        profileName="Staff"
-        pageTitle="Table Management"
-      >
+      <RestaurantPanelLayout {...panel} pageTitle="Table Management">
         <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
           <p className="text-slate-600">Sign in with your staff account to manage live tables.</p>
         </div>
@@ -432,12 +429,7 @@ const RestaurantStaffTables = () => {
   const loading = floorsQuery.isLoading || tablesQuery.isLoading;
 
   return (
-    <RestaurantPanelLayout
-      role="restaurant_staff"
-      permissions={defaultStaffPermissions}
-      profileName="Staff"
-      pageTitle="Table Management"
-    >
+    <RestaurantPanelLayout {...panel} pageTitle="Table Management">
       <AppPageTransition>
         <div className="space-y-6">
           <section className="rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">

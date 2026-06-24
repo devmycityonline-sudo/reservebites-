@@ -1,0 +1,94 @@
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from rb.models import Restaurant, User
+
+UserModel = get_user_model()
+
+
+class RestaurantSettingsTests(APITestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='settings-owner',
+            email='settings-owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+            full_name='Settings Owner',
+        )
+        self.other_owner = UserModel.objects.create_user(
+            username='other-settings-owner',
+            email='other-settings-owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+            full_name='Other Owner',
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='Spice Garden',
+            slug='spice-garden',
+            owner=self.owner,
+            is_active=True,
+            approval_status='approved',
+            cuisine_types=['North Indian', 'Mughlai'],
+            service_types=['delivery', 'dine_in', 'takeaway', 'drive_through'],
+            address_line1='Satellite Road, Ahmedabad',
+            logo='https://images.unsplash.com/example.jpg',
+            operating_hours={
+                'monday': {'open': '10:00', 'close': '23:00', 'is_open': True},
+                'sunday': {'open': '10:00', 'close': '23:00', 'is_open': True},
+            },
+        )
+        owner_token = RefreshToken.for_user(self.owner)
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {owner_token.access_token}')
+        self.url = f'/api/restaurants/my/{self.restaurant.id}/settings/'
+
+    def test_owner_can_fetch_settings(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertEqual(response.data['data']['name'], 'Spice Garden')
+        self.assertEqual(response.data['data']['cuisine_type'], 'North Indian, Mughlai')
+        self.assertTrue(response.data['data']['service_modes']['delivery'])
+
+    def test_owner_can_patch_partial_settings(self):
+        response = self.client.patch(self.url, {'name': 'New Name'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['name'], 'New Name')
+        self.restaurant.refresh_from_db()
+        self.assertEqual(self.restaurant.name, 'New Name')
+
+    def test_unauthenticated_request_returns_401(self):
+        anon_client = APIClient()
+        response = anon_client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_other_owner_cannot_access_settings(self):
+        other_token = RefreshToken.for_user(self.other_owner)
+        other_client = APIClient()
+        other_client.credentials(HTTP_AUTHORIZATION=f'Bearer {other_token.access_token}')
+        response = other_client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_patch_operating_hours_persists(self):
+        response = self.client.patch(
+            self.url,
+            {'operating_hours': {'sunday': {'open': '11:00', 'close': '22:00', 'is_open': False}}},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['data']['operating_hours']['sunday']['is_open'])
+        self.restaurant.refresh_from_db()
+        self.assertFalse(self.restaurant.operating_hours['sunday']['is_open'])
+
+    def test_patch_service_modes_persists(self):
+        response = self.client.patch(
+            self.url,
+            {'service_modes': {'takeaway': False}},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['data']['service_modes']['takeaway'])
+        self.restaurant.refresh_from_db()
+        self.assertNotIn('takeaway', self.restaurant.service_types)

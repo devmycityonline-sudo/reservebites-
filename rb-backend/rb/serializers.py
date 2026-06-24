@@ -170,7 +170,7 @@ class SendOTPSerializer(serializers.Serializer):
         # Invalidate older unused OTPs so only the latest email code is valid.
         OTP.objects.filter(email__iexact=email, is_used=False).update(is_used=True)
 
-        OTP.objects.create(
+        otp_record = OTP.objects.create(
             email=email,
             otp=otp_code,
             expires_at=expires_at,
@@ -191,8 +191,10 @@ class SendOTPSerializer(serializers.Serializer):
                 recipient_list=[email],
             )
         except Exception as exc:
+            otp_record.delete()
+            logger.exception('Failed to send OTP email to %s', email)
             raise serializers.ValidationError({
-                'email': f'Failed to send OTP email. Please try again. ({exc})',
+                'email': 'Failed to send OTP email. Please try again later.',
             }) from exc
 
         return {'detail': 'OTP sent to email'}

@@ -2,6 +2,11 @@ import { useMemo } from 'react';
 
 import { getUser } from '@/lib/auth';
 import { getActiveBranchId, getActiveRestaurantId } from '@/services/restaurantService';
+import {
+  getStaffBranchId,
+  getStaffRestaurantId,
+  isStaffAuthenticated,
+} from '@/lib/staffAuth';
 
 const STAFF_ROLES = new Set(['restaurant_staff', 'kitchen_staff']);
 
@@ -12,18 +17,29 @@ export function useBranchContext() {
     const isStaff = user ? STAFF_ROLES.has(user.role) : false;
     const isOwner = user?.role === 'restaurant_owner';
 
-    if (isStaff && user) {
-      const restaurantId = user.restaurant?.id ?? null;
-      const branchId =
-        user.branch?.id ?? (user.branches?.length === 1 ? user.branches[0].id : null);
+    if (isStaff) {
+      if (isStaffAuthenticated()) {
+        return {
+          restaurantId: getStaffRestaurantId(),
+          branchId: getStaffBranchId(),
+          isOwner: false,
+          isStaff: true,
+          user,
+        };
+      }
+      if (user) {
+        const restaurantId = user.restaurant?.id ?? null;
+        const branchId =
+          user.branch?.id ?? (user.branches?.length === 1 ? user.branches[0].id : null);
 
-      return {
-        restaurantId,
-        branchId,
-        isOwner: false,
-        isStaff: true,
-        user,
-      };
+        return {
+          restaurantId,
+          branchId,
+          isOwner: false,
+          isStaff: true,
+          user,
+        };
+      }
     }
 
     if (isOwner) {

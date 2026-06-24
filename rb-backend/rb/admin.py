@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from rb.models import Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, RestaurantStaff, Role, User
+from rb.models import Branch, CustomerAddress, CustomerProfile, Kiosk, OTP, Permission, Restaurant, RestaurantStaff, Role, User
 from rb.order_models import Cart, CartItem, Order, OrderItem, TakeawaySettings
 
 admin.site.register(Order)
@@ -11,6 +11,7 @@ admin.site.register(Cart)
 admin.site.register(CartItem)
 
 
+admin.site.register(Kiosk)
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     list_display = ('username', 'email', 'full_name', 'role', 'auth_provider', 'is_active', 'created_at')

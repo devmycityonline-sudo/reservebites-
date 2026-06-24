@@ -4,6 +4,25 @@ from rb.area_admin_utils import restaurant_queryset_for_area_admin
 from rb.models import AreaAdmin, Restaurant, User
 
 
+class IsStaffMember(BasePermission):
+    """Authenticated restaurant or kitchen staff with an active staff profile."""
+
+    message = 'Staff access required.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if user is None or not user.is_authenticated:
+            return False
+        if user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+            return False
+        staff_profile = getattr(user, 'staff_profile', None)
+        if staff_profile is not None:
+            return bool(staff_profile.is_active)
+        from rb.models import RestaurantStaff
+
+        return RestaurantStaff.objects.filter(user=user, is_active=True).exists()
+
+
 class IsSuperAdmin(BasePermission):
     def has_permission(self, request, view):
         return (

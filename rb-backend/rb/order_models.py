@@ -72,6 +72,12 @@ class Order(models.Model):
         FAILED = 'failed', 'Failed'
         REFUNDED = 'refunded', 'Refunded'
 
+    class OrderSource(models.TextChoices):
+        APP = 'app', 'App'
+        KIOSK = 'kiosk', 'Kiosk'
+        POS = 'pos', 'POS'
+        STAFF = 'staff', 'Staff'
+
     order_number = models.CharField(max_length=20, unique=True)
     user = models.ForeignKey('rb.User', on_delete=models.CASCADE, related_name='orders')
     restaurant = models.ForeignKey('rb.Restaurant', on_delete=models.CASCADE, related_name='orders')
@@ -102,6 +108,19 @@ class Order(models.Model):
     payment_status = models.CharField(
         max_length=20, choices=PaymentStatus.choices, default=PaymentStatus.PENDING
     )
+    order_source = models.CharField(
+        max_length=20,
+        choices=OrderSource.choices,
+        default=OrderSource.APP,
+    )
+    kiosk = models.ForeignKey(
+        'rb.Kiosk',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='orders',
+    )
+    token_number = models.PositiveIntegerField(null=True, blank=True)
 
     special_instructions = models.TextField(blank=True, default='')
     idempotency_key = models.CharField(max_length=64, unique=True, null=True, blank=True)

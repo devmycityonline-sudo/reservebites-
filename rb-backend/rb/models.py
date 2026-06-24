@@ -127,6 +127,18 @@ class User(AbstractBaseUser, PermissionsMixin):
         }
         return mapping.get(self.role)
 
+    @property
+    def staff_profile(self):
+        if self.role not in (self.Role.RESTAURANT_STAFF, self.Role.KITCHEN_STAFF):
+            return None
+        if not hasattr(self, '_staff_profile_cache'):
+            self._staff_profile_cache = (
+                self.staff_profiles.filter(is_active=True)
+                .select_related('restaurant', 'branch')
+                .first()
+            )
+        return self._staff_profile_cache
+
     def __str__(self):
         return self.username
 
@@ -201,6 +213,8 @@ class Restaurant(models.Model):
     seating_capacity = models.PositiveIntegerField(null=True, blank=True)
     seating_type = models.CharField(max_length=10, blank=True, default='')
     delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
+    max_party_size = models.PositiveIntegerField(default=8)
+    advance_booking_days = models.PositiveIntegerField(default=30)
     delivery_type = models.CharField(max_length=20, blank=True, default='')
     bank_account_number = models.CharField(max_length=20, blank=True, default='')
     ifsc_code = models.CharField(max_length=11, blank=True, default='')
@@ -274,6 +288,7 @@ class Branch(models.Model):
     is_active = models.BooleanField(default=False)
     # TODO: replace with full operating-hours logic for takeaway availability
     accepts_takeaway = models.BooleanField(default=True)
+    kiosk_upi_vpa = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -281,6 +296,87 @@ class Branch(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Kiosk(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = 'active', 'Active'
+        INACTIVE = 'inactive', 'Inactive'
+        MAINTENANCE = 'maintenance', 'Maintenance'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='kiosks')
+    name = models.CharField(max_length=120)
+    pin = models.CharField(max_length=6)
+    qr_secret = models.CharField(max_length=64, unique=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    last_sync = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_kiosks',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'kiosks'
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['branch', 'pin'], name='unique_kiosk_pin_per_branch'),
+        ]
+
+    def __str__(self):
+        return f'{self.name} @ {self.branch.name}'
+
+
+class KioskPaymentSession(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACKNOWLEDGED = 'acknowledged', 'Acknowledged'
+        PAID = 'paid', 'Paid'
+        EXPIRED = 'expired', 'Expired'
+        FAILED = 'failed', 'Failed'
+
+    class Method(models.TextChoices):
+        CARD = 'card', 'Card'
+        UPI = 'upi', 'UPI'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kiosk = models.ForeignKey(Kiosk, on_delete=models.CASCADE, related_name='payment_sessions')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(max_length=20, choices=Method.choices)
+    reference = models.CharField(max_length=32, unique=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    order = models.ForeignKey(
+        'rb.Order',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='kiosk_payment_sessions',
+    )
+    razorpay_order_id = models.CharField(max_length=64, blank=True, default='')
+    razorpay_payment_id = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'kiosk_payment_sessions'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.reference} ({self.status})'
 
 
 class Floor(models.Model):
@@ -499,18 +595,42 @@ class RestaurantStaff(models.Model):
         STAFF = 'staff', 'Staff'
         KITCHEN = 'kitchen', 'Kitchen'
 
+    DEFAULT_PERMISSIONS = {
+        'orders': True,
+        'menu': False,
+        'tables': True,
+        'reservations': True,
+        'takeaway': True,
+        'pos': False,
+        'kds': True,
+    }
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='staff_profiles')
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='staff_members')
     branch = models.ForeignKey(Branch, on_delete=models.SET_NULL, null=True, blank=True, related_name='staff_members')
     role = models.CharField(max_length=20, choices=StaffRole.choices, default=StaffRole.STAFF)
     is_active = models.BooleanField(default=True)
+    permissions = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_staff',
+    )
     joined_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'restaurant_staff'
 
     def __str__(self):
         return f'{self.user.username} @ {self.restaurant.name}'
+
+    def get_permissions(self):
+        if not self.permissions:
+            return dict(self.DEFAULT_PERMISSIONS)
+        return {key: bool(self.permissions.get(key, False)) for key in self.DEFAULT_PERMISSIONS}
 
 
 class OTP(models.Model):

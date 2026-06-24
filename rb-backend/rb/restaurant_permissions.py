@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import BasePermission
@@ -32,9 +33,27 @@ def user_has_branch_access(user, restaurant_id, branch_id):
     return RestaurantStaff.objects.filter(
         user=user,
         restaurant_id=restaurant_id,
-        branch_id=branch_id,
         is_active=True,
+    ).filter(
+        Q(branch_id=branch_id) | Q(branch__isnull=True)
     ).exists()
+
+
+def staff_has_module_for_branch(user, restaurant_id, branch_id, module):
+    if user_owns_branch(user, restaurant_id, branch_id):
+        return True
+    staff = (
+        RestaurantStaff.objects.filter(
+            user=user,
+            restaurant_id=restaurant_id,
+            is_active=True,
+        )
+        .filter(Q(branch_id=branch_id) | Q(branch__isnull=True))
+        .first()
+    )
+    if staff is None:
+        return False
+    return bool(staff.get_permissions().get(module))
 
 
 class IsBranchStaffOrOwner(BasePermission):
@@ -56,6 +75,75 @@ class IsBranchStaffOrOwner(BasePermission):
             return False
 
         return True
+
+
+class IsBranchStaffOrOwnerWithModule(BasePermission):
+    """Owners always pass; staff must have branch access and the module permission."""
+
+    module = None
+    message = 'You do not have permission to access this module.'
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            self.message = 'Authentication required.'
+            return False
+
+        restaurant_id = view.kwargs.get('restaurant_id')
+        branch_id = view.kwargs.get('branch_id')
+        if restaurant_id is None or branch_id is None:
+            self.message = 'Branch context is required.'
+            return False
+
+        if not user_has_branch_access(request.user, restaurant_id, branch_id):
+            self.message = 'You do not have permission to access this branch.'
+            return False
+
+        if user_owns_branch(request.user, restaurant_id, branch_id):
+            return True
+
+        if request.user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+            return False
+
+        if self.module is None:
+            return True
+
+        return staff_has_module_for_branch(
+            request.user, restaurant_id, branch_id, self.module
+        )
+
+
+class IsBranchStaffOrOwnerForTables(IsBranchStaffOrOwnerWithModule):
+    module = 'tables'
+
+
+class IsBranchStaffOrOwnerForTakeaway(IsBranchStaffOrOwnerWithModule):
+    module = 'takeaway'
+
+
+class IsBranchStaffOrOwnerForKds(IsBranchStaffOrOwnerWithModule):
+    module = 'kds'
+
+
+class IsBranchStaffOrOwnerForReservations(IsBranchStaffOrOwnerWithModule):
+    module = 'reservations'
+
+
+class IsOwnerOfRestaurant(BasePermission):
+    """Owner must own the restaurant_id in URL kwargs (no branch required)."""
+
+    message = 'You do not have permission to access this restaurant.'
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            self.message = 'Authentication required.'
+            return False
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return False
+        restaurant_id = view.kwargs.get('restaurant_id')
+        if restaurant_id is None:
+            self.message = 'Restaurant context is required.'
+            return False
+        return Restaurant.objects.filter(id=restaurant_id, owner=request.user, is_active=True).exists()
 
 
 class IsBranchOwner(BasePermission):

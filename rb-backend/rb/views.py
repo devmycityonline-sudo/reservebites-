@@ -1,5 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404
+import logging
+
+from django_ratelimit.core import is_ratelimited
 from rest_framework import generics, status
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -8,7 +11,14 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from rb.api_base import PublicAuthAPIView
-from rb.auth_utils import build_auth_user_response, user_can_access_restaurant
+from rb.auth_utils import (
+    _format_branch_address,
+    authenticate_staff_for_login,
+    build_auth_user_response,
+    build_staff_login_payload,
+    StaffLoginError,
+    user_can_access_restaurant,
+)
 from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, Notification, Permission, Restaurant, Role
 from rb.permissions import IsSuperAdmin
 from rb.serializers import (
@@ -31,6 +41,10 @@ from rb.serializers import (
 from rb.utils import error_response, success_list_response, success_response
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+STAFF_LOGIN_RATE_MESSAGE = 'Too many login attempts. Please wait 10 minutes.'
+STAFF_LOGIN_UNEXPECTED_MESSAGE = 'Something went wrong. Please try again.'
 
 
 class CustomerRegisterView(PublicAuthAPIView):
@@ -59,7 +73,14 @@ class SendOTPView(PublicAuthAPIView):
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        return Response(serializer.save())
+        try:
+            result = serializer.save()
+        except ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        payload = {'detail': 'OTP sent to email'}
+        if isinstance(result, dict) and result.get('detail'):
+            payload['detail'] = result['detail']
+        return Response(payload)
 
 
 class VerifyOTPView(PublicAuthAPIView):
@@ -107,55 +128,107 @@ class StaffLoginView(PublicAuthAPIView):
             return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
+class StaffLoginInfoView(PublicAuthAPIView):
+    """GET /api/auth/staff-login-info/<restaurant_slug>/<branch_code>/"""
+
+    def get(self, request, restaurant_slug, branch_code):
+        branch = (
+            Branch.objects.select_related('restaurant')
+            .filter(
+                branch_code=branch_code,
+                restaurant__slug=restaurant_slug,
+                restaurant__is_active=True,
+                restaurant__approval_status=Restaurant.ApprovalStatus.APPROVED,
+                is_active=True,
+            )
+            .first()
+        )
+        if branch is None:
+            return error_response('Restaurant or branch not found.', status.HTTP_404_NOT_FOUND)
+
+        restaurant = branch.restaurant
+        return success_response(
+            {
+                'restaurant_id': restaurant.id,
+                'restaurant_name': restaurant.name,
+                'restaurant_slug': restaurant.slug,
+                'restaurant_logo': restaurant.logo,
+                'restaurant_cover_color': None,
+                'branch_id': branch.id,
+                'branch_name': branch.name,
+                'branch_code': branch.branch_code,
+                'branch_address': _format_branch_address(branch) or '',
+                'branch_city': branch.city or '',
+            }
+        )
+
+
+class StaffPortalLoginView(PublicAuthAPIView):
+    """POST /api/auth/login/staff/ — username + password for restaurant/kitchen staff only."""
+
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
+        if not username or not password:
+            return Response(
+                {'detail': 'Provide username and password.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if is_ratelimited(
+            request,
+            group='staff_login',
+            key='ip',
+            rate='5/10m',
+            method='POST',
+            increment=True,
+        ):
+            return error_response(STAFF_LOGIN_RATE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            restaurant_slug = request.data.get('restaurant_slug')
+            branch_code = request.data.get('branch_code')
+            user, staff, login_branch = authenticate_staff_for_login(
+                username,
+                password,
+                restaurant_slug=restaurant_slug,
+                branch_code=branch_code,
+            )
+            return success_response(build_staff_login_payload(user, staff, login_branch))
+        except StaffLoginError as exc:
+            return error_response(exc.message, exc.status_code)
+        except Exception:
+            logger.exception('Staff login failed unexpectedly')
+            return error_response(STAFF_LOGIN_UNEXPECTED_MESSAGE, status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class RestaurantLoginView(PublicAuthAPIView):
+    """POST /api/auth/login/restaurant/ — email + OTP for restaurant owners only."""
+
     def post(self, request):
         email = request.data.get('email')
         otp = request.data.get('otp')
-        username = request.data.get('username')
-        password = request.data.get('password')
-
-        if email and otp:
-            serializer = OwnerVerifyOTPSerializer(
-                data={'email': email, 'otp': otp},
-                context={
-                    'enforce_approval_for_login': True,
-                    'portal_role': User.Role.RESTAURANT_OWNER,
-                },
+        if not email or not otp:
+            return Response(
+                {'detail': 'Provide email and OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
-            if not serializer.is_valid():
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-            try:
-                return Response(serializer.save())
-            except PermissionDenied as exc:
-                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
-            except ValidationError as exc:
-                return error_response(exc.detail, status.HTTP_400_BAD_REQUEST)
 
-        if username and password:
-            staff_serializer = StaffLoginSerializer(
-                data={'username': username, 'password': password},
-                context={
-                    'allowed_roles': [
-                        User.Role.RESTAURANT_STAFF,
-                        User.Role.KITCHEN_STAFF,
-                    ],
-                },
-            )
-            try:
-                staff_serializer.is_valid(raise_exception=True)
-                return Response(staff_serializer.save())
-            except AuthenticationFailed:
-                return Response(
-                    {'detail': 'Invalid username or password.'},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-            except PermissionDenied as exc:
-                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
-
-        return Response(
-            {'detail': 'Provide email and OTP, or username and password for staff.'},
-            status=status.HTTP_400_BAD_REQUEST,
+        serializer = OwnerVerifyOTPSerializer(
+            data={'email': email, 'otp': otp},
+            context={
+                'enforce_approval_for_login': True,
+                'portal_role': User.Role.RESTAURANT_OWNER,
+            },
         )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(serializer.save())
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
+        except ValidationError as exc:
+            return error_response(exc.detail, status.HTTP_400_BAD_REQUEST)
 
 
 class DeliveryLoginView(StaffLoginView):
@@ -163,38 +236,21 @@ class DeliveryLoginView(StaffLoginView):
 
 
 class AdminLoginView(PublicAuthAPIView):
+    """POST /api/auth/login/admin/ — email + OTP for super/area admins only."""
+
     def post(self, request):
         email = request.data.get('email')
         otp = request.data.get('otp')
-        username = request.data.get('username')
-        password = request.data.get('password')
-
-        if email and otp:
-            serializer = AdminVerifyOTPSerializer(data={'email': email, 'otp': otp})
-            if not serializer.is_valid():
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-            return Response(serializer.save())
-
-        if username and password:
-            staff_serializer = StaffLoginSerializer(
-                data={'username': username, 'password': password},
-                context={'allowed_roles': [User.Role.SUPER_ADMIN]},
+        if not email or not otp:
+            return Response(
+                {'detail': 'Provide admin email and OTP.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
-            try:
-                staff_serializer.is_valid(raise_exception=True)
-                return Response(staff_serializer.save())
-            except AuthenticationFailed:
-                return Response(
-                    {'detail': 'Invalid username or password.'},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-            except PermissionDenied as exc:
-                return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
-        return Response(
-            {'detail': 'Provide admin email and OTP, or username and password.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        serializer = AdminVerifyOTPSerializer(data={'email': email, 'otp': otp})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.save())
 
 
 class AdminSendOTPView(PublicAuthAPIView):
@@ -202,7 +258,10 @@ class AdminSendOTPView(PublicAuthAPIView):
         serializer = AdminSendOTPSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save()
+        try:
+            serializer.save()
+        except ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         return Response({'message': 'OTP sent'})
 
 

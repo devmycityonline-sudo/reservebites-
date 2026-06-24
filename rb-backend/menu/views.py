@@ -10,7 +10,13 @@ from rest_framework.views import APIView
 
 from menu.banned_words import contains_banned_word
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
-from menu.permissions import IsRestaurantOwner, IsSuperAdmin
+from menu.permissions import (
+    IsRestaurantOwner,
+    IsRestaurantOwnerOrStaffMenuRead,
+    IsRestaurantOwnerOrStaffMenuToggle,
+    IsSuperAdmin,
+    staff_has_menu_branch_access,
+)
 from menu.serializers import (
     AddOnGroupSerializer,
     AddOnGroupWriteSerializer,
@@ -31,6 +37,15 @@ def get_owner_branch(user, branch_id):
         pk=branch_id,
         restaurant__owner_id=user.id,
     )
+
+
+def get_branch_for_menu_user(user, branch_id):
+    branch = get_object_or_404(Branch.objects.select_related('restaurant'), pk=branch_id)
+    if staff_has_menu_branch_access(user, branch_id):
+        return branch
+    from rest_framework.exceptions import PermissionDenied
+
+    raise PermissionDenied('You do not have permission to access this branch menu.')
 
 
 def owner_category_queryset(branch):
@@ -105,10 +120,13 @@ def get_owner_addon_group_by_id(user, group_id):
 
 
 class MenuCategoryListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuRead()]
+        return [IsAuthenticated(), IsRestaurantOwner()]
 
     def get(self, request, branch_id):
-        branch = get_owner_branch(request.user, branch_id)
+        branch = get_branch_for_menu_user(request.user, branch_id)
         categories = (
             owner_category_queryset(branch)
             .prefetch_related('items__variants', 'items__addon_groups__options')
@@ -328,10 +346,13 @@ class MenuItemImageUploadView(APIView):
 
 
 class MenuItemListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuRead()]
+        return [IsAuthenticated(), IsRestaurantOwner()]
 
     def get(self, request, branch_id):
-        branch = get_owner_branch(request.user, branch_id)
+        branch = get_branch_for_menu_user(request.user, branch_id)
         items = MenuItem.objects.filter(branch=branch).prefetch_related(
             'variants', 'addon_groups__options'
         ).order_by('sort_order', 'name')
@@ -422,10 +443,15 @@ class MenuItemDetailView(APIView):
 
 
 class MenuItemToggleAvailabilityView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuToggle]
 
     def post(self, request, branch_id, pk):
-        item = get_owner_item(request.user, branch_id, pk)
+        branch = get_branch_for_menu_user(request.user, branch_id)
+        item = get_object_or_404(
+            MenuItem.objects.prefetch_related('variants', 'addon_groups__options'),
+            pk=pk,
+            branch=branch,
+        )
         item.is_available = not item.is_available
         item.save(update_fields=['is_available', 'updated_at'])
         return success_response(

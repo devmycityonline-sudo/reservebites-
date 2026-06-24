@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
-import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getApiErrorMessage, getApiFieldError } from '@/lib/apiErrors';
 import { loginAdminWithOtp, sendAdminOtp } from '@/services/adminAuthService';
 
 const AdminLogin = () => {
@@ -76,7 +76,11 @@ const AdminLogin = () => {
       setOtpResetKey((k) => k + 1);
       startResend();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Failed to send OTP.'));
+      const axiosData = (err as { response?: { data?: unknown } })?.response?.data;
+      setError(
+        getApiFieldError(axiosData, 'email') ||
+          getApiErrorMessage(err, 'Failed to send OTP.'),
+      );
     } finally {
       setSending(false);
     }

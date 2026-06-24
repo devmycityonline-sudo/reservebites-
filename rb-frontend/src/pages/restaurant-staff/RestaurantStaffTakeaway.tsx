@@ -15,15 +15,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { AppPageTransition, defaultStaffPermissions, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
+import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { takeawayApi } from "@/services/takeawayApi";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import { printOrderReceipt } from "@/utils/printReceipt";
 
 type QueueColumnKey = "pending" | "accepted" | "preparing" | "ready";
 
@@ -102,36 +104,7 @@ const isOverdue = (order: TakeawayOrder) =>
   order.estimated_ready_at ? isPast(new Date(order.estimated_ready_at)) : false;
 
 const printKitchenTicket = (order: TakeawayOrder) => {
-  const lines = order.items
-    .map(
-      (item) =>
-        `<tr><td>${item.quantity}x</td><td>${item.menu_item_name}${item.variant_name ? ` (${item.variant_name})` : ""}</td><td>${item.item_total}</td></tr>`,
-    )
-    .join("");
-
-  const html = `
-    <html><head><title>Ticket ${order.order_number}</title>
-    <style>
-      body { font-family: monospace; padding: 16px; }
-      h1 { font-size: 18px; margin: 0 0 8px; }
-      table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-      td { padding: 4px 0; vertical-align: top; }
-    </style></head><body>
-      <h1>${order.order_number}</h1>
-      <p>${order.customer_name}${order.customer_phone ? ` • ${order.customer_phone}` : ""}</p>
-      <p>Placed: ${new Date(order.created_at).toLocaleString()}</p>
-      ${order.special_instructions ? `<p><strong>Note:</strong> ${order.special_instructions}</p>` : ""}
-      <table>${lines}</table>
-      <p><strong>Total:</strong> ${order.total_amount}</p>
-      <!-- TODO: hook real kitchen printer integration here -->
-    </body></html>`;
-
-  const win = window.open("", "_blank", "width=400,height=600");
-  if (!win) return;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  win.print();
+  printOrderReceipt(order, { subtitle: order.order_source === "kiosk" ? "Kiosk order" : "Takeaway" });
 };
 
 const KdsColumn = ({
@@ -191,7 +164,14 @@ const OrderCard = ({
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-slate-900">{order.order_number}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-sm font-semibold text-slate-900">{order.order_number}</p>
+            {order.order_source === "kiosk" ? (
+              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">
+                Kiosk{order.token_number ? ` #${order.token_number}` : ""}
+              </span>
+            ) : null}
+          </div>
           <p className="text-xs text-slate-500">{formatElapsed(order.created_at)} ago</p>
         </div>
         {overdue ? (
@@ -202,9 +182,16 @@ const OrderCard = ({
       <div className="mt-2 space-y-1 text-xs text-slate-600">
         <span className="inline-flex items-center gap-1">
           <UserRound className="h-3.5 w-3.5 text-orange-500" />
-          {order.customer_name}
-          {order.customer_phone ? ` • ${order.customer_phone}` : ""}
+          {order.order_source === "kiosk"
+            ? order.kiosk_name || "Kiosk Guest"
+            : order.customer_name}
+          {order.order_source !== "kiosk" && order.customer_phone ? ` • ${order.customer_phone}` : ""}
         </span>
+        {order.order_source === "kiosk" && order.service_type === "dine_in" && order.table_number ? (
+          <span className="inline-flex items-center gap-1">
+            Table {order.table_number}
+          </span>
+        ) : null}
         <span className="inline-flex items-center gap-1">
           <Timer className="h-3.5 w-3.5 text-orange-500" />
           {order.estimated_ready_at
@@ -267,6 +254,7 @@ const OrderCard = ({
 };
 
 const RestaurantStaffTakeaway = () => {
+  const panel = useStaffPanelProps("Takeaway & Drive");
   const { restaurantId, branchId } = useBranchContext();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -450,7 +438,7 @@ const RestaurantStaffTakeaway = () => {
 
   if (!restaurantId || !branchId) {
     return (
-      <RestaurantPanelLayout role="restaurant_staff" permissions={defaultStaffPermissions} profileName="Staff" pageTitle="Takeaway & Drive">
+      <RestaurantPanelLayout {...panel}>
         <AppPageTransition>
           <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
             Your branch could not be resolved. Log out and sign in again, or contact your restaurant owner.
@@ -461,7 +449,7 @@ const RestaurantStaffTakeaway = () => {
   }
 
   return (
-    <RestaurantPanelLayout role="restaurant_staff" permissions={defaultStaffPermissions} profileName="Staff" pageTitle="Takeaway & Drive">
+    <RestaurantPanelLayout {...panel}>
       <AppPageTransition>
         <div className="space-y-6">
           <section className="rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">

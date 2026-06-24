@@ -1,0 +1,177 @@
+export const STAFF_KEYS = {
+  access: 'staff_access',
+  refresh: 'staff_refresh',
+  permissions: 'staff_permissions',
+  staffId: 'staff_id',
+  userId: 'staff_user_id',
+  restaurantId: 'staff_restaurant_id',
+  restaurantName: 'staff_restaurant_name',
+  restaurantLogo: 'staff_restaurant_logo',
+  restaurantSlug: 'staff_restaurant_slug',
+  branchId: 'staff_branch_id',
+  branchName: 'staff_branch_name',
+  branchCode: 'staff_branch_code',
+  branchAddress: 'staff_branch_address',
+  staffName: 'staff_name',
+  username: 'staff_username',
+} as const;
+
+export interface StaffPermissions {
+  orders: boolean;
+  menu: boolean;
+  tables: boolean;
+  reservations: boolean;
+  takeaway: boolean;
+  pos: boolean;
+  kds: boolean;
+}
+
+export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
+  orders: true,
+  menu: false,
+  tables: true,
+  reservations: true,
+  takeaway: true,
+  pos: false,
+  kds: true,
+};
+
+export interface StaffLoginData {
+  access: string;
+  refresh: string;
+  role: string;
+  staff_id: number;
+  user_id: number;
+  name: string;
+  username: string;
+  restaurant_id: number;
+  restaurant_name: string;
+  restaurant_slug: string;
+  restaurant_logo: string | null;
+  branch_id: number | null;
+  branch_name: string | null;
+  branch_code: string | null;
+  branch_address: string | null;
+  permissions: StaffPermissions;
+}
+
+export interface StaffLoginBranding {
+  restaurant_id: number;
+  restaurant_name: string;
+  restaurant_slug: string;
+  restaurant_logo: string | null;
+  restaurant_cover_color: string | null;
+  branch_id: number;
+  branch_name: string;
+  branch_code: string;
+  branch_address: string;
+  branch_city: string;
+}
+
+export function getStaffAccessToken(): string | null {
+  return localStorage.getItem(STAFF_KEYS.access);
+}
+
+export function getStaffRefreshToken(): string | null {
+  return localStorage.getItem(STAFF_KEYS.refresh);
+}
+
+export function getStaffPermissions(): StaffPermissions {
+  const raw = localStorage.getItem(STAFF_KEYS.permissions);
+  if (!raw) return { ...DEFAULT_STAFF_PERMISSIONS };
+  try {
+    const parsed = JSON.parse(raw) as Partial<StaffPermissions>;
+    return { ...DEFAULT_STAFF_PERMISSIONS, ...parsed };
+  } catch {
+    return { ...DEFAULT_STAFF_PERMISSIONS };
+  }
+}
+
+export function getStaffRestaurantId(): number | null {
+  const stored = localStorage.getItem(STAFF_KEYS.restaurantId);
+  if (!stored) return null;
+  const parsed = Number(stored);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function getStaffBranchId(): number | null {
+  const stored = localStorage.getItem(STAFF_KEYS.branchId);
+  if (!stored) return null;
+  const parsed = Number(stored);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function getStaffRestaurantSlug(): string | null {
+  const slug = localStorage.getItem(STAFF_KEYS.restaurantSlug);
+  return slug && slug.length > 0 ? slug : null;
+}
+
+export function getStaffBranchCode(): string | null {
+  const code = localStorage.getItem(STAFF_KEYS.branchCode);
+  return code && code.length > 0 ? code : null;
+}
+
+export function getStaffRestaurantName(): string | null {
+  return localStorage.getItem(STAFF_KEYS.restaurantName);
+}
+
+export function getStaffRestaurantLogo(): string | null {
+  const logo = localStorage.getItem(STAFF_KEYS.restaurantLogo);
+  return logo && logo.length > 0 ? logo : null;
+}
+
+export function getStaffBranchName(): string | null {
+  return localStorage.getItem(STAFF_KEYS.branchName);
+}
+
+export function getStaffName(): string | null {
+  return localStorage.getItem(STAFF_KEYS.staffName);
+}
+
+export function buildStaffLoginPath(slug?: string | null, code?: string | null): string {
+  if (slug && code) {
+    return `/restaurant-staff/${slug}/${code}/login`;
+  }
+  return '/restaurant-staff/invalid';
+}
+
+export function saveStaffSession(data: StaffLoginData) {
+  localStorage.setItem(STAFF_KEYS.access, data.access);
+  localStorage.setItem(STAFF_KEYS.refresh, data.refresh);
+  localStorage.setItem(STAFF_KEYS.permissions, JSON.stringify(data.permissions));
+  localStorage.setItem(STAFF_KEYS.staffId, String(data.staff_id));
+  localStorage.setItem(STAFF_KEYS.userId, String(data.user_id));
+  localStorage.setItem(STAFF_KEYS.restaurantId, String(data.restaurant_id));
+  localStorage.setItem(STAFF_KEYS.restaurantName, data.restaurant_name);
+  localStorage.setItem(STAFF_KEYS.restaurantLogo, data.restaurant_logo ?? '');
+  localStorage.setItem(STAFF_KEYS.restaurantSlug, data.restaurant_slug);
+  localStorage.setItem(STAFF_KEYS.branchId, data.branch_id != null ? String(data.branch_id) : '');
+  localStorage.setItem(STAFF_KEYS.branchName, data.branch_name ?? '');
+  localStorage.setItem(STAFF_KEYS.branchCode, data.branch_code ?? '');
+  localStorage.setItem(STAFF_KEYS.branchAddress, data.branch_address ?? '');
+  localStorage.setItem(STAFF_KEYS.staffName, data.name);
+  localStorage.setItem(STAFF_KEYS.username, data.username);
+}
+
+export function clearStaffSession() {
+  Object.values(STAFF_KEYS).forEach((key) => localStorage.removeItem(key));
+}
+
+export function isStaffAuthenticated(): boolean {
+  return Boolean(getStaffAccessToken());
+}
+
+export const PANEL_MODULE_TO_PERMISSION: Record<string, keyof StaffPermissions> = {
+  live_orders: 'kds',
+  menu_management: 'menu',
+  table_management: 'tables',
+  reservations: 'reservations',
+  takeaway_drive: 'takeaway',
+};
+
+export function getRestaurantInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RB';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}

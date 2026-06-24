@@ -57,18 +57,30 @@ def validation_error_response(errors, message='Validation failed', status=400):
     )
 
 
+def _flatten_drf_errors(body):
+    if not isinstance(body, dict):
+        return str(body)
+    if 'detail' in body:
+        detail = body['detail']
+        return detail if isinstance(detail, str) else str(detail)
+    messages = []
+    for field, errors in body.items():
+        if isinstance(errors, list):
+            for item in errors:
+                text = str(item)
+                messages.append(f'{field}: {text}' if field != 'non_field_errors' else text)
+        else:
+            messages.append(f'{field}: {errors}')
+    return messages[0] if len(messages) == 1 else ' '.join(messages)
+
+
 def custom_exception_handler(exc, context):
     response = exception_handler(exc, context)
     if response is None:
         return response
 
     body = response.data
-    if isinstance(body, dict) and 'detail' in body:
-        error_text = str(body['detail'])
-    elif isinstance(body, dict):
-        error_text = str(body)
-    else:
-        error_text = str(body)
+    error_text = _flatten_drf_errors(body)
 
     response.data = {
         'success': False,

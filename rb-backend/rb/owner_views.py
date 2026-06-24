@@ -154,7 +154,10 @@ class OwnerSendOTPView(PublicAuthAPIView):
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save()
+        try:
+            serializer.save()
+        except ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         return Response({'message': 'OTP sent'})
 
 

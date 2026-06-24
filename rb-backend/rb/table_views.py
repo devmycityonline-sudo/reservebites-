@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from rb.models import Floor, RestaurantStaff, Table
 from rb.restaurant_permissions import (
     IsBranchOwnerTableStructure,
-    IsBranchStaffOrOwner,
+    IsBranchStaffOrOwnerForTables,
     get_branch_for_user,
     get_branch_table_or_404,
     get_owner_branch_or_404,
@@ -197,7 +197,7 @@ def _create_or_reactivate_table(branch, validated_data):
 class TableListCreateView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
-            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+            return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
         return [IsAuthenticated(), IsBranchOwnerTableStructure()]
 
     def get(self, request, restaurant_id, branch_id):
@@ -231,7 +231,7 @@ class TableListCreateView(APIView):
 class TableDetailView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
-            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+            return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
         return [IsAuthenticated(), IsBranchOwnerTableStructure()]
 
     def get(self, request, restaurant_id, branch_id, pk):
@@ -274,7 +274,7 @@ class TableDetailView(APIView):
 
 
 class TableStatusUpdateView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     @transaction.atomic
     def patch(self, request, restaurant_id, branch_id, pk):
@@ -427,7 +427,7 @@ class TableQrView(APIView):
 
 
 class TableMergeView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     @transaction.atomic
     def post(self, request, restaurant_id, branch_id):
@@ -492,7 +492,7 @@ class TableMergeView(APIView):
 
 
 class TableSplitView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     @transaction.atomic
     def post(self, request, restaurant_id, branch_id, pk):
@@ -542,7 +542,7 @@ class TableSplitView(APIView):
 
 
 class TableAssignWaiterView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     def patch(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -574,7 +574,7 @@ class TableAssignWaiterView(APIView):
 
 
 class TableGuestCountView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     def patch(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -598,7 +598,7 @@ class TableGuestCountView(APIView):
 
 
 class BranchStaffListView(APIView):
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTables]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)

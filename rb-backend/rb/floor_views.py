@@ -8,7 +8,7 @@ from rb.floor_serializers import FloorReorderSerializer, FloorSerializer, FloorW
 from rb.models import Floor
 from rb.restaurant_permissions import (
     IsBranchOwnerFloors,
-    IsBranchStaffOrOwner,
+    IsBranchStaffOrOwnerForTables,
     get_branch_for_user,
     get_owner_branch_or_404,
 )
@@ -18,7 +18,7 @@ from rb.utils import error_response, success_list_response, success_response, va
 class FloorListCreateView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
-            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+            return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
         return [IsAuthenticated(), IsBranchOwnerFloors()]
 
     def get(self, request, restaurant_id, branch_id):
@@ -52,7 +52,7 @@ class FloorListCreateView(APIView):
 class FloorDetailView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
-            return [IsAuthenticated(), IsBranchStaffOrOwner()]
+            return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
         return [IsAuthenticated(), IsBranchOwnerFloors()]
 
     def get(self, request, restaurant_id, branch_id, pk):

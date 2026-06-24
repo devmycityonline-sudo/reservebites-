@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { 
   ShoppingBag, 
   ChevronLeft, 
@@ -16,20 +17,19 @@ import {
   MapPin,
   CheckCircle,
   HelpCircle,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Loader2,
+  Wifi,
 } from "lucide-react";
 
+import { isKioskAuthenticated } from "@/lib/kioskAuth";
+import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
+import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
+import { printKioskCustomerTicket } from "@/utils/printReceipt";
+import { QRCodeSVG } from "qrcode.react";
+
 // Types
-interface MenuItem {
-  id: string;
-  name: string;
-  price: number;
-  description: string;
-  category: string;
-  image: string;
-  isVeg: boolean;
-  isBestSeller?: boolean;
-}
+interface MenuItem extends KioskMenuItem {}
 
 interface CartItem extends MenuItem {
   qty: number;
@@ -38,233 +38,6 @@ interface CartItem extends MenuItem {
 type ScreenType = 1 | 2 | 3 | 4 | 5 | 6;
 type OrderType = "dine-in" | "takeaway";
 type PaymentMethod = "card" | "qr" | "cash";
-
-// Hardcoded Menu Items (20 items, > 16 across 9 categories)
-const MENU_ITEMS: MenuItem[] = [
-  // Recommended
-  {
-    id: "r1",
-    name: "Double Cheese Crunch Burger",
-    price: 189,
-    description: "Two crispy veg patties with melted cheese and fresh lettuce.",
-    category: "Recommended",
-    image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60",
-    isVeg: true,
-    isBestSeller: true
-  },
-  {
-    id: "r2",
-    name: "Paneer Tikka Pizza",
-    price: 349,
-    description: "Freshly baked pizza loaded with spiced paneer, onions, and capsicum.",
-    category: "Recommended",
-    image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60",
-    isVeg: true,
-    isBestSeller: true
-  },
-  {
-    id: "r3",
-    name: "Hyderabadi Chicken Biryani",
-    price: 289,
-    description: "Fragrant basmati rice cooked with succulent chicken and spices.",
-    category: "Recommended",
-    image: "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=60",
-    isVeg: false,
-    isBestSeller: true
-  },
-  // Burgers
-  {
-    id: "b1",
-    name: "Double Cheese Crunch Burger",
-    price: 189,
-    description: "Two crispy veg patties with melted cheese and fresh lettuce.",
-    category: "Burgers",
-    image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "b2",
-    name: "Crispy Chicken Maharaja",
-    price: 229,
-    description: "Giant chicken burger with rich burger sauce, tomatoes, and double cheese.",
-    category: "Burgers",
-    image: "https://images.unsplash.com/photo-1625813506062-0aeb1d7a094b?w=500&auto=format&fit=crop&q=60",
-    isVeg: false,
-    isBestSeller: true
-  },
-  {
-    id: "b3",
-    name: "Aloo Tikki Supreme",
-    price: 99,
-    description: "Traditional crispy potato patty with sweet mayo and onions.",
-    category: "Burgers",
-    image: "https://images.unsplash.com/photo-1550547660-d9450f859349?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Pizza
-  {
-    id: "p1",
-    name: "Paneer Tikka Pizza",
-    price: 349,
-    description: "Freshly baked pizza loaded with spiced paneer, onions, and capsicum.",
-    category: "Pizza",
-    image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "p2",
-    name: "Spicy Chicken Pepperoni",
-    price: 399,
-    description: "Premium chicken pepperoni with lots of mozzarella cheese.",
-    category: "Pizza",
-    image: "https://images.unsplash.com/photo-1628840042765-356cda07504e?w=500&auto=format&fit=crop&q=60",
-    isVeg: false
-  },
-  {
-    id: "p3",
-    name: "Margherita Classic",
-    price: 249,
-    description: "Simple yet classic with fresh tomato sauce and loads of basil & mozzarella.",
-    category: "Pizza",
-    image: "https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Biryani
-  {
-    id: "bi1",
-    name: "Hyderabadi Chicken Biryani",
-    price: 289,
-    description: "Fragrant basmati rice cooked with succulent chicken and spices.",
-    category: "Biryani",
-    image: "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=60",
-    isVeg: false
-  },
-  {
-    id: "bi2",
-    name: "Royal Paneer Biryani",
-    price: 259,
-    description: "Long-grain aromatic rice layer cooked with cottage cheese cubes.",
-    category: "Biryani",
-    image: "https://images.unsplash.com/photo-1633945274405-b6c8069047b0?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Wraps
-  {
-    id: "w1",
-    name: "Spicy Chicken Wrap",
-    price: 149,
-    description: "Grilled chicken, fresh veggies, and garlic aioli wrapped in a soft tortilla.",
-    category: "Wraps",
-    image: "https://images.unsplash.com/photo-1626700051175-6518c4793f4f?w=500&auto=format&fit=crop&q=60",
-    isVeg: false
-  },
-  {
-    id: "w2",
-    name: "Crispy Falafel Wrap",
-    price: 129,
-    description: "Authentic Mediterranean chickpea balls with hummus and pickled veggies.",
-    category: "Wraps",
-    image: "https://images.unsplash.com/photo-1547058886-af77d0cf0c45?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // South Indian
-  {
-    id: "s1",
-    name: "Butter Masala Dosa",
-    price: 139,
-    description: "Crispy golden crepe with potato filling and rich butter glaze.",
-    category: "South Indian",
-    image: "https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "s2",
-    name: "Idli Vada Combo",
-    price: 99,
-    description: "Two steamed rice cakes and one crispy lentil doughnut.",
-    category: "South Indian",
-    image: "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Snacks
-  {
-    id: "sn1",
-    name: "Peri Peri Fries",
-    price: 119,
-    description: "Golden crispy french fries tossed in spicy peri peri mix.",
-    category: "Snacks",
-    image: "https://images.unsplash.com/photo-1576107232684-1279f390859f?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "sn2",
-    name: "Cheese Garlic Bread",
-    price: 149,
-    description: "Toasted baguette slices topped with garlic butter and melted cheese.",
-    category: "Snacks",
-    image: "https://images.unsplash.com/photo-1573145959958-32d744b4fe29?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Desserts
-  {
-    id: "d1",
-    name: "Chocolate Lava Cake",
-    price: 129,
-    description: "Decadent chocolate cake with a gooey warm chocolate center.",
-    category: "Desserts",
-    image: "https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "d2",
-    name: "Gulab Jamun Combo",
-    price: 119,
-    description: "Two warm gulab jamuns paired with a scoop of vanilla ice cream.",
-    category: "Desserts",
-    image: "https://images.unsplash.com/photo-1589302168068-9646c2e9d96e?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  // Drinks
-  {
-    id: "dr1",
-    name: "Mango Lassi Premium",
-    price: 79,
-    description: "Rich and creamy sweet yogurt drink made with fresh mango pulp.",
-    category: "Drinks",
-    image: "https://images.unsplash.com/photo-1541658016709-82535e94bc69?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "dr2",
-    name: "Iced Peach Tea",
-    price: 89,
-    description: "Refreshing brewed black tea infused with sweet peach flavor.",
-    category: "Drinks",
-    image: "https://images.unsplash.com/photo-1497515114629-f71d768fd07c?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  },
-  {
-    id: "dr3",
-    name: "Cold Coffee with Scoop",
-    price: 129,
-    description: "Strong brewed coffee blended with milk and topped with vanilla ice cream.",
-    category: "Drinks",
-    image: "https://images.unsplash.com/photo-1541658016709-82535e94bc69?w=500&auto=format&fit=crop&q=60",
-    isVeg: true
-  }
-];
-
-const CATEGORIES = [
-  "Recommended",
-  "Burgers",
-  "Pizza",
-  "Biryani",
-  "Wraps",
-  "South Indian",
-  "Snacks",
-  "Desserts",
-  "Drinks"
-];
 
 // Fallback Image Component to recover broken URLs
 const ImageWithFallback = ({ src, alt, className }: { src: string; alt: string; className: string }) => {
@@ -390,11 +163,8 @@ const ChairSVG = ({ className = "w-5 h-5" }: { className?: string }) => (
   </svg>
 );
 
-const getRandomNumber = (min: number, max: number) => {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-};
-
 export default function KioskApp() {
+  const navigate = useNavigate();
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(1);
   const [orderType, setOrderType] = useState<OrderType | null>(null);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -409,15 +179,80 @@ export default function KioskApp() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Ticket assignments
-  const [assignedToken, setAssignedToken] = useState<number>(47);
-  const [assignedTable, setAssignedTable] = useState<string>("T-08");
+  const [assignedToken, setAssignedToken] = useState<number | null>(null);
+  const [assignedTable, setAssignedTable] = useState<string>("");
 
   // Promo Code UI
   const [promoCode, setPromoCode] = useState<string>("");
   const [isPromoApplied, setIsPromoApplied] = useState<boolean>(false);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<string[]>(["Recommended"]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [restaurantName, setRestaurantName] = useState("ReserveBites");
+  const [placedOrder, setPlacedOrder] = useState<KioskOrderResponse | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [paymentSession, setPaymentSession] = useState<KioskPaymentSession | null>(null);
+  const [deviceOnline, setDeviceOnline] = useState(true);
+  const [lastHeartbeat, setLastHeartbeat] = useState<Date | null>(null);
 
   // Animation active state to help screen transitions trigger smoothly
   const [transitionState, setTransitionState] = useState<"enter" | "exit">("enter");
+
+  useEffect(() => {
+    if (!isKioskAuthenticated()) {
+      navigate("/kiosk/setup", { replace: true });
+      return;
+    }
+    void kioskApi.heartbeat().then(() => {
+      setDeviceOnline(true);
+      setLastHeartbeat(new Date());
+    }).catch(() => setDeviceOnline(false));
+    const interval = window.setInterval(() => {
+      void kioskApi.heartbeat().then(() => {
+        setDeviceOnline(true);
+        setLastHeartbeat(new Date());
+      }).catch(() => setDeviceOnline(false));
+    }, 60_000);
+
+    const loadMenu = async () => {
+      setMenuLoading(true);
+      setMenuError(null);
+      try {
+        const [contextRes, menuRes] = await Promise.all([
+          kioskApi.context(),
+          kioskApi.getMenu(),
+        ]);
+        if (contextRes.data.success) {
+          setRestaurantName(contextRes.data.data.restaurant.name);
+        }
+        if (!menuRes.data.success) {
+          throw new Error("Failed to load menu");
+        }
+        const mapped = mapPublicMenuToKiosk(menuRes.data.data ?? []);
+        setMenuItems(mapped.items);
+        setCategories(mapped.categories.length > 1 ? mapped.categories : ["All"]);
+        setSelectedCategory(mapped.categories[0] ?? "All");
+      } catch {
+        setMenuError("Unable to load menu. Please ask staff to check the kiosk setup.");
+      } finally {
+        setMenuLoading(false);
+      }
+    };
+    void loadMenu();
+
+    return () => window.clearInterval(interval);
+  }, [navigate]);
+
+  const visibleMenuItems = useMemo(() => {
+    if (selectedCategory === "Recommended") {
+      return menuItems.filter((item) => item.category === "Recommended");
+    }
+    if (selectedCategory === "All") {
+      return menuItems.filter((item) => item.category !== "Recommended");
+    }
+    return menuItems.filter((item) => item.category === selectedCategory);
+  }, [menuItems, selectedCategory]);
 
   // Format currency
   const formatCurrency = (val: number) => {
@@ -502,6 +337,11 @@ export default function KioskApp() {
     return Math.max(0, subtotal - discount + gst);
   }, [subtotal, discount, gst]);
 
+  const orderTotalForPayment = useMemo(() => {
+    const tax = Math.round(subtotal * 0.05);
+    return subtotal + tax;
+  }, [subtotal]);
+
   // Generate confetti on Screen 6 load
   useEffect(() => {
     if (currentScreen === 6) {
@@ -515,14 +355,16 @@ export default function KioskApp() {
         size: 8 + Math.random() * 8
       }));
       setConfetti(newConfetti);
-
-      // Random table & token setup
-      setAssignedToken(getRandomNumber(1, 99));
-      setAssignedTable(`T-${String(getRandomNumber(1, 20)).padStart(2, "0")}`);
+      if (placedOrder?.token_number) {
+        setAssignedToken(placedOrder.token_number);
+      }
+      if (placedOrder?.table_number) {
+        setAssignedTable(placedOrder.table_number);
+      }
     } else {
       setConfetti([]);
     }
-  }, [currentScreen]);
+  }, [currentScreen, placedOrder]);
 
   // Complete reset of the application
   const resetApp = () => {
@@ -531,30 +373,142 @@ export default function KioskApp() {
     setPaymentMethod(null);
     setPromoCode("");
     setIsPromoApplied(false);
+    setPlacedOrder(null);
+    setOrderError(null);
+    setPaymentSession(null);
     navigateTo(1);
   };
 
-  // Process payment simulation
-  const handlePaymentSelect = (method: PaymentMethod) => {
-    setPaymentMethod(method);
-    setIsProcessingPayment(true);
-    setTimeout(() => {
-      setIsProcessingPayment(false);
-      navigateTo(6);
-    }, 2000);
+  const placeOrder = async (
+    method: PaymentMethod,
+    paymentSessionId?: string,
+  ) => {
+    const paymentMap: Record<PaymentMethod, "cash" | "card" | "upi"> = {
+      cash: "cash",
+      card: "card",
+      qr: "upi",
+    };
+    const { data } = await kioskApi.createOrder({
+      service_type: orderType === "dine-in" ? "dine_in" : "takeaway",
+      items: cartItems.map((item) => ({
+        menu_item_id: item.menuItemId,
+        variant_id: item.variantId,
+        quantity: item.qty,
+      })),
+      payment_method: paymentMap[method],
+      idempotency_key: crypto.randomUUID(),
+      ...(paymentSessionId ? { payment_session_id: paymentSessionId } : {}),
+    });
+    if (!data.success || !data.data) {
+      throw new Error("Order failed");
+    }
+    setPlacedOrder(data.data);
+    setPaymentSession(null);
+    setIsProcessingPayment(false);
+    navigateTo(6);
   };
+
+  const handlePaymentSelect = async (method: PaymentMethod) => {
+    if (!orderType || cartItems.length === 0) return;
+    setPaymentMethod(method);
+    setOrderError(null);
+
+    if (method === "cash") {
+      setIsProcessingPayment(true);
+      try {
+        await placeOrder(method);
+      } catch {
+        setIsProcessingPayment(false);
+        setOrderError("Could not place your order. Please try again or ask staff for help.");
+        triggerToast("Order failed. Please try again.");
+      }
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      const paymentMethod = method === "qr" ? "upi" : "card";
+      const { data } = await kioskApi.initiatePayment({
+        amount: orderTotalForPayment.toFixed(2),
+        payment_method: paymentMethod,
+      });
+      if (!data.success || !data.data) {
+        throw new Error("Payment initiation failed");
+      }
+      setPaymentSession(data.data);
+      setIsProcessingPayment(false);
+    } catch {
+      setIsProcessingPayment(false);
+      setOrderError("Could not start payment. Please try cash or ask staff for help.");
+      triggerToast("Payment setup failed.");
+    }
+  };
+
+  const handleConfirmDigitalPayment = async () => {
+    if (!paymentSession || !paymentMethod) return;
+    setIsProcessingPayment(true);
+    setOrderError(null);
+    try {
+      const ack = await kioskApi.acknowledgePayment(paymentSession.id);
+      if (!ack.data.success) {
+        throw new Error("Payment confirmation failed");
+      }
+      await placeOrder(paymentMethod, paymentSession.id);
+    } catch {
+      setIsProcessingPayment(false);
+      setOrderError("Payment could not be confirmed. Please try again or pay at the counter.");
+      triggerToast("Payment confirmation failed.");
+    }
+  };
+
+  useEffect(() => {
+    const idleMs = currentScreen === 6 ? 90_000 : 180_000;
+    const timer = window.setTimeout(() => {
+      if (currentScreen !== 1) {
+        setCartItems([]);
+        setOrderType(null);
+        setPaymentMethod(null);
+        setPromoCode("");
+        setIsPromoApplied(false);
+        setPlacedOrder(null);
+        setOrderError(null);
+        setPaymentSession(null);
+        navigateTo(1);
+      }
+    }, idleMs);
+    return () => window.clearTimeout(timer);
+  }, [currentScreen, cartItems.length, paymentSession]);
+
+  useEffect(() => {
+    if (!paymentSession || paymentSession.status === "paid" || !paymentSession.razorpay_enabled) return;
+    const interval = window.setInterval(async () => {
+      try {
+        const { data } = await kioskApi.getPaymentSession(paymentSession.id);
+        if (data.success && data.data?.status === "paid" && paymentMethod) {
+          window.clearInterval(interval);
+          setIsProcessingPayment(true);
+          await placeOrder(paymentMethod, paymentSession.id);
+        }
+      } catch {
+        // keep polling
+      }
+    }, 3000);
+    return () => window.clearInterval(interval);
+  }, [paymentSession, paymentMethod]);
 
   // Print console logger
   const handlePrintTicket = () => {
-    console.log("Printing customer receipt ticket details...", {
-      token: assignedToken,
-      type: orderType,
-      table: orderType === "dine-in" ? assignedTable : undefined,
-      items: cartItems.map(i => `${i.name} x${i.qty} - ₹${i.price * i.qty}`),
-      paid: grandTotal,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (!placedOrder) return;
+    const ok = printKioskCustomerTicket({
+      orderNumber: placedOrder.order_number,
+      tokenNumber: placedOrder.token_number,
+      tableNumber: placedOrder.table_number,
+      items: cartItems.map((item) => ({ name: item.name, qty: item.qty, price: item.price })),
+      total: grandTotal,
+      paymentMethod: paymentMethod ?? placedOrder.payment_method,
+      restaurantName,
     });
-    alert(`Ticket #${assignedToken} sent to printer!`);
+    if (!ok) triggerToast("Allow pop-ups to print the ticket.");
   };
 
   return (
@@ -654,6 +608,15 @@ export default function KioskApp() {
         }
       `}} />
 
+      {/* Device status */}
+      <div className="absolute top-4 right-4 z-[90] flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
+        <Wifi className={`h-3.5 w-3.5 ${deviceOnline ? "text-green-400" : "text-red-400"}`} />
+        {deviceOnline ? "Connected" : "Offline"}
+        {lastHeartbeat ? (
+          <span className="text-white/50">· {lastHeartbeat.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        ) : null}
+      </div>
+
       {/* Interactive Toast popup alert */}
       {toastMessage && (
         <div className="absolute top-8 left-1/2 -translate-x-1/2 z-[100] animate-toast pointer-events-none">
@@ -698,7 +661,8 @@ export default function KioskApp() {
                   Reserve<span className="text-[#E8612C]">Bites</span>
                 </span>
               </div>
-              <p className="text-gray-300 text-lg uppercase tracking-[0.2em] font-semibold">Self-Service Ordering Kiosk</p>
+              <p className="text-gray-300 text-lg uppercase tracking-[0.2em] font-semibold">{restaurantName}</p>
+              <p className="text-gray-400 text-sm mt-2 uppercase tracking-[0.15em]">Self-Service Ordering Kiosk</p>
             </div>
 
             {/* Centered Touch to Start area */}
@@ -882,7 +846,7 @@ export default function KioskApp() {
               
               {/* Left Category Sidebar (260px) */}
               <div className="w-[240px] md:w-[260px] bg-gray-50 border-r border-gray-100 flex flex-col overflow-y-auto shrink-0 pb-36">
-                {CATEGORIES.map(cat => {
+                {categories.map(cat => {
                   const isActive = selectedCategory === cat;
                   return (
                     <button
@@ -905,9 +869,18 @@ export default function KioskApp() {
 
               {/* Main Menu Cards Area (Scrollable grid) */}
               <div className="flex-1 flex flex-col overflow-hidden bg-[#F9F9F9] px-6 py-6">
+                {menuLoading ? (
+                  <div className="flex flex-1 items-center justify-center">
+                    <Loader2 className="h-10 w-10 animate-spin text-[#E8612C]" />
+                  </div>
+                ) : menuError ? (
+                  <div className="flex flex-1 items-center justify-center text-center text-red-500 font-semibold px-8">
+                    {menuError}
+                  </div>
+                ) : (
                 <div className="flex-1 overflow-y-auto pb-44 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 content-start">
                   
-                  {MENU_ITEMS.filter(item => item.category === selectedCategory).map(item => {
+                  {visibleMenuItems.map(item => {
                     const cartItem = cartItems.find(i => i.id === item.id);
                     const qty = cartItem ? cartItem.qty : 0;
 
@@ -980,6 +953,7 @@ export default function KioskApp() {
                     );
                   })}
                 </div>
+                )}
               </div>
             </div>
 
@@ -1185,17 +1159,68 @@ export default function KioskApp() {
           <div className="w-full min-h-screen flex flex-col bg-white overflow-y-auto pb-12 relative">
             
             {/* Payment simulation loading spinner overlay */}
-            {isProcessingPayment && (
+            {isProcessingPayment && !paymentSession && (
               <div className="absolute inset-0 bg-white/95 backdrop-blur-sm z-50 flex flex-col justify-center items-center p-8">
                 <div className="w-20 h-20 border-4 border-gray-100 border-t-[#E8612C] rounded-full animate-spin mb-8"></div>
                 <h3 className="text-3xl font-black text-[#1A1A1A] mb-3">Processing Payment</h3>
                 <p className="text-gray-500 text-lg text-center max-w-sm leading-relaxed">
-                  Please tap your card, scan the QR, or look at the payment terminal reader...
+                  Please wait while we prepare your checkout...
                 </p>
-                <div className="mt-8 flex items-center gap-2.5 px-4 py-2 bg-orange-50 rounded-xl text-[#E8612C] text-sm font-bold animate-pulse">
-                  <Info className="w-4.5 h-4.5 shrink-0" />
-                  Do not turn off or cancel transaction
-                </div>
+              </div>
+            )}
+
+            {/* Digital payment QR / terminal overlay */}
+            {paymentSession && (
+              <div className="absolute inset-0 bg-white/98 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-8 overflow-y-auto">
+                <h3 className="text-3xl font-black text-[#1A1A1A] mb-2">
+                  {paymentSession.payment_method === "upi" ? "Scan to Pay" : "Pay at Terminal"}
+                </h3>
+                <p className="text-gray-500 text-center mb-6 max-w-md">
+                  {paymentSession.payment_method === "upi"
+                    ? `Scan with any UPI app and pay ${formatCurrency(Number(paymentSession.amount))} to ${paymentSession.merchant_name}`
+                    : `Use the card terminal with reference ${paymentSession.reference}`}
+                </p>
+
+                {paymentSession.payment_method === "upi" && paymentSession.upi_uri ? (
+                  <div className="rounded-3xl border-2 border-orange-100 bg-white p-6 shadow-lg mb-6">
+                    <QRCodeSVG value={paymentSession.upi_uri} size={220} />
+                    <p className="mt-3 text-center text-xs font-mono text-gray-500">{paymentSession.upi_vpa}</p>
+                  </div>
+                ) : (
+                  <div className="mb-6 rounded-3xl border-2 border-dashed border-orange-200 bg-orange-50 px-10 py-8 text-center">
+                    <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Payment Reference</p>
+                    <p className="mt-2 text-4xl font-black text-[#E8612C]">{paymentSession.reference}</p>
+                    <p className="mt-3 text-2xl font-black text-[#1A1A1A]">{formatCurrency(Number(paymentSession.amount))}</p>
+                  </div>
+                )}
+
+                <button
+                  onClick={handleConfirmDigitalPayment}
+                  disabled={isProcessingPayment}
+                  className="w-full max-w-md bg-[#E8612C] hover:bg-orange-600 disabled:opacity-60 text-white py-4 rounded-2xl font-black text-lg shadow-lg transition"
+                >
+                  {isProcessingPayment ? "Confirming..." : paymentSession.razorpay_enabled ? "I've Completed Payment" : "I've Completed Payment"}
+                </button>
+                {paymentSession.razorpay_enabled ? (
+                  <p className="mt-3 text-center text-sm text-gray-500">Payment will auto-confirm when Razorpay receives funds</p>
+                ) : null}
+                <button
+                  onClick={() => {
+                    setPaymentSession(null);
+                    setPaymentMethod(null);
+                    setOrderError(null);
+                  }}
+                  className="mt-4 text-sm font-semibold text-gray-500 hover:text-gray-700"
+                >
+                  Choose a different method
+                </button>
+              </div>
+            )}
+
+            {/* Legacy processing overlay when confirming digital payment */}
+            {isProcessingPayment && paymentSession && (
+              <div className="absolute inset-0 bg-white/80 z-[60] flex items-center justify-center">
+                <Loader2 className="h-12 w-12 animate-spin text-[#E8612C]" />
               </div>
             )}
 
@@ -1220,6 +1245,11 @@ export default function KioskApp() {
               <div className="max-w-[700px] w-full mx-auto">
                 <h2 className="text-3xl font-black text-[#1A1A1A] text-center mb-2">Choose Payment Method</h2>
                 <p className="text-gray-400 text-base text-center mb-10">Select your secure payment checkout option below</p>
+                {orderError && (
+                  <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-center text-sm font-semibold text-red-600">
+                    {orderError}
+                  </div>
+                )}
 
                 <div className="space-y-5">
                   {/* Card / UPI */}
@@ -1344,13 +1374,16 @@ export default function KioskApp() {
                     </span>
                   </div>
                   <p className="text-[10px] uppercase tracking-widest font-extrabold text-gray-400">Order Receipt Ticket</p>
+                  {placedOrder?.order_number && (
+                    <p className="text-xs font-bold text-gray-500 mt-1">Order #{placedOrder.order_number}</p>
+                  )}
                 </div>
 
                 {/* GIANT TOKEN NUMBER */}
                 <div className="text-center py-5 border-b border-dashed border-gray-200">
                   <span className="text-[10px] uppercase tracking-widest font-black text-gray-400">Token Number</span>
                   <div className="text-7.5xl font-black text-[#E8612C] tracking-tighter my-1.5 leading-none">
-                    #{assignedToken}
+                    #{assignedToken ?? placedOrder?.token_number ?? "—"}
                   </div>
                   <p className="text-xs text-gray-400 font-medium">Keep this ticket for collection</p>
                 </div>
@@ -1403,7 +1436,11 @@ export default function KioskApp() {
                   </div>
                   <div className="flex justify-between text-xs items-center pt-2 border-t border-gray-100">
                     <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Est. Ready In</span>
-                    <span className="px-3 py-0.5 bg-orange-100 text-[#E8612C] rounded-full font-black text-[11px]">12 mins</span>
+                    <span className="px-3 py-0.5 bg-orange-100 text-[#E8612C] rounded-full font-black text-[11px]">
+                      {placedOrder?.estimated_ready_at
+                        ? new Date(placedOrder.estimated_ready_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : 'Soon'}
+                    </span>
                   </div>
                 </div>
 
