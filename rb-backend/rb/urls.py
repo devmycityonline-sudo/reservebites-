@@ -6,6 +6,24 @@ from rb.admin_restaurant_views import (
     AdminRejectRestaurantView,
     AdminApplicationDetailView,
 )
+from rb.catalog_views import (
+    CatalogRestaurantAdminListView,
+    CatalogRestaurantDetailView,
+    CatalogRestaurantListCreateView,
+    FoodCategoryDetailView,
+    FoodCategoryListCreateView,
+    FoodItemAdminListView,
+    FoodItemDetailView,
+    FoodItemListCreateView,
+)
+from rb.offer_views import (
+    OfferDetailView,
+    OfferDuplicateView,
+    OfferListCreateView,
+    OfferToggleActiveView,
+    OfferValidateView,
+    RestaurantMenuItemsListView,
+)
 from rb.customer_views import (
     CancelOrderView,
     CartAddView,
@@ -208,8 +226,18 @@ urlpatterns = [
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
     path('notifications/read-all/', NotificationMarkAllReadView.as_view()),
 
-    # Customer: Public restaurant endpoints
-    path('restaurants/', PublicRestaurantListView.as_view()),
+    # Catalog: homepage categories & restaurants (superadmin-managed)
+    path('categories/', FoodCategoryListCreateView.as_view()),
+    path('categories/<int:pk>/', FoodCategoryDetailView.as_view()),
+    path('restaurants/', CatalogRestaurantListCreateView.as_view()),
+    path('restaurants/manage/', CatalogRestaurantAdminListView.as_view()),
+    path('restaurants/<int:pk>/', CatalogRestaurantDetailView.as_view()),
+    path('food-items/', FoodItemListCreateView.as_view()),
+    path('food-items/manage/', FoodItemAdminListView.as_view()),
+    path('food-items/<int:pk>/', FoodItemDetailView.as_view()),
+
+    # Customer: discover branch listings (ordering flow)
+    path('discover/restaurants/', PublicRestaurantListView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
 
@@ -224,4 +252,12 @@ urlpatterns = [
     path('orders/place/', PlaceOrderView.as_view()),
     path('orders/<str:order_number>/', OrderDetailView.as_view()),
     path('orders/<str:order_number>/cancel/', CancelOrderView.as_view()),
+
+    # Offers
+    path('offers/', OfferListCreateView.as_view()),
+    path('offers/<int:pk>/', OfferDetailView.as_view()),
+    path('offers/<int:pk>/duplicate/', OfferDuplicateView.as_view()),
+    path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),
+    path('offers/<str:code>/validate/', OfferValidateView.as_view()),
+    path('menu-items/', RestaurantMenuItemsListView.as_view()),
 ]

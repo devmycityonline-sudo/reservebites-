@@ -1,0 +1,206 @@
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from rb.catalog_serializers import (
+    CatalogRestaurantSerializer,
+    CatalogRestaurantWriteSerializer,
+    FoodCategorySerializer,
+    FoodCategoryWriteSerializer,
+    FoodItemSerializer,
+    FoodItemWriteSerializer,
+    list_public_food_items,
+)
+from rb.models import CatalogRestaurant, FoodCategory, FoodItem
+from rb.permissions import IsSuperAdmin
+
+
+class FoodCategoryListCreateView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsSuperAdmin()]
+
+    def get(self, request):
+        categories = FoodCategory.objects.all().order_by('name')
+        serializer = FoodCategorySerializer(categories, many=True, context={'request': request})
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = FoodCategoryWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.save()
+        return Response(
+            FoodCategorySerializer(category, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class FoodCategoryDetailView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsSuperAdmin()]
+
+    def get_object(self, pk):
+        return get_object_or_404(FoodCategory, pk=pk)
+
+    def get(self, request, pk):
+        category = self.get_object(pk)
+        return Response(FoodCategorySerializer(category, context={'request': request}).data)
+
+    def put(self, request, pk):
+        category = self.get_object(pk)
+        serializer = FoodCategoryWriteSerializer(category, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.save()
+        return Response(FoodCategorySerializer(category, context={'request': request}).data)
+
+    def delete(self, request, pk):
+        category = self.get_object(pk)
+        category.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CatalogRestaurantListCreateView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsSuperAdmin()]
+
+    def get_catalog_queryset(self):
+        qs = CatalogRestaurant.objects.filter(is_active=True).order_by('name')
+        category = self.request.query_params.get('category')
+        if category:
+            qs = qs.filter(categories__contains=[category.strip()])
+        return qs
+
+    def get(self, request):
+        category = request.query_params.get('category')
+        if category:
+            from rb.customer_serializers import (
+                PublicRestaurantBranchCardSerializer,
+                filter_branches_by_menu_category,
+            )
+            from rb.models import Branch
+
+            qs = Branch.objects.filter(
+                is_active=True,
+                restaurant__is_active=True,
+                restaurant__approval_status='approved',
+            ).select_related('restaurant').prefetch_related('restaurant__branches')
+            qs = filter_branches_by_menu_category(qs, category)
+            serializer = PublicRestaurantBranchCardSerializer(
+                qs, many=True, context={'request': request},
+            )
+            return Response(serializer.data)
+
+        restaurants = self.get_catalog_queryset()
+        serializer = CatalogRestaurantSerializer(restaurants, many=True, context={'request': request})
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = CatalogRestaurantWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        restaurant = serializer.save()
+        return Response(
+            CatalogRestaurantSerializer(restaurant, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CatalogRestaurantAdminListView(APIView):
+    """Superadmin list including inactive restaurants."""
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        restaurants = CatalogRestaurant.objects.all().order_by('name')
+        serializer = CatalogRestaurantSerializer(restaurants, many=True, context={'request': request})
+        return Response(serializer.data)
+
+
+class CatalogRestaurantDetailView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    permission_classes = [IsSuperAdmin]
+
+    def get_object(self, pk):
+        return get_object_or_404(CatalogRestaurant, pk=pk)
+
+    def put(self, request, pk):
+        restaurant = self.get_object(pk)
+        serializer = CatalogRestaurantWriteSerializer(restaurant, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        restaurant = serializer.save()
+        return Response(CatalogRestaurantSerializer(restaurant, context={'request': request}).data)
+
+    def delete(self, request, pk):
+        restaurant = self.get_object(pk)
+        restaurant.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FoodItemListCreateView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsSuperAdmin()]
+
+    def get_queryset(self):
+        qs = FoodItem.objects.filter(is_active=True).select_related('restaurant').order_by('name')
+        category = self.request.query_params.get('category')
+        if category:
+            qs = qs.filter(category__iexact=category.strip())
+        return qs
+
+    def get(self, request):
+        category = request.query_params.get('category')
+        return Response(list_public_food_items(category=category, request=request))
+
+    def post(self, request):
+        serializer = FoodItemWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.save()
+        return Response(
+            FoodItemSerializer(item, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class FoodItemAdminListView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        items = FoodItem.objects.select_related('restaurant').order_by('name')
+        serializer = FoodItemSerializer(items, many=True, context={'request': request})
+        return Response(serializer.data)
+
+
+class FoodItemDetailView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    permission_classes = [IsSuperAdmin]
+
+    def get_object(self, pk):
+        return get_object_or_404(FoodItem, pk=pk)
+
+    def put(self, request, pk):
+        item = self.get_object(pk)
+        serializer = FoodItemWriteSerializer(item, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.save()
+        return Response(FoodItemSerializer(item, context={'request': request}).data)
+
+    def delete(self, request, pk):
+        item = self.get_object(pk)
+        item.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -51,6 +51,18 @@ export const getMenuCategories = (branchId: number) =>
     .get<ApiEnvelope<MenuCategory[]>>(`/api/menu/branches/${branchId}/categories/`)
     .then(unwrapList);
 
+export const toggleMenuGlobalCategory = (
+  branchId: number,
+  foodCategoryId: number,
+  enabled: boolean,
+) =>
+  api
+    .post<ApiEnvelope<MenuCategory>>(`/api/menu/branches/${branchId}/categories/toggle/`, {
+      food_category_id: foodCategoryId,
+      enabled,
+    })
+    .then(unwrap);
+
 export const createMenuCategory = (branchId: number, body: MenuCategoryWrite) =>
   api
     .post<ApiEnvelope<MenuCategory>>(`/api/menu/branches/${branchId}/categories/`, body)

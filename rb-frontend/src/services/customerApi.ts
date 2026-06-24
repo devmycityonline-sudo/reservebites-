@@ -13,8 +13,10 @@ import type {
 // ── Restaurants ───────────────────────────────────────────────────────────
 
 export const restaurantApi = {
-  list: (params?: RestaurantListParams) =>
-    api.get<RestaurantCard[]>('/api/restaurants/', { params }),
+  list: (params?: RestaurantListParams) => {
+    const url = params?.category ? '/api/restaurants/' : '/api/discover/restaurants/';
+    return api.get<RestaurantCard[]>(url, { params });
+  },
 
   detail: (slug: string) =>
     api.get<RestaurantDetail>(`/api/restaurants/${slug}/`),

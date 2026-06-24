@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, MapPin, Minus, Plus, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Loader2, MapPin, Minus, Plus, Tag, Trash2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
@@ -11,6 +11,10 @@ import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { offerApi } from "@/services/offerService";
+import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
+import type { Offer } from "@/types/offer";
+import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import { cn } from "@/lib/utils";
 
 const timeSlots = ["ASAP", "12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "7:00 PM", "7:30 PM", "8:00 PM"];
@@ -19,24 +23,82 @@ const Cart = () => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { cart, items, restaurantName, updateQuantity, removeItem, loading } = useCartContext();
+  const {
+    cart,
+    items,
+    restaurantId,
+    restaurantName,
+    mode,
+    updateQuantity,
+    removeItem,
+    loading,
+    appliedOffer,
+    applyOffer,
+    clearAppliedOffer,
+    getOrderTotals,
+  } = useCartContext();
 
   const [coupon, setCoupon] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("ASAP");
-  const [couponApplied, setCouponApplied] = useState(false);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
 
-  const subtotal = parseFloat(cart?.subtotal ?? "0");
-  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
-  const taxAmount = parseFloat(cart?.tax_amount ?? "0");
-  const discount = couponApplied ? Math.min(subtotal * 0.15, 150) : 0;
-  const total = parseFloat(cart?.total_amount ?? "0") - discount;
+  const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
 
-  const applyCoupon = () => {
-    if (coupon.toUpperCase() === "SAVE15") {
-      setCouponApplied(true);
-      toast.success("Coupon applied! 15% off (up to ₹150)");
-    } else {
-      toast.error("Invalid coupon code. Try SAVE15");
+  useEffect(() => {
+    if (appliedOffer?.code) {
+      setCoupon(appliedOffer.code);
+    }
+  }, [appliedOffer?.code]);
+
+  useEffect(() => {
+    if (!restaurantId) {
+      setAvailableOffers([]);
+      return;
+    }
+    const serviceType = toApiServiceType(cart?.service_type ?? mode ?? undefined);
+    offerApi
+      .listPublic(restaurantId, serviceType)
+      .then((res) => setAvailableOffers(res.data))
+      .catch(() => setAvailableOffers([]));
+  }, [restaurantId, cart?.service_type, mode]);
+
+  const handleApplyCoupon = async () => {
+    if (appliedOffer) {
+      clearAppliedOffer();
+      setCoupon("");
+      toast.success("Coupon removed");
+      return;
+    }
+    if (!coupon.trim()) {
+      toast.error("Enter a coupon code");
+      return;
+    }
+    setCouponLoading(true);
+    try {
+      const result = await applyOffer(coupon.trim());
+      if (!result.ok) {
+        toast.error(result.error ?? "Invalid coupon code");
+        return;
+      }
+      toast.success("Coupon applied!");
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleUseOfferCode = async (code: string) => {
+    setCoupon(code);
+    setCouponLoading(true);
+    try {
+      const result = await applyOffer(code);
+      if (!result.ok) {
+        toast.error(result.error ?? "This offer does not apply to your cart");
+        return;
+      }
+      toast.success(`Offer ${code} applied!`);
+    } finally {
+      setCouponLoading(false);
     }
   };
 
@@ -85,6 +147,29 @@ const Cart = () => {
         ) : (
           <div className="grid lg:grid-cols-5 gap-6">
             <div className="lg:col-span-3 space-y-4">
+              {availableOffers.length > 0 ? (
+                <div className="bg-card rounded-xl border p-4">
+                  <h3 className="font-heading font-semibold text-sm mb-1 flex items-center gap-2">
+                    <Tag className="h-4 w-4 text-primary" />
+                    Offers for {offerServiceTypeLabel(cart?.service_type ?? mode)}
+                  </h3>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    These codes work on your current {offerServiceTypeLabel(cart?.service_type ?? mode).toLowerCase()} order.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {availableOffers.map((offer) => (
+                      <CustomerOfferCard
+                        key={offer.id}
+                        offer={offer}
+                        selected={appliedOffer?.code === offer.code}
+                        showApply
+                        onApply={(o) => void handleUseOfferCode(o.code)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="bg-card rounded-xl border p-4">
                 <h3 className="font-heading font-semibold text-sm mb-2 flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-primary" /> Delivery Address
@@ -191,15 +276,34 @@ const Cart = () => {
                     <Input
                       placeholder="Enter code"
                       value={coupon}
-                      onChange={(e) => setCoupon(e.target.value)}
+                      onChange={(e) => setCoupon(e.target.value.toUpperCase())}
                       className="text-sm"
+                      disabled={Boolean(appliedOffer)}
                     />
-                    <Button variant="outline" size="sm" onClick={applyCoupon}>
-                      Apply
+                    <Button variant="outline" size="sm" onClick={() => void handleApplyCoupon()} disabled={couponLoading}>
+                      {couponLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : appliedOffer ? (
+                        "Remove"
+                      ) : (
+                        "Apply"
+                      )}
                     </Button>
                   </div>
-                  {!couponApplied && (
-                    <p className="text-[10px] text-muted-foreground mt-1">Try SAVE15 for 15% off</p>
+                  {appliedOffer ? (
+                    <p className="mt-2 text-xs text-green-600">
+                      {appliedOffer.offer.title} applied — saved ₹{discount.toFixed(0)}
+                      {freeDelivery ? " + free delivery" : ""}
+                      {appliedOffer.offer.serviceTypes?.length ? (
+                        <span className="block text-muted-foreground">
+                          Valid for {offerServiceTypeLabel(cart?.service_type ?? mode)}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Use a restaurant offer code from above or enter manually
+                    </p>
                   )}
                 </div>
 
@@ -210,7 +314,7 @@ const Cart = () => {
                     <span className="text-muted-foreground">Subtotal</span>
                     <span>₹{subtotal.toFixed(0)}</span>
                   </div>
-                  {couponApplied && (
+                  {discount > 0 && (
                     <div className="flex justify-between text-green-600">
                       <span>Discount</span>
                       <span>-₹{discount.toFixed(0)}</span>

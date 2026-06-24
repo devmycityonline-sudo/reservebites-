@@ -57,6 +57,9 @@ class PublicRestaurantListView(generics.ListAPIView):
         if service := p.get('service_type'):
             qs = filter_branches_by_service_type(qs, service)
 
+        if category := p.get('category'):
+            qs = filter_branches_by_menu_category(qs, category)
+
         if price_range := p.get('price_range'):
             qs = qs.filter(restaurant__price_range=price_range)
 

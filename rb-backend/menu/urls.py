@@ -11,6 +11,7 @@ from menu.views import (
     MenuCategoryEnableView,
     MenuCategoryListCreateView,
     MenuCategoryReorderView,
+    MenuCategoryToggleView,
     MenuItemDetailView,
     MenuItemImageUploadView,
     MenuItemListCreateView,
@@ -22,6 +23,7 @@ from menu.views import (
 urlpatterns = [
     path('categories/all/', MenuCategoryAllListView.as_view()),
     path('branches/<int:branch_id>/categories/', MenuCategoryListCreateView.as_view()),
+    path('branches/<int:branch_id>/categories/toggle/', MenuCategoryToggleView.as_view()),
     path('branches/<int:branch_id>/categories/reorder/', MenuCategoryReorderView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/disable/', MenuCategoryDisableView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/enable/', MenuCategoryEnableView.as_view()),

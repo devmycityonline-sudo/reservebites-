@@ -113,6 +113,7 @@ export interface CartItemAPI {
   menu_item: number;
   menu_item_name: string;
   menu_item_image: string;
+  menu_category?: number;
   variant: number | null;
   variant_name: string | null;
   quantity: number;
@@ -205,6 +206,7 @@ export interface PlaceOrderPayload {
   delivery_instructions?: string;
   table_number?: string;
   number_of_guests?: number;
+  offer_code?: string;
 }
 
 export interface RestaurantListParams {
@@ -214,4 +216,5 @@ export interface RestaurantListParams {
   service_type?: string;
   price_range?: string;
   pure_veg?: boolean;
+  category?: string;
 }

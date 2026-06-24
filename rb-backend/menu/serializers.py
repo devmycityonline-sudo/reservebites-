@@ -67,6 +67,8 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
 class MenuCategorySerializer(serializers.ModelSerializer):
     items = MenuItemSerializer(many=True, read_only=True)
     item_count = serializers.SerializerMethodField()
+    food_category_id = serializers.IntegerField(read_only=True, allow_null=True)
+    is_platform = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuCategory
@@ -84,32 +86,21 @@ class MenuCategorySerializer(serializers.ModelSerializer):
     def get_item_count(self, obj):
         return obj.items.count()
 
+    def get_is_platform(self, obj):
+        return obj.food_category_id is not None
+
 
 class MenuCategoryWriteSerializer(serializers.ModelSerializer):
+    """Owner updates for custom branch categories (not platform-linked)."""
     class Meta:
         model = MenuCategory
         fields = ('name', 'description', 'image', 'sort_order', 'is_active')
 
     def validate_name(self, value):
-        from menu.banned_words import contains_banned_word
+        from menu.category_validation import validate_owner_category_name
 
         branch = self.context.get('branch')
-        name = (value or '').strip()
-        if not name:
-            raise serializers.ValidationError('Category name is required.')
-
-        if contains_banned_word(name):
-            raise serializers.ValidationError('Category name contains inappropriate content.')
-
-        if branch:
-            qs = MenuCategory.objects.filter(
-                branch__restaurant_id=branch.restaurant_id,
-                name__iexact=name,
-            )
-            if self.instance:
-                qs = qs.exclude(pk=self.instance.pk)
-            if qs.exists():
-                raise serializers.ValidationError(
-                    'A category with this name already exists for this restaurant.'
-                )
-        return name
+        error = validate_owner_category_name(value, branch, instance=self.instance)
+        if error:
+            raise serializers.ValidationError(error)
+        return (value or '').strip()

@@ -62,8 +62,6 @@ import OwnerSettings from "./pages/restaurant-panel/OwnerSettings";
 import OwnerStaffManagement from "./pages/restaurant-panel/OwnerStaffManagement";
 import OwnerRestaurantsManagement from "./pages/restaurant-panel/OwnerRestaurantsManagement";
 import OwnerAddMenuItem from "./pages/restaurant-panel/OwnerAddMenuItem";
-import OwnerAddCategory from "./pages/restaurant-panel/OwnerAddCategory";
-import OwnerAddOffer from "./pages/restaurant-panel/OwnerAddOffer";
 import OwnerAddTable from "./pages/restaurant-panel/OwnerAddTable";
 import OwnerAddStaff from "./pages/restaurant-panel/OwnerAddStaff";
 
@@ -84,6 +82,9 @@ import AdminAddOfferBanner from "./pages/admin/AdminAddOfferBanner";
 import AdminAddDeliveryAgent from "./pages/admin/AdminAddDeliveryAgent";
 import AdminRoles from "./pages/admin/AdminRoles";
 import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
+import AdminCategories from "@/pages/admin/AdminCategories";
+import AdminCatalogRestaurants from "@/pages/admin/AdminCatalogRestaurants";
+import AdminFoodItems from "@/pages/admin/AdminFoodItems";
 import AdminPermissions from "./pages/admin/AdminPermissions";
 import AdminLogin from "./pages/admin/AdminLogin";
 import RestaurantHome from "./pages/restaurant/RestaurantHome";
@@ -154,7 +155,7 @@ const App = () => {
               <Route path="/dine-in/collections/:collectionId" element={<DineCollection />} />
               <Route path="/drive-through" element={<DriveThrough />} />
               <Route path="/search" element={<SearchPage />} />
-              <Route path="/category/:categoryName" element={<CategoryPage />} />
+              <Route path="/category/:slug" element={<CategoryPage />} />
               <Route path="/checkout" element={<Checkout />} />
               <Route path="/pickup-tracking/:id" element={<PickupTracking />} />
 
@@ -194,8 +195,8 @@ const App = () => {
               <Route path="/restaurant-panel/staff" element={<OwnerStaffManagement />} />
               <Route path="/restaurant-panel/settings" element={<OwnerSettings />} />
               <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
-              <Route path="/restaurant-panel/menu/add-category" element={<OwnerAddCategory />} />
-              <Route path="/restaurant-panel/offers/add" element={<OwnerAddOffer />} />
+              <Route path="/restaurant-panel/menu/add-category" element={<Navigate to="/restaurant-panel/menu" replace />} />
+              <Route path="/restaurant-panel/offers/add" element={<Navigate to="/restaurant-panel/offers" replace />} />
               <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
               <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
 
@@ -225,7 +226,9 @@ const App = () => {
                 <Route path="/admin/analytics" element={<AdminAnalytics />} />
                 <Route path="/admin/support" element={<AdminSupport />} />
                 <Route path="/admin/settings" element={<AdminSettings />} />
-                <Route path="/admin/restaurants/add" element={<AdminAddRestaurant />} />
+                <Route path="/admin/restaurants/catalog" element={<AdminCatalogRestaurants />} />
+                <Route path="/admin/categories" element={<AdminCategories />} />
+                <Route path="/admin/food-items" element={<AdminFoodItems />} />
                 <Route path="/admin/marketing/add" element={<AdminAddOfferBanner />} />
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>

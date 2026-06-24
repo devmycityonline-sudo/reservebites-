@@ -16,6 +16,13 @@ def unique_slug_for_branch(model_cls, branch_id, name, pk=None):
 
 class MenuCategory(models.Model):
     branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='menu_categories')
+    food_category = models.ForeignKey(
+        'rb.FoodCategory',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='branch_menu_categories',
+    )
     name = models.CharField(max_length=150)
     slug = models.SlugField(max_length=170)
     description = models.TextField(blank=True, default='')
@@ -31,8 +38,17 @@ class MenuCategory(models.Model):
         db_table = 'menu_categories'
         ordering = ['sort_order', 'name']
         unique_together = ('branch', 'slug')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['branch', 'food_category'],
+                condition=models.Q(food_category__isnull=False),
+                name='unique_branch_food_category',
+            ),
+        ]
 
     def save(self, *args, **kwargs):
+        if self.food_category_id:
+            self.name = self.food_category.name
         if self.name and self.branch_id:
             self.slug = unique_slug_for_branch(MenuCategory, self.branch_id, self.name, self.pk)
         super().save(*args, **kwargs)

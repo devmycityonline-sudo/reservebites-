@@ -28,6 +28,10 @@ import {
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import { restaurantApi } from "@/services/customerApi";
+import { offerApi } from "@/services/offerService";
+import { CustomerOfferCard, CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
+import type { Offer } from "@/types/offer";
+import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { Button } from "@/components/ui/button";
@@ -105,6 +109,7 @@ const RestaurantDetail = () => {
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
   const [menuLoading, setMenuLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
+  const [pageOffers, setPageOffers] = useState<Offer[]>([]);
 
   const query = new URLSearchParams(routerLocation.search);
   const modeParam = query.get("mode");
@@ -112,6 +117,8 @@ const RestaurantDetail = () => {
     modeParam === "dine-in" || modeParam === "takeaway" || modeParam === "drive-through"
       ? modeParam
       : "delivery";
+  const offersSectionTitle = `Offers for ${offerServiceTypeLabel(currentMode)}`;
+  const offerServiceType = toApiServiceType(currentMode);
 
   useEffect(() => {
     if (!slug) {
@@ -147,6 +154,18 @@ const RestaurantDetail = () => {
       })
       .finally(() => setPageLoading(false));
   }, [slug, routerLocation.search]);
+
+  useEffect(() => {
+    if (!restaurant?.id) {
+      setPageOffers([]);
+      return;
+    }
+    const serviceType = offerServiceType;
+    offerApi
+      .listPublic(restaurant.id, serviceType)
+      .then((res) => setPageOffers(res.data))
+      .catch(() => setPageOffers([]));
+  }, [restaurant?.id, currentMode, offerServiceType]);
 
   useEffect(() => {
     if (!slug || !restaurant || !cart?.branch) return;
@@ -303,11 +322,6 @@ const RestaurantDetail = () => {
     return bestseller.slice(0, 3);
   }, [flatMenu]);
 
-  const dineOutOffers = useMemo(
-    () => ["Flat 20% OFF", "Flat 15% OFF", "Flat 10% Cashback"],
-    [],
-  );
-
   const dineOutFoodGallery = useMemo(() => flatMenu.slice(0, 8), [flatMenu]);
 
   const activeBranches = useMemo(
@@ -331,7 +345,7 @@ const RestaurantDetail = () => {
   const priceRangeLabel = priceRangeLabels[restaurant?.price_range ?? ""] ?? "₹₹";
   const restaurantSlug = restaurant?.slug ?? slug ?? "";
 
-  const cartServiceType = currentMode === "dine-in" ? "dine_in" : "delivery";
+  const cartServiceType: "delivery" | "dine_in" = currentMode === "dine-in" ? "dine_in" : "delivery";
 
   const getMenuImage = (imageUrl: string | undefined, index: number) => {
     if (imageUrl && imageUrl.includes("images.unsplash.com")) {
@@ -619,6 +633,14 @@ const RestaurantDetail = () => {
             </div>
           </div>
 
+          {pageOffers.length > 0 ? (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {pageOffers.map((offer) => (
+                <CustomerOfferCard key={offer.id} offer={offer} compact />
+              ))}
+            </div>
+          ) : null}
+
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-8 xl:gap-10">
             <div className="min-w-0">
           {currentMode === "dine-in" ? (
@@ -638,22 +660,7 @@ const RestaurantDetail = () => {
                 </div>
               </section>
 
-              <section className="rounded-2xl border bg-white p-4 shadow-sm">
-                <h3 className="mb-3 text-sm font-bold text-gray-900">Offers</h3>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {dineOutOffers.map((offerLabel) => (
-                    <div key={offerLabel} className="rounded-xl border border-[#f8ddd3] bg-[#fff7f4] p-3">
-                      <p className="text-sm font-semibold text-gray-900">{offerLabel}</p>
-                      <p className="mt-1 text-[11px] text-gray-500">Valid on pre-booking slots</p>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Flat 10% Cashback</span>
-                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Bank offer available</span>
-                  <span className="rounded-full border bg-white px-3 py-1 text-xs font-medium text-gray-600">Extra 5% on lunch</span>
-                </div>
-              </section>
+              <CustomerOffersSection offers={pageOffers} title={offersSectionTitle} />
 
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h3 className="mb-3 text-sm font-bold text-gray-900">Food</h3>
@@ -695,6 +702,8 @@ const RestaurantDetail = () => {
             </div>
           ) : (
             <>
+              <CustomerOffersSection offers={pageOffers} title={offersSectionTitle} className="mb-6" />
+
               <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
                 <h2 className="text-lg font-bold tracking-tight text-gray-900">Menu</h2>
                 <p className="text-sm text-gray-500">

@@ -13,7 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { addressService } from "@/services/addressService";
 import { orderApi } from "@/services/customerApi";
+import { offerApi } from "@/services/offerService";
+import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
 import type { PlaceOrderPayload } from "@/types/customer";
+import type { Offer } from "@/types/offer";
+import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { CustomerAddress } from "@/types/profile";
 
 const steps = ["Address", "Summary", "Coupon", "Payment"];
@@ -29,7 +33,7 @@ const Checkout = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { cart, items, mode, clearCart } = useCartContext();
+  const { cart, items, mode, clearCart, appliedOffer, applyOffer, clearAppliedOffer, getOrderTotals } = useCartContext();
 
   const [activeStep, setActiveStep] = useState(0);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -37,16 +41,15 @@ const Checkout = () => {
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
-  const [couponCode, setCouponCode] = useState("");
-  const [isCouponApplied, setIsCouponApplied] = useState(false);
+  const [couponCode, setCouponCode] = useState(appliedOffer?.code ?? "");
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [paymentMode, setPaymentMode] = useState("upi");
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
 
-  const subtotal = parseFloat(cart?.subtotal ?? "0");
-  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
-  const taxes = parseFloat(cart?.tax_amount ?? "0");
-  const discount = isCouponApplied ? 120 : 0;
-  const total = parseFloat(cart?.total_amount ?? "0") - discount;
+  const { subtotal, deliveryFee, taxAmount: taxes, discount, total, freeDelivery } = getOrderTotals();
+  const orderServiceLabel = offerServiceTypeLabel(cart?.service_type ?? mode);
 
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -67,8 +70,76 @@ const Checkout = () => {
     void loadAddresses();
   }, [loadAddresses]);
 
+  useEffect(() => {
+    if (!cart?.restaurant?.id) {
+      setAvailableOffers([]);
+      return;
+    }
+    const serviceType = toApiServiceType(cart.service_type ?? mode ?? undefined);
+    offerApi
+      .listPublic(cart.restaurant.id, serviceType)
+      .then((res) => setAvailableOffers(res.data))
+      .catch(() => setAvailableOffers([]));
+  }, [cart?.restaurant?.id, cart?.service_type, mode]);
+
   const goNext = () => setActiveStep((prev) => Math.min(prev + 1, steps.length - 1));
   const goBack = () => setActiveStep((prev) => Math.max(prev - 1, 0));
+
+  useEffect(() => {
+    if (appliedOffer?.code) {
+      setCouponCode(appliedOffer.code);
+    }
+  }, [appliedOffer?.code]);
+
+  const handleApplyOfferFromList = async (offer: Offer) => {
+    setCouponCode(offer.code);
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const result = await applyOffer(offer.code);
+      if (!result.ok) {
+        setCouponError(result.error ?? "This offer does not apply to your order");
+        return;
+      }
+      toast.success(`${offer.title} applied!`);
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleApplyCoupon = async () => {
+    if (appliedOffer) {
+      clearAppliedOffer();
+      setCouponCode("");
+      setCouponError(null);
+      toast.success("Coupon removed");
+      return;
+    }
+    if (!couponCode.trim()) {
+      toast.error("Enter a coupon code");
+      return;
+    }
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const result = await applyOffer(couponCode.trim());
+      if (!result.ok) {
+        setCouponError(result.error ?? "Invalid coupon code");
+        return;
+      }
+      toast.success("Coupon applied!");
+    } catch (err) {
+      setCouponError(err instanceof Error ? err.message : "Failed to validate coupon");
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    clearAppliedOffer();
+    setCouponError(null);
+    setCouponCode("");
+  };
 
   const handlePlaceOrder = async () => {
     if (items.length === 0) {
@@ -92,6 +163,7 @@ const Checkout = () => {
         delivery_address_id: selectedAddressId ?? undefined,
         delivery_instructions: deliveryInstructions,
         special_instructions: specialInstructions,
+        offer_code: appliedOffer?.code,
       };
       const res = await orderApi.place(payload);
       await clearCart();
@@ -228,20 +300,47 @@ const Checkout = () => {
           </section>
 
           <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-3 text-base font-semibold">3. Coupon / Promo Code</h2>
+            <h2 className="mb-1 text-base font-semibold">3. Coupon / Promo Code</h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Showing offers valid for {orderServiceLabel.toLowerCase()} orders.
+            </p>
+            {availableOffers.length > 0 ? (
+              <div className="mb-4 grid gap-2 sm:grid-cols-2">
+                {availableOffers.map((offer) => (
+                  <CustomerOfferCard
+                    key={offer.id}
+                    offer={offer}
+                    selected={appliedOffer?.code === offer.code}
+                    showApply
+                    onApply={(o) => void handleApplyOfferFromList(o)}
+                  />
+                ))}
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter coupon code" />
+              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter coupon code" disabled={Boolean(appliedOffer)} />
               <Button
-                variant={isCouponApplied ? "outline" : "default"}
-                onClick={() => setIsCouponApplied((prev) => !prev)}
+                variant={appliedOffer ? "outline" : "default"}
+                disabled={couponLoading}
+                onClick={() => (appliedOffer ? handleRemoveCoupon() : void handleApplyCoupon())}
               >
-                {isCouponApplied ? "Remove" : "Apply"}
+                {couponLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : appliedOffer ? "Remove" : "Apply"}
               </Button>
             </div>
-            {isCouponApplied ? (
-              <p className="mt-2 text-sm text-green-600">Coupon applied! You saved Rs 120.</p>
+            {couponError ? (
+              <p className="mt-2 text-sm text-red-600">{couponError}</p>
+            ) : appliedOffer ? (
+              <p className="mt-2 text-sm text-green-600">
+                {appliedOffer.offer.title} applied! You saved ₹{discount.toFixed(0)}
+                {freeDelivery ? " + free delivery" : ""}
+                <span className="block text-xs text-muted-foreground">
+                  For {orderServiceLabel.toLowerCase()} · Code {appliedOffer.code}
+                </span>
+              </p>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">Try `SAVE120` for instant discount.</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Pick an offer above or enter your code manually.
+              </p>
             )}
           </section>
 
@@ -270,12 +369,12 @@ const Checkout = () => {
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">Price Breakdown</h2>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between"><span>Taxes</span><span>Rs {taxes.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- Rs {discount}</span></div>
+              <div className="flex items-center justify-between"><span>Subtotal</span><span>₹ {subtotal.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>{freeDelivery ? "FREE" : `₹ ${deliveryFee.toFixed(0)}`}</span></div>
+              <div className="flex items-center justify-between"><span>Taxes</span><span>₹ {taxes.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- ₹ {discount.toFixed(0)}</span></div>
               <div className="border-t pt-2 text-base font-bold">
-                <div className="flex items-center justify-between"><span>Total</span><span>Rs {total.toFixed(0)}</span></div>
+                <div className="flex items-center justify-between"><span>Total</span><span>₹ {total.toFixed(0)}</span></div>
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -296,7 +395,7 @@ const Checkout = () => {
         <PageContainer className="flex items-center justify-between gap-3 py-3">
           <div>
             <p className="text-xs text-muted-foreground">To Pay</p>
-            <p className="text-lg font-bold">Rs {total.toFixed(0)}</p>
+            <p className="text-lg font-bold">₹ {total.toFixed(0)}</p>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={goBack} disabled={activeStep === 0}>Back</Button>

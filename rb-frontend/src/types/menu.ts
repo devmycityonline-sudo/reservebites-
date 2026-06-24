@@ -59,6 +59,8 @@ export type MenuItem = {
 export type MenuCategory = {
   id: number;
   branch: number;
+  food_category_id?: number | null;
+  is_platform?: boolean;
   name: string;
   slug: string;
   description: string;

@@ -61,6 +61,19 @@ def validate_category_usable(category):
     return None
 
 
+def is_platform_category(category):
+    return category.food_category_id is not None
+
+
+def platform_category_guard(category):
+    if is_platform_category(category):
+        return error_response(
+            'Platform categories cannot be edited or deleted. Toggle active/inactive only.',
+            status.HTTP_400_BAD_REQUEST,
+        )
+    return None
+
+
 def get_owner_item(user, branch_id, item_id):
     branch = get_owner_branch(user, branch_id)
     return get_object_or_404(
@@ -106,17 +119,54 @@ class MenuCategoryListCreateView(APIView):
 
     def post(self, request, branch_id):
         branch = get_owner_branch(request.user, branch_id)
+        if request.data.get('food_category_id'):
+            return error_response(
+                'Use the platform category toggle for admin-managed categories.',
+                status.HTTP_400_BAD_REQUEST,
+            )
         banned_error = validate_category_name(request.data.get('name', ''))
         if banned_error:
             return banned_error
         serializer = MenuCategoryWriteSerializer(data=request.data, context={'branch': branch})
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
-        category = serializer.save(branch=branch)
+        category = serializer.save(branch=branch, food_category=None)
         return success_response(
             MenuCategorySerializer(category).data,
             message='Created successfully',
             status=status.HTTP_201_CREATED,
+        )
+
+
+class MenuCategoryToggleView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, branch_id):
+        from rb.models import FoodCategory
+
+        branch = get_owner_branch(request.user, branch_id)
+        food_category_id = request.data.get('food_category_id')
+        if not food_category_id:
+            return error_response('food_category_id is required.', status.HTTP_400_BAD_REQUEST)
+
+        enabled = request.data.get('enabled', True)
+        if isinstance(enabled, str):
+            enabled = enabled.lower() in ('1', 'true', 'yes')
+
+        food_category = get_object_or_404(FoodCategory, pk=food_category_id)
+        menu_category, _created = MenuCategory.objects.get_or_create(
+            branch=branch,
+            food_category=food_category,
+            defaults={'name': food_category.name, 'is_active': bool(enabled)},
+        )
+        if not _created:
+            menu_category.is_active = bool(enabled)
+            menu_category.name = food_category.name
+            menu_category.save(update_fields=['is_active', 'name', 'slug', 'updated_at'])
+
+        return success_response(
+            MenuCategorySerializer(menu_category).data,
+            message='Category updated successfully',
         )
 
 
@@ -130,6 +180,9 @@ class MenuCategoryDetailView(APIView):
 
     def put(self, request, branch_id, pk):
         category = get_owner_category(request.user, branch_id, pk)
+        blocked = platform_category_guard(category)
+        if blocked:
+            return blocked
         banned_error = validate_category_name(request.data.get('name', ''))
         if banned_error:
             return banned_error
@@ -146,6 +199,9 @@ class MenuCategoryDetailView(APIView):
 
     def patch(self, request, branch_id, pk):
         category = get_owner_category(request.user, branch_id, pk)
+        blocked = platform_category_guard(category)
+        if blocked:
+            return blocked
         name = request.data.get('name', '')
         if name:
             banned_error = validate_category_name(name)
@@ -164,6 +220,9 @@ class MenuCategoryDetailView(APIView):
 
     def delete(self, request, branch_id, pk):
         category = get_owner_category(request.user, branch_id, pk)
+        blocked = platform_category_guard(category)
+        if blocked:
+            return blocked
         category.delete()
         return success_response(None, message='Deleted successfully')
 

@@ -1,0 +1,80 @@
+from django.db import models
+from django.utils import timezone
+
+
+class Offer(models.Model):
+    class OfferType(models.TextChoices):
+        FLAT = 'FLAT', 'Flat Discount'
+        CATEGORY = 'CATEGORY', 'Category Wise'
+        ITEM = 'ITEM', 'Item Wise'
+        BOGO = 'BOGO', 'Buy X Get Y'
+        MIN_ORDER = 'MIN_ORDER', 'Min Order Discount'
+        FREE_DELIVERY = 'FREE_DELIVERY', 'Free Delivery'
+
+    class DiscountType(models.TextChoices):
+        PERCENTAGE = 'PERCENTAGE', 'Percentage'
+        FLAT = 'FLAT', 'Flat Amount'
+
+    restaurant = models.ForeignKey(
+        'rb.Restaurant',
+        on_delete=models.CASCADE,
+        related_name='offers',
+    )
+    title = models.CharField(max_length=200)
+    code = models.CharField(max_length=50)
+    description = models.TextField(blank=True, default='')
+    type = models.CharField(max_length=20, choices=OfferType.choices)
+    discount_type = models.CharField(
+        max_length=20,
+        choices=DiscountType.choices,
+        default=DiscountType.PERCENTAGE,
+    )
+    discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    min_order_value = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    max_discount_cap = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    applicable_to = models.JSONField(default=list, blank=True)
+    buy_quantity = models.PositiveIntegerField(null=True, blank=True)
+    get_quantity = models.PositiveIntegerField(null=True, blank=True)
+    start_date = models.DateTimeField()
+    end_date = models.DateTimeField()
+    all_day = models.BooleanField(default=True)
+    max_total_uses = models.PositiveIntegerField(null=True, blank=True)
+    max_uses_per_user = models.PositiveIntegerField(null=True, blank=True)
+    total_used_count = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    show_on_page = models.BooleanField(default=True)
+    service_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Empty list means the offer applies to all services (delivery, dine-in, etc.).',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'offers'
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['restaurant', 'code'], name='unique_offer_code_per_restaurant'),
+        ]
+
+    def __str__(self):
+        return f'{self.code} — {self.title}'
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.end_date
+
+    @property
+    def is_scheduled(self):
+        return timezone.now() < self.start_date
+
+
+class OfferRedemption(models.Model):
+    offer = models.ForeignKey(Offer, on_delete=models.CASCADE, related_name='redemptions')
+    user = models.ForeignKey('rb.User', on_delete=models.CASCADE, related_name='offer_redemptions')
+    order = models.ForeignKey('rb.Order', null=True, blank=True, on_delete=models.SET_NULL)
+    redeemed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'offer_redemptions'

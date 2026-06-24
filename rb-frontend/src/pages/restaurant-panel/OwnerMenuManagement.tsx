@@ -46,12 +46,13 @@ import {
   getMenuCategories,
   getMenuItems,
   getMenuItemVariants,
-  reorderMenuCategories,
+  toggleMenuGlobalCategory,
   toggleMenuItemAvailability,
   updateMenuCategory,
   updateMenuItem,
   uploadMenuItemImage,
 } from "@/services/menuService";
+import { categoryApi, type FoodCategory } from "@/services/catalogService";
 import type {
   AddOnGroup,
   FoodType,
@@ -97,6 +98,17 @@ const FOOD_TYPES: { value: FoodType; label: string; dot: string }[] = [
 
 const foodTypeDot = (foodType: FoodType) =>
   FOOD_TYPES.find((f) => f.value === foodType)?.dot ?? "bg-slate-400";
+
+type DisplayCategory = {
+  foodCategoryId: number;
+  name: string;
+  image: string | null;
+  menuCategoryId: number | null;
+  enabled: boolean;
+};
+
+const CATEGORY_PLACEHOLDER =
+  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80&auto=format&fit=crop";
 
 type ItemFormState = {
   name: string;
@@ -151,6 +163,7 @@ const OwnerMenuManagement = () => {
   const [saving, setSaving] = useState(false);
 
   const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [globalCategories, setGlobalCategories] = useState<FoodCategory[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
   const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null);
 
@@ -160,7 +173,7 @@ const OwnerMenuManagement = () => {
   const [imageFile, setImageFile] = useState<File | null>(null);
 
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
+  const [editingCustomCategory, setEditingCustomCategory] = useState<MenuCategory | null>(null);
   const [categoryNameInput, setCategoryNameInput] = useState("");
   const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
   const [categorySaving, setCategorySaving] = useState(false);
@@ -173,6 +186,29 @@ const OwnerMenuManagement = () => {
   const [groupForm, setGroupForm] = useState({ name: "", is_required: false, min_select: "0", max_select: "1" });
   const [optionForms, setOptionForms] = useState<Record<string, { name: string; price: string }>>({});
 
+  const displayCategories = useMemo<DisplayCategory[]>(() => {
+    return globalCategories.map((globalCategory) => {
+      const branchCategory = categories.find((c) => c.food_category_id === globalCategory.id);
+      return {
+        foodCategoryId: globalCategory.id,
+        name: globalCategory.name,
+        image: globalCategory.image,
+        menuCategoryId: branchCategory?.id ?? null,
+        enabled: Boolean(branchCategory?.is_active),
+      };
+    });
+  }, [globalCategories, categories]);
+
+  const customCategories = useMemo(
+    () => categories.filter((c) => !c.food_category_id && !c.is_platform),
+    [categories],
+  );
+
+  const selectableCategories = useMemo(
+    () => categories.filter((c) => c.is_active),
+    [categories],
+  );
+
   const activeCategory = useMemo(
     () => categories.find((c) => c.id === activeCategoryId) ?? null,
     [categories, activeCategoryId],
@@ -182,11 +218,15 @@ const OwnerMenuManagement = () => {
     if (!branchId) return;
     setLoadingCategories(true);
     try {
-      const data = await getMenuCategories(branchId);
-      setCategories(data);
+      const [globalRes, branchData] = await Promise.all([
+        categoryApi.list(),
+        getMenuCategories(branchId),
+      ]);
+      setGlobalCategories(globalRes.data);
+      setCategories(branchData);
       setActiveCategoryId((prev) => {
-        if (prev && data.some((c) => c.id === prev)) return prev;
-        return data[0]?.id ?? null;
+        if (prev && branchData.some((c) => c.id === prev && c.is_active)) return prev;
+        return branchData.find((c) => c.is_active)?.id ?? null;
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load categories");
@@ -230,11 +270,13 @@ const OwnerMenuManagement = () => {
   }, [loadItems]);
 
   const bulkSetCategories = async (isActive: boolean) => {
-    if (!branchId || categories.length === 0) return;
+    if (!branchId || displayCategories.length === 0) return;
     setSaving(true);
     try {
       await Promise.all(
-        categories.map((c) => updateMenuCategory(branchId, c.id, { is_active: isActive })),
+        displayCategories.map((category) =>
+          toggleMenuGlobalCategory(branchId, category.foodCategoryId, isActive),
+        ),
       );
       toast.success(isActive ? "All categories enabled" : "All categories disabled");
       await loadCategories();
@@ -242,6 +284,104 @@ const OwnerMenuManagement = () => {
       toast.error(err instanceof Error ? err.message : "Bulk update failed");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const toggleCategoryActive = async (category: DisplayCategory, isActive: boolean) => {
+    if (!branchId) return;
+    try {
+      const updated = await toggleMenuGlobalCategory(branchId, category.foodCategoryId, isActive);
+      await loadCategories();
+      if (isActive) {
+        setActiveCategoryId(updated.id);
+      } else if (activeCategoryId === category.menuCategoryId) {
+        setActiveCategoryId(null);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update category");
+    }
+  };
+
+  const openAddCustomCategory = () => {
+    setEditingCustomCategory(null);
+    setCategoryNameInput("");
+    setCategoryDialogOpen(true);
+  };
+
+  const openEditCustomCategory = (category: MenuCategory) => {
+    setEditingCustomCategory(category);
+    setCategoryNameInput(category.name);
+    setCategoryDialogOpen(true);
+  };
+
+  const submitCustomCategory = async () => {
+    if (!branchId) return;
+    const trimmed = categoryNameInput.trim();
+    if (!trimmed) {
+      toast.error("Category name is required");
+      return;
+    }
+    const normalized = trimmed.toLowerCase();
+    if (globalCategories.some((c) => c.name.trim().toLowerCase() === normalized)) {
+      toast.error(`"${trimmed}" is a platform category. Enable it from Platform Categories instead.`);
+      return;
+    }
+    if (
+      categories.some(
+        (c) => c.name.trim().toLowerCase() === normalized && c.id !== editingCustomCategory?.id,
+      )
+    ) {
+      toast.error(`Category "${trimmed}" already exists on this menu`);
+      return;
+    }
+
+    setCategorySaving(true);
+    try {
+      if (editingCustomCategory) {
+        await updateMenuCategory(branchId, editingCustomCategory.id, { name: trimmed });
+        toast.success("Category updated");
+      } else {
+        const created = await createMenuCategory(branchId, { name: trimmed, is_active: true });
+        toast.success("Category created");
+        setActiveCategoryId(created.id);
+      }
+      setCategoryDialogOpen(false);
+      await loadCategories();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save category");
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const confirmDeleteCustomCategory = async () => {
+    if (!branchId || deleteCategoryId == null) return;
+    setCategorySaving(true);
+    try {
+      await deleteMenuCategory(branchId, deleteCategoryId);
+      toast.success("Category deleted");
+      if (activeCategoryId === deleteCategoryId) setActiveCategoryId(null);
+      setDeleteCategoryId(null);
+      await loadCategories();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete category");
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const toggleCustomCategoryActive = async (category: MenuCategory, isActive: boolean) => {
+    if (!branchId) return;
+    try {
+      await updateMenuCategory(branchId, category.id, { is_active: isActive });
+      setCategories((prev) =>
+        prev.map((c) => (c.id === category.id ? { ...c, is_active: isActive } : c)),
+      );
+      if (!isActive && activeCategoryId === category.id) {
+        setActiveCategoryId(null);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update category");
     }
   };
 
@@ -383,99 +523,6 @@ const OwnerMenuManagement = () => {
       toast.error(err instanceof Error ? err.message : "Failed to reorder items");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const moveCategory = async (index: number, direction: -1 | 1) => {
-    if (!branchId) return;
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= categories.length) return;
-
-    const reordered = [...categories];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(targetIndex, 0, moved);
-    const payload = reordered.map((c, i) => ({ id: c.id, sort_order: i }));
-
-    try {
-      await reorderMenuCategories(branchId, payload);
-      await loadCategories();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to reorder categories");
-    }
-  };
-
-  const openAddCategory = () => {
-    setEditingCategory(null);
-    setCategoryNameInput("");
-    setCategoryDialogOpen(true);
-  };
-
-  const openEditCategory = (category: MenuCategory) => {
-    setEditingCategory(category);
-    setCategoryNameInput(category.name);
-    setCategoryDialogOpen(true);
-  };
-
-  const submitCategory = async () => {
-    if (!branchId) return;
-    const trimmed = categoryNameInput.trim();
-    if (!trimmed) {
-      toast.error("Category name is required");
-      return;
-    }
-    if (
-      categories.some(
-        (c) => c.name.trim().toLowerCase() === trimmed.toLowerCase() && c.id !== editingCategory?.id,
-      )
-    ) {
-      toast.error(`Category "${trimmed}" already exists`);
-      return;
-    }
-
-    setCategorySaving(true);
-    try {
-      if (editingCategory) {
-        await updateMenuCategory(branchId, editingCategory.id, { name: trimmed });
-        toast.success("Category renamed");
-      } else {
-        const created = await createMenuCategory(branchId, { name: trimmed, is_active: true });
-        toast.success("Category created");
-        setActiveCategoryId(created.id);
-      }
-      setCategoryDialogOpen(false);
-      await loadCategories();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save category");
-    } finally {
-      setCategorySaving(false);
-    }
-  };
-
-  const confirmDeleteCategory = async () => {
-    if (!branchId || deleteCategoryId == null) return;
-    setCategorySaving(true);
-    try {
-      await deleteMenuCategory(branchId, deleteCategoryId);
-      toast.success("Category deleted");
-      if (activeCategoryId === deleteCategoryId) setActiveCategoryId(null);
-      setDeleteCategoryId(null);
-      await loadCategories();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete category");
-    } finally {
-      setCategorySaving(false);
-    }
-  };
-
-  const toggleCategoryActive = async (category: MenuCategory, isActive: boolean) => {
-    if (!branchId) return;
-    try {
-      await updateMenuCategory(branchId, category.id, { is_active: isActive });
-      setCategories((prev) =>
-        prev.map((c) => (c.id === category.id ? { ...c, is_active: isActive } : c)),
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update category");
     }
   };
 
@@ -704,7 +751,7 @@ const OwnerMenuManagement = () => {
             <Button
               variant="outline"
               className="rounded-xl"
-              disabled={saving || categories.length === 0}
+              disabled={saving || displayCategories.length === 0}
               onClick={() => void bulkSetCategories(true)}
             >
               Bulk Enable
@@ -712,7 +759,7 @@ const OwnerMenuManagement = () => {
             <Button
               variant="outline"
               className="rounded-xl"
-              disabled={saving || categories.length === 0}
+              disabled={saving || displayCategories.length === 0}
               onClick={() => void bulkSetCategories(false)}
             >
               Bulk Disable
@@ -728,80 +775,110 @@ const OwnerMenuManagement = () => {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-          <div className="rounded-2xl bg-white p-3 shadow-sm">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm font-bold text-slate-800">Categories</p>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openAddCategory}>
-                <Plus className="mr-1 h-3 w-3" /> Add
-              </Button>
+          <div className="space-y-3">
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <div className="mb-2">
+                <p className="text-sm font-bold text-slate-800">Platform Categories</p>
+                <p className="text-[11px] text-slate-500 mt-1">Managed by admin. Enable or disable only.</p>
+              </div>
+
+              {loadingCategories ? (
+                <div className="flex justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+                </div>
+              ) : displayCategories.length === 0 ? (
+                <p className="px-2 py-4 text-sm text-slate-500">No platform categories yet.</p>
+              ) : (
+                <div className="space-y-1">
+                  {displayCategories.map((category) => (
+                    <div key={category.foodCategoryId} className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!category.enabled || !category.menuCategoryId}
+                        onClick={() => category.menuCategoryId && setActiveCategoryId(category.menuCategoryId)}
+                        className={
+                          "min-w-0 flex-1 flex items-center gap-2 truncate rounded-xl px-2 py-2 text-left text-sm transition-all duration-300 disabled:opacity-50 " +
+                          (category.menuCategoryId && activeCategoryId === category.menuCategoryId
+                            ? "bg-orange-50 text-orange-600 shadow-sm"
+                            : "text-slate-600 hover:bg-slate-100")
+                        }
+                      >
+                        <img
+                          src={category.image || CATEGORY_PLACEHOLDER}
+                          alt={category.name}
+                          className="h-8 w-8 rounded-full object-cover shrink-0"
+                        />
+                        <span className="truncate capitalize">{category.name}</span>
+                      </button>
+                      <Switch
+                        checked={category.enabled}
+                        onCheckedChange={(checked) => void toggleCategoryActive(category, checked)}
+                        aria-label={`${category.enabled ? "Disable" : "Enable"} ${category.name}`}
+                        className="shrink-0 scale-90"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {loadingCategories ? (
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+            <div className="rounded-2xl bg-white p-3 shadow-sm">
+              <div className="mb-2 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-slate-800">Your Categories</p>
+                  <p className="text-[11px] text-slate-500 mt-1">Custom categories for your menu.</p>
+                </div>
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openAddCustomCategory}>
+                  <Plus className="mr-1 h-3 w-3" /> Add
+                </Button>
               </div>
-            ) : categories.length === 0 ? (
-              <p className="px-2 py-4 text-sm text-slate-500">No categories yet. Add one to get started.</p>
-            ) : (
-              <div className="space-y-1">
-                {categories.map((category, index) => (
-                  <div key={category.id} className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setActiveCategoryId(category.id)}
-                      className={
-                        "min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm transition-all duration-300 " +
-                        (activeCategoryId === category.id
-                          ? "bg-orange-50 text-orange-600 shadow-sm"
-                          : "text-slate-600 hover:bg-slate-100")
-                      }
-                    >
-                      <span className="truncate">{category.name}</span>
-                    </button>
-                    <Switch
-                      checked={category.is_active}
-                      onCheckedChange={(checked) => void toggleCategoryActive(category, checked)}
-                      aria-label={`${category.is_active ? "Disable" : "Enable"} ${category.name}`}
-                      className="shrink-0 scale-90"
-                    />
-                    <div className="flex flex-col">
+
+              {loadingCategories ? null : customCategories.length === 0 ? (
+                <p className="px-2 py-4 text-sm text-slate-500">No custom categories yet.</p>
+              ) : (
+                <div className="space-y-1">
+                  {customCategories.map((category) => (
+                    <div key={category.id} className="flex items-center gap-1">
                       <button
                         type="button"
-                        className="text-[10px] text-slate-400 hover:text-orange-600 disabled:opacity-30"
-                        disabled={index === 0}
-                        onClick={() => void moveCategory(index, -1)}
+                        disabled={!category.is_active}
+                        onClick={() => setActiveCategoryId(category.id)}
+                        className={
+                          "min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm transition-all duration-300 disabled:opacity-50 " +
+                          (activeCategoryId === category.id
+                            ? "bg-orange-50 text-orange-600 shadow-sm"
+                            : "text-slate-600 hover:bg-slate-100")
+                        }
                       >
-                        ▲
+                        <span className="truncate">{category.name}</span>
+                      </button>
+                      <Switch
+                        checked={category.is_active}
+                        onCheckedChange={(checked) => void toggleCustomCategoryActive(category, checked)}
+                        aria-label={`${category.is_active ? "Disable" : "Enable"} ${category.name}`}
+                        className="shrink-0 scale-90"
+                      />
+                      <button
+                        type="button"
+                        className="text-slate-400 hover:text-orange-600"
+                        onClick={() => openEditCustomCategory(category)}
+                        aria-label={`Edit ${category.name}`}
+                      >
+                        <PenLine className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
-                        className="text-[10px] text-slate-400 hover:text-orange-600 disabled:opacity-30"
-                        disabled={index === categories.length - 1}
-                        onClick={() => void moveCategory(index, 1)}
+                        className="text-slate-400 hover:text-red-500"
+                        onClick={() => setDeleteCategoryId(category.id)}
+                        aria-label={`Delete ${category.name}`}
                       >
-                        ▼
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      className="text-slate-400 hover:text-orange-600"
-                      onClick={() => openEditCategory(category)}
-                      aria-label={`Edit ${category.name}`}
-                    >
-                      <PenLine className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      className="text-slate-400 hover:text-red-500"
-                      onClick={() => setDeleteCategoryId(category.id)}
-                      aria-label={`Delete ${category.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div>
@@ -811,7 +888,7 @@ const OwnerMenuManagement = () => {
               </div>
             ) : !activeCategoryId ? (
               <div className="rounded-2xl bg-white p-8 text-center text-slate-500 shadow-sm">
-                Select or create a category to view items.
+                Enable a category from the list to add menu items.
               </div>
             ) : items.length === 0 ? (
               <div className="rounded-2xl bg-white p-8 text-center text-slate-500 shadow-sm">
@@ -950,7 +1027,7 @@ const OwnerMenuManagement = () => {
                       <SelectValue placeholder="Select category" />
                     </SelectTrigger>
                     <SelectContent>
-                      {categories.map((c) => (
+                      {selectableCategories.map((c) => (
                         <SelectItem key={c.id} value={String(c.id)}>
                           {c.name}
                         </SelectItem>
@@ -1177,7 +1254,7 @@ const OwnerMenuManagement = () => {
       <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingCategory ? "Rename category" : "Add category"}</DialogTitle>
+            <DialogTitle>{editingCustomCategory ? "Edit custom category" : "Add custom category"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <Label htmlFor="category-name">Category name</Label>
@@ -1185,9 +1262,9 @@ const OwnerMenuManagement = () => {
               id="category-name"
               value={categoryNameInput}
               onChange={(e) => setCategoryNameInput(e.target.value)}
-              placeholder="e.g. Starters, Desserts"
+              placeholder="e.g. Chef Specials, Combos"
               onKeyDown={(e) => {
-                if (e.key === "Enter") void submitCategory();
+                if (e.key === "Enter") void submitCustomCategory();
               }}
               autoFocus
             />
@@ -1199,10 +1276,10 @@ const OwnerMenuManagement = () => {
             <Button
               className="bg-orange-500 text-white hover:bg-orange-600"
               disabled={categorySaving}
-              onClick={() => void submitCategory()}
+              onClick={() => void submitCustomCategory()}
             >
               {categorySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {editingCategory ? "Save" : "Add"}
+              {editingCustomCategory ? "Save" : "Add"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1216,9 +1293,9 @@ const OwnerMenuManagement = () => {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete category?</AlertDialogTitle>
+            <AlertDialogTitle>Delete custom category?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete the category and all items in it. This action cannot be undone.
+              This will permanently delete the category and all items in it. Platform categories cannot be deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1228,7 +1305,7 @@ const OwnerMenuManagement = () => {
               disabled={categorySaving}
               onClick={(e) => {
                 e.preventDefault();
-                void confirmDeleteCategory();
+                void confirmDeleteCustomCategory();
               }}
             >
               {categorySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

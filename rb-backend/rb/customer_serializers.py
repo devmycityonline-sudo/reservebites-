@@ -43,6 +43,19 @@ def filter_branches_by_service_type(qs, service_type: str):
     return qs.filter(restaurant__service_types__contains=[normalized])
 
 
+def filter_branches_by_menu_category(qs, category: str):
+    """Branches that have an enabled menu category matching the global category name."""
+    cleaned = (category or '').strip()
+    if not cleaned:
+        return qs
+    return qs.filter(
+        Q(menu_categories__food_category__name__iexact=cleaned)
+        | Q(menu_categories__name__iexact=cleaned),
+        menu_categories__is_active=True,
+        menu_categories__is_disabled_by_admin=False,
+    ).distinct()
+
+
 def _absolute_media_url(request, path_or_url):
     if not path_or_url:
         return None
@@ -289,6 +302,7 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
 class CartItemReadSerializer(serializers.ModelSerializer):
     menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
     menu_item_image = serializers.CharField(source='menu_item.image', read_only=True)
+    menu_category = serializers.IntegerField(source='menu_item.category_id', read_only=True)
     variant_name = serializers.CharField(source='variant.name', read_only=True, allow_null=True)
     addon_labels = serializers.SerializerMethodField()
     unit_price = serializers.SerializerMethodField()
@@ -297,7 +311,7 @@ class CartItemReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = CartItem
         fields = [
-            'id', 'menu_item', 'menu_item_name', 'menu_item_image',
+            'id', 'menu_item', 'menu_item_name', 'menu_item_image', 'menu_category',
             'variant', 'variant_name', 'quantity',
             'selected_addons', 'addon_labels', 'special_instructions',
             'unit_price', 'item_total',
@@ -486,6 +500,7 @@ class PlaceOrderSerializer(serializers.Serializer):
     service_type = serializers.ChoiceField(choices=['delivery', 'dine_in'])
     payment_method = serializers.CharField(default='cash')
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+    offer_code = serializers.CharField(required=False, allow_blank=True, default='')
 
     delivery_address_id = serializers.IntegerField(required=False, allow_null=True)
     delivery_instructions = serializers.CharField(required=False, allow_blank=True, default='')
@@ -493,7 +508,19 @@ class PlaceOrderSerializer(serializers.Serializer):
     table_number = serializers.CharField(required=False, allow_blank=True, default='')
     number_of_guests = serializers.IntegerField(required=False, allow_null=True)
 
+    def _cart_offer_context(self, cart):
+        menu_item_ids = []
+        category_ids = []
+        for cart_item in cart.items.select_related('menu_item').all():
+            menu_item_ids.append(cart_item.menu_item_id)
+            if cart_item.menu_item.category_id:
+                category_ids.append(cart_item.menu_item.category_id)
+        return menu_item_ids, category_ids
+
     def validate(self, attrs):
+        from rb.offer_models import Offer
+        from rb.offer_services import validate_offer_for_checkout
+
         user = self.context['request'].user
 
         try:
@@ -520,6 +547,47 @@ class PlaceOrderSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'delivery_address_id': 'Address not found.'})
         else:
             attrs['delivery_address'] = None
+
+        offer_code = (attrs.get('offer_code') or '').strip()
+        attrs['offer'] = None
+        attrs['offer_discount'] = Decimal('0')
+        attrs['offer_free_delivery'] = False
+
+        if offer_code:
+            offer = Offer.objects.filter(
+                restaurant_id=cart.branch.restaurant_id,
+                code__iexact=offer_code,
+            ).first()
+            if not offer:
+                raise serializers.ValidationError({'offer_code': 'Invalid offer code.'})
+
+            subtotal = Decimal('0')
+            for cart_item in cart.items.select_related('menu_item', 'variant').all():
+                unit_price = cart_item.variant.price if cart_item.variant else cart_item.menu_item.discounted_price
+                addons_total = Decimal('0')
+                if cart_item.selected_addons:
+                    addons_total = sum(
+                        opt.price for opt in AddOnOption.objects.filter(id__in=cart_item.selected_addons)
+                    )
+                subtotal += (unit_price + addons_total) * cart_item.quantity
+
+            delivery_fee = DELIVERY_FEE if attrs['service_type'] == 'delivery' else Decimal('0')
+            menu_item_ids, category_ids = self._cart_offer_context(cart)
+            result = validate_offer_for_checkout(
+                offer,
+                user=user,
+                subtotal=subtotal,
+                delivery_fee=delivery_fee,
+                cart_menu_item_ids=menu_item_ids,
+                cart_category_ids=category_ids,
+                service_type=attrs['service_type'],
+            )
+            if not result['valid']:
+                raise serializers.ValidationError({'offer_code': result['errors'][0]})
+
+            attrs['offer'] = offer
+            attrs['offer_discount'] = result['discount_amount']
+            attrs['offer_free_delivery'] = result['free_delivery']
 
         attrs['cart'] = cart
         return attrs
@@ -561,7 +629,12 @@ class PlaceOrderSerializer(serializers.Serializer):
 
         delivery_fee = DELIVERY_FEE if service_type == 'delivery' else Decimal('0')
         tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
-        total_amount = subtotal + delivery_fee + tax_amount
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        total_amount = subtotal + delivery_fee + tax_amount - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+
+        offer = validated_data.get('offer')
 
         with transaction.atomic():
             order = Order.objects.create(
@@ -570,6 +643,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 branch=cart.branch,
                 service_type=service_type,
                 subtotal=subtotal,
+                discount_amount=discount_amount,
                 delivery_fee=delivery_fee,
                 tax_amount=tax_amount,
                 total_amount=total_amount,
@@ -582,6 +656,16 @@ class PlaceOrderSerializer(serializers.Serializer):
             )
             for item_data in order_items_data:
                 OrderItem.objects.create(order=order, **item_data)
+
+            if offer:
+                from django.db.models import F
+
+                from rb.offer_models import Offer, OfferRedemption
+
+                OfferRedemption.objects.create(offer=offer, user=user, order=order)
+                Offer.objects.filter(pk=offer.pk).update(
+                    total_used_count=F('total_used_count') + 1,
+                )
 
             cart.items.all().delete()
             cart.branch = None
