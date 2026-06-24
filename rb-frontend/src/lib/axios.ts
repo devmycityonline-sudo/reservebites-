@@ -76,7 +76,6 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 import { getApiErrorMessage } from '@/lib/apiErrors';
-import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
 import { getStaffAccessToken } from '@/lib/staffAuth';
 import { getKioskToken, clearKioskSession } from '@/lib/kioskAuth';
@@ -91,7 +90,6 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-<<<<<<< HEAD
   const pathname = window.location.pathname;
   if (pathname.startsWith('/kiosk')) {
     const kioskToken = getKioskToken();
@@ -113,11 +111,7 @@ api.interceptors.request.use((config) => {
       return config;
     }
   }
-  const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
-  const token = getAccessToken(role);
-=======
   const token = getAccessToken();
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (config.data instanceof FormData) {
     delete config.headers['Content-Type'];
@@ -159,14 +153,10 @@ api.interceptors.response.use(
 
     originalRequest._retry = true;
 
-<<<<<<< HEAD
-    const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
-=======
     const role = getPreferredSessionRole();
     if (!role) {
       return Promise.reject(error);
     }
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
     const newAccessToken = await refreshAccessToken(role);
 
     if (newAccessToken) {
