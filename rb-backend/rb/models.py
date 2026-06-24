@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.utils.text import slugify
@@ -271,6 +272,8 @@ class Branch(models.Model):
     operating_hours = models.JSONField(default=dict)
     is_primary = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)
+    # TODO: replace with full operating-hours logic for takeaway availability
+    accepts_takeaway = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -357,6 +360,137 @@ class Table(models.Model):
         if not self.qr_token:
             self.qr_token = uuid.uuid4()
         super().save(*args, **kwargs)
+
+
+class TimeSlot(models.Model):
+    class DayOfWeek(models.IntegerChoices):
+        MONDAY = 0, 'Monday'
+        TUESDAY = 1, 'Tuesday'
+        WEDNESDAY = 2, 'Wednesday'
+        THURSDAY = 3, 'Thursday'
+        FRIDAY = 4, 'Friday'
+        SATURDAY = 5, 'Saturday'
+        SUNDAY = 6, 'Sunday'
+
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='time_slots')
+    day_of_week = models.IntegerField(choices=DayOfWeek.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    slot_duration_minutes = models.PositiveIntegerField(default=60)
+    max_capacity = models.PositiveIntegerField(default=20)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'time_slots'
+        ordering = ['day_of_week', 'start_time']
+
+    def __str__(self):
+        return f'{self.branch} — {self.get_day_of_week_display()} {self.start_time}–{self.end_time}'
+
+
+class Reservation(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        CONFIRMED = 'confirmed', 'Confirmed'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+        NO_SHOW = 'no_show', 'No Show'
+        COMPLETED = 'completed', 'Completed'
+        SEATED = 'seated', 'Seated'
+
+    class Source(models.TextChoices):
+        ONLINE = 'online', 'Online'
+        WALK_IN = 'walk_in', 'Walk-In'
+        PHONE = 'phone', 'Phone'
+        STAFF = 'staff', 'Staff'
+
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reservations',
+    )
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='reservations')
+    table = models.ForeignKey(
+        Table,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reservations',
+    )
+    reservation_number = models.CharField(max_length=20, unique=True)
+    guest_name = models.CharField(max_length=100)
+    guest_phone = models.CharField(max_length=20)
+    guest_email = models.EmailField(blank=True, default='')
+    party_size = models.PositiveIntegerField()
+    reservation_date = models.DateField()
+    reservation_time = models.TimeField()
+    duration_minutes = models.PositiveIntegerField(default=60)
+    special_requests = models.TextField(blank=True, default='')
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    source = models.CharField(
+        max_length=20,
+        choices=Source.choices,
+        default=Source.ONLINE,
+    )
+    confirmation_code = models.CharField(max_length=10, blank=True, default='')
+    rejection_reason = models.TextField(blank=True, default='')
+    internal_notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    seated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'reservations'
+        ordering = ['-reservation_date', '-reservation_time']
+
+    def __str__(self):
+        return f'{self.reservation_number} — {self.guest_name} @ {self.branch}'
+
+    def save(self, *args, **kwargs):
+        if not self.reservation_number:
+            self.reservation_number = self._generate_reservation_number()
+        if not self.confirmation_code:
+            import secrets
+            import string
+
+            alphabet = string.ascii_uppercase + string.digits
+            self.confirmation_code = ''.join(secrets.choice(alphabet) for _ in range(6))
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def _generate_reservation_number():
+        import random
+
+        from django.utils import timezone
+
+        year = timezone.now().year
+        num = random.randint(10000, 99999)
+        candidate = f'RB-{year}-{num}'
+        while Reservation.objects.filter(reservation_number=candidate).exists():
+            num = random.randint(10000, 99999)
+            candidate = f'RB-{year}-{num}'
+        return candidate
+
+    @property
+    def can_cancel(self):
+        import datetime
+
+        from django.utils import timezone
+
+        if self.status not in (self.Status.PENDING, self.Status.CONFIRMED):
+            return False
+        reservation_dt = timezone.make_aware(
+            datetime.datetime.combine(self.reservation_date, self.reservation_time)
+        )
+        return reservation_dt > timezone.now() + datetime.timedelta(hours=2)
 
 
 class RestaurantStaff(models.Model):
@@ -498,6 +632,8 @@ class Notification(models.Model):
         APPLICATION_REJECTED = 'application_rejected', 'Application Rejected'
         NEW_RESTAURANT_APPLICATION = 'new_restaurant_application', 'New Restaurant Application'
         NEW_ORDER = 'new_order', 'New Order'
+        RESERVATION_CREATED = 'reservation_created', 'Reservation Created'
+        RESERVATION_UPDATE = 'reservation_update', 'Reservation Update'
 
     user = models.ForeignKey(
         User,
@@ -519,62 +655,13 @@ class Notification(models.Model):
         return f'{self.type} → {self.user.username}'
 
 
-class FoodCategory(models.Model):
-    name = models.CharField(max_length=100, unique=True)
-    image = models.ImageField(upload_to='food_categories/', blank=True, null=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'food_categories'
-        ordering = ['name']
-
-    def __str__(self):
-        return self.name
-
-
-class CatalogRestaurant(models.Model):
-    """Superadmin-managed restaurants shown on the customer homepage."""
-    name = models.CharField(max_length=200)
-    location = models.CharField(max_length=255)
-    rating = models.DecimalField(max_digits=3, decimal_places=1, default=4.0)
-    image = models.ImageField(upload_to='catalog_restaurants/', blank=True, null=True)
-    categories = models.JSONField(default=list)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'catalog_restaurants'
-        ordering = ['name']
-
-    def __str__(self):
-        return self.name
-
-
-class FoodItem(models.Model):
-    """Superadmin-managed dishes shown on category pages."""
-    name = models.CharField(max_length=200)
-    price = models.DecimalField(max_digits=10, decimal_places=2)
-    image = models.ImageField(upload_to='food_items/', blank=True, null=True)
-    restaurant = models.ForeignKey(
-        CatalogRestaurant,
-        on_delete=models.CASCADE,
-        related_name='food_items',
-    )
-    category = models.CharField(max_length=100)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'food_items'
-        ordering = ['name']
-
-    def __str__(self):
-        return self.name
-
-
 # Order models imported here to keep them in the rb app namespace
-from rb.order_models import Cart, CartItem, Order, OrderItem  # noqa: E402, F401
-from rb.offer_models import Offer, OfferRedemption  # noqa: E402, F401
+from rb.order_models import (  # noqa: E402, F401
+    Cart,
+    CartItem,
+    Order,
+    OrderItem,
+    OrderNumberSequence,
+    OrderStatusLog,
+    TakeawaySettings,
+)

@@ -1,0 +1,285 @@
+import re
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import IntegrityError, OperationalError, transaction
+from django.utils import timezone
+
+from menu.models import AddOnOption, MenuItem, MenuItemVariant
+from rb.customer_serializers import GST_RATE
+from rb.models import Branch, Notification, RestaurantStaff
+from rb.order_models import Order, OrderItem, OrderNumberSequence, OrderStatusLog, TakeawaySettings
+
+SPECIAL_INSTRUCTIONS_MAX_LENGTH = 500
+
+TAKEAWAY_STATUS_FLOW = {
+    Order.Status.PENDING: {
+        Order.Status.ACCEPTED,
+        Order.Status.CONFIRMED,
+        Order.Status.REJECTED,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.ACCEPTED: {Order.Status.PREPARING, Order.Status.CANCELLED},
+    Order.Status.CONFIRMED: {Order.Status.PREPARING, Order.Status.CANCELLED},
+    Order.Status.PREPARING: {
+        Order.Status.READY,
+        Order.Status.READY_FOR_PICKUP,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.READY: {Order.Status.PICKED_UP, Order.Status.COMPLETED, Order.Status.CANCELLED},
+    Order.Status.READY_FOR_PICKUP: {
+        Order.Status.PICKED_UP,
+        Order.Status.COMPLETED,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.PICKED_UP: set(),
+    Order.Status.COMPLETED: set(),
+    Order.Status.CANCELLED: set(),
+    Order.Status.REJECTED: set(),
+}
+
+ACTIVE_TAKEAWAY_STATUSES = {
+    Order.Status.PENDING,
+    Order.Status.ACCEPTED,
+    Order.Status.CONFIRMED,
+    Order.Status.PREPARING,
+    Order.Status.READY,
+    Order.Status.READY_FOR_PICKUP,
+}
+
+TERMINAL_STATUSES = {
+    Order.Status.PICKED_UP,
+    Order.Status.COMPLETED,
+    Order.Status.CANCELLED,
+    Order.Status.REJECTED,
+}
+
+QUEUE_STATUSES = {
+    Order.Status.PENDING,
+    Order.Status.ACCEPTED,
+    Order.Status.CONFIRMED,
+    Order.Status.PREPARING,
+    Order.Status.READY,
+    Order.Status.READY_FOR_PICKUP,
+}
+
+
+def sanitize_special_instructions(value: str) -> str:
+    cleaned = re.sub(r'<[^>]+>', '', value or '').strip()
+    return cleaned[:SPECIAL_INSTRUCTIONS_MAX_LENGTH]
+
+
+def generate_takeaway_order_number(branch: Branch) -> str:
+    """Atomically allocate the next takeaway order number for a branch/year."""
+    year = timezone.now().year
+    for attempt in range(12):
+        try:
+            with transaction.atomic():
+                try:
+                    seq = (
+                        OrderNumberSequence.objects.select_for_update()
+                        .get(branch=branch, year=year)
+                    )
+                except OrderNumberSequence.DoesNotExist:
+                    try:
+                        OrderNumberSequence.objects.create(
+                            branch=branch, year=year, last_sequence=0
+                        )
+                    except IntegrityError:
+                        raise
+                    seq = (
+                        OrderNumberSequence.objects.select_for_update()
+                        .get(branch=branch, year=year)
+                    )
+                seq.last_sequence += 1
+                seq.save(update_fields=['last_sequence'])
+                return f'TKW-{year}-{seq.last_sequence:05d}'
+        except (IntegrityError, OperationalError):
+            if attempt == 11:
+                raise
+            continue
+    raise RuntimeError('Unable to allocate order number')
+
+
+def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
+    if quantity <= 0:
+        raise ValueError('Quantity must be greater than zero.')
+
+    if variant:
+        unit_price = variant.price
+        variant_name = variant.name
+    else:
+        unit_price = menu_item.discounted_price
+        variant_name = ''
+
+    addons_total = Decimal('0')
+    addons_snapshot = []
+    if addon_ids:
+        for opt in AddOnOption.objects.filter(id__in=addon_ids, is_active=True):
+            addons_total += opt.price
+            addons_snapshot.append({'id': opt.id, 'name': opt.name, 'price': str(opt.price)})
+
+    line_total = (unit_price + addons_total) * quantity
+    return {
+        'menu_item': menu_item,
+        'variant': variant,
+        'menu_item_name': menu_item.name,
+        'variant_name': variant_name,
+        'quantity': quantity,
+        'unit_price': unit_price,
+        'addons_snapshot': addons_snapshot,
+        'addons_total': addons_total,
+        'item_total': line_total,
+    }
+
+
+def compute_takeaway_totals(line_items):
+    subtotal = sum(item['item_total'] for item in line_items)
+    tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
+    total_amount = subtotal + tax_amount
+    return subtotal, tax_amount, total_amount
+
+
+def default_estimated_ready_at(minutes: int = 20):
+    return timezone.now() + timedelta(minutes=minutes)
+
+
+def log_order_status_change(order, old_status, new_status, changed_by=None):
+    OrderStatusLog.objects.create(
+        order=order,
+        old_status=old_status,
+        new_status=new_status,
+        changed_by=changed_by,
+    )
+
+
+def get_takeaway_settings(branch):
+    settings_obj, _created = TakeawaySettings.objects.get_or_create(
+        branch=branch,
+        defaults={'is_enabled': branch.accepts_takeaway},
+    )
+    return settings_obj
+
+
+def count_active_takeaway_orders(branch):
+    return Order.objects.filter(
+        branch=branch,
+        service_type=Order.ServiceType.TAKEAWAY,
+        status__in=ACTIVE_TAKEAWAY_STATUSES,
+    ).count()
+
+
+def validate_scheduled_pickup(scheduled_time, settings_obj):
+    if scheduled_time is None:
+        return None
+    if not settings_obj.accepts_scheduled:
+        return 'This branch does not accept scheduled pickup orders.'
+    now = timezone.now()
+    if scheduled_time <= now + timedelta(minutes=settings_obj.min_pickup_gap_minutes):
+        return 'Scheduled pickup must be later than the minimum pickup gap.'
+    max_time = now + timedelta(hours=settings_obj.advance_order_hours)
+    if scheduled_time > max_time:
+        return f'Scheduled pickup must be within {settings_obj.advance_order_hours} hours.'
+    return None
+
+
+def validate_takeaway_status_transition(current_status, new_status):
+    allowed = TAKEAWAY_STATUS_FLOW.get(current_status, set())
+    if new_status not in allowed:
+        return False
+    return True
+
+
+def normalize_staff_target_status(status_value):
+    """Map API aliases to canonical order statuses."""
+    aliases = {
+        'ready_for_pickup': Order.Status.READY,
+        'confirmed': Order.Status.ACCEPTED,
+        'completed': Order.Status.PICKED_UP,
+    }
+    return aliases.get(status_value, status_value)
+
+
+def create_takeaway_order_notifications(order: Order):
+    branch = order.branch
+    restaurant = order.restaurant
+    message = f'New takeaway order {order.order_number}'
+    redirect_url = '/restaurant-staff/takeaway'
+
+    owner = restaurant.owner
+    if owner:
+        Notification.objects.create(
+            user=owner,
+            type=Notification.NotificationType.NEW_ORDER,
+            title='New Takeaway Order',
+            message=message,
+            redirect_url=redirect_url,
+        )
+
+    staff_user_ids = set()
+    for staff in RestaurantStaff.objects.filter(
+        restaurant=restaurant,
+        branch=branch,
+        is_active=True,
+    ).select_related('user'):
+        if staff.user_id and staff.user_id != getattr(owner, 'id', None):
+            staff_user_ids.add(staff.user_id)
+
+    for user_id in staff_user_ids:
+        Notification.objects.create(
+            user_id=user_id,
+            type=Notification.NotificationType.NEW_ORDER,
+            title='New Takeaway Order',
+            message=message,
+            redirect_url=redirect_url,
+        )
+
+
+def notify_order_ready_to_customer(order: Order):
+    if not order.user_id:
+        return
+    Notification.objects.create(
+        user_id=order.user_id,
+        type=Notification.NotificationType.NEW_ORDER,
+        title='Order Ready for Pickup',
+        message=f'Your order {order.order_number} is ready for pickup.',
+        redirect_url=f'/pickup-tracking/{order.order_number}',
+    )
+
+
+def find_existing_idempotent_order(user, idempotency_key):
+    if not idempotency_key:
+        return None
+    cutoff = timezone.now() - timedelta(hours=24)
+    return (
+        Order.objects.filter(
+            user=user,
+            idempotency_key=idempotency_key,
+            created_at__gte=cutoff,
+        )
+        .prefetch_related('items')
+        .select_related('restaurant', 'branch', 'user')
+        .first()
+    )
+
+
+def validate_menu_item_for_branch(branch_id, menu_item_id):
+    try:
+        item = MenuItem.objects.select_related('branch').get(pk=menu_item_id)
+    except MenuItem.DoesNotExist:
+        return None, 'Menu item not found.'
+    if item.branch_id != branch_id:
+        return None, f'Menu item {item.name} does not belong to this branch.'
+    if not item.is_available or not item.is_active:
+        return item, f'Menu item {item.name} is currently unavailable.'
+    return item, None
+
+
+def resolve_variant(menu_item, variant_id):
+    if not variant_id:
+        return None, None
+    try:
+        variant = MenuItemVariant.objects.get(pk=variant_id, item=menu_item, is_active=True)
+    except MenuItemVariant.DoesNotExist:
+        return None, f'Variant not found for {menu_item.name}.'
+    return variant, None

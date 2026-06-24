@@ -70,6 +70,7 @@ import  AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminUsers from "./pages/admin/AdminUsers";
 import AdminRestaurants from "./pages/admin/AdminRestaurants";
 import AdminOrders from "./pages/admin/AdminOrders";
+import AdminBookings from "./pages/admin/AdminBookings";
 import AdminAnalytics from "./pages/admin/AdminAnalytics";
 import AdminFinancials from "./pages/admin/AdminFinancials";
 import AdminAgents from "./pages/admin/AdminAgents";
@@ -217,6 +218,7 @@ const App = () => {
                 <Route path="/admin/restaurants/branches" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
                 <Route path="/admin/orders" element={<AdminOrders />} />
+                <Route path="/admin/bookings" element={<AdminBookings />} />
                 <Route path="/admin/financials" element={<AdminFinancials />} />
                 <Route path="/admin/agents" element={<AdminAgents />} />
                 <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />

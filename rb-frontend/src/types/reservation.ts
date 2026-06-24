@@ -1,0 +1,95 @@
+export type ReservationStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected'
+  | 'cancelled'
+  | 'no_show'
+  | 'completed'
+  | 'seated';
+
+export interface ReservationFloor {
+  id: number | null;
+  name: string;
+}
+
+export interface AvailableTablesResponse {
+  floors: ReservationFloor[];
+  tables: ReservationTable[];
+}
+export interface ReservationTable {
+  id: number;
+  table_number: string;
+  floor: string | null;
+  floor_id?: number | null;
+  capacity: number;
+  min_capacity?: number;
+  effective_capacity?: number;
+  effective_min_capacity?: number;
+  display_label?: string;
+  is_merged_group?: boolean;
+  shape: 'round' | 'square' | 'rectangle';
+  status: string;
+  is_active: boolean;
+  position_x: number | null;
+  position_y: number | null;
+}
+
+export interface TimeSlot {
+  id: number;
+  day_of_week: number;
+  day_name: string;
+  start_time: string;
+  end_time: string;
+  slot_duration_minutes: number;
+  max_capacity: number;
+  is_active: boolean;
+}
+
+export interface Reservation {
+  id: number;
+  reservation_number: string;
+  confirmation_code: string;
+  guest_name: string;
+  guest_phone: string;
+  guest_email: string;
+  party_size: number;
+  reservation_date: string;
+  reservation_time: string;
+  duration_minutes: number;
+  special_requests: string;
+  status: ReservationStatus;
+  source: string;
+  rejection_reason: string;
+  internal_notes: string;
+  branch: number;
+  branch_name: string;
+  restaurant_name: string;
+  table: number | null;
+  table_number: string | null;
+  can_cancel: boolean;
+  created_at: string;
+  confirmed_at: string | null;
+  cancelled_at: string | null;
+  seated_at: string | null;
+}
+
+export interface CreateReservationPayload {
+  branch: number;
+  table?: number;
+  guest_name: string;
+  guest_phone: string;
+  guest_email?: string;
+  party_size: number;
+  reservation_date: string;
+  reservation_time: string;
+  duration_minutes?: number;
+  special_requests?: string;
+}
+
+export interface PaginatedReservations {
+  results: Reservation[];
+  total: number;
+  page: number;
+  page_size?: number;
+  total_pages: number;
+}

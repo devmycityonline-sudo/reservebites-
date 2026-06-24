@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck, Loader2 } from "lucide-react";
@@ -13,11 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { addressService } from "@/services/addressService";
 import { orderApi } from "@/services/customerApi";
-import { offerApi } from "@/services/offerService";
-import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
+import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
 import type { PlaceOrderPayload } from "@/types/customer";
-import type { Offer } from "@/types/offer";
-import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
+import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
 
 const steps = ["Address", "Summary", "Coupon", "Payment"];
@@ -33,7 +31,7 @@ const Checkout = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { cart, items, mode, clearCart, appliedOffer, applyOffer, clearAppliedOffer, getOrderTotals } = useCartContext();
+  const { cart, items, mode, clearCart } = useCartContext();
 
   const [activeStep, setActiveStep] = useState(0);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -41,15 +39,25 @@ const Checkout = () => {
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
-  const [couponCode, setCouponCode] = useState(appliedOffer?.code ?? "");
-  const [couponLoading, setCouponLoading] = useState(false);
-  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [isCouponApplied, setIsCouponApplied] = useState(false);
   const [paymentMode, setPaymentMode] = useState("upi");
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
+  const [unavailableItems, setUnavailableItems] = useState<UnavailableItemError[]>([]);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
-  const { subtotal, deliveryFee, taxAmount: taxes, discount, total, freeDelivery } = getOrderTotals();
-  const orderServiceLabel = offerServiceTypeLabel(cart?.service_type ?? mode);
+  const getIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
+    return idempotencyKeyRef.current;
+  };
+
+  const subtotal = parseFloat(cart?.subtotal ?? "0");
+  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
+  const taxes = parseFloat(cart?.tax_amount ?? "0");
+  const discount = isCouponApplied ? 120 : 0;
+  const total = parseFloat(cart?.total_amount ?? "0") - discount;
 
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -70,76 +78,8 @@ const Checkout = () => {
     void loadAddresses();
   }, [loadAddresses]);
 
-  useEffect(() => {
-    if (!cart?.restaurant?.id) {
-      setAvailableOffers([]);
-      return;
-    }
-    const serviceType = toApiServiceType(cart.service_type ?? mode ?? undefined);
-    offerApi
-      .listPublic(cart.restaurant.id, serviceType)
-      .then((res) => setAvailableOffers(res.data))
-      .catch(() => setAvailableOffers([]));
-  }, [cart?.restaurant?.id, cart?.service_type, mode]);
-
   const goNext = () => setActiveStep((prev) => Math.min(prev + 1, steps.length - 1));
   const goBack = () => setActiveStep((prev) => Math.max(prev - 1, 0));
-
-  useEffect(() => {
-    if (appliedOffer?.code) {
-      setCouponCode(appliedOffer.code);
-    }
-  }, [appliedOffer?.code]);
-
-  const handleApplyOfferFromList = async (offer: Offer) => {
-    setCouponCode(offer.code);
-    setCouponLoading(true);
-    setCouponError(null);
-    try {
-      const result = await applyOffer(offer.code);
-      if (!result.ok) {
-        setCouponError(result.error ?? "This offer does not apply to your order");
-        return;
-      }
-      toast.success(`${offer.title} applied!`);
-    } finally {
-      setCouponLoading(false);
-    }
-  };
-
-  const handleApplyCoupon = async () => {
-    if (appliedOffer) {
-      clearAppliedOffer();
-      setCouponCode("");
-      setCouponError(null);
-      toast.success("Coupon removed");
-      return;
-    }
-    if (!couponCode.trim()) {
-      toast.error("Enter a coupon code");
-      return;
-    }
-    setCouponLoading(true);
-    setCouponError(null);
-    try {
-      const result = await applyOffer(couponCode.trim());
-      if (!result.ok) {
-        setCouponError(result.error ?? "Invalid coupon code");
-        return;
-      }
-      toast.success("Coupon applied!");
-    } catch (err) {
-      setCouponError(err instanceof Error ? err.message : "Failed to validate coupon");
-    } finally {
-      setCouponLoading(false);
-    }
-  };
-
-  const handleRemoveCoupon = () => {
-    clearAppliedOffer();
-    setCouponError(null);
-    setCouponCode("");
-  };
 
   const handlePlaceOrder = async () => {
     if (items.length === 0) {
@@ -150,26 +90,56 @@ const Checkout = () => {
       openLogin(() => void handlePlaceOrder());
       return;
     }
-    if (mode !== "dine_in" && !selectedAddressId) {
+    if (mode !== "dine_in" && mode !== "takeaway" && !selectedAddressId) {
       toast.error("Please select a delivery address");
       return;
     }
 
     try {
       setPlacingOrder(true);
+      setUnavailableItems([]);
+
+      if (mode === "takeaway") {
+        if (!cart?.branch) {
+          toast.error("No branch selected for takeaway");
+          return;
+        }
+        const order = await ordersApi.createTakeawayOrder({
+          branch_id: cart.branch,
+          items: items.map((cartItem) => ({
+            menu_item_id: cartItem.menu_item,
+            variant_id: cartItem.variant,
+            addon_ids: cartItem.selected_addons ?? [],
+            quantity: cartItem.quantity,
+          })),
+          special_instructions: specialInstructions,
+          idempotency_key: getIdempotencyKey(),
+        });
+        idempotencyKeyRef.current = null;
+        await clearCart();
+        toast.success("Takeaway order placed successfully!");
+        navigate(`/order-tracking/${order.order_number}`);
+        return;
+      }
+
       const payload: PlaceOrderPayload = {
         service_type: mode === "dine_in" ? "dine_in" : "delivery",
         payment_method: paymentMode,
         delivery_address_id: selectedAddressId ?? undefined,
         delivery_instructions: deliveryInstructions,
         special_instructions: specialInstructions,
-        offer_code: appliedOffer?.code,
       };
       const res = await orderApi.place(payload);
       await clearCart();
       toast.success("Order placed successfully!");
       navigate(`/order-tracking/${res.data.order_number}`);
     } catch (err) {
+      if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
+        const items = err.errors.unavailable_items as UnavailableItemError[];
+        setUnavailableItems(items);
+        toast.error("Some items are no longer available. Remove them and try again.");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Failed to place order");
     } finally {
       setPlacingOrder(false);
@@ -266,7 +236,7 @@ const Checkout = () => {
               </p>
             )}
 
-            {isAuthenticated && mode !== "dine_in" && (
+            {isAuthenticated && mode !== "dine_in" && mode !== "takeaway" && (
               <Input
                 className="mt-3"
                 value={deliveryInstructions}
@@ -278,6 +248,16 @@ const Checkout = () => {
 
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">2. Order Summary</h2>
+            {unavailableItems.length > 0 ? (
+              <div className="mb-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                <p className="font-semibold">Unavailable items</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {unavailableItems.map((item) => (
+                    <li key={item.menu_item_id}>{item.message}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="space-y-2">
               {items.map((cartItem) => (
                 <div key={cartItem.id} className="flex items-center justify-between rounded-xl border bg-background p-3">
@@ -300,47 +280,20 @@ const Checkout = () => {
           </section>
 
           <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-1 text-base font-semibold">3. Coupon / Promo Code</h2>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Showing offers valid for {orderServiceLabel.toLowerCase()} orders.
-            </p>
-            {availableOffers.length > 0 ? (
-              <div className="mb-4 grid gap-2 sm:grid-cols-2">
-                {availableOffers.map((offer) => (
-                  <CustomerOfferCard
-                    key={offer.id}
-                    offer={offer}
-                    selected={appliedOffer?.code === offer.code}
-                    showApply
-                    onApply={(o) => void handleApplyOfferFromList(o)}
-                  />
-                ))}
-              </div>
-            ) : null}
+            <h2 className="mb-3 text-base font-semibold">3. Coupon / Promo Code</h2>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter coupon code" disabled={Boolean(appliedOffer)} />
+              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter coupon code" />
               <Button
-                variant={appliedOffer ? "outline" : "default"}
-                disabled={couponLoading}
-                onClick={() => (appliedOffer ? handleRemoveCoupon() : void handleApplyCoupon())}
+                variant={isCouponApplied ? "outline" : "default"}
+                onClick={() => setIsCouponApplied((prev) => !prev)}
               >
-                {couponLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : appliedOffer ? "Remove" : "Apply"}
+                {isCouponApplied ? "Remove" : "Apply"}
               </Button>
             </div>
-            {couponError ? (
-              <p className="mt-2 text-sm text-red-600">{couponError}</p>
-            ) : appliedOffer ? (
-              <p className="mt-2 text-sm text-green-600">
-                {appliedOffer.offer.title} applied! You saved ₹{discount.toFixed(0)}
-                {freeDelivery ? " + free delivery" : ""}
-                <span className="block text-xs text-muted-foreground">
-                  For {orderServiceLabel.toLowerCase()} · Code {appliedOffer.code}
-                </span>
-              </p>
+            {isCouponApplied ? (
+              <p className="mt-2 text-sm text-green-600">Coupon applied! You saved Rs 120.</p>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Pick an offer above or enter your code manually.
-              </p>
+              <p className="mt-2 text-sm text-muted-foreground">Try `SAVE120` for instant discount.</p>
             )}
           </section>
 
@@ -369,12 +322,12 @@ const Checkout = () => {
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">Price Breakdown</h2>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between"><span>Subtotal</span><span>₹ {subtotal.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>{freeDelivery ? "FREE" : `₹ ${deliveryFee.toFixed(0)}`}</span></div>
-              <div className="flex items-center justify-between"><span>Taxes</span><span>₹ {taxes.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- ₹ {discount.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between"><span>Taxes</span><span>Rs {taxes.toFixed(0)}</span></div>
+              <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- Rs {discount}</span></div>
               <div className="border-t pt-2 text-base font-bold">
-                <div className="flex items-center justify-between"><span>Total</span><span>₹ {total.toFixed(0)}</span></div>
+                <div className="flex items-center justify-between"><span>Total</span><span>Rs {total.toFixed(0)}</span></div>
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -395,7 +348,7 @@ const Checkout = () => {
         <PageContainer className="flex items-center justify-between gap-3 py-3">
           <div>
             <p className="text-xs text-muted-foreground">To Pay</p>
-            <p className="text-lg font-bold">₹ {total.toFixed(0)}</p>
+            <p className="text-lg font-bold">Rs {total.toFixed(0)}</p>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={goBack} disabled={activeStep === 0}>Back</Button>

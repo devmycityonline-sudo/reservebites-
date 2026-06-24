@@ -6,23 +6,34 @@ from rb.admin_restaurant_views import (
     AdminRejectRestaurantView,
     AdminApplicationDetailView,
 )
-from rb.catalog_views import (
-    CatalogRestaurantAdminListView,
-    CatalogRestaurantDetailView,
-    CatalogRestaurantListCreateView,
-    FoodCategoryDetailView,
-    FoodCategoryListCreateView,
-    FoodItemAdminListView,
-    FoodItemDetailView,
-    FoodItemListCreateView,
+from rb.reservation_views import (
+    AdminReservationListView,
+    BranchReservationListView,
+    BranchReservationUpdateView,
+    BranchTimeSlotListCreateView,
+    CustomerCancelReservationView,
+    CustomerReservationCreateView,
+    CustomerReservationDetailView,
+    CustomerReservationListView,
+    PublicAvailableTablesView,
+    PublicBranchTimeSlotsView,
 )
-from rb.offer_views import (
-    OfferDetailView,
-    OfferDuplicateView,
-    OfferListCreateView,
-    OfferToggleActiveView,
-    OfferValidateView,
-    RestaurantMenuItemsListView,
+from rb.takeaway_views import (
+    CreateTakeawayOrderView,
+    CustomerMyOrderCancelView,
+    CustomerMyOrderDetailView,
+    CustomerMyOrdersView,
+    OwnerTakeawayOrderCancelView,
+    OwnerTakeawayOrdersView,
+    TakeawayOrderCancelView,
+    TakeawayOrderDetailView,
+    TakeawayOrderListView,
+    TakeawayOrderStatusUpdateView,
+    TakeawayQueueView,
+    TakeawaySettingsView,
+    TakeawayStaffOrderDetailView,
+    TakeawayStaffOrderStatusView,
+    TrackOrderView,
 )
 from rb.customer_views import (
     CancelOrderView,
@@ -132,6 +143,34 @@ urlpatterns = [
     path('admin/area-admins/', AreaAdminListCreateView.as_view()),
     path('admin/area-admins/<int:pk>/', AreaAdminDetailView.as_view()),
 
+    path('admin/reservations/', AdminReservationListView.as_view()),
+
+    path(
+        'reservations/branches/<int:branch_id>/available-tables/',
+        PublicAvailableTablesView.as_view(),
+    ),
+    path(
+        'reservations/branches/<int:branch_id>/time-slots/',
+        PublicBranchTimeSlotsView.as_view(),
+    ),
+    path('reservations/create/', CustomerReservationCreateView.as_view()),
+    path('reservations/my/', CustomerReservationListView.as_view()),
+    path('reservations/<int:pk>/', CustomerReservationDetailView.as_view()),
+    path('reservations/<int:pk>/cancel/', CustomerCancelReservationView.as_view()),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/',
+        BranchReservationListView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/<int:pk>/',
+        BranchReservationUpdateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/',
+        BranchTimeSlotListCreateView.as_view(),
+    ),
+
     path('profile/', ProfileView.as_view()),
     path('profile/addresses/', CustomerAddressListCreateView.as_view()),
     path('profile/addresses/<int:pk>/', CustomerAddressDetailView.as_view()),
@@ -220,24 +259,56 @@ urlpatterns = [
         BranchStaffListView.as_view(),
     ),
 
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/settings/',
+        TakeawaySettingsView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/orders/',
+        OwnerTakeawayOrdersView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/orders/<int:pk>/cancel/',
+        OwnerTakeawayOrderCancelView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/orders/<int:pk>/',
+        TakeawayStaffOrderDetailView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/orders/<int:pk>/status/',
+        TakeawayStaffOrderStatusView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/queue/',
+        TakeawayQueueView.as_view(),
+    ),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway-orders/',
+        TakeawayOrderListView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway-orders/<int:pk>/',
+        TakeawayOrderDetailView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway-orders/<int:pk>/status/',
+        TakeawayOrderStatusUpdateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway-orders/<int:pk>/cancel/',
+        TakeawayOrderCancelView.as_view(),
+    ),
+
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
 
     path('notifications/', NotificationListView.as_view()),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
     path('notifications/read-all/', NotificationMarkAllReadView.as_view()),
 
-    # Catalog: homepage categories & restaurants (superadmin-managed)
-    path('categories/', FoodCategoryListCreateView.as_view()),
-    path('categories/<int:pk>/', FoodCategoryDetailView.as_view()),
-    path('restaurants/', CatalogRestaurantListCreateView.as_view()),
-    path('restaurants/manage/', CatalogRestaurantAdminListView.as_view()),
-    path('restaurants/<int:pk>/', CatalogRestaurantDetailView.as_view()),
-    path('food-items/', FoodItemListCreateView.as_view()),
-    path('food-items/manage/', FoodItemAdminListView.as_view()),
-    path('food-items/<int:pk>/', FoodItemDetailView.as_view()),
-
-    # Customer: discover branch listings (ordering flow)
-    path('discover/restaurants/', PublicRestaurantListView.as_view()),
+    # Customer: Public restaurant endpoints
+    path('restaurants/', PublicRestaurantListView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
 
@@ -248,16 +319,13 @@ urlpatterns = [
     path('cart/clear/', CartClearView.as_view()),
 
     # Customer: Orders
+    path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
+    path('orders/my/', CustomerMyOrdersView.as_view()),
+    path('orders/my/<int:pk>/', CustomerMyOrderDetailView.as_view()),
+    path('orders/my/<int:pk>/cancel/', CustomerMyOrderCancelView.as_view()),
+    path('orders/track/<str:order_number>/', TrackOrderView.as_view()),
     path('orders/', OrderListView.as_view()),
     path('orders/place/', PlaceOrderView.as_view()),
     path('orders/<str:order_number>/', OrderDetailView.as_view()),
     path('orders/<str:order_number>/cancel/', CancelOrderView.as_view()),
-
-    # Offers
-    path('offers/', OfferListCreateView.as_view()),
-    path('offers/<int:pk>/', OfferDetailView.as_view()),
-    path('offers/<int:pk>/duplicate/', OfferDuplicateView.as_view()),
-    path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),
-    path('offers/<str:code>/validate/', OfferValidateView.as_view()),
-    path('menu-items/', RestaurantMenuItemsListView.as_view()),
 ]

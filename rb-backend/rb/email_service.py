@@ -51,3 +51,21 @@ def send_branded_email(*, subject, template_name, context, recipient_list, from_
         fail_silently=False,
     )
     logger.info('Email sent: subject=%r recipients=%s', subject, recipients)
+
+
+def send_reservation_confirmation_email(reservation):
+    recipient = reservation.guest_email or (
+        reservation.customer.email if reservation.customer else None
+    )
+    if not recipient:
+        return
+
+    send_branded_email(
+        subject=f'Reservation Request — {reservation.reservation_number}',
+        template_name='reservation_confirmation',
+        context={
+            'reservation': reservation,
+            'recipient_name': reservation.guest_name,
+        },
+        recipient_list=[recipient],
+    )

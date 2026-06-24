@@ -1,0 +1,14 @@
+Hi {{ recipient_name }},
+
+Your table has been requested at {{ reservation.branch.name }}.
+
+Reservation: {{ reservation.reservation_number }}
+Date: {{ reservation.reservation_date }}
+Time: {{ reservation.reservation_time }}
+Party Size: {{ reservation.party_size }}
+Status: {{ reservation.get_status_display }}
+Confirmation Code: {{ reservation.confirmation_code }}
+
+Special Requests: {{ reservation.special_requests|default:"None" }}
+
+— {{ brand_name }}

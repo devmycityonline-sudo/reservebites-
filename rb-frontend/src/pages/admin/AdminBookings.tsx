@@ -1,69 +1,157 @@
-import AdminLayout from "@/components/layout/AdminLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { useState } from 'react';
 
-const bookingRows = [
-  { name: "Arjun Nair", date: "22 Apr 2026", time: "8:00 PM", guests: 4, table: "T07", status: "Confirmed" },
-  { name: "Nisha Kulkarni", date: "22 Apr 2026", time: "8:30 PM", guests: 2, table: "T03", status: "Pending" },
-  { name: "Rahul Bansal", date: "23 Apr 2026", time: "7:45 PM", guests: 6, table: "T12", status: "Cancelled" },
-];
-
-const colorByStatus: Record<string, string> = {
-  Confirmed: "bg-green-100 text-green-700 hover:bg-green-100",
-  Pending: "bg-yellow-100 text-yellow-700 hover:bg-yellow-100",
-  Cancelled: "bg-red-100 text-red-700 hover:bg-red-100",
-};
+import AdminLayout from '@/components/layout/AdminLayout';
+import { useAdminReservations } from '@/hooks/useReservations';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import type { Reservation } from '@/types/reservation';
 
 const AdminBookings = () => {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('');
+  const [page, setPage] = useState(1);
+
+  const { data, isLoading } = useAdminReservations({
+    status: statusFilter === 'all' ? undefined : statusFilter,
+    date: dateFilter || undefined,
+    search: search || undefined,
+    page,
+  });
+
+  const reservations: Reservation[] = data?.results ?? [];
+  const totalPages = data?.total_pages ?? 1;
+
   return (
     <AdminLayout>
-      <div className="space-y-5">
-        <h1 className="font-heading text-2xl font-bold">Bookings</h1>
+      <div className="space-y-6">
+        <h1 className="font-heading text-2xl font-bold">Platform Reservations</h1>
+
+        <div className="flex flex-wrap gap-3">
+          <Input
+            placeholder="Search name, phone, ref…"
+            className="w-60"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+          <Select
+            value={statusFilter}
+            onValueChange={(value) => {
+              setStatusFilter(value);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[
+                'all',
+                'pending',
+                'confirmed',
+                'seated',
+                'completed',
+                'cancelled',
+                'rejected',
+                'no_show',
+              ].map((status) => (
+                <SelectItem key={status} value={status}>
+                  {status === 'all' ? 'All Statuses' : status.replace('_', ' ')}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Input
+            type="date"
+            className="w-44"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+
         <Card className="rounded-2xl">
-          <CardHeader>
-            <CardTitle className="text-base">Filters</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            <Input className="max-w-[180px]" placeholder="Date range" />
-            <Input className="max-w-[180px]" placeholder="Status" />
-            <Input className="max-w-[240px]" placeholder="Search by name" />
-            <Button variant="outline">Apply</Button>
+          <CardContent className="pt-4">
+            <p className="text-sm text-gray-500">
+              Total: <strong>{data?.total ?? 0}</strong> reservations
+            </p>
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl">
-          <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-muted/40 border-b">
-                  {["Name", "Date", "Time", "Guests", "Table", "Status", "Actions"].map((head) => (
-                    <th key={head} className="p-3 text-left font-medium">{head}</th>
-                  ))}
+        {isLoading && <p className="py-8 text-center text-gray-500">Loading…</p>}
+
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50">
+              <tr>
+                {['Ref', 'Guest', 'Restaurant', 'Branch', 'Date', 'Time', 'Party', 'Status'].map(
+                  (header) => (
+                    <th key={header} className="px-4 py-3 text-left font-semibold text-gray-600">
+                      {header}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {reservations.map((reservation) => (
+                <tr key={reservation.id} className="border-t hover:bg-gray-50">
+                  <td className="px-4 py-3 font-mono text-xs text-gray-500">
+                    {reservation.reservation_number}
+                  </td>
+                  <td className="px-4 py-3">
+                    <p className="font-medium">{reservation.guest_name}</p>
+                    <p className="text-xs text-gray-400">{reservation.guest_phone}</p>
+                  </td>
+                  <td className="px-4 py-3">{reservation.restaurant_name}</td>
+                  <td className="px-4 py-3">{reservation.branch_name}</td>
+                  <td className="px-4 py-3">{reservation.reservation_date}</td>
+                  <td className="px-4 py-3">{reservation.reservation_time?.slice(0, 5)}</td>
+                  <td className="px-4 py-3">{reservation.party_size}</td>
+                  <td className="px-4 py-3">
+                    <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold">
+                      {reservation.status.replace('_', ' ')}
+                    </span>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {bookingRows.map((row) => (
-                  <tr key={`${row.name}-${row.time}`} className="border-b">
-                    <td className="p-3">{row.name}</td>
-                    <td className="p-3">{row.date}</td>
-                    <td className="p-3">{row.time}</td>
-                    <td className="p-3">{row.guests}</td>
-                    <td className="p-3">{row.table}</td>
-                    <td className="p-3"><Badge className={colorByStatus[row.status]}>{row.status}</Badge></td>
-                    <td className="p-3">
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline">View details</Button>
-                        <Button size="sm" variant="outline">Cancel</Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
+              ))}
+            </tbody>
+          </table>
+          {!isLoading && reservations.length === 0 && (
+            <p className="py-8 text-center text-gray-400">No reservations found.</p>
+          )}
+        </div>
+
+        {totalPages > 1 && (
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <span className="px-4 py-2 text-sm text-gray-500">
+              Page {page} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              disabled={page === totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        )}
       </div>
     </AdminLayout>
   );

@@ -1,293 +1,571 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, Clock3, TicketPercent, Users } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { addDays, format } from 'date-fns';
 import {
-  addDays,
-  format,
-  isBefore,
-  isSameDay,
-  isToday,
-  parse,
-  startOfDay,
-} from "date-fns";
-import { toast } from "sonner";
+  Calendar,
+  CheckCircle,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Loader2,
+  MapPin,
+  Users,
+} from 'lucide-react';
 
-import AppLayout from "@/components/layout/AppLayout";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { restaurants } from "@/data/mockData";
-import { useAuth } from "@/components/auth/AuthContext";
-import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import AppLayout from '@/components/layout/AppLayout';
+import ProceedToPayLoginSheet from '@/components/flows/ProceedToPayLoginSheet';
+import { useAuth } from '@/context/AuthContext';
+import {
+  useAvailableTables,
+  useBranchTimeSlots,
+  useCreateReservation,
+} from '@/hooks/useReservations';
+import { restaurantApi } from '@/services/customerApi';
+import type { PublicBranch } from '@/types/customer';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
-const offerOptions = [
-  { id: "flat20", label: "Flat 20% off", percent: 20, coverCharge: 99 },
-  { id: "flat15", label: "Flat 15% off", percent: 15, coverCharge: 79 },
-  { id: "flat10", label: "Flat 10% off", percent: 10, coverCharge: 59 },
-];
-
-const slotGroups: Array<{ title: string; slots: Array<{ time: string; discount: number }> }> = [
-  {
-    title: "Breakfast",
-    slots: [
-      { time: "08:30 AM", discount: 10 },
-      { time: "09:00 AM", discount: 12 },
-      { time: "09:30 AM", discount: 15 },
-    ],
-  },
-  {
-    title: "Lunch",
-    slots: [
-      { time: "12:00 PM", discount: 15 },
-      { time: "12:30 PM", discount: 18 },
-      { time: "01:00 PM", discount: 20 },
-      { time: "01:30 PM", discount: 20 },
-    ],
-  },
-  {
-    title: "Dinner",
-    slots: [
-      { time: "07:00 PM", discount: 12 },
-      { time: "07:30 PM", discount: 15 },
-      { time: "08:00 PM", discount: 18 },
-      { time: "08:30 PM", discount: 20 },
-    ],
-  },
-];
+const minDate = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+const STEPS = ['Date & Party', 'Select Time', 'Choose Table', 'Your Details'];
 
 const RestaurantReserve = () => {
   const navigate = useNavigate();
-  const { id } = useParams();
-  const { isAuthenticated } = useAuth();
-  const [selectedGuests, setSelectedGuests] = useState(2);
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const [selectedTime, setSelectedTime] = useState("12:30 PM");
-  const [selectedOfferId, setSelectedOfferId] = useState(offerOptions[0].id);
+  const { id: slug } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const { isAuthenticated, user } = useAuth();
+
+  const [loadingRestaurant, setLoadingRestaurant] = useState(true);
+  const [restaurantName, setRestaurantName] = useState('');
+  const [branches, setBranches] = useState<PublicBranch[]>([]);
+  const [branchId, setBranchId] = useState<number | null>(null);
+
+  const [step, setStep] = useState(0);
+  const [date, setDate] = useState('');
+  const [partySize, setPartySize] = useState(2);
+  const [selectedTime, setSelectedTime] = useState('');
+  const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
+  const [activeFloorId, setActiveFloorId] = useState<number | null | 'all'>('all');
+  const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [specialRequests, setSpecialRequests] = useState('');
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
-  const restaurant = restaurants.find((entry) => entry.id === id) ?? restaurants[0];
-
-  const dateChipOptions = useMemo(
-    () => Array.from({ length: 31 }, (_, index) => addDays(new Date(), index)),
-    [],
-  );
-
-  const visibleSlotGroups = useMemo(() => {
-    return slotGroups
-      .map((group) => ({
-        ...group,
-        slots: group.slots.filter((slot) => {
-          if (!isToday(selectedDate)) return true;
-          const slotDateTime = parse(slot.time, "hh:mm a", selectedDate);
-          return slotDateTime.getTime() > Date.now();
-        }),
-      }))
-      .filter((group) => group.slots.length > 0);
-  }, [selectedDate]);
+  const [success, setSuccess] = useState<{
+    reservation_number: string;
+    confirmation_code: string;
+  } | null>(null);
 
   useEffect(() => {
-    const isStillAvailable = visibleSlotGroups.some((group) =>
-      group.slots.some((slot) => slot.time === selectedTime),
-    );
-    if (!isStillAvailable) {
-      const fallback = visibleSlotGroups[0]?.slots[0]?.time;
-      if (fallback) setSelectedTime(fallback);
+    if (!slug) {
+      setLoadingRestaurant(false);
+      return;
     }
-  }, [selectedDate, selectedTime, visibleSlotGroups]);
+    setLoadingRestaurant(true);
+    const branchParam = searchParams.get('branch');
+    const branchFromUrl = branchParam ? Number(branchParam) : NaN;
 
-  const selectedOffer = offerOptions.find((offer) => offer.id === selectedOfferId) ?? offerOptions[0];
+    restaurantApi
+      .detail(slug)
+      .then((res) => {
+        setRestaurantName(res.data.name);
+        const active = res.data.branches.filter((b) => b.is_active);
+        setBranches(active);
+        const selected =
+          (Number.isFinite(branchFromUrl) && active.find((b) => b.id === branchFromUrl)) ||
+          active.find((b) => b.is_primary) ||
+          active[0];
+        if (selected) setBranchId(selected.id);
+      })
+      .catch(() => {
+        setBranches([]);
+        setBranchId(null);
+      })
+      .finally(() => setLoadingRestaurant(false));
+  }, [slug, searchParams]);
 
-  const coverCharges = selectedGuests * selectedOffer.coverCharge;
-  const platformFee = 19;
-  const total = coverCharges + platformFee;
+  useEffect(() => {
+    if (user) {
+      setGuestName(user.full_name || '');
+      setGuestEmail(user.email || '');
+      setGuestPhone(user.phone || '');
+    }
+  }, [user]);
 
-  const finalizePayment = () => {
-    toast.success("Reservation payment successful");
-    navigate("/reservations");
-  };
+  const bId = branchId ?? 0;
+  const {
+    data: timeSlots = [],
+    isLoading: loadingSlots,
+    isError: timeSlotsError,
+    error: timeSlotsErrorObj,
+    refetch: refetchTimeSlots,
+  } = useBranchTimeSlots(bId, date);
+  const {
+    data: tablesPayload,
+    isLoading: loadingTables,
+    isError: tablesError,
+    error: tablesErrorObj,
+    refetch: refetchTables,
+  } = useAvailableTables(
+    bId,
+    date,
+    partySize,
+    selectedTime?.slice(0, 5),
+    step >= 2 && !!selectedTime,
+  );
 
-  const handleProceedToPay = () => {
+  const floors = tablesPayload?.floors ?? [];
+  const tables = tablesPayload?.tables ?? [];
+
+  const derivedFloors = useMemo(() => {
+    if (floors.length > 0) return floors;
+    const names = new Map<number | 'none', string>();
+    tables.forEach((table) => {
+      const key = table.floor_id ?? 'none';
+      if (!names.has(key)) {
+        names.set(key, table.floor || 'General');
+      }
+    });
+    return Array.from(names.entries()).map(([id, name]) => ({
+      id: id === 'none' ? null : id,
+      name,
+    }));
+  }, [floors, tables]);
+
+  const visibleTables = useMemo(() => {
+    if (activeFloorId === 'all') return tables;
+    return tables.filter((table) =>
+      activeFloorId === null ? table.floor_id == null : table.floor_id === activeFloorId,
+    );
+  }, [tables, activeFloorId]);
+
+  useEffect(() => {
+    setSelectedTableId(null);
+    setActiveFloorId('all');
+  }, [branchId, date, partySize, selectedTime]);
+  const createReservation = useCreateReservation();
+
+  const selectedTable = tables.find((table) => table.id === selectedTableId);
+
+  const handleConfirm = async () => {
     if (!isAuthenticated) {
       setLoginSheetOpen(true);
       return;
     }
-    finalizePayment();
+    if (!guestName || !guestPhone || !date || !selectedTime || !branchId) return;
+
+    const result = await createReservation.mutateAsync({
+      branch: branchId,
+      table: selectedTableId ?? undefined,
+      guest_name: guestName,
+      guest_phone: guestPhone,
+      guest_email: guestEmail,
+      party_size: partySize,
+      reservation_date: date,
+      reservation_time: selectedTime,
+      special_requests: specialRequests,
+    });
+    setSuccess({
+      reservation_number: result.reservation_number,
+      confirmation_code: result.confirmation_code,
+    });
   };
+
+  if (loadingRestaurant) {
+    return (
+      <AppLayout>
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (!branchId) {
+    return (
+      <AppLayout>
+        <div className="mx-auto max-w-lg px-4 py-16 text-center">
+          <p className="text-gray-500">This restaurant has no active branches for reservations.</p>
+          <Button asChild variant="outline" className="mt-4">
+            <Link to="/dine-in">Browse restaurants</Link>
+          </Button>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (success) {
+    return (
+      <AppLayout>
+        <div className="flex min-h-[70vh] items-center justify-center p-4">
+          <Card className="w-full max-w-md text-center">
+            <CardContent className="space-y-4 pb-8 pt-10">
+              <CheckCircle className="mx-auto h-16 w-16 text-green-500" />
+              <h2 className="text-2xl font-bold">Reservation Requested!</h2>
+              <p className="text-gray-600">The restaurant will confirm shortly.</p>
+              <div className="space-y-2 rounded-xl bg-gray-50 p-4">
+                <p className="text-sm text-gray-500">Reservation Number</p>
+                <p className="font-mono text-xl font-bold text-orange-600">
+                  {success.reservation_number}
+                </p>
+                <p className="mt-2 text-sm text-gray-500">Check-in Code</p>
+                <p className="font-mono text-2xl font-bold tracking-widest">
+                  {success.confirmation_code}
+                </p>
+              </div>
+              <Button className="w-full" onClick={() => navigate('/reservations')}>
+                View My Reservations
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
-      <div className="min-h-screen bg-[#f7f7f6] pb-36">
-        <div className="sticky top-16 z-30 border-b bg-white/95 backdrop-blur">
-          <div className="container max-w-4xl py-3">
-            <div className="flex items-center gap-3">
-              <Link to={`/restaurant/${restaurant.id}?mode=dine-in`}>
-                <Button variant="ghost" size="icon">
-                  <ArrowLeft className="h-5 w-5" />
-                </Button>
+      <div className="min-h-screen bg-gray-50 p-4">
+        <div className="mx-auto max-w-2xl">
+          <div className="mb-4">
+            <Button variant="ghost" size="sm" asChild>
+              <Link to={`/restaurant/${slug}`}>
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Back to {restaurantName || 'restaurant'}
               </Link>
-              <div>
-                <h1 className="text-lg font-bold text-gray-900">Book a table at {restaurant.name}</h1>
-                <p className="text-xs text-gray-500">Dine-in booking details</p>
-              </div>
-            </div>
+            </Button>
           </div>
-        </div>
 
-        <div className="container mt-5 max-w-4xl space-y-5">
-        <section className="rounded-2xl border bg-white p-4 shadow-sm">
-  <p className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-900">
-    <Users className="h-4 w-4 text-[#f05a28]" /> Guests
-  </p>
-  <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-    {Array.from({ length: 30 }).map((_, i) => {
-      const count = i + 1;
-      return (
-        <button
-          key={count}
-          type="button"
-          onClick={() => setSelectedGuests(count)}
-          className={cn(
-            "flex h-10 min-w-[40px] items-center justify-center rounded-xl border text-sm font-semibold transition-all",
-            selectedGuests === count
-              ? "border-[#f05a28] bg-[#f05a28] text-white"
-              : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]"
+          {branches.length > 1 && (
+            <div className="mb-6">
+              <label className="mb-1 block text-sm font-medium">Branch</label>
+              <Select value={String(branchId)} onValueChange={(v) => setBranchId(Number(v))}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {branches.map((branch) => (
+                    <SelectItem key={branch.id} value={String(branch.id)}>
+                      {branch.name} — {branch.city}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
-        >
-          {count}
-        </button>
-      );
-    })}
-  </div>
-</section>
-          <section className="rounded-2xl border bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                <CalendarDays className="h-4 w-4 text-[#f05a28]" /> Select date
-              </p>
-              <p className="text-xs font-semibold text-[#f05a28]">Today to +30 days</p>
-            </div>
 
-            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-              {dateChipOptions.map((day, index) => {
-                const isPast = isBefore(day, startOfDay(new Date()));
-                const isSelected = isSameDay(day, selectedDate);
-                return (
-                  <button
-                    key={day.toISOString()}
-                    type="button"
-                    disabled={isPast}
-                    onClick={() => setSelectedDate(day)}
-                    className={cn(
-                      "flex min-w-[68px] flex-col items-center rounded-xl border px-2 py-2 transition",
-                      isPast && "cursor-not-allowed text-gray-300",
-                      isSelected ? "border-[#f05a28] bg-[#f05a28] text-white" : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]",
-                    )}
-                  >
-                    <p className={cn("text-[10px] font-semibold", isSelected ? "text-white/85" : "text-gray-400")}>
-                      {index === 0 ? "Today" : format(day, "EEE")}
-                    </p>
-                    <p className="text-base font-bold leading-5">{format(day, "d")}</p>
-                    <p className={cn("text-[10px]", isSelected ? "text-white/85" : "text-gray-500")}>{format(day, "MMM")}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          <div className="mb-8 flex items-center justify-between">
+            {STEPS.map((label, index) => (
+              <div key={label} className="flex items-center gap-2">
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${
+                    index <= step ? 'bg-orange-500 text-white' : 'bg-gray-200 text-gray-500'
+                  }`}
+                >
+                  {index + 1}
+                </div>
+                <span
+                  className={`hidden text-sm sm:block ${
+                    index === step ? 'font-semibold text-gray-800' : 'text-gray-400'
+                  }`}
+                >
+                  {label}
+                </span>
+                {index < STEPS.length - 1 && (
+                  <ChevronRight className="mx-1 h-4 w-4 text-gray-300" />
+                )}
+              </div>
+            ))}
+          </div>
 
-          <section className="rounded-2xl border bg-white p-4 shadow-sm">
-            <p className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-900">
-              <Clock3 className="h-4 w-4 text-[#f05a28]" /> Select time
-            </p>
-            <div className="space-y-3">
-              {visibleSlotGroups.map((group, index) => (
-                <details key={group.title} open={index === 1} className="rounded-xl border border-gray-200 bg-[#fcfcfc]">
-                  <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-gray-900">{group.title}</summary>
-                  <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
-                    {group.slots.map((slot) => (
-                      <button
-                        key={slot.time}
+          <Card>
+            <CardContent className="p-6">
+              {step === 0 && (
+                <div className="space-y-6">
+                  <CardTitle className="flex items-center gap-2">
+                    <Calendar className="h-5 w-5" />
+                    Select Date & Party Size
+                  </CardTitle>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Reservation Date</label>
+                    <Input
+                      type="date"
+                      min={minDate}
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Party Size</label>
+                    <div className="flex items-center gap-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
                         type="button"
-                        onClick={() => setSelectedTime(slot.time)}
-                        className={cn(
-                          "rounded-lg border px-2 py-2 text-left",
-                          selectedTime === slot.time
-                            ? "border-[#f05a28] bg-[#fff2ec]"
-                            : "border-gray-200 bg-white",
-                        )}
+                        onClick={() => setPartySize((p) => Math.max(1, p - 1))}
                       >
-                        <p className="text-xs font-semibold text-gray-800">{slot.time}</p>
-                        <p className="mt-1 text-[11px] font-bold text-[#f05a28]">{slot.discount}% off</p>
+                        −
+                      </Button>
+                      <span className="w-8 text-center text-xl font-bold">{partySize}</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => setPartySize((p) => Math.min(20, p + 1))}
+                      >
+                        +
+                      </Button>
+                      <span className="ml-2 text-gray-500">
+                        <Users className="mr-1 inline h-4 w-4" />
+                        guests
+                      </span>
+                    </div>
+                  </div>
+                  <Button className="w-full" disabled={!date} onClick={() => setStep(1)}>
+                    Continue <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+
+              {step === 1 && (
+                <div className="space-y-4">
+                  <CardTitle className="flex items-center gap-2">
+                    <Clock className="h-5 w-5" />
+                    Select Time
+                  </CardTitle>
+                  {loadingSlots && <p className="text-gray-500">Loading available times…</p>}
+                  {timeSlotsError && (
+                    <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                      <p>Could not load available times.</p>
+                      <p className="text-xs text-red-600">
+                        {(timeSlotsErrorObj as Error)?.message ||
+                          'Make sure the backend is running and migrations are applied.'}
+                      </p>
+                      <Button type="button" size="sm" variant="outline" onClick={() => refetchTimeSlots()}>
+                        Retry
+                      </Button>
+                    </div>
+                  )}
+                  {!loadingSlots && !timeSlotsError && timeSlots.length === 0 && (
+                    <p className="text-gray-500">
+                      No time slots available on this date. The restaurant may be closed — try another
+                      day.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {timeSlots.map((slot) => (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => setSelectedTime(slot.start_time)}
+                        className={`rounded-xl border-2 p-3 text-sm font-medium transition-all ${
+                          selectedTime === slot.start_time
+                            ? 'border-orange-500 bg-orange-50 text-orange-700'
+                            : 'border-gray-200 hover:border-orange-300'
+                        }`}
+                      >
+                        {slot.start_time.slice(0, 5)}
                       </button>
                     ))}
                   </div>
-                </details>
-              ))}
-              {visibleSlotGroups.length === 0 && (
-                <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-600">
-                  No slots left for today. Please pick another date.
+                  <div className="flex gap-3 pt-2">
+                    <Button variant="outline" onClick={() => setStep(0)}>
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Back
+                    </Button>
+                    <Button className="flex-1" disabled={!selectedTime} onClick={() => setStep(2)}>
+                      Continue <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               )}
-            </div>
-          </section>
 
-          <section className="rounded-2xl border bg-white p-4 shadow-sm">
-            <p className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-900">
-              <TicketPercent className="h-4 w-4 text-[#f05a28]" /> Select offer
-            </p>
-            <div className="space-y-2">
-              {offerOptions.map((offer) => (
-                <label key={offer.id} className="flex cursor-pointer items-center justify-between rounded-xl border px-3 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">{offer.label}</p>
-                    <p className="text-xs text-gray-500">Cover charge: INR {offer.coverCharge}/guest</p>
+              {step === 2 && (
+                <div className="space-y-4">
+                  <CardTitle className="flex items-center gap-2">
+                    <MapPin className="h-5 w-5" />
+                    Choose Table
+                  </CardTitle>
+
+                  {derivedFloors.length > 1 && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveFloorId('all')}
+                        className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+                          activeFloorId === 'all'
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-gray-100 text-gray-600'
+                        }`}
+                      >
+                        All floors
+                      </button>
+                      {derivedFloors.map((floor) => (
+                        <button
+                          key={floor.id ?? 'general'}
+                          type="button"
+                          onClick={() => setActiveFloorId(floor.id ?? null)}
+                          className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+                            activeFloorId === (floor.id ?? null)
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-gray-100 text-gray-600'
+                          }`}
+                        >
+                          {floor.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {derivedFloors.length === 1 && (
+                    <p className="text-sm text-gray-500">
+                      Floor: <span className="font-medium text-gray-700">{derivedFloors[0].name}</span>
+                    </p>
+                  )}
+
+                  {loadingTables && <p className="text-gray-500">Checking availability…</p>}
+                  {tablesError && (
+                    <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                      <p>Could not load tables.</p>
+                      <p className="text-xs text-red-600">
+                        {(tablesErrorObj as Error)?.message ||
+                          'Check that the backend is running and migrations are applied.'}
+                      </p>
+                      <Button type="button" size="sm" variant="outline" onClick={() => refetchTables()}>
+                        Retry
+                      </Button>
+                    </div>
+                  )}
+                  {!loadingTables && !tablesError && visibleTables.length === 0 && (
+                    <p className="text-amber-600">
+                      No tables available for {partySize} guests at this time. You can skip — the
+                      restaurant will assign one.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {visibleTables.map((table) => (
+                      <button
+                        key={table.id}
+                        type="button"
+                        onClick={() => setSelectedTableId(table.id)}
+                        className={`rounded-xl border-2 p-4 text-left transition-all ${
+                          selectedTableId === table.id
+                            ? 'border-orange-500 bg-orange-50'
+                            : 'border-gray-200 hover:border-orange-300'
+                        }`}
+                      >
+                        <p className="font-bold">{table.display_label || table.table_number}</p>
+                        <p className="text-sm text-gray-500">{table.floor || '—'}</p>
+                        <p className="text-sm text-gray-500">
+                          <Users className="mr-1 inline h-3 w-3" />
+                          {table.effective_min_capacity ?? table.min_capacity ?? 1}–
+                          {table.effective_capacity ?? table.capacity} seats
+                          {table.is_merged_group ? ' · merged' : ''}
+                        </p>
+                      </button>
+                    ))}
                   </div>
-                  <input
-                    type="radio"
-                    checked={selectedOfferId === offer.id}
-                    onChange={() => setSelectedOfferId(offer.id)}
-                    name="dine-offer"
-                    className="h-4 w-4 accent-[#f05a28]"
-                  />
-                </label>
-              ))}
-            </div>
-          </section>
+                  <p className="text-xs text-gray-400">
+                    Table selection is optional — the restaurant can assign one for you.
+                  </p>
+                  <div className="flex gap-3 pt-2">
+                    <Button variant="outline" onClick={() => setStep(1)}>
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Back
+                    </Button>
+                    <Button className="flex-1" onClick={() => setStep(3)}>
+                      Continue <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
 
-          <section className="rounded-2xl border bg-white p-4 shadow-sm">
-            <p className="mb-3 text-sm font-bold text-gray-900">Bill summary</p>
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between text-gray-600">
-                <span>Reservation cover ({selectedGuests} guests)</span>
-                <span>INR {coverCharges}</span>
-              </div>
-              <div className="flex items-center justify-between text-gray-600">
-                <span>Offer selected</span>
-                <span>{selectedOffer.label}</span>
-              </div>
-              <div className="flex items-center justify-between text-gray-600">
-                <span>Platform fee</span>
-                <span>INR {platformFee}</span>
-              </div>
-              <p className="text-xs text-green-600">Food bill discount applies at restaurant checkout</p>
-              <div className="mt-2 flex items-center justify-between border-t pt-2 text-base font-bold text-gray-900">
-                <span>Total</span>
-                <span>INR {total}</span>
-              </div>
-            </div>
-          </section>
+              {step === 3 && (
+                <div className="space-y-4">
+                  <CardTitle>Your Details</CardTitle>
+                  <div className="space-y-1 rounded-xl bg-orange-50 p-4 text-sm">
+                    <p>
+                      <span className="font-medium">Date:</span> {date}
+                    </p>
+                    <p>
+                      <span className="font-medium">Time:</span> {selectedTime?.slice(0, 5)}
+                    </p>
+                    <p>
+                      <span className="font-medium">Party:</span> {partySize} guests
+                    </p>
+                    {selectedTable && (
+                      <p>
+                        <span className="font-medium">Table:</span>{' '}
+                        {selectedTable.display_label || selectedTable.table_number}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Full Name *</label>
+                    <Input
+                      placeholder="Your name"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Phone Number *</label>
+                    <Input
+                      placeholder="+91 98765 43210"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Email (optional)</label>
+                    <Input
+                      type="email"
+                      placeholder="you@email.com"
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">Special Requests</label>
+                    <Textarea
+                      placeholder="Dietary requirements, occasion, seating preference…"
+                      value={specialRequests}
+                      onChange={(e) => setSpecialRequests(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex gap-3 pt-2">
+                    <Button variant="outline" onClick={() => setStep(2)}>
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Back
+                    </Button>
+                    <Button
+                      className="flex-1 bg-orange-500 hover:bg-orange-600"
+                      disabled={!guestName || !guestPhone || createReservation.isPending}
+                      onClick={handleConfirm}
+                    >
+                      {createReservation.isPending ? 'Booking…' : 'Confirm Reservation'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
-
-        <div className="fixed bottom-0 left-0 right-0 z-40 border-t bg-white/95 px-4 py-3 backdrop-blur">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-gray-500">{selectedTime} | {format(selectedDate, "EEE, d MMM")}</p>
-              <p className="text-lg font-bold text-gray-900">INR {total}</p>
-            </div>
-            <Button className="h-11 min-w-[180px] bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={handleProceedToPay}>
-              Proceed to Pay
-            </Button>
-          </div>
-        </div>
-        <ProceedToPayLoginSheet open={loginSheetOpen} onOpenChange={setLoginSheetOpen} onAuthenticated={finalizePayment} />
       </div>
+
+      <ProceedToPayLoginSheet
+        open={loginSheetOpen}
+        onOpenChange={setLoginSheetOpen}
+        onAuthenticated={() => setLoginSheetOpen(false)}
+      />
     </AppLayout>
   );
 };

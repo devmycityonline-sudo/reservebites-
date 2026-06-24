@@ -31,6 +31,7 @@ export interface RestaurantCard {
   branch_name: string;
   branch_city: string;
   branch_address: string;
+  accepts_takeaway?: boolean;
   primary_branch: Pick<PublicBranch, 'id' | 'name' | 'city' | 'address'> | null;
   branch_count?: number;
   is_open_now: boolean;
@@ -151,10 +152,10 @@ export interface AddToCartPayload {
 // ── Orders ───────────────────────────────────────────────────────────────
 
 export type OrderStatus =
-  | 'pending' | 'confirmed' | 'preparing' | 'ready'
+  | 'pending' | 'confirmed' | 'preparing' | 'ready' | 'ready_for_pickup'
   | 'out_for_delivery' | 'delivered' | 'completed' | 'cancelled';
 
-export type OrderServiceType = 'delivery' | 'dine_in';
+export type OrderServiceType = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through';
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
 
 export interface OrderItemAPI {
@@ -193,6 +194,7 @@ export interface OrderAPI {
   table_number: string;
   number_of_guests: number | null;
   special_instructions: string;
+  estimated_ready_at: string | null;
   items: OrderItemAPI[];
   created_at: string;
   updated_at: string;
