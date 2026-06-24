@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rb', '0025_merge_20260624_1051'),
+        ('rb', '0026_rename_orders_branch_status_type_idx_orders_branch__65b14d_idx_and_more'),
     ]
 
     operations = [
@@ -49,11 +49,6 @@ class Migration(migrations.Migration):
                 'db_table': 'delivery_agent_profiles',
             },
         ),
-        migrations.RenameIndex(
-            model_name='order',
-            new_name='orders_branch__65b14d_idx',
-            old_name='orders_branch_status_type_idx',
-        ),
         migrations.AddField(
             model_name='order',
             name='assigned_at',
@@ -68,16 +63,6 @@ class Migration(migrations.Migration):
             model_name='order',
             name='delivery_agent',
             field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='assigned_orders', to=settings.AUTH_USER_MODEL),
-        ),
-        migrations.AlterField(
-            model_name='order',
-            name='service_type',
-            field=models.CharField(choices=[('delivery', 'Delivery'), ('dine_in', 'Dine-in'), ('takeaway', 'Takeaway'), ('drive_through', 'Drive Through')], max_length=20),
-        ),
-        migrations.AlterField(
-            model_name='order',
-            name='status',
-            field=models.CharField(choices=[('pending', 'Pending'), ('accepted', 'Accepted'), ('confirmed', 'Confirmed'), ('preparing', 'Preparing'), ('ready', 'Ready'), ('ready_for_pickup', 'Ready for Pickup'), ('picked_up', 'Picked Up'), ('out_for_delivery', 'Out for Delivery'), ('delivered', 'Delivered'), ('completed', 'Completed'), ('cancelled', 'Cancelled'), ('rejected', 'Rejected')], default='pending', max_length=30),
         ),
         migrations.AddField(
             model_name='deliveryagentprofile',

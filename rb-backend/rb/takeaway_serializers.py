@@ -220,9 +220,9 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     branch_address = serializers.SerializerMethodField()
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
-<<<<<<< HEAD
+
     kiosk_name = serializers.CharField(source='kiosk.name', read_only=True, allow_null=True)
-=======
+
     delivery_address_label = serializers.SerializerMethodField()
     delivery_address_text = serializers.SerializerMethodField()
     delivery_instructions = serializers.CharField(read_only=True)
@@ -233,7 +233,6 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     customer_vehicle_nickname = serializers.CharField(read_only=True)
     queue_position = serializers.SerializerMethodField()
     arrived = serializers.SerializerMethodField()
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
 
     class Meta:
         model = Order
@@ -272,12 +271,10 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'version',
             'customer_name',
             'customer_phone',
-<<<<<<< HEAD
             'order_source',
             'token_number',
             'table_number',
             'kiosk_name',
-=======
             'delivery_agent_name',
             'delivery_agent_phone',
             'delivery_agent_vehicle',
@@ -290,7 +287,6 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'platform_fee',
             'queue_position',
             'arrived',
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
             'items',
             'status_logs',
             'created_at',

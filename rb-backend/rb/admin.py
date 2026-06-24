@@ -1,10 +1,10 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-<<<<<<< HEAD
+
 from rb.models import Branch, CustomerAddress, CustomerProfile, Kiosk, OTP, Permission, Restaurant, RestaurantStaff, Role, User
 from rb.order_models import Cart, CartItem, Order, OrderItem, TakeawaySettings
-=======
+
 from rb.models import Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, RestaurantStaff, Role, User
 from rb.order_models import Cart, CartItem, DeliveryAgent, DeliveryAgentProfile, DriveThroughSettings, Order, OrderItem, TakeawaySettings
 from rb.delivery_earnings_models import (
@@ -15,7 +15,6 @@ from rb.delivery_earnings_models import (
     PeakHourRule,
     SpecialBonus,
 )
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
 
 admin.site.register(Order)
 admin.site.register(OrderItem)

@@ -190,12 +190,11 @@ from rb.offer_views import (
     OfferValidateView,
     RestaurantMenuItemsListView,
 )
-<<<<<<< HEAD
+
 from rb.staff_views import (
     RestaurantStaffDetailView,
     RestaurantStaffListCreateView,
-    RestaurantStaffResetPasswordView,
-=======
+    RestaurantStaffResetPasswordView,)
 from rb.delivery_agent_portal_views import (
     AdminDeliveryAgentApproveView,
     AdminDeliveryAgentDetailView,
@@ -223,7 +222,6 @@ from rb.delivery_views import (
     AgentAcceptOrderView,
     AgentUpdateOrderStatusView,
     AgentProfileView,
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
 )
 
 urlpatterns = [
