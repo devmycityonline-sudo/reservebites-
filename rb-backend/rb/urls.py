@@ -113,6 +113,24 @@ from rb.views import (
     AreaAdminListCreateView,
     AreaAdminDetailView,
 )
+from rb.catalog_views import (
+    CatalogRestaurantAdminListView,
+    CatalogRestaurantDetailView,
+    CatalogRestaurantListCreateView,
+    FoodCategoryDetailView,
+    FoodCategoryListCreateView,
+    FoodItemAdminListView,
+    FoodItemDetailView,
+    FoodItemListCreateView,
+)
+from rb.offer_views import (
+    OfferDetailView,
+    OfferDuplicateView,
+    OfferListCreateView,
+    OfferToggleActiveView,
+    OfferValidateView,
+    RestaurantMenuItemsListView,
+)
 
 urlpatterns = [
     path('auth/customer/register/', CustomerRegisterView.as_view()),
@@ -307,8 +325,26 @@ urlpatterns = [
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
     path('notifications/read-all/', NotificationMarkAllReadView.as_view()),
 
+    # Catalog: platform categories, food items, curated restaurants
+    path('categories/', FoodCategoryListCreateView.as_view()),
+    path('categories/<int:pk>/', FoodCategoryDetailView.as_view()),
+    path('food-items/manage/', FoodItemAdminListView.as_view()),
+    path('food-items/<int:pk>/', FoodItemDetailView.as_view()),
+    path('food-items/', FoodItemListCreateView.as_view()),
+    path('restaurants/manage/', CatalogRestaurantAdminListView.as_view()),
+    path('restaurants/<int:pk>/', CatalogRestaurantDetailView.as_view()),
+
+    # Offers (restaurant owner + public validate/list)
+    path('offers/', OfferListCreateView.as_view()),
+    path('offers/<int:pk>/', OfferDetailView.as_view()),
+    path('offers/<int:pk>/duplicate/', OfferDuplicateView.as_view()),
+    path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),
+    path('offers/<str:code>/validate/', OfferValidateView.as_view()),
+    path('menu-items/', RestaurantMenuItemsListView.as_view()),
+
     # Customer: Public restaurant endpoints
-    path('restaurants/', PublicRestaurantListView.as_view()),
+    path('discover/restaurants/', PublicRestaurantListView.as_view()),
+    path('restaurants/', CatalogRestaurantListCreateView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
 
