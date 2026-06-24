@@ -12,12 +12,26 @@ export function useBranchContext() {
     const isStaff = user ? STAFF_ROLES.has(user.role) : false;
     const isOwner = user?.role === 'restaurant_owner';
 
-    if (isStaff && user?.restaurant?.id && user?.branch?.id) {
+    if (isStaff && user) {
+      const restaurantId = user.restaurant?.id ?? null;
+      const branchId =
+        user.branch?.id ?? (user.branches?.length === 1 ? user.branches[0].id : null);
+
       return {
-        restaurantId: user.restaurant.id,
-        branchId: user.branch.id,
+        restaurantId,
+        branchId,
         isOwner: false,
         isStaff: true,
+        user,
+      };
+    }
+
+    if (isOwner) {
+      return {
+        restaurantId: getActiveRestaurantId(),
+        branchId: getActiveBranchId(),
+        isOwner: true,
+        isStaff: false,
         user,
       };
     }
@@ -25,8 +39,8 @@ export function useBranchContext() {
     return {
       restaurantId: getActiveRestaurantId(),
       branchId: getActiveBranchId(),
-      isOwner: Boolean(isOwner),
-      isStaff: Boolean(isStaff),
+      isOwner: false,
+      isStaff: false,
       user,
     };
   }, [user]);

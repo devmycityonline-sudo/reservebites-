@@ -30,10 +30,14 @@ def normalize_service_type(value: str) -> str:
 
 
 def filter_branches_by_service_type(qs, service_type: str):
-    """Keep branches whose restaurant registered for this service."""
+    """Keep branches that offer the requested service."""
     normalized = normalize_service_type(service_type)
     if not normalized:
         return qs
+
+    if normalized == 'takeaway':
+        # Branch-level toggle (owner settings) — not restaurant.service_types JSON.
+        return qs.filter(accepts_takeaway=True)
 
     qs = qs.exclude(
         Q(restaurant__service_types=[]) | Q(restaurant__service_types__isnull=True)
@@ -175,6 +179,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source='name', read_only=True)
     branch_city = serializers.CharField(source='city', read_only=True)
     branch_address = serializers.SerializerMethodField()
+    accepts_takeaway = serializers.BooleanField(read_only=True)
     primary_branch = serializers.SerializerMethodField()
     branch_count = serializers.SerializerMethodField()
     is_open_now = serializers.SerializerMethodField()
@@ -187,6 +192,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'cuisine_types', 'service_types', 'price_range',
             'avg_cost_for_two', 'city', 'locality',
             'branch_id', 'branch_name', 'branch_city', 'branch_address',
+            'accepts_takeaway',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating',
         ]
 
@@ -478,7 +484,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'subtotal', 'discount_amount', 'delivery_fee', 'tax_amount', 'total_amount',
             'delivery_address', 'delivery_instructions', 'estimated_delivery_minutes',
             'table_number', 'number_of_guests',
-            'special_instructions', 'items', 'created_at', 'updated_at',
+            'special_instructions', 'estimated_ready_at', 'items', 'created_at', 'updated_at',
         ]
 
 

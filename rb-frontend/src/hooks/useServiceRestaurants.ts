@@ -4,6 +4,9 @@ import { restaurantApi } from "@/services/customerApi";
 import type { RestaurantCard } from "@/types/customer";
 
 export function restaurantOffersService(restaurant: RestaurantCard, serviceType: string): boolean {
+  if (serviceType === 'takeaway') {
+    return restaurant.accepts_takeaway ?? true;
+  }
   const types = restaurant.service_types ?? [];
   if (!types.length) return false;
   return types.includes(serviceType);

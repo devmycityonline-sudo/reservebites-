@@ -1,0 +1,20 @@
+{% extends "emails/base.html" %}
+
+{% block title %}Reservation — {{ reservation.reservation_number }}{% endblock %}
+
+{% block content %}
+<h2 style="margin:0 0 12px;color:#1a1a1a;font-size:22px;font-weight:700;">Reservation Requested — {{ reservation.reservation_number }}</h2>
+<p style="margin:0 0 16px;color:#555555;font-size:15px;line-height:1.6;">Hi {{ recipient_name }},</p>
+<p style="margin:0 0 20px;color:#555555;font-size:15px;line-height:1.6;">
+  Your table has been requested at <strong>{{ reservation.branch.name }}</strong>.
+</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px;background:#f9fafb;border-radius:12px;">
+  <tr><td style="padding:12px 16px;"><strong>Date:</strong></td><td style="padding:12px 16px;">{{ reservation.reservation_date }}</td></tr>
+  <tr><td style="padding:12px 16px;"><strong>Time:</strong></td><td style="padding:12px 16px;">{{ reservation.reservation_time }}</td></tr>
+  <tr><td style="padding:12px 16px;"><strong>Party Size:</strong></td><td style="padding:12px 16px;">{{ reservation.party_size }}</td></tr>
+  <tr><td style="padding:12px 16px;"><strong>Status:</strong></td><td style="padding:12px 16px;">{{ reservation.get_status_display }}</td></tr>
+  <tr><td style="padding:12px 16px;"><strong>Confirmation Code:</strong></td><td style="padding:12px 16px;font-family:monospace;font-size:18px;font-weight:700;color:{{ brand_color }};">{{ reservation.confirmation_code }}</td></tr>
+</table>
+<p style="margin:0 0 12px;color:#555555;font-size:14px;">Use code <strong>{{ reservation.confirmation_code }}</strong> to check in at the restaurant.</p>
+<p style="margin:0;color:#888888;font-size:13px;">Special Requests: {{ reservation.special_requests|default:"None" }}</p>
+{% endblock %}

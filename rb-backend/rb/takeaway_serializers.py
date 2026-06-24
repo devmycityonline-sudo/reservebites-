@@ -1,0 +1,345 @@
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import serializers
+
+from menu.models import MenuItem
+from rb.models import Branch
+from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
+from rb.takeaway_services import (
+    compute_takeaway_line_item,
+    compute_takeaway_totals,
+    count_active_takeaway_orders,
+    create_takeaway_order_notifications,
+    default_estimated_ready_at,
+    find_existing_idempotent_order,
+    generate_takeaway_order_number,
+    get_takeaway_settings,
+    log_order_status_change,
+    resolve_variant,
+    sanitize_special_instructions,
+    validate_menu_item_for_branch,
+    validate_scheduled_pickup,
+)
+
+
+class TakeawayOrderItemInputSerializer(serializers.Serializer):
+    menu_item_id = serializers.IntegerField()
+    variant_id = serializers.IntegerField(required=False, allow_null=True)
+    addon_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list
+    )
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class TakeawayOrderCreateSerializer(serializers.Serializer):
+    branch_id = serializers.IntegerField()
+    items = TakeawayOrderItemInputSerializer(many=True)
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+    idempotency_key = serializers.CharField(max_length=64)
+    scheduled_pickup_time = serializers.DateTimeField(required=False, allow_null=True)
+    payment_method = serializers.ChoiceField(
+        choices=['cash', 'card', 'upi', 'online'],
+        default='cash',
+        required=False,
+    )
+    client_total = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, write_only=True
+    )
+
+    def validate_items(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one item is required.')
+        return value
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        idempotency_key = attrs.get('idempotency_key')
+        existing = find_existing_idempotent_order(user, idempotency_key)
+        if existing:
+            attrs['existing_order'] = existing
+            return attrs
+
+        try:
+            branch = Branch.objects.select_related('restaurant').get(pk=attrs['branch_id'])
+        except Branch.DoesNotExist:
+            raise serializers.ValidationError({'branch_id': 'Branch not found.'})
+
+        if not branch.is_active:
+            raise serializers.ValidationError({'branch_id': 'Branch is not active.'})
+
+        settings_obj = get_takeaway_settings(branch)
+        if not settings_obj.is_enabled:
+            raise serializers.ValidationError(
+                {'branch_id': 'This branch does not accept takeaway orders.'}
+            )
+
+        scheduled = attrs.get('scheduled_pickup_time')
+        schedule_error = validate_scheduled_pickup(scheduled, settings_obj)
+        if schedule_error:
+            raise serializers.ValidationError({'scheduled_pickup_time': schedule_error})
+
+        if settings_obj.max_active_orders is not None:
+            active_count = count_active_takeaway_orders(branch)
+            if active_count >= settings_obj.max_active_orders:
+                raise serializers.ValidationError(
+                    {'branch_id': 'This branch has reached the maximum number of active orders.'}
+                )
+
+        line_items = []
+        unavailable = []
+
+        for row in attrs['items']:
+            menu_item, err = validate_menu_item_for_branch(branch.id, row['menu_item_id'])
+            if err:
+                if menu_item is None:
+                    raise serializers.ValidationError({'items': err})
+                unavailable.append({'menu_item_id': row['menu_item_id'], 'message': err})
+                continue
+
+            variant, verr = resolve_variant(menu_item, row.get('variant_id'))
+            if verr:
+                raise serializers.ValidationError({'items': verr})
+
+            try:
+                line = compute_takeaway_line_item(
+                    menu_item,
+                    variant,
+                    row.get('addon_ids') or [],
+                    row['quantity'],
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({'items': str(exc)}) from exc
+            line_items.append(line)
+
+        if unavailable:
+            raise serializers.ValidationError({'unavailable_items': unavailable})
+
+        attrs['branch'] = branch
+        attrs['settings'] = settings_obj
+        attrs['line_items'] = line_items
+        attrs['special_instructions'] = sanitize_special_instructions(
+            attrs.get('special_instructions', '')
+        )
+        return attrs
+
+    def create(self, validated_data):
+        if validated_data.get('existing_order'):
+            return validated_data['existing_order']
+
+        user = self.context['request'].user
+        branch = validated_data['branch']
+        settings_obj = validated_data['settings']
+        line_items = validated_data['line_items']
+        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+        scheduled = validated_data.get('scheduled_pickup_time')
+        initial_status = (
+            Order.Status.ACCEPTED if settings_obj.auto_accept else Order.Status.PENDING
+        )
+        if scheduled:
+            estimated_ready = scheduled
+        else:
+            estimated_ready = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
+
+        with transaction.atomic():
+            order_number = generate_takeaway_order_number(branch)
+            order = Order.objects.create(
+                order_number=order_number,
+                user=user,
+                restaurant=branch.restaurant,
+                branch=branch,
+                service_type=Order.ServiceType.TAKEAWAY,
+                status=initial_status,
+                subtotal=subtotal,
+                tax_amount=tax_amount,
+                total_amount=total_amount,
+                special_instructions=validated_data['special_instructions'],
+                idempotency_key=validated_data['idempotency_key'],
+                scheduled_pickup_time=scheduled,
+                estimated_ready_at=estimated_ready,
+                payment_method=validated_data.get('payment_method', 'cash'),
+                version=0,
+            )
+            for item_data in line_items:
+                OrderItem.objects.create(
+                    order=order,
+                    menu_item=item_data['menu_item'],
+                    variant=item_data['variant'],
+                    menu_item_name=item_data['menu_item_name'],
+                    variant_name=item_data['variant_name'],
+                    quantity=item_data['quantity'],
+                    unit_price=item_data['unit_price'],
+                    addons_snapshot=item_data['addons_snapshot'],
+                    addons_total=item_data['addons_total'],
+                    item_total=item_data['item_total'],
+                )
+
+            log_order_status_change(order, '', initial_status, changed_by=user)
+            create_takeaway_order_notifications(order)
+
+        return order
+
+
+class TakeawayOrderItemSerializer(serializers.ModelSerializer):
+    selected_addons = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderItem
+        fields = [
+            'id',
+            'menu_item',
+            'variant',
+            'menu_item_name',
+            'variant_name',
+            'quantity',
+            'unit_price',
+            'selected_addons',
+            'addons_total',
+            'item_total',
+            'special_instructions',
+        ]
+
+    def get_selected_addons(self, obj):
+        return obj.addons_snapshot or []
+
+
+class OrderStatusLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderStatusLog
+        fields = ['old_status', 'new_status', 'changed_at']
+
+
+class TakeawayOrderSerializer(serializers.ModelSerializer):
+    items = TakeawayOrderItemSerializer(many=True, read_only=True)
+    status_logs = OrderStatusLogSerializer(many=True, read_only=True)
+    customer_name = serializers.CharField(source='user.full_name', read_only=True)
+    customer_phone = serializers.CharField(source='user.phone', read_only=True)
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id',
+            'order_number',
+            'restaurant',
+            'restaurant_name',
+            'branch',
+            'branch_name',
+            'service_type',
+            'status',
+            'subtotal',
+            'tax_amount',
+            'discount_amount',
+            'total_amount',
+            'payment_status',
+            'payment_method',
+            'special_instructions',
+            'cancelled_reason',
+            'rejection_reason',
+            'scheduled_pickup_time',
+            'estimated_ready_at',
+            'estimated_ready_time',
+            'picked_up_at',
+            'cancelled_at',
+            'version',
+            'customer_name',
+            'customer_phone',
+            'items',
+            'status_logs',
+            'created_at',
+            'updated_at',
+        ]
+
+
+class TakeawayOrderStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=[
+            Order.Status.ACCEPTED,
+            Order.Status.CONFIRMED,
+            Order.Status.PREPARING,
+            Order.Status.READY,
+            Order.Status.READY_FOR_PICKUP,
+            Order.Status.PICKED_UP,
+            Order.Status.COMPLETED,
+            Order.Status.REJECTED,
+            Order.Status.CANCELLED,
+        ]
+    )
+    version = serializers.IntegerField(min_value=0)
+    cancelled_reason = serializers.CharField(required=False, allow_blank=True, default='')
+    rejection_reason = serializers.CharField(required=False, allow_blank=True, default='')
+
+    def validate(self, attrs):
+        new_status = attrs['status']
+        if new_status == Order.Status.CANCELLED and not attrs.get('cancelled_reason', '').strip():
+            raise serializers.ValidationError({'cancelled_reason': 'Cancellation reason is required.'})
+        if new_status == Order.Status.REJECTED and not attrs.get('rejection_reason', '').strip():
+            raise serializers.ValidationError({'rejection_reason': 'Rejection reason is required.'})
+        return attrs
+
+
+class TakeawaySettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TakeawaySettings
+        fields = [
+            'is_enabled',
+            'accepts_scheduled',
+            'advance_order_hours',
+            'min_pickup_gap_minutes',
+            'max_active_orders',
+            'auto_accept',
+            'avg_prep_time_minutes',
+            'pickup_instructions',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def validate_avg_prep_time_minutes(self, value):
+        if value < 5:
+            raise serializers.ValidationError('Average prep time must be at least 5 minutes.')
+        return value
+
+
+class OrderTrackSerializer(serializers.ModelSerializer):
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    branch_address = serializers.SerializerMethodField()
+    pickup_instructions = serializers.SerializerMethodField()
+    estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'order_number',
+            'status',
+            'estimated_ready_time',
+            'scheduled_pickup_time',
+            'pickup_instructions',
+            'branch_name',
+            'branch_address',
+            'rejection_reason',
+            'cancelled_reason',
+            'updated_at',
+        ]
+
+    def get_branch_address(self, obj):
+        branch = obj.branch
+        parts = [branch.address_line1, branch.city, branch.pincode]
+        return ', '.join(p for p in parts if p)
+
+    def get_pickup_instructions(self, obj):
+        settings_obj = get_takeaway_settings(obj.branch)
+        return settings_obj.pickup_instructions or ''
+
+
+class TakeawayOrderCancelSerializer(serializers.Serializer):
+    cancelled_reason = serializers.CharField()
+
+    def validate_cancelled_reason(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError('Cancellation reason is required.')
+        return cleaned

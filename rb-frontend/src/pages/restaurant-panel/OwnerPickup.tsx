@@ -1,63 +1,353 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { format } from "date-fns";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
-import { pickupPipeline } from "@/data/panelMockData";
-import { Button } from "@/components/ui/button";
 import StatusPill from "@/components/panel/StatusPill";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { useBranchContext } from "@/hooks/useBranchContext";
+import { takeawayApi } from "@/services/takeawayApi";
+import type { TakeawayOrder, TakeawaySettings } from "@/types/order";
 
-const stages = ["Received", "Preparing", "Ready", "Picked Up"] as const;
+type StatusFilter = "all" | "pending" | "active" | "completed" | "cancelled";
+
+const ACTIVE_STATUSES = new Set(["pending", "accepted", "confirmed", "preparing", "ready", "ready_for_pickup"]);
+const COMPLETED_STATUSES = new Set(["picked_up", "completed"]);
+const CANCELLED_STATUSES = new Set(["cancelled", "rejected"]);
+
+const todayIso = () => format(new Date(), "yyyy-MM-dd");
+
+const itemsSummary = (order: TakeawayOrder) =>
+  order.items.map((item) => `${item.quantity}x ${item.menu_item_name}`).join(", ");
 
 const OwnerPickup = () => {
-  const [orders, setOrders] = useState(pickupPipeline);
+  const { restaurantId, branchId } = useBranchContext();
+  const queryClient = useQueryClient();
+  const [selectedDate, setSelectedDate] = useState(todayIso());
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
+  const [cancelTarget, setCancelTarget] = useState<TakeawayOrder | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [settingsDraft, setSettingsDraft] = useState<Partial<TakeawaySettings>>({});
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setOrders((prev) => prev.map((order) => ({ ...order, countdownMin: Math.max(0, order.countdownMin - 1) })));
-    }, 60000);
-    return () => window.clearInterval(id);
-  }, []);
+  const settingsQuery = useQuery({
+    queryKey: ["owner-takeaway-settings", restaurantId, branchId],
+    queryFn: () => takeawayApi.getSettings(restaurantId!, branchId!),
+    enabled: Boolean(restaurantId && branchId),
+  });
 
-  const shift = (id: string) => {
-    setOrders((prev) =>
-      prev.map((order) => {
-        if (order.id !== id) return order;
-        const index = stages.indexOf(order.status as (typeof stages)[number]);
-        return { ...order, status: stages[Math.min(stages.length - 1, index + 1)] };
+  const ordersQuery = useQuery({
+    queryKey: ["owner-takeaway-orders", restaurantId, branchId, selectedDate, search],
+    queryFn: () =>
+      takeawayApi.getOwnerOrders(restaurantId!, branchId!, {
+        date: selectedDate,
+        search: search || undefined,
+        page_size: 100,
       }),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: 60_000,
+  });
+
+  const saveSettingsMutation = useMutation({
+    mutationFn: (data: Partial<TakeawaySettings>) =>
+      takeawayApi.updateSettings(restaurantId!, branchId!, data),
+    onSuccess: () => {
+      toast.success("Takeaway settings saved");
+      void queryClient.invalidateQueries({ queryKey: ["owner-takeaway-settings"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ orderId, reason }: { orderId: number; reason: string }) =>
+      takeawayApi.ownerCancelOrder(restaurantId!, branchId!, orderId, reason),
+    onSuccess: () => {
+      toast.success("Order cancelled");
+      setCancelTarget(null);
+      setCancelReason("");
+      void queryClient.invalidateQueries({ queryKey: ["owner-takeaway-orders"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const settings = settingsQuery.data;
+  const draft = { ...settings, ...settingsDraft } as TakeawaySettings;
+
+  const filteredOrders = useMemo(() => {
+    const rows = ordersQuery.data?.results ?? [];
+    return rows.filter((order) => {
+      if (statusFilter === "pending") return order.status === "pending";
+      if (statusFilter === "active") return ACTIVE_STATUSES.has(order.status) && order.status !== "pending";
+      if (statusFilter === "completed") return COMPLETED_STATUSES.has(order.status);
+      if (statusFilter === "cancelled") return CANCELLED_STATUSES.has(order.status);
+      return true;
+    });
+  }, [ordersQuery.data?.results, statusFilter]);
+
+  const meta = ordersQuery.data?.meta;
+
+  if (!restaurantId || !branchId) {
+    return (
+      <OwnerPanelLayout>
+        <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
+          Select a branch to manage takeaway settings and orders.
+        </div>
+      </OwnerPanelLayout>
     );
-  };
+  }
 
   return (
     <OwnerPanelLayout>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Takeaway & Drive-Through</h1>
+        <h1 className="text-2xl font-bold">Takeaway Management</h1>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {stages.map((stage) => (
-            <div key={stage} className="rounded-2xl bg-white p-3 shadow-sm">
-              <p className="mb-2 text-sm font-bold text-gray-800">{stage}</p>
-              <div className="space-y-2">
-                {orders.filter((order) => order.status === stage).map((order) => (
-                  <div key={order.id} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                    <div className="mb-1 flex items-center justify-between">
-                      <p className="text-sm font-semibold">{order.id}</p>
-                      <StatusPill label={order.mode} tone={order.mode === "drive-through" ? "amber" : "blue"} />
+        <Tabs defaultValue="orders">
+          <TabsList>
+            <TabsTrigger value="orders">Orders</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="settings" className="mt-4 space-y-4">
+            {settingsQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading settings…</p>
+            ) : (
+              <div className="max-w-xl space-y-4 rounded-2xl border bg-white p-6">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="is_enabled">Enable takeaway</Label>
+                  <Switch
+                    id="is_enabled"
+                    checked={draft.is_enabled ?? true}
+                    onCheckedChange={(checked) =>
+                      setSettingsDraft((prev) => ({ ...prev, is_enabled: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="auto_accept">Auto-accept orders</Label>
+                  <Switch
+                    id="auto_accept"
+                    checked={draft.auto_accept ?? false}
+                    onCheckedChange={(checked) =>
+                      setSettingsDraft((prev) => ({ ...prev, auto_accept: checked }))
+                    }
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label>Avg prep time (min)</Label>
+                    <Input
+                      type="number"
+                      min={5}
+                      value={draft.avg_prep_time_minutes ?? 20}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          avg_prep_time_minutes: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label>Min pickup gap (min)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={draft.min_pickup_gap_minutes ?? 15}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          min_pickup_gap_minutes: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label>Advance order hours</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={draft.advance_order_hours ?? 24}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          advance_order_hours: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label>Max active orders (blank = unlimited)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={draft.max_active_orders ?? ""}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          max_active_orders: e.target.value ? Number(e.target.value) : null,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label>Pickup instructions for customers</Label>
+                  <Textarea
+                    value={draft.pickup_instructions ?? ""}
+                    onChange={(e) =>
+                      setSettingsDraft((prev) => ({ ...prev, pickup_instructions: e.target.value }))
+                    }
+                    rows={3}
+                  />
+                </div>
+                <Button
+                  onClick={() => void saveSettingsMutation.mutateAsync(settingsDraft)}
+                  disabled={saveSettingsMutation.isPending || Object.keys(settingsDraft).length === 0}
+                >
+                  Save settings
+                </Button>
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="orders" className="mt-4 space-y-4">
+            {meta ? (
+              <div className="grid gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">Total orders</p>
+                  <p className="text-xl font-bold">{meta.total_orders}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Total revenue</p>
+                  <p className="text-xl font-bold">₹{parseFloat(meta.total_revenue).toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Avg order value</p>
+                  <p className="text-xl font-bold">₹{parseFloat(meta.avg_order_value).toFixed(2)}</p>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="w-auto"
+              />
+              <Input
+                placeholder="Search order # or customer"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="max-w-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {(["all", "pending", "active", "completed", "cancelled"] as StatusFilter[]).map((tab) => (
+                <Button
+                  key={tab}
+                  size="sm"
+                  variant={statusFilter === tab ? "default" : "outline"}
+                  onClick={() => setStatusFilter(tab)}
+                >
+                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                </Button>
+              ))}
+            </div>
+
+            {ordersQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading orders…</p>
+            ) : filteredOrders.length === 0 ? (
+              <div className="rounded-2xl border bg-white p-8 text-center text-sm text-muted-foreground">
+                No takeaway orders for this date.
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {filteredOrders.map((order) => (
+                  <div key={order.id} className="rounded-2xl border bg-white p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{order.order_number}</p>
+                        <p className="text-sm text-muted-foreground">{order.customer_name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{itemsSummary(order)}</p>
+                      </div>
+                      <div className="text-right">
+                        <StatusPill label={order.status.replace(/_/g, " ")} tone="blue" />
+                        <p className="mt-1 text-sm font-semibold">₹{order.total_amount}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {order.scheduled_pickup_time
+                            ? format(new Date(order.scheduled_pickup_time), "PPp")
+                            : "ASAP"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {format(new Date(order.created_at), "p")}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-gray-600">Token #{order.token}</p>
-                    <p className="text-xs text-gray-600">ETA: {order.countdownMin} min</p>
-                    {order.mode === "drive-through" ? <p className="text-xs text-gray-600">Vehicle: {order.vehicle}</p> : null}
-                    {stage !== "Picked Up" ? (
-                      <Button size="sm" className="mt-2 h-7 rounded-lg bg-orange-500 text-white hover:bg-orange-600" onClick={() => shift(order.id)}>
-                        Move to next
+                    {!COMPLETED_STATUSES.has(order.status) && !CANCELLED_STATUSES.has(order.status) ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-3 text-red-600"
+                        onClick={() => setCancelTarget(order)}
+                      >
+                        Cancel order
                       </Button>
                     ) : null}
                   </div>
                 ))}
               </div>
-            </div>
-          ))}
-        </div>
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
+
+      <AlertDialog open={Boolean(cancelTarget)} onOpenChange={(open) => !open && setCancelTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel order {cancelTarget?.order_number}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This override cancels the order immediately. Staff will be notified.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Textarea
+            placeholder="Cancellation reason (required)"
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Back</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!cancelReason.trim() || cancelMutation.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (cancelTarget) {
+                  void cancelMutation.mutateAsync({ orderId: cancelTarget.id, reason: cancelReason.trim() });
+                }
+              }}
+            >
+              Confirm cancel
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OwnerPanelLayout>
   );
 };

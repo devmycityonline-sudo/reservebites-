@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, Clock3, ShoppingBag } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Clock3, Loader2, ShoppingBag } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -7,42 +7,104 @@ import AppLayout from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { restaurants } from "@/data/mockData";
+import { computeTakeawayBillSummary, parseCartSubtotal } from "@/lib/takeawayBillSummary";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
+import type { UnavailableItemError } from "@/types/order";
 
 const pickupOptions = ["ASAP", "15 min", "20 min", "30 min", "40 min"];
 
 const RestaurantTakeaway = () => {
   const navigate = useNavigate();
-  const { id } = useParams();
-  const { items } = useCartContext();
+  const { id: restaurantSlug } = useParams<{ id: string }>();
+  const { cart, items, restaurantName, loading, clearCart } = useCartContext();
   const { isAuthenticated } = useAuth();
 
   const [selectedPickup, setSelectedPickup] = useState("ASAP");
   const [vehicleDetails, setVehicleDetails] = useState("");
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const redirectedRef = useRef(false);
 
-  const restaurant = restaurants.find((entry) => entry.id === id) ?? restaurants[0];
+  const itemSubtotal = useMemo(() => parseCartSubtotal(cart?.subtotal), [cart?.subtotal]);
+  const bill = useMemo(() => computeTakeawayBillSummary(itemSubtotal), [itemSubtotal]);
+  const { total } = bill;
 
-  const cartItems = useMemo(() => items.filter((item) => item.restaurantId === restaurant.id), [items, restaurant.id]);
-  const itemSubtotal = useMemo(
-    () => cartItems.reduce((sum, item) => sum + item.item.price * item.quantity, 0),
-    [cartItems],
-  );
-  const packagingFee = Math.max(12, Math.round(itemSubtotal * 0.03));
-  const platformFee = 9;
-  const total = itemSubtotal + packagingFee + platformFee;
+  const displayRestaurantName = restaurantName ?? cart?.restaurant?.name ?? "";
 
-  const finalizePayment = () => {
-    const orderId = `TA${Math.floor(1000 + Math.random() * 9000)}`;
-    toast.success(`Takeaway order confirmed (${orderId})`);
-    navigate(`/pickup-tracking/${orderId}`);
+  useEffect(() => {
+    if (loading || redirectedRef.current) return;
+    if (items.length === 0 || itemSubtotal <= 0) {
+      redirectedRef.current = true;
+      toast.error("Your cart is empty. Add items from the menu first.");
+      navigate(restaurantSlug ? `/restaurant/${restaurantSlug}?mode=takeaway` : "/takeaway", {
+        replace: true,
+      });
+    }
+  }, [loading, items.length, itemSubtotal, navigate, restaurantSlug]);
+
+  const getIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
+    return idempotencyKeyRef.current;
+  };
+
+  const buildSpecialInstructions = () => {
+    const parts = [`Pickup: ${selectedPickup}`];
+    if (vehicleDetails.trim()) {
+      parts.push(`Vehicle: ${vehicleDetails.trim()}`);
+    }
+    return parts.join(" | ");
+  };
+
+  const finalizePayment = async () => {
+    if (!cart?.branch) {
+      toast.error("No branch selected for this order");
+      return;
+    }
+    if (items.length === 0 || itemSubtotal <= 0) {
+      toast.error("Your cart is empty");
+      return;
+    }
+
+    try {
+      setPlacingOrder(true);
+      const order = await ordersApi.createTakeawayOrder({
+        branch_id: cart.branch,
+        items: items.map((cartItem) => ({
+          menu_item_id: cartItem.menu_item,
+          variant_id: cartItem.variant,
+          addon_ids: cartItem.selected_addons ?? [],
+          quantity: cartItem.quantity,
+        })),
+        special_instructions: buildSpecialInstructions(),
+        idempotency_key: getIdempotencyKey(),
+      });
+      idempotencyKeyRef.current = null;
+      await clearCart();
+      toast.success("Takeaway order placed successfully!");
+      navigate(`/order-tracking/${order.order_number}`);
+    } catch (err) {
+      if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
+        const unavailable = err.errors.unavailable_items as UnavailableItemError[];
+        toast.error(
+          unavailable.map((row) => row.message).join(" ") ||
+            "Some items are no longer available. Update your cart and try again.",
+        );
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : "Failed to place order");
+    } finally {
+      setPlacingOrder(false);
+    }
   };
 
   const handleProceedToPay = () => {
-    if (cartItems.length === 0) {
+    if (items.length === 0 || itemSubtotal <= 0) {
       toast.error("Add items before proceeding");
       return;
     }
@@ -50,8 +112,22 @@ const RestaurantTakeaway = () => {
       setLoginSheetOpen(true);
       return;
     }
-    finalizePayment();
+    void finalizePayment();
   };
+
+  if (loading) {
+    return (
+      <AppLayout>
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (items.length === 0 || itemSubtotal <= 0) {
+    return null;
+  }
 
   return (
     <AppLayout>
@@ -59,13 +135,15 @@ const RestaurantTakeaway = () => {
         <div className="sticky top-16 z-30 border-b bg-white/95 backdrop-blur">
           <div className="container max-w-4xl py-3">
             <div className="flex items-center gap-3">
-              <Link to={`/restaurant/${restaurant.id}?mode=takeaway`}>
+              <Link to={`/restaurant/${restaurantSlug}?mode=takeaway`}>
                 <Button variant="ghost" size="icon">
                   <ArrowLeft className="h-5 w-5" />
                 </Button>
               </Link>
               <div>
-                <h1 className="text-lg font-bold text-gray-900">Takeaway details - {restaurant.name}</h1>
+                <h1 className="text-lg font-bold text-gray-900">
+                  Takeaway details - {displayRestaurantName}
+                </h1>
                 <p className="text-xs text-gray-500">Choose pickup timing and optional vehicle details</p>
               </div>
             </div>
@@ -110,21 +188,30 @@ const RestaurantTakeaway = () => {
           <section className="rounded-2xl border bg-white p-4 shadow-sm">
             <p className="mb-3 text-sm font-bold text-gray-900">Bill summary</p>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between text-gray-600">
+              {items.map((item) => (
+                <div key={item.id} className="flex items-center justify-between text-gray-600">
+                  <span>
+                    {item.quantity}× {item.menu_item_name}
+                    {item.variant_name ? ` (${item.variant_name})` : ""}
+                  </span>
+                  <span>INR {item.item_total}</span>
+                </div>
+              ))}
+              <div className="flex items-center justify-between border-t pt-2 text-gray-600">
                 <span>Item total</span>
-                <span>INR {itemSubtotal}</span>
+                <span>INR {bill.itemSubtotal}</span>
               </div>
               <div className="flex items-center justify-between text-gray-600">
                 <span>Packaging charges</span>
-                <span>INR {packagingFee}</span>
+                <span>INR {bill.packagingFee}</span>
               </div>
               <div className="flex items-center justify-between text-gray-600">
                 <span>Platform fee</span>
-                <span>INR {platformFee}</span>
+                <span>INR {bill.platformFee}</span>
               </div>
               <div className="mt-2 flex items-center justify-between border-t pt-2 text-base font-bold text-gray-900">
                 <span>Total</span>
-                <span>INR {total}</span>
+                <span>INR {bill.total}</span>
               </div>
             </div>
           </section>
@@ -136,13 +223,21 @@ const RestaurantTakeaway = () => {
               <p className="text-xs text-gray-500">Pickup: {selectedPickup}</p>
               <p className="text-lg font-bold text-gray-900">INR {total}</p>
             </div>
-            <Button className="h-11 min-w-[180px] bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={handleProceedToPay}>
-              Proceed to Pay
+            <Button
+              className="h-11 min-w-[180px] bg-[#f05a28] text-white hover:bg-[#d94f21]"
+              onClick={handleProceedToPay}
+              disabled={placingOrder}
+            >
+              {placingOrder ? <Loader2 className="h-4 w-4 animate-spin" /> : "Proceed to Pay"}
             </Button>
           </div>
         </div>
 
-        <ProceedToPayLoginSheet open={loginSheetOpen} onOpenChange={setLoginSheetOpen} onAuthenticated={finalizePayment} />
+        <ProceedToPayLoginSheet
+          open={loginSheetOpen}
+          onOpenChange={setLoginSheetOpen}
+          onAuthenticated={() => void finalizePayment()}
+        />
       </div>
     </AppLayout>
   );

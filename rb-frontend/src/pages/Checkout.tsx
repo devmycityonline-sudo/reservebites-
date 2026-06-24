@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck, Loader2 } from "lucide-react";
@@ -13,7 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { addressService } from "@/services/addressService";
 import { orderApi } from "@/services/customerApi";
+import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
 import type { PlaceOrderPayload } from "@/types/customer";
+import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
 
 const steps = ["Address", "Summary", "Coupon", "Payment"];
@@ -41,6 +43,15 @@ const Checkout = () => {
   const [isCouponApplied, setIsCouponApplied] = useState(false);
   const [paymentMode, setPaymentMode] = useState("upi");
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [unavailableItems, setUnavailableItems] = useState<UnavailableItemError[]>([]);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  const getIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
+    return idempotencyKeyRef.current;
+  };
 
   const subtotal = parseFloat(cart?.subtotal ?? "0");
   const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
@@ -79,13 +90,38 @@ const Checkout = () => {
       openLogin(() => void handlePlaceOrder());
       return;
     }
-    if (mode !== "dine_in" && !selectedAddressId) {
+    if (mode !== "dine_in" && mode !== "takeaway" && !selectedAddressId) {
       toast.error("Please select a delivery address");
       return;
     }
 
     try {
       setPlacingOrder(true);
+      setUnavailableItems([]);
+
+      if (mode === "takeaway") {
+        if (!cart?.branch) {
+          toast.error("No branch selected for takeaway");
+          return;
+        }
+        const order = await ordersApi.createTakeawayOrder({
+          branch_id: cart.branch,
+          items: items.map((cartItem) => ({
+            menu_item_id: cartItem.menu_item,
+            variant_id: cartItem.variant,
+            addon_ids: cartItem.selected_addons ?? [],
+            quantity: cartItem.quantity,
+          })),
+          special_instructions: specialInstructions,
+          idempotency_key: getIdempotencyKey(),
+        });
+        idempotencyKeyRef.current = null;
+        await clearCart();
+        toast.success("Takeaway order placed successfully!");
+        navigate(`/order-tracking/${order.order_number}`);
+        return;
+      }
+
       const payload: PlaceOrderPayload = {
         service_type: mode === "dine_in" ? "dine_in" : "delivery",
         payment_method: paymentMode,
@@ -98,6 +134,12 @@ const Checkout = () => {
       toast.success("Order placed successfully!");
       navigate(`/order-tracking/${res.data.order_number}`);
     } catch (err) {
+      if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
+        const items = err.errors.unavailable_items as UnavailableItemError[];
+        setUnavailableItems(items);
+        toast.error("Some items are no longer available. Remove them and try again.");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Failed to place order");
     } finally {
       setPlacingOrder(false);
@@ -194,7 +236,7 @@ const Checkout = () => {
               </p>
             )}
 
-            {isAuthenticated && mode !== "dine_in" && (
+            {isAuthenticated && mode !== "dine_in" && mode !== "takeaway" && (
               <Input
                 className="mt-3"
                 value={deliveryInstructions}
@@ -206,6 +248,16 @@ const Checkout = () => {
 
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-base font-semibold">2. Order Summary</h2>
+            {unavailableItems.length > 0 ? (
+              <div className="mb-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                <p className="font-semibold">Unavailable items</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {unavailableItems.map((item) => (
+                    <li key={item.menu_item_id}>{item.message}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="space-y-2">
               {items.map((cartItem) => (
                 <div key={cartItem.id} className="flex items-center justify-between rounded-xl border bg-background p-3">

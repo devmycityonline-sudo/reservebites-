@@ -1,0 +1,127 @@
+import type { AxiosResponse } from 'axios';
+
+import api from '@/lib/axios';
+import type {
+  AvailableTablesResponse,
+  CreateReservationPayload,
+  PaginatedReservations,
+  Reservation,
+  ReservationTable,
+  TimeSlot,
+} from '@/types/reservation';
+
+type ApiEnvelope<T> = {
+  success: boolean;
+  data: T;
+  error?: string;
+  message?: string;
+};
+
+function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>): T {
+  if (!response?.data?.success) {
+    throw new Error(String(response?.data?.error || response?.data?.message || 'Request failed'));
+  }
+  return response.data.data;
+}
+
+function normalizeAvailableTables(
+  data: AvailableTablesResponse | ReservationTable[],
+): AvailableTablesResponse {
+  if (Array.isArray(data)) {
+    return { floors: [], tables: data };
+  }
+  return {
+    floors: data.floors ?? [],
+    tables: data.tables ?? [],
+  };
+}
+
+export const getAvailableTables = (
+  branchId: number,
+  date: string,
+  partySize: number,
+  time?: string,
+) =>
+  api
+    .get<ApiEnvelope<AvailableTablesResponse | ReservationTable[]>>(
+      `/api/reservations/branches/${branchId}/available-tables/`,
+      { params: { date, party_size: partySize, ...(time ? { time } : {}) } },
+    )
+    .then((response) => normalizeAvailableTables(unwrap(response)));
+
+export const getBranchTimeSlots = (branchId: number, date: string) =>
+  api
+    .get<ApiEnvelope<TimeSlot[]>>(`/api/reservations/branches/${branchId}/time-slots/`, {
+      params: { date },
+    })
+    .then(unwrap);
+
+export const createReservation = (payload: CreateReservationPayload) =>
+  api.post<ApiEnvelope<Reservation>>('/api/reservations/create/', payload).then(unwrap);
+
+export const getMyReservations = (status?: string) =>
+  api
+    .get<ApiEnvelope<Reservation[]>>('/api/reservations/my/', {
+      params: status ? { status } : {},
+    })
+    .then(unwrap);
+
+export const getReservationDetail = (id: number) =>
+  api.get<ApiEnvelope<Reservation>>(`/api/reservations/${id}/`).then(unwrap);
+
+export const cancelReservation = (id: number) =>
+  api.post<ApiEnvelope<unknown>>(`/api/reservations/${id}/cancel/`).then(unwrap);
+
+export const getBranchReservations = (
+  restaurantId: number,
+  branchId: number,
+  filters: { status?: string; date?: string; page?: number } = {},
+) =>
+  api
+    .get<ApiEnvelope<PaginatedReservations>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/`,
+      { params: filters },
+    )
+    .then(unwrap);
+
+export const updateBranchReservation = (
+  restaurantId: number,
+  branchId: number,
+  id: number,
+  payload: {
+    status: string;
+    table?: number;
+    internal_notes?: string;
+    rejection_reason?: string;
+  },
+) =>
+  api
+    .patch<ApiEnvelope<Reservation>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/${id}/`,
+      payload,
+    )
+    .then(unwrap);
+
+export const getBranchTimeSlotsList = (restaurantId: number, branchId: number) =>
+  api
+    .get<ApiEnvelope<TimeSlot[]>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/time-slots/`,
+    )
+    .then(unwrap);
+
+export const createTimeSlot = (
+  restaurantId: number,
+  branchId: number,
+  payload: Partial<TimeSlot>,
+) =>
+  api
+    .post<ApiEnvelope<TimeSlot>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/time-slots/`,
+      payload,
+    )
+    .then(unwrap);
+
+export const getAdminReservations = (
+  filters: { status?: string; date?: string; search?: string; page?: number } = {},
+) =>
+  api.get<ApiEnvelope<PaginatedReservations>>('/api/admin/reservations/', { params: filters }).then(unwrap);
