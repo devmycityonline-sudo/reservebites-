@@ -130,6 +130,35 @@ class OfferPublicSerializer(OfferSerializer):
         ]
 
 
+class PublicMarketplaceOfferSerializer(OfferPublicSerializer):
+    restaurantId = serializers.IntegerField(source='restaurant_id', read_only=True)
+    restaurantName = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurantSlug = serializers.CharField(source='restaurant.slug', read_only=True)
+    branchId = serializers.SerializerMethodField()
+    imageUrl = serializers.SerializerMethodField()
+    endDate = serializers.DateTimeField(source='end_date', read_only=True)
+
+    class Meta(OfferPublicSerializer.Meta):
+        fields = OfferPublicSerializer.Meta.fields + [
+            'restaurantId',
+            'restaurantName',
+            'restaurantSlug',
+            'branchId',
+            'imageUrl',
+            'endDate',
+        ]
+
+    def get_branchId(self, obj):
+        branch = self.context.get('branch_map', {}).get(obj.restaurant_id)
+        return branch.id if branch else None
+
+    def get_imageUrl(self, obj):
+        from rb.customer_serializers import _restaurant_cover_image
+
+        request = self.context.get('request')
+        return _restaurant_cover_image(obj.restaurant, request)
+
+
 class OfferValidateSerializer(serializers.Serializer):
     valid = serializers.BooleanField()
     errors = serializers.ListField(child=serializers.CharField())

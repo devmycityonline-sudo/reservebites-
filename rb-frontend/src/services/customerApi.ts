@@ -8,6 +8,8 @@ import type {
   OrderAPI,
   PlaceOrderPayload,
   RestaurantListParams,
+  DeliveryAgentProfile,
+  DeliveryOrder,
 } from '@/types/customer';
 
 // ── Restaurants ───────────────────────────────────────────────────────────
@@ -58,4 +60,41 @@ export const orderApi = {
 
   cancel: (orderNumber: string) =>
     api.post<OrderAPI>(`/api/orders/${orderNumber}/cancel/`),
+};
+
+export const deliveryAgentApi = {
+  register: (formData: FormData) =>
+    api.post('/api/auth/delivery/register/', formData),
+
+  getProfile: () =>
+    api.get<DeliveryAgentProfile>('/api/delivery/profile/'),
+
+  toggleOnline: () =>
+    api.post<{ is_online: boolean }>('/api/delivery/toggle-online/'),
+
+  availableOrders: () =>
+    api.get<DeliveryOrder[]>('/api/delivery/orders/available/'),
+
+  myOrders: () =>
+    api.get<DeliveryOrder[]>('/api/delivery/orders/my/'),
+
+  acceptOrder: (orderNumber: string) =>
+    api.post<DeliveryOrder>(`/api/delivery/orders/${orderNumber}/accept/`),
+
+  updateStatus: (orderNumber: string, status: string) =>
+    api.post<DeliveryOrder>(`/api/delivery/orders/${orderNumber}/update-status/`, { status }),
+};
+
+export const adminAgentApi = {
+  list: (status?: string) =>
+    api.get<DeliveryAgentProfile[]>('/api/admin/agents/', { params: status ? { status } : {} }),
+
+  detail: (id: number) =>
+    api.get<DeliveryAgentProfile>(`/api/admin/agents/${id}/`),
+
+  approve: (id: number) =>
+    api.post<DeliveryAgentProfile>(`/api/admin/agents/${id}/approve/`),
+
+  reject: (id: number, reason: string) =>
+    api.post<DeliveryAgentProfile>(`/api/admin/agents/${id}/reject/`, { reason }),
 };

@@ -1,200 +1,444 @@
-import { useEffect, useMemo, useState } from "react";
-import { BellRing, Check, ChefHat, CircleCheck, CircleX, Timer, Truck } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
+import {
+  BellRing,
+  ChefHat,
+  Clock,
+  Loader2,
+  MapPin,
+  Package,
+  UtensilsCrossed,
+  UserRound,
+} from "lucide-react";
+import { motion } from "framer-motion";
+import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
-import StatusPill from "@/components/panel/StatusPill";
-import { ownerLiveOrders, type OwnerOrderType } from "@/data/panelMockData";
+import { getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useBranchContext } from "@/hooks/useBranchContext";
+import { formatOrderItemsList } from "@/lib/orderItems";
 import { cn } from "@/lib/utils";
+import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
+import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
-const columns = ["Incoming", "Preparing", "Ready", "Completed"] as const;
+type TabKey = "new" | "preparing" | "ready" | "completed";
+
+const tabs: { key: TabKey; label: string; icon: typeof Package }[] = [
+  { key: "new", label: "New", icon: BellRing },
+  { key: "preparing", label: "Preparing", icon: ChefHat },
+  { key: "ready", label: "Ready", icon: Package },
+  { key: "completed", label: "Completed", icon: Clock },
+];
+
+const nextAction: Partial<Record<TakeawayOrderStatus, { status: TakeawayOrderStatus; label: string }>> = {
+  pending: { status: "confirmed", label: "Accept Order" },
+  confirmed: { status: "preparing", label: "Start Preparing" },
+  accepted: { status: "preparing", label: "Start Preparing" },
+  preparing: { status: "ready", label: "Mark Ready" },
+};
+
+const playChime = () => {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 880;
+    gain.gain.value = 0.03;
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch {
+    // blocked until user gesture
+  }
+};
 
 const OwnerLiveOrders = () => {
-  const [orders, setOrders] = useState(ownerLiveOrders);
-  const [filter, setFilter] = useState<OwnerOrderType | "all">("all");
+  const { restaurantId, branchId } = useBranchContext();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<TabKey>("new");
   const [soundOn, setSoundOn] = useState(true);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [selectedOrder, setSelectedOrder] = useState<(typeof ownerLiveOrders)[number] | null>(null);
+  const [selected, setSelected] = useState<TakeawayOrder | null>(null);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const prevPendingCount = useRef(0);
 
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      setOrders((prev) => prev.map((order) => ({ ...order, elapsedSec: order.elapsedSec + 1 })));
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, []);
+  const enabled = Boolean(restaurantId && branchId);
+
+  const queueQueries = useQueries({
+    queries: tabs.map((tab) => ({
+      queryKey: ["delivery-orders", restaurantId, branchId, tab.key],
+      queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: tab.key }),
+      enabled,
+      refetchInterval: 10_000,
+    })),
+  });
+
+  const tabData = useMemo(() => {
+    const map = {} as Record<TabKey, TakeawayOrder[]>;
+    tabs.forEach((tab, i) => {
+      map[tab.key] = queueQueries[i]?.data?.results ?? [];
+    });
+    return map;
+  }, [queueQueries]);
+
+  const orders = tabData[activeTab] ?? [];
+  const isLoading = queueQueries.some((q) => q.isLoading);
+  const isError = queueQueries.some((q) => q.isError);
+
+  const tabCounts = useMemo(
+    () =>
+      tabs.reduce(
+        (acc, tab) => {
+          acc[tab.key] = tabData[tab.key]?.length ?? 0;
+          return acc;
+        },
+        {} as Record<TabKey, number>,
+      ),
+    [tabData],
+  );
+
+  const invalidate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
+  }, [queryClient, restaurantId, branchId]);
 
   useEffect(() => {
     if (!soundOn) return;
-    const timeout = window.setTimeout(() => {
-      const ctx = new AudioContext();
-      const oscillator = ctx.createOscillator();
-      const gain = ctx.createGain();
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-      oscillator.frequency.value = 880;
-      gain.gain.value = 0.02;
-      oscillator.start();
-      oscillator.stop(ctx.currentTime + 0.12);
-    }, 1000);
-    return () => window.clearTimeout(timeout);
-  }, [soundOn]);
+    const pending = tabData.new?.filter((o) => o.status === "pending").length ?? 0;
+    if (pending > prevPendingCount.current) {
+      playChime();
+    }
+    prevPendingCount.current = pending;
+  }, [tabData.new, soundOn]);
 
-  const filtered = useMemo(() => (filter === "all" ? orders : orders.filter((order) => order.type === filter)), [orders, filter]);
-
-  const moveOrder = (id: string, nextStatus: (typeof columns)[number]) => {
-    setOrders((prev) => prev.map((order) => (order.id === id ? { ...order, status: nextStatus } : order)));
+  const handleStatus = async (
+    order: TakeawayOrder,
+    status: TakeawayOrderStatus,
+    rejectionReason?: string,
+  ) => {
+    if (!restaurantId || !branchId) return;
+    setUpdatingId(order.id);
+    try {
+      await deliveryOrdersApi.updateStatus(restaurantId, branchId, order.id, {
+        status,
+        version: order.version,
+        ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+      });
+      toast.success(status === "rejected" ? "Order rejected" : "Order updated");
+      setSelected(null);
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
-  const handleDrop = (nextStatus: (typeof columns)[number]) => {
-    if (!draggingId) return;
-    moveOrder(draggingId, nextStatus);
-    setDraggingId(null);
-  };
+  if (!restaurantId || !branchId) {
+    return (
+      <OwnerPanelLayout>
+        <div className="rounded-2xl border bg-white p-8 text-center text-slate-600">
+          Select a restaurant and branch from the panel to manage delivery orders.
+        </div>
+      </OwnerPanelLayout>
+    );
+  }
 
   return (
     <OwnerPanelLayout>
-      <motion.div className="space-y-6" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
+      <motion.div
+        className="space-y-5"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+      >
+        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-800">Live Orders</h1>
-          <div className="flex items-center gap-2">
-            {(["all", "delivery", "dine-in", "takeaway", "drive-through"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setFilter(item)}
-                className={cn("rounded-xl px-3 py-1.5 text-xs font-semibold transition-all duration-300 hover:scale-[1.02]", filter === item ? "bg-orange-500 text-white shadow-md shadow-orange-100" : "bg-white text-slate-600 shadow-sm hover:bg-orange-50")}
-              >
-                {item}
-              </button>
-            ))}
-            <Button variant="outline" className="rounded-xl transition-all duration-300 hover:scale-[1.02] hover:bg-orange-50 active:scale-[0.98]" onClick={() => setSoundOn((prev) => !prev)}>
-              <BellRing className="mr-2 h-4 w-4" /> {soundOn ? "Sound On" : "Sound Off"}
-            </Button>
-          </div>
-        </div>
-
-        <div className="grid gap-4 xl:grid-cols-4">
-          {columns.map((column) => (
-            <div
-              key={column}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={() => handleDrop(column)}
-              className="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm transition-all duration-300 hover:shadow-md"
-            >
-              <h2 className="mb-2 inline-flex items-center gap-2 text-sm font-bold text-slate-800">
-                <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> {column}
-                <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-600">
-                  {filtered.filter((order) => order.status === column).length}
-                </span>
-              </h2>
-              <div className={cn("min-h-[240px] space-y-2 rounded-xl border border-dashed border-transparent p-1 transition-all duration-300", draggingId ? "border-orange-200 bg-orange-50/30" : "") }>
-                {filtered
-                  .filter((order) => order.status === column)
-                  .map((order) => (
-                    <div
-                      key={order.id}
-                      draggable
-                      onDragStart={() => setDraggingId(order.id)}
-                      onDragEnd={() => setDraggingId(null)}
-                      onClick={() => setSelectedOrder(order)}
-                      className={cn(
-                        "cursor-pointer rounded-xl border border-slate-100 bg-gradient-to-br from-white to-orange-50/40 p-3 transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-md",
-                        draggingId === order.id && "scale-[0.98] shadow-lg",
-                      )}
-                    >
-                      <div className="mb-1 flex items-center justify-between">
-                        <p className="text-sm font-semibold text-slate-800">{order.id}</p>
-                        <StatusPill
-                          label={order.type}
-                          tone={order.type === "delivery" ? "blue" : order.type === "dine-in" ? "amber" : order.type === "drive-through" ? "red" : "green"}
-                        />
-                      </div>
-                      <p className="text-xs text-slate-500 line-clamp-2">{order.items.join(" • ")}</p>
-                      <p className={cn("mt-1 inline-flex items-center gap-1 text-xs font-semibold", order.elapsedSec > 900 ? "text-red-600" : "text-orange-600")}>
-                        <Timer className={cn("h-3.5 w-3.5", order.elapsedSec > 900 && "animate-pulse")} /> {Math.floor(order.elapsedSec / 60)}m {order.elapsedSec % 60}s
-                      </p>
-
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {column === "Incoming" ? (
-                          <>
-                            <Button size="sm" className="h-7 rounded-lg bg-emerald-600 transition-all duration-300 hover:scale-[1.02] hover:bg-emerald-700 active:scale-[0.98]" onClick={(e) => { e.stopPropagation(); moveOrder(order.id, "Preparing"); }}>
-                              <Check className="mr-1 h-3.5 w-3.5" /> Accept
-                            </Button>
-                            <Button size="sm" variant="outline" className="h-7 rounded-lg transition-all duration-300 hover:scale-[1.02] hover:bg-orange-50 active:scale-[0.98]" onClick={(e) => { e.stopPropagation(); moveOrder(order.id, "Completed"); }}>
-                              <CircleX className="mr-1 h-3.5 w-3.5" /> Reject
-                            </Button>
-                          </>
-                        ) : null}
-                        {column === "Preparing" ? (
-                          <Button size="sm" className="h-7 rounded-lg bg-amber-500 transition-all duration-300 hover:scale-[1.02] hover:bg-amber-600 active:scale-[0.98]" onClick={(e) => { e.stopPropagation(); moveOrder(order.id, "Ready"); }}>
-                            <ChefHat className="mr-1 h-3.5 w-3.5" /> Mark Ready
-                          </Button>
-                        ) : null}
-                        {column === "Ready" ? (
-                          <Button size="sm" className="h-7 rounded-lg bg-sky-600 transition-all duration-300 hover:scale-[1.02] hover:bg-sky-700 active:scale-[0.98]" onClick={(e) => { e.stopPropagation(); moveOrder(order.id, "Completed"); }}>
-                            <Truck className="mr-1 h-3.5 w-3.5" /> Dispatch / Serve
-                          </Button>
-                        ) : null}
-                        {column === "Completed" ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600"><CircleCheck className="h-3.5 w-3.5" /> Completed</span>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-              </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-slate-800">Live Orders</h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+                Live
+              </span>
             </div>
-          ))}
+            <p className="mt-0.5 text-sm text-slate-500">Delivery orders for your branch</p>
+          </div>
+          <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
+            <BellRing className="mr-2 h-4 w-4" />
+            {soundOn ? "Sound On" : "Sound Off"}
+          </Button>
         </div>
 
-        <AnimatePresence>
-          {selectedOrder ? (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-black/25 backdrop-blur-sm"
-              onClick={() => setSelectedOrder(null)}
-            >
-              <motion.div
-                initial={{ x: 80 }}
-                animate={{ x: 0 }}
-                exit={{ x: 80 }}
-                transition={{ duration: 0.3, ease: "easeOut" }}
-                className="absolute right-0 top-0 h-full w-full max-w-[440px] bg-white shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
+        {/* Stats strip */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const count = tabCounts[tab.key];
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={cn(
+                  "rounded-2xl border p-4 text-left transition-all",
+                  activeTab === tab.key
+                    ? "border-[#f05a28] bg-orange-50/80 shadow-sm ring-1 ring-[#f05a28]/20"
+                    : "border-slate-100 bg-white hover:border-orange-200 hover:bg-orange-50/30",
+                )}
               >
-                <div className="border-b p-4">
-                  <p className="text-lg font-bold text-slate-800">{selectedOrder.id}</p>
-                  <p className="text-sm text-slate-500">{selectedOrder.guest}</p>
+                <div className="flex items-center justify-between">
+                  <Icon
+                    className={cn(
+                      "h-5 w-5",
+                      activeTab === tab.key ? "text-[#f05a28]" : "text-slate-400",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-2xl font-bold",
+                      activeTab === tab.key ? "text-[#f05a28]" : "text-slate-800",
+                    )}
+                  >
+                    {count}
+                  </span>
                 </div>
-                <div className="space-y-4 p-4 text-sm text-slate-600">
-                  <div>
-                    <p className="mb-1 font-semibold text-slate-800">Items</p>
-                    <ul className="space-y-1 rounded-xl bg-slate-50 p-3">
-                      {selectedOrder.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="mb-1 font-semibold text-slate-800">Payment</p>
-                    <div className="rounded-xl border border-slate-100 p-3">Paid via UPI • Rs 0 pending</div>
-                  </div>
-                  <div>
-                    <p className="mb-1 font-semibold text-slate-800">Status History</p>
-                    <div className="space-y-2 rounded-xl border border-slate-100 p-3">
-                      <p>Incoming • Created 2m ago</p>
-                      <p>Preparing • Assigned to kitchen</p>
-                      <p>Ready • Awaiting serve/dispatch</p>
+                <p className="mt-1 text-xs font-semibold text-slate-600">{tab.label}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Order list */}
+        {isLoading ? (
+          <div className="flex justify-center py-16">
+            <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+          </div>
+        ) : isError ? (
+          <p className="py-10 text-center text-red-600">Failed to load orders</p>
+        ) : orders.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-14 text-center">
+            <ChefHat className="mx-auto mb-3 h-12 w-12 text-slate-200" />
+            <p className="font-medium text-slate-600">No {activeTab} orders</p>
+            <p className="mt-1 text-sm text-slate-400">New delivery orders will appear here automatically</p>
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {orders.map((order) => {
+              const status = getOrderStatusDisplay(order.status);
+              const action = nextAction[order.status];
+              const itemLines = formatOrderItemsList(order);
+
+              return (
+                <article
+                  key={order.id}
+                  className={cn(
+                    "overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md",
+                    order.status === "pending" && "border-l-4 border-l-[#f05a28]",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelected(order)}
+                    className="w-full p-4 text-left"
+                  >
+                    <div className="mb-3 flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900">#{order.order_number}</p>
+                        <p className="text-xs text-slate-500">
+                          {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
+                        </p>
+                      </div>
+                      <Badge className={cn("shrink-0 border text-[10px]", status.className)}>
+                        {status.label}
+                      </Badge>
                     </div>
+
+                    <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                      <UserRound className="h-3.5 w-3.5 text-slate-400" />
+                      {order.customer_name}
+                    </p>
+
+                    <div className="rounded-xl border border-orange-100/80 bg-gradient-to-br from-orange-50/80 to-white p-3">
+                      <p className="mb-2 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#f05a28]">
+                        <UtensilsCrossed className="h-3 w-3" />
+                        Items
+                      </p>
+                      <ul className="space-y-1">
+                        {itemLines.slice(0, 3).map((line) => (
+                          <li
+                            key={line.label}
+                            className="flex justify-between gap-2 text-sm text-slate-700"
+                          >
+                            <span className="truncate">
+                              <span className="font-bold text-slate-900">{line.qty}×</span>{" "}
+                              {line.label}
+                            </span>
+                            <span className="shrink-0 text-xs text-slate-400">₹{line.total}</span>
+                          </li>
+                        ))}
+                        {itemLines.length > 3 ? (
+                          <li className="text-xs text-slate-400">
+                            +{itemLines.length - 3} more items
+                          </li>
+                        ) : null}
+                      </ul>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between">
+                      <p className="text-lg font-bold text-[#f05a28]">
+                        ₹{parseFloat(order.total_amount).toFixed(0)}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {order.items.length} item{order.items.length !== 1 ? "s" : ""}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="border-t bg-slate-50/50 px-4 py-3">
+                    {order.status === "pending" ? (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                          disabled={updatingId === order.id}
+                          onClick={() => void handleStatus(order, "confirmed")}
+                        >
+                          {updatingId === order.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            "Accept"
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+                          disabled={updatingId === order.id}
+                          onClick={() =>
+                            void handleStatus(order, "rejected", "Rejected by restaurant")
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    ) : action ? (
+                      <Button
+                        size="sm"
+                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                        disabled={updatingId === order.id}
+                        onClick={() => void handleStatus(order, action.status)}
+                      >
+                        {updatingId === order.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          action.label
+                        )}
+                      </Button>
+                    ) : (
+                      <p className="text-center text-xs text-slate-400">No action needed</p>
+                    )}
                   </div>
-                </div>
-              </motion.div>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </motion.div>
+
+      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
+        <SheetContent className="overflow-y-auto sm:max-w-md">
+          {selected ? (
+            <>
+              <SheetHeader>
+                <SheetTitle>Order #{selected.order_number}</SheetTitle>
+              </SheetHeader>
+              <div className="mt-4 space-y-4 text-sm">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-semibold">{selected.customer_name}</p>
+                    {selected.customer_phone ? (
+                      <p className="text-muted-foreground">{selected.customer_phone}</p>
+                    ) : null}
+                  </div>
+                  <Badge className={cn("border", getOrderStatusDisplay(selected.status).className)}>
+                    {getOrderStatusDisplay(selected.status).label}
+                  </Badge>
+                </div>
+
+                <div className="rounded-xl border p-3">
+                  <p className="mb-2 font-semibold text-slate-800">Order items</p>
+                  <div className="divide-y">
+                    {selected.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                      >
+                        <span>
+                          <span className="font-semibold">{item.quantity}×</span>{" "}
+                          {item.menu_item_name}
+                          {item.variant_name ? ` (${item.variant_name})` : ""}
+                        </span>
+                        <span className="shrink-0">₹{item.item_total}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-2 border-t pt-2 font-bold text-[#f05a28]">
+                    Total ₹{parseFloat(selected.total_amount).toFixed(0)}
+                  </p>
+                </div>
+
+                {selected.delivery_address_text ? (
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <p className="mb-1 flex items-center gap-1 font-medium text-slate-700">
+                      <MapPin className="h-3.5 w-3.5 text-[#f05a28]" />
+                      Delivery address
+                    </p>
+                    <p className="text-slate-600">{selected.delivery_address_text}</p>
+                  </div>
+                ) : null}
+
+                <div className="flex gap-2">
+                  {selected.status === "pending" ? (
+                    <>
+                      <Button
+                        className="flex-1 bg-[#f05a28] text-white"
+                        disabled={updatingId === selected.id}
+                        onClick={() => void handleStatus(selected, "confirmed")}
+                      >
+                        Accept
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="flex-1 text-destructive"
+                        disabled={updatingId === selected.id}
+                        onClick={() =>
+                          void handleStatus(selected, "rejected", "Rejected by restaurant")
+                        }
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ) : nextAction[selected.status] ? (
+                    <Button
+                      className="w-full bg-[#f05a28] text-white"
+                      disabled={updatingId === selected.id}
+                      onClick={() =>
+                        void handleStatus(selected, nextAction[selected.status]!.status)
+                      }
+                    >
+                      {nextAction[selected.status]!.label}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </OwnerPanelLayout>
   );
 };

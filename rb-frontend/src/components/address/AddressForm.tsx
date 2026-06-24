@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { addressService } from '@/services/addressService';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import type { AddressLabel, AddressPayload, CustomerAddress } from '@/types/profile';
 import { cn } from '@/lib/utils';
 
@@ -38,6 +39,11 @@ const LABEL_OPTIONS: { value: AddressLabel; icon: string; text: string }[] = [
 
 const inputClass =
   'w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+
+function roundCoordinate(value: number | null, decimals = 7): number | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  return Number(value.toFixed(decimals));
+}
 
 const emptyForm = (existing?: CustomerAddress | null, defaultChecked = false): FormState => ({
   label: existing?.label ?? 'home',
@@ -131,8 +137,8 @@ const AddressForm = ({ existingAddress, defaultChecked = false, onSuccess, onCan
             city: addr.city || addr.town || addr.village || prev.city,
             state: addr.state || prev.state,
             pincode: (addr.postcode || prev.pincode).slice(0, 6),
-            latitude: lat,
-            longitude: lon,
+            latitude: roundCoordinate(lat),
+            longitude: roundCoordinate(lon),
           }));
           setLocationDone(true);
           toast.success('Location detected');
@@ -175,8 +181,8 @@ const AddressForm = ({ existingAddress, defaultChecked = false, onSuccess, onCan
       city: form.city.trim(),
       state: form.state.trim(),
       pincode: form.pincode.trim(),
-      latitude: form.latitude,
-      longitude: form.longitude,
+      latitude: roundCoordinate(form.latitude),
+      longitude: roundCoordinate(form.longitude),
       is_default: form.is_default,
     };
 
@@ -186,8 +192,8 @@ const AddressForm = ({ existingAddress, defaultChecked = false, onSuccess, onCan
         ? await addressService.update(existingAddress.id, payload)
         : await addressService.create(payload);
       onSuccess(saved);
-    } catch {
-      toast.error(isEdit ? 'Failed to update address' : 'Failed to save address');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, isEdit ? 'Failed to update address' : 'Failed to save address'));
     } finally {
       setSubmitting(false);
     }

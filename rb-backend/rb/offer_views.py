@@ -7,9 +7,9 @@ from rest_framework.views import APIView
 
 from menu.models import MenuItem
 from menu.permissions import IsRestaurantOwner
-from rb.models import Restaurant, User
+from rb.models import Branch, Restaurant, User
 from rb.offer_models import Offer
-from rb.offer_serializers import OfferPublicSerializer, OfferSerializer
+from rb.offer_serializers import OfferPublicSerializer, OfferSerializer, PublicMarketplaceOfferSerializer
 from rb.offer_services import validate_offer_for_checkout
 
 
@@ -25,10 +25,15 @@ class OfferListCreateView(APIView):
 
     def get(self, request):
         restaurant_id = request.query_params.get('restaurantId')
+        public_only = request.query_params.get('public') == 'true'
+        service_type = request.query_params.get('serviceType')
+
+        if public_only and service_type and not restaurant_id:
+            return self._marketplace_public_offers(request)
+
         if not restaurant_id:
             return Response({'detail': 'restaurantId is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        public_only = request.query_params.get('public') == 'true'
         if public_only:
             from rb.customer_serializers import normalize_service_type
             from rb.offer_services import offer_applies_to_service
@@ -36,7 +41,6 @@ class OfferListCreateView(APIView):
             offers = Offer.objects.filter(restaurant_id=restaurant_id, is_active=True, show_on_page=True)
             now = timezone.now()
             offers = offers.filter(start_date__lte=now, end_date__gte=now)
-            service_type = request.query_params.get('serviceType')
             if service_type:
                 normalized = normalize_service_type(service_type)
                 offers = [o for o in offers if offer_applies_to_service(o, normalized)]
@@ -50,6 +54,51 @@ class OfferListCreateView(APIView):
         get_owner_restaurant(request.user, restaurant_id)
         offers = Offer.objects.filter(restaurant_id=restaurant_id).order_by('-created_at')
         serializer = OfferSerializer(offers, many=True)
+        return Response(serializer.data)
+
+    def _marketplace_public_offers(self, request):
+        from rb.customer_serializers import filter_branches_by_service_type, normalize_service_type
+        from rb.offer_services import offer_applies_to_service
+
+        normalized_service = normalize_service_type(request.query_params.get('serviceType', ''))
+        if not normalized_service:
+            return Response({'detail': 'serviceType is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        city = (request.query_params.get('city') or '').strip()
+
+        branch_qs = Branch.objects.filter(
+            is_active=True,
+            restaurant__is_active=True,
+            restaurant__approval_status=Restaurant.ApprovalStatus.APPROVED,
+        ).select_related('restaurant')
+        if city:
+            branch_qs = branch_qs.filter(city__icontains=city)
+        branch_qs = filter_branches_by_service_type(branch_qs, normalized_service)
+
+        branch_map = {}
+        for branch in branch_qs.order_by('-is_primary', 'id'):
+            if branch.restaurant_id not in branch_map:
+                branch_map[branch.restaurant_id] = branch
+
+        restaurant_ids = list(branch_map.keys())
+        if not restaurant_ids:
+            return Response([])
+
+        now = timezone.now()
+        offers_qs = Offer.objects.filter(
+            restaurant_id__in=restaurant_ids,
+            is_active=True,
+            show_on_page=True,
+            start_date__lte=now,
+            end_date__gte=now,
+        ).select_related('restaurant').order_by('end_date')
+
+        offers = [o for o in offers_qs if offer_applies_to_service(o, normalized_service)]
+        serializer = PublicMarketplaceOfferSerializer(
+            offers,
+            many=True,
+            context={'request': request, 'branch_map': branch_map},
+        )
         return Response(serializer.data)
 
     def post(self, request):

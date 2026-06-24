@@ -59,6 +59,9 @@ export const ordersApi = {
   createTakeawayOrder: (payload: CreateTakeawayOrderPayload) =>
     request(api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/takeaway/', payload)),
 
+  createDriveThroughOrder: (payload: import('@/types/driveThrough').CreateDriveThroughOrderPayload) =>
+    request(api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/drive-through/', payload)),
+
   listTakeawayOrders: (
     restaurantId: number,
     branchId: number,

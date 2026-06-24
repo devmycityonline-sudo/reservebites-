@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import PanelLayout, { type PanelNotification } from '@/components/panel/PanelLayout';
 import { useAuth } from '@/context/AuthContext';
-import { fetchPendingRestaurants } from '@/services/ownerRegisterService';
+import { fetchPendingRestaurants, getNotifications } from '@/services/ownerRegisterService';
 
 type AdminPanelLayoutProps = {
   children: React.ReactNode;
@@ -17,16 +17,36 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
   const loadNotifications = useCallback(async () => {
     if (user?.role !== 'super_admin') return;
     try {
-      const { data } = await fetchPendingRestaurants();
-      setNotifications(
-        data.map((row) => ({
-          id: String(row.id),
-          title: 'Approval needed',
-          description: `${row.name} — ${row.owner_name}`,
-          href: '/admin/restaurants/pending',
-          createdAt: row.submitted_at,
-        })),
-      );
+      const [pendingRes, notifRes] = await Promise.all([
+        fetchPendingRestaurants(),
+        getNotifications(),
+      ]);
+
+      const restaurantItems: PanelNotification[] = pendingRes.data.map((row) => ({
+        id: `restaurant-${row.id}`,
+        title: 'Restaurant approval needed',
+        description: `${row.name} — ${row.owner_name}`,
+        href: '/admin/restaurants/pending',
+        createdAt: row.submitted_at,
+      }));
+
+      const inAppItems: PanelNotification[] = (notifRes.data.notifications || [])
+        .filter((n: { is_read?: boolean }) => !n.is_read)
+        .map((n: { id: number; title: string; message: string; redirect_url?: string; created_at?: string }) => ({
+          id: `notification-${n.id}`,
+          title: n.title,
+          description: n.message,
+          href: n.redirect_url || '/admin/agents',
+          createdAt: n.created_at,
+        }));
+
+      const merged = [...inAppItems, ...restaurantItems].sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return tb - ta;
+      });
+
+      setNotifications(merged);
     } catch {
       setNotifications([]);
     }

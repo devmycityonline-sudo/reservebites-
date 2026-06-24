@@ -1,50 +1,66 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { MapPin, ShieldCheck, Truck, Wallet, CreditCard, Smartphone, PackageCheck, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  Loader2,
+  MapPin,
+  PackageCheck,
+  Plus,
+  Smartphone,
+  Tag,
+} from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
+import AddressPickerModal from "@/components/checkout/AddressPickerModal";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 import { addressService } from "@/services/addressService";
 import { orderApi } from "@/services/customerApi";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
 import type { PlaceOrderPayload } from "@/types/customer";
 import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
-
-const steps = ["Address", "Summary", "Coupon", "Payment"];
+import { cn } from "@/lib/utils";
+import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddress";
 
 const paymentModes = [
-  { id: "upi", label: "UPI", icon: Smartphone, hint: "Pay via GPay, PhonePe, Paytm" },
-  { id: "card", label: "Card", icon: CreditCard, hint: "Credit / Debit / Saved cards" },
-  { id: "cod", label: "Cash on Delivery", icon: PackageCheck, hint: "Pay when order arrives" },
-  { id: "wallet", label: "Wallet", icon: Wallet, hint: "Use ReserveBites wallet balance" },
-];
+  { id: "cod", label: "Cash on Delivery", icon: PackageCheck },
+  { id: "upi", label: "UPI", icon: Smartphone },
+] as const;
 
 const Checkout = () => {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
-  const { cart, items, mode, clearCart } = useCartContext();
+  const {
+    cart,
+    items,
+    mode,
+    clearCart,
+    restaurantName,
+    appliedOffer,
+    getOrderTotals,
+  } = useCartContext();
 
-  const [activeStep, setActiveStep] = useState(0);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [addressesLoading, setAddressesLoading] = useState(false);
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
-  const [specialInstructions, setSpecialInstructions] = useState("");
-  const [couponCode, setCouponCode] = useState("");
-  const [isCouponApplied, setIsCouponApplied] = useState(false);
-  const [paymentMode, setPaymentMode] = useState("upi");
+  const [paymentMode, setPaymentMode] = useState<string>("cod");
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [addressPickerOpen, setAddressPickerOpen] = useState(false);
   const [unavailableItems, setUnavailableItems] = useState<UnavailableItemError[]>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
+
+  const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
+  const needsAddress = mode !== "dine_in" && mode !== "takeaway";
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
@@ -53,20 +69,18 @@ const Checkout = () => {
     return idempotencyKeyRef.current;
   };
 
-  const subtotal = parseFloat(cart?.subtotal ?? "0");
-  const deliveryFee = parseFloat(cart?.delivery_fee ?? "0");
-  const taxes = parseFloat(cart?.tax_amount ?? "0");
-  const discount = isCouponApplied ? 120 : 0;
-  const total = parseFloat(cart?.total_amount ?? "0") - discount;
-
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
     setAddressesLoading(true);
     try {
       const data = await addressService.getAll();
       setAddresses(data);
-      const defaultAddr = data.find((a) => a.is_default) ?? data[0];
-      if (defaultAddr) setSelectedAddressId(defaultAddr.id);
+      const lastUsed = getLastUsedAddressId();
+      const preferred =
+        (lastUsed && data.find((a) => a.id === lastUsed)) ??
+        data.find((a) => a.is_default) ??
+        data[0];
+      if (preferred) setSelectedAddressId(preferred.id);
     } catch {
       toast.error("Failed to load addresses");
     } finally {
@@ -78,20 +92,37 @@ const Checkout = () => {
     void loadAddresses();
   }, [loadAddresses]);
 
-  const goNext = () => setActiveStep((prev) => Math.min(prev + 1, steps.length - 1));
-  const goBack = () => setActiveStep((prev) => Math.max(prev - 1, 0));
+  useEffect(() => {
+    const onFocus = () => {
+      if (isAuthenticated) void loadAddresses();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [isAuthenticated, loadAddresses]);
 
-  const handlePlaceOrder = async () => {
+  const handlePlaceOrder = async (addressOverride?: number) => {
     if (items.length === 0) {
       toast.error("Your cart is empty");
       return;
     }
     if (!user) {
-      openLogin(() => void handlePlaceOrder());
+      openLogin(() => void handlePlaceOrder(addressOverride));
       return;
     }
-    if (mode !== "dine_in" && mode !== "takeaway" && !selectedAddressId) {
-      toast.error("Please select a delivery address");
+
+    const addressId = addressOverride ?? selectedAddressId;
+
+    if (needsAddress && !addressId) {
+      if (addresses.length === 0) {
+        navigate("/profile#saved-addresses");
+        return;
+      }
+      setAddressPickerOpen(true);
+      return;
+    }
+
+    if (needsAddress && addresses.length > 1 && !addressOverride) {
+      setAddressPickerOpen(true);
       return;
     }
 
@@ -112,12 +143,11 @@ const Checkout = () => {
             addon_ids: cartItem.selected_addons ?? [],
             quantity: cartItem.quantity,
           })),
-          special_instructions: specialInstructions,
           idempotency_key: getIdempotencyKey(),
         });
         idempotencyKeyRef.current = null;
         await clearCart();
-        toast.success("Takeaway order placed successfully!");
+        toast.success("Takeaway order placed!");
         navigate(`/order-tracking/${order.order_number}`);
         return;
       }
@@ -125,19 +155,19 @@ const Checkout = () => {
       const payload: PlaceOrderPayload = {
         service_type: mode === "dine_in" ? "dine_in" : "delivery",
         payment_method: paymentMode,
-        delivery_address_id: selectedAddressId ?? undefined,
+        delivery_address_id: addressId ?? undefined,
         delivery_instructions: deliveryInstructions,
-        special_instructions: specialInstructions,
+        offer_code: appliedOffer?.code,
       };
       const res = await orderApi.place(payload);
+      if (addressId) setLastUsedAddressId(addressId);
       await clearCart();
       toast.success("Order placed successfully!");
       navigate(`/order-tracking/${res.data.order_number}`);
     } catch (err) {
       if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
-        const items = err.errors.unavailable_items as UnavailableItemError[];
-        setUnavailableItems(items);
-        toast.error("Some items are no longer available. Remove them and try again.");
+        setUnavailableItems(err.errors.unavailable_items as UnavailableItemError[]);
+        toast.error("Some items are no longer available");
         return;
       }
       toast.error(err instanceof Error ? err.message : "Failed to place order");
@@ -153,219 +183,258 @@ const Checkout = () => {
           <p className="text-5xl mb-4">🛒</p>
           <h2 className="font-heading font-semibold text-xl mb-2">Nothing to checkout</h2>
           <p className="text-muted-foreground mb-4">Add items to your cart first</p>
-          <Link to="/">
-            <Button className="gradient-primary text-primary-foreground">Browse Restaurants</Button>
+          <Link to="/delivery">
+            <Button className="gradient-primary text-primary-foreground">Browse Delivery</Button>
           </Link>
         </PageContainer>
       </AppLayout>
     );
   }
 
+  const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
+
   return (
     <AppLayout>
-      <PageContainer className="pb-32 pt-6">
-        <div className="mb-6">
-          <h1 className="font-heading text-2xl font-bold">Checkout</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Review your order and complete payment securely.
-            {!isAuthenticated && " Login is required to place your order."}
-          </p>
-        </div>
-
-        <div className="mb-6 rounded-2xl border bg-card p-4">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {steps.map((step, index) => (
-              <button
-                key={step}
-                type="button"
-                onClick={() => setActiveStep(index)}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
-                  index <= activeStep ? "border-primary bg-primary/5" : "border-border bg-background"
-                }`}
-              >
-                <p className="text-xs text-muted-foreground">Step {index + 1}</p>
-                <p className="text-sm font-semibold">{step}</p>
-              </button>
-            ))}
+      <PageContainer className="pb-32 pt-4 max-w-lg">
+        <div className="mb-5 flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <div>
+            <h1 className="font-heading text-xl font-bold">Checkout</h1>
+            {restaurantName ? (
+              <p className="text-sm text-muted-foreground">from {restaurantName}</p>
+            ) : null}
           </div>
         </div>
 
-        <div className="space-y-6">
-          <section className="rounded-2xl border bg-card p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold">1. Delivery Address</h2>
-              {isAuthenticated && (
-                <Link to="/profile">
-                  <Button variant="outline" size="sm">Manage</Button>
+        <div className="space-y-4">
+          {needsAddress ? (
+            <section className="rounded-2xl border bg-card p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">Deliver to</h2>
+                <Link
+                  to="/profile#saved-addresses"
+                  className="flex items-center gap-0.5 text-xs font-medium text-primary"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add address
                 </Link>
-              )}
-            </div>
+              </div>
 
-            {isAuthenticated ? (
-              addressesLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              {!isAuthenticated ? (
+                <p className="text-sm text-muted-foreground">
+                  Login to select your saved delivery address.
+                </p>
+              ) : addressesLoading ? (
+                <div className="flex justify-center py-6">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
               ) : addresses.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No saved addresses. Add one from your profile before checkout.
-                </p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {addresses.map((address) => (
-                    <button
-                      key={address.id}
-                      type="button"
-                      onClick={() => setSelectedAddressId(address.id)}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        selectedAddressId === address.id ? "border-primary bg-primary/5" : "border-border"
-                      }`}
-                    >
-                      <div className="mb-1 flex items-center gap-2">
-                        <MapPin className="h-4 w-4 text-primary" />
-                        <p className="text-sm font-semibold capitalize">{address.label}</p>
-                      </div>
-                      <p className="text-sm">{address.full_address}</p>
-                    </button>
-                  ))}
+                <div className="rounded-xl border border-dashed p-4 text-center">
+                  <MapPin className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium">No saved address</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Add a delivery address in your profile to place the order.
+                  </p>
+                  <Link to="/profile#saved-addresses">
+                    <Button size="sm" className="mt-3">
+                      Go to Profile & Add Address
+                    </Button>
+                  </Link>
                 </div>
-              )
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Login to select or add a delivery address when placing your order.
-              </p>
-            )}
+              ) : (
+                <div className="space-y-2">
+                  {selectedAddress ? (
+                    <button
+                      type="button"
+                      onClick={() => setAddressPickerOpen(true)}
+                      className="flex w-full items-start gap-3 rounded-xl border border-[#f05a28] bg-orange-50 p-3 text-left ring-1 ring-[#f05a28]/20"
+                    >
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold capitalize">
+                          {selectedAddress.label}
+                          {selectedAddress.is_default ? (
+                            <span className="ml-2 text-[10px] font-normal text-muted-foreground">Default</span>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-muted-foreground line-clamp-2">{selectedAddress.full_address}</p>
+                        {addresses.length > 1 ? (
+                          <p className="mt-1 text-xs font-medium text-[#f05a28]">Change address</p>
+                        ) : null}
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  ) : (
+                    addresses.map((address) => (
+                      <button
+                        key={address.id}
+                        type="button"
+                        onClick={() => setSelectedAddressId(address.id)}
+                        className={cn(
+                          "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition",
+                          selectedAddressId === address.id
+                            ? "border-[#f05a28] bg-orange-50 ring-1 ring-[#f05a28]/20"
+                            : "border-border hover:border-[#f05a28]/40",
+                        )}
+                      >
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold capitalize">
+                            {address.label}
+                            {address.is_default ? (
+                              <span className="ml-2 text-[10px] font-normal text-muted-foreground">Default</span>
+                            ) : null}
+                          </p>
+                          <p className="text-xs text-muted-foreground line-clamp-2">{address.full_address}</p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
 
-            {isAuthenticated && mode !== "dine_in" && mode !== "takeaway" && (
-              <Input
-                className="mt-3"
-                value={deliveryInstructions}
-                onChange={(e) => setDeliveryInstructions(e.target.value)}
-                placeholder="Delivery instructions (optional)"
-              />
-            )}
-          </section>
+              {isAuthenticated && selectedAddress ? (
+                <Input
+                  className="mt-3 text-sm"
+                  value={deliveryInstructions}
+                  onChange={(e) => setDeliveryInstructions(e.target.value)}
+                  placeholder="Delivery instructions (optional)"
+                />
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-3 text-base font-semibold">2. Order Summary</h2>
+            <h2 className="mb-3 text-sm font-semibold">Order summary</h2>
             {unavailableItems.length > 0 ? (
-              <div className="mb-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                <p className="font-semibold">Unavailable items</p>
-                <ul className="mt-1 list-disc pl-5">
-                  {unavailableItems.map((item) => (
-                    <li key={item.menu_item_id}>{item.message}</li>
-                  ))}
-                </ul>
+              <div className="mb-3 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
+                Some items are unavailable — update your cart and try again.
               </div>
             ) : null}
-            <div className="space-y-2">
+            <div className="divide-y">
               {items.map((cartItem) => (
-                <div key={cartItem.id} className="flex items-center justify-between rounded-xl border bg-background p-3">
-                  <div>
-                    <p className="text-sm font-medium">{cartItem.menu_item_name}</p>
+                <div key={cartItem.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">
+                      {cartItem.menu_item_name}
+                      <span className="text-muted-foreground font-normal"> × {cartItem.quantity}</span>
+                    </p>
                     {cartItem.variant_name ? (
                       <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
                     ) : null}
-                    {cartItem.addon_labels?.length > 0 ? (
-                      <p className="text-xs text-muted-foreground line-clamp-2">
-                        {cartItem.addon_labels.join(", ")}
-                      </p>
-                    ) : null}
-                    <p className="text-xs text-muted-foreground">Qty {cartItem.quantity}</p>
                   </div>
-                  <p className="text-sm font-semibold">Rs {cartItem.item_total}</p>
+                  <p className="text-sm font-semibold shrink-0">₹{cartItem.item_total}</p>
                 </div>
               ))}
             </div>
           </section>
 
-          <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-3 text-base font-semibold">3. Coupon / Promo Code</h2>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter coupon code" />
-              <Button
-                variant={isCouponApplied ? "outline" : "default"}
-                onClick={() => setIsCouponApplied((prev) => !prev)}
-              >
-                {isCouponApplied ? "Remove" : "Apply"}
-              </Button>
-            </div>
-            {isCouponApplied ? (
-              <p className="mt-2 text-sm text-green-600">Coupon applied! You saved Rs 120.</p>
-            ) : (
-              <p className="mt-2 text-sm text-muted-foreground">Try `SAVE120` for instant discount.</p>
-            )}
-          </section>
+          {appliedOffer ? (
+            <section className="rounded-2xl border border-green-200 bg-green-50/50 p-4">
+              <div className="flex items-center gap-2 text-sm font-medium text-green-700">
+                <Tag className="h-4 w-4" />
+                {appliedOffer.offer.title} applied
+              </div>
+              <p className="mt-1 text-xs text-green-600">
+                You save ₹{discount.toFixed(0)}
+                {freeDelivery ? " + free delivery" : ""}
+              </p>
+            </section>
+          ) : null}
 
           <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-3 text-base font-semibold">4. Payment Options</h2>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {paymentModes.map((modeOption) => (
+            <h2 className="mb-3 text-sm font-semibold">Payment</h2>
+            <div className="flex flex-wrap gap-2">
+              {paymentModes.map((option) => (
                 <button
-                  key={modeOption.id}
+                  key={option.id}
                   type="button"
-                  onClick={() => setPaymentMode(modeOption.id)}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    paymentMode === modeOption.id ? "border-primary bg-primary/5" : "border-border"
-                  }`}
+                  onClick={() => setPaymentMode(option.id)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition",
+                    paymentMode === option.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground",
+                  )}
                 >
-                  <div className="mb-1 flex items-center gap-2">
-                    <modeOption.icon className="h-4 w-4 text-primary" />
-                    <p className="text-sm font-semibold">{modeOption.label}</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{modeOption.hint}</p>
+                  <option.icon className="h-4 w-4" />
+                  {option.label}
                 </button>
               ))}
             </div>
           </section>
 
           <section className="rounded-2xl border bg-card p-4">
-            <h2 className="mb-3 text-base font-semibold">Price Breakdown</h2>
+            <h2 className="mb-3 text-sm font-semibold">Bill details</h2>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between"><span>Taxes</span><span>Rs {taxes.toFixed(0)}</span></div>
-              <div className="flex items-center justify-between text-green-600"><span>Discount</span><span>- Rs {discount}</span></div>
-              <div className="border-t pt-2 text-base font-bold">
-                <div className="flex items-center justify-between"><span>Total</span><span>Rs {total.toFixed(0)}</span></div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Item total</span>
+                <span>₹{subtotal.toFixed(0)}</span>
+              </div>
+              {needsAddress ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Delivery fee</span>
+                  <span>{deliveryFee === 0 ? "FREE" : `₹${deliveryFee.toFixed(0)}`}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Taxes</span>
+                <span>₹{taxAmount.toFixed(0)}</span>
+              </div>
+              {discount > 0 ? (
+                <div className="flex justify-between text-green-600">
+                  <span>Discount</span>
+                  <span>-₹{discount.toFixed(0)}</span>
+                </div>
+              ) : null}
+              <Separator />
+              <div className="flex justify-between text-base font-bold">
+                <span>TO PAY</span>
+                <span>₹{total.toFixed(0)}</span>
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Badge variant="secondary" className="gap-1 px-3 py-1"><ShieldCheck className="h-3.5 w-3.5" /> Secure Payment</Badge>
-              <Badge variant="secondary" className="gap-1 px-3 py-1"><Truck className="h-3.5 w-3.5" /> Fast Delivery</Badge>
-            </div>
-            <Input
-              className="mt-3"
-              value={specialInstructions}
-              onChange={(e) => setSpecialInstructions(e.target.value)}
-              placeholder="Special instructions (optional)"
-            />
           </section>
         </div>
       </PageContainer>
 
       <div className="fixed bottom-0 left-0 right-0 z-20 border-t bg-background/95 backdrop-blur">
-        <PageContainer className="flex items-center justify-between gap-3 py-3">
-          <div>
-            <p className="text-xs text-muted-foreground">To Pay</p>
-            <p className="text-lg font-bold">Rs {total.toFixed(0)}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={goBack} disabled={activeStep === 0}>Back</Button>
-            <Button variant="outline" onClick={goNext} disabled={activeStep === steps.length - 1}>Next</Button>
-            <Button className="min-w-36" onClick={() => void handlePlaceOrder()} disabled={placingOrder}>
-              {placingOrder ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isAuthenticated ? (
-                "Place Order"
-              ) : (
-                "Login to Order"
-              )}
-            </Button>
-          </div>
+        <PageContainer className="max-w-lg py-3">
+          <Button
+            className="h-12 w-full text-base font-bold gradient-primary text-primary-foreground"
+            onClick={() => void handlePlaceOrder()}
+            disabled={placingOrder || (needsAddress && isAuthenticated && addresses.length > 0 && !selectedAddressId)}
+          >
+            {placingOrder ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : !isAuthenticated ? (
+              "Login & Place Order"
+            ) : needsAddress && addresses.length === 0 ? (
+              "Add Address to Continue"
+            ) : (
+              `Place Order · ₹${total.toFixed(0)}`
+            )}
+          </Button>
         </PageContainer>
       </div>
 
+      {needsAddress && isAuthenticated ? (
+        <AddressPickerModal
+          open={addressPickerOpen}
+          onOpenChange={setAddressPickerOpen}
+          addresses={addresses}
+          selectedId={selectedAddressId}
+          onSelect={setSelectedAddressId}
+          onAddressAdded={(address) => {
+            setAddresses((prev) => [...prev, address]);
+            setSelectedAddressId(address.id);
+          }}
+          loading={addressesLoading}
+          onConfirm={(id) => void handlePlaceOrder(id)}
+        />
+      ) : null}
     </AppLayout>
   );
 };

@@ -246,7 +246,7 @@ const Header = () => {
                       type="button"
                       onClick={() => {
                         setMobileAuthOpen(false);
-                        logout();
+                        logout('/');
                       }}
                       className="w-full px-3 py-2 text-left text-sm text-destructive hover:bg-muted rounded-b-xl"
                     >
@@ -470,7 +470,7 @@ const Header = () => {
                     <Link to="/profile">My Profile</Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={logout} className="text-destructive focus:text-destructive">
+                  <DropdownMenuItem onClick={() => logout('/')} className="text-destructive focus:text-destructive">
                     Logout
                   </DropdownMenuItem>
                 </DropdownMenuContent>

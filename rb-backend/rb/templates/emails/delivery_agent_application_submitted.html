@@ -1,0 +1,11 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Hi {{ recipient_name }},</p>
+<p>Thank you for applying to become a <strong>{{ brand_name }}</strong> delivery partner.</p>
+<p>We have received your application. Our team will verify your documents and notify you by email within <strong>24–48 hours</strong>.</p>
+<p>Once approved, you can log in at our partner portal and start accepting delivery orders in your city.</p>
+<p style="margin-top:24px;">
+  <a href="{{ landing_url }}" style="background:{{ brand_color }};color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;">Visit partner portal</a>
+</p>
+<p style="margin-top:16px;color:#666;font-size:14px;">Questions? Reply to this email or contact our support team.</p>
+{% endblock %}

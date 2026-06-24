@@ -114,6 +114,11 @@ export function isEmailAlreadyRegisteredMessage(message: string): boolean {
   );
 }
 
+export function isEmailNotRegisteredMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('not registered') || lower.includes('sign up first') || lower.includes('no account');
+}
+
 export function isSamePortalRegistrationConflict(message: string): boolean {
   return message.includes('Please log in instead.');
 }

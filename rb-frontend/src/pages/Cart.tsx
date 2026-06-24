@@ -1,36 +1,36 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, MapPin, Minus, Plus, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
+import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useAuth } from "@/components/auth/AuthContext";
-import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { offerApi } from "@/services/offerService";
+import { restaurantApi } from "@/services/customerApi";
 import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
+import type { APIMenuItem, CartItemAPI } from "@/types/customer";
 import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
+import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { cn } from "@/lib/utils";
-
-const timeSlots = ["ASAP", "12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "7:00 PM", "7:30 PM", "8:00 PM"];
 
 const Cart = () => {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
-  const { openLogin } = useAuthModal();
   const {
     cart,
     items,
     restaurantId,
     restaurantName,
+    restaurantSlug,
     mode,
     updateQuantity,
     removeItem,
+    addItem,
     loading,
     appliedOffer,
     applyOffer,
@@ -39,9 +39,12 @@ const Cart = () => {
   } = useCartContext();
 
   const [coupon, setCoupon] = useState("");
-  const [selectedSlot, setSelectedSlot] = useState("ASAP");
   const [couponLoading, setCouponLoading] = useState(false);
   const [availableOffers, setAvailableOffers] = useState<Offer[]>([]);
+  const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const [customizeCartItem, setCustomizeCartItem] = useState<CartItemAPI | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [menuLoading, setMenuLoading] = useState(false);
 
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
 
@@ -62,6 +65,19 @@ const Cart = () => {
       .then((res) => setAvailableOffers(res.data))
       .catch(() => setAvailableOffers([]));
   }, [restaurantId, cart?.service_type, mode]);
+
+  useEffect(() => {
+    const pending = getPendingOffer();
+    if (!pending || !restaurantId || appliedOffer) return;
+    if (pending.restaurantId !== restaurantId || items.length === 0) return;
+    void applyOffer(pending.code).then((result) => {
+      if (result.ok) {
+        clearPendingOffer();
+        setCoupon(pending.code);
+        toast.success(`Offer ${pending.code} applied!`);
+      }
+    });
+  }, [restaurantId, items.length, appliedOffer, applyOffer]);
 
   const handleApplyCoupon = async () => {
     if (appliedOffer) {
@@ -107,11 +123,58 @@ const Cart = () => {
       toast.error("Your cart is empty");
       return;
     }
-    if (!isAuthenticated) {
-      openLogin(() => navigate("/checkout"));
+    navigate("/checkout");
+  };
+
+  const openCustomize = async (cartItem: CartItemAPI) => {
+    if (!restaurantSlug || !cart?.branch) {
+      toast.error("Cannot customize this item");
       return;
     }
-    navigate("/checkout");
+    setMenuLoading(true);
+    setCustomizeCartItem(cartItem);
+    try {
+      const res = await restaurantApi.branchMenu(restaurantSlug, cart.branch);
+      const menuItem = res.data
+        .flatMap((cat) => cat.items)
+        .find((item) => item.id === cartItem.menu_item);
+      if (!menuItem) {
+        toast.error("Menu item not found");
+        return;
+      }
+      const hasOptions = menuItem.variants.length > 0 || menuItem.addon_groups.length > 0;
+      if (!hasOptions) {
+        toast.message("This item has no customization options");
+        return;
+      }
+      setCustomizeItem(menuItem);
+      setCustomizeOpen(true);
+    } catch {
+      toast.error("Failed to load item options");
+    } finally {
+      setMenuLoading(false);
+    }
+  };
+
+  const handleCustomizeConfirm = async (payload: Parameters<typeof addItem>[0]) => {
+    if (!customizeCartItem || !customizeItem || !cart?.restaurant) return;
+    const addonLabels: string[] = [];
+    for (const group of customizeItem.addon_groups) {
+      for (const opt of group.options) {
+        if ((payload.selected_addons ?? []).includes(opt.id)) addonLabels.push(opt.name);
+      }
+    }
+    const variant = customizeItem.variants.find((v) => v.id === payload.variant_id);
+    await removeItem(customizeCartItem.id);
+    await addItem(payload, {
+      menu_item_name: customizeItem.name,
+      menu_item_image: customizeItem.image,
+      variant_name: variant?.name ?? null,
+      unit_price: customizeCartItem.unit_price,
+      addon_labels: addonLabels,
+      restaurant: cart.restaurant,
+    });
+    toast.success("Item updated");
   };
 
   return (
@@ -170,50 +233,6 @@ const Cart = () => {
                 </div>
               ) : null}
 
-              <div className="bg-card rounded-xl border p-4">
-                <h3 className="font-heading font-semibold text-sm mb-2 flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-primary" /> Delivery Address
-                </h3>
-                {isAuthenticated ? (
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1">
-                      <p className="text-sm font-medium">Saved addresses</p>
-                      <p className="text-xs text-muted-foreground">Manage addresses in your profile</p>
-                    </div>
-                    <Link to="/profile">
-                      <Button variant="outline" size="sm" className="text-xs">Change</Button>
-                    </Link>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    You can browse and add items without logging in. Login is required when you place your order.
-                  </p>
-                )}
-              </div>
-
-              <div className="bg-card rounded-xl border p-4">
-                <h3 className="font-heading font-semibold text-sm mb-3 flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-primary" /> Delivery Time
-                </h3>
-                <div className="flex gap-2 overflow-x-auto scrollbar-hide">
-                  {timeSlots.map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => setSelectedSlot(slot)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors",
-                        selectedSlot === slot
-                          ? "gradient-primary text-primary-foreground"
-                          : "border text-muted-foreground"
-                      )}
-                    >
-                      {slot}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <div className="bg-card rounded-xl border divide-y">
                 {items.map((cartItem) => (
                   <div key={cartItem.id} className="flex items-center gap-3 p-4">
@@ -243,6 +262,15 @@ const Cart = () => {
                           {cartItem.addon_labels.join(", ")}
                         </p>
                       )}
+                      <button
+                        type="button"
+                        className="mt-1 flex items-center gap-1 text-xs font-medium text-[#f05a28]"
+                        disabled={menuLoading}
+                        onClick={() => void openCustomize(cartItem)}
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        Customise
+                      </button>
                       <p className="text-sm font-semibold">₹{cartItem.unit_price}</p>
                     </div>
                     <div className="flex items-center gap-2 bg-muted rounded-lg px-2 py-1">
@@ -337,18 +365,12 @@ const Cart = () => {
                   </div>
                 </div>
 
-                {!isAuthenticated && (
-                  <p className="text-xs text-muted-foreground text-center">
-                    Login required to place your order
-                  </p>
-                )}
-
                 <Button
                   className="w-full h-12 gradient-primary text-primary-foreground font-bold text-base"
                   onClick={handlePlaceOrder}
                   disabled={loading}
                 >
-                  {isAuthenticated ? `Proceed to Checkout — ₹${total.toFixed(0)}` : "Login to Checkout"}
+                  Checkout · ₹{total.toFixed(0)}
                 </Button>
               </div>
             </div>
@@ -356,6 +378,24 @@ const Cart = () => {
         )}
       </PageContainer>
 
+      <MenuItemCustomizeSheet
+        item={customizeItem}
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        branchId={cart?.branch ?? null}
+        serviceType={(cart?.service_type ?? mode ?? "delivery") as "delivery" | "dine_in"}
+        initialValues={
+          customizeCartItem
+            ? {
+                variant_id: customizeCartItem.variant,
+                selected_addons: customizeCartItem.selected_addons ?? [],
+                quantity: customizeCartItem.quantity,
+              }
+            : undefined
+        }
+        confirmLabel="Update item"
+        onConfirm={handleCustomizeConfirm}
+      />
     </AppLayout>
   );
 };

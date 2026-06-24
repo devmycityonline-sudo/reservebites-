@@ -39,6 +39,14 @@ export interface Offer {
   discountLabel?: string;
 }
 
+export interface MarketplaceOffer extends Offer {
+  restaurantName: string;
+  restaurantSlug: string;
+  branchId: number | null;
+  imageUrl: string | null;
+  endDate: string;
+}
+
 export interface OfferWritePayload {
   restaurantId: number;
   title: string;

@@ -30,6 +30,7 @@ from rb.email_role_utils import (
     validate_admin_email,
     validate_email_available_for_role,
     validate_email_for_portal,
+    validate_email_registered_for_portal,
 )
 from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, Role, Notification
 from rb.storage_paths import restaurant_folder
@@ -158,6 +159,8 @@ class SendOTPSerializer(serializers.Serializer):
     def validate_email(self, value):
         email = normalize_email(value)
         portal_role = self.context.get('portal_role')
+        if portal_role and self.context.get('require_existing_user'):
+            return validate_email_registered_for_portal(email, portal_role)
         if portal_role:
             validate_email_for_portal(email, portal_role)
         return email
@@ -207,6 +210,8 @@ class VerifyOTPSerializer(serializers.Serializer):
     def validate_email(self, value):
         email = normalize_email(value)
         portal_role = self.context.get('portal_role')
+        if portal_role and self.context.get('require_existing_user'):
+            return validate_email_registered_for_portal(email, portal_role)
         if portal_role:
             validate_email_for_portal(email, portal_role)
         return email
@@ -230,6 +235,8 @@ class VerifyOTPSerializer(serializers.Serializer):
 
             user = get_user_by_email(email)
             if not user:
+                if self.context.get('require_existing_user'):
+                    raise ValidationError({'email': 'This email is not registered. Please sign up first.'})
                 user = User.objects.create_user(
                     username=email,
                     email=email,
@@ -362,6 +369,22 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'full_address']
 
+    def _round_coordinate(self, value, min_value, max_value, field_name):
+        if value in (None, ''):
+            return None
+        from decimal import Decimal, ROUND_HALF_UP
+
+        rounded = Decimal(str(value)).quantize(Decimal('0.0000001'), rounding=ROUND_HALF_UP)
+        if rounded < Decimal(str(min_value)) or rounded > Decimal(str(max_value)):
+            raise serializers.ValidationError(f'Invalid {field_name}.')
+        return rounded
+
+    def validate_latitude(self, value):
+        return self._round_coordinate(value, -90, 90, 'latitude')
+
+    def validate_longitude(self, value):
+        return self._round_coordinate(value, -180, 180, 'longitude')
+
     def validate_pincode(self, value):
         if not value.isdigit() or len(value) != 6:
             raise serializers.ValidationError('Pincode must be exactly 6 digits.')
@@ -398,6 +421,51 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
         if errors:
             raise serializers.ValidationError(errors)
         return attrs
+
+
+class CustomerVehicleSerializer(serializers.ModelSerializer):
+    class Meta:
+        from rb.order_models import CustomerVehicle
+
+        model = CustomerVehicle
+        fields = [
+            'id',
+            'vehicle_type',
+            'vehicle_number',
+            'color',
+            'nickname',
+            'is_default',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def validate_vehicle_number(self, value):
+        cleaned = (value or '').strip().upper()
+        if not cleaned:
+            raise serializers.ValidationError('Vehicle number is required.')
+        return cleaned
+
+    def validate_vehicle_type(self, value):
+        cleaned = (value or '').strip().lower()
+        if not cleaned:
+            raise serializers.ValidationError('Vehicle type is required.')
+        return cleaned
+
+    def create(self, validated_data):
+        user = validated_data.pop('user')
+        Vehicle = self.Meta.model
+        if validated_data.get('is_default') or not Vehicle.objects.filter(user=user).exists():
+            Vehicle.objects.filter(user=user).update(is_default=False)
+            validated_data['is_default'] = True
+        return Vehicle.objects.create(user=user, **validated_data)
+
+    def update(self, instance, validated_data):
+        if validated_data.get('is_default'):
+            self.Meta.model.objects.filter(user=instance.user).exclude(pk=instance.pk).update(
+                is_default=False
+            )
+        return super().update(instance, validated_data)
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):

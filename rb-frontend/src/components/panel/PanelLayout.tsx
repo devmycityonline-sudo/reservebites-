@@ -87,6 +87,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Users", path: "/admin/users", icon: Users },
     { label: "Orders", path: "/admin/orders", icon: ShoppingCart },
     { label: "Financials", path: "/admin/financials", icon: HandCoins },
+    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee },
     { label: "Area Admins", path: "/admin/area-admins", icon: ShieldCheck, superadminOnly: true },
     { label: "Delivery Agents", path: "/admin/agents", icon: Truck },
     {
@@ -118,7 +119,13 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
     { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
     { label: "Reservations", path: "/restaurant-panel/reservations", icon: ClipboardList },
-    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store },
+    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store,
+      children: [
+        { label: "Orders", path: "/restaurant-panel/pickup" },
+        { label: "Drive-Through Queue", path: "/restaurant-panel/drive-through/queue" },
+        { label: "Drive-through Settings", path: "/restaurant-panel/drive-through/settings" },
+      ],
+    },
     { label: "Analytics", path: "/restaurant-panel/analytics", icon: BarChart3 },
     { label: "Reviews", path: "/restaurant-panel/reviews", icon: Star },
     { label: "Offers", path: "/restaurant-panel/offers", icon: Percent },
@@ -126,9 +133,9 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Settings", path: "/restaurant-panel/settings", icon: Settings },
   ],
   delivery_agent: [
-    { label: "Home", path: "/delivery-agent", icon: LayoutDashboard },
+    { label: "Home", path: "/delivery-agent/home", icon: LayoutDashboard },
     { label: "History", path: "/delivery-agent/history", icon: History },
-    { label: "Earnings", path: "/delivery-agent/earnings", icon: IndianRupee },
+    { label: "My Earnings", path: "/delivery-agent/earnings", icon: IndianRupee },
     { label: "Profile", path: "/delivery-agent/profile", icon: UserCircle2 },
   ],
   restaurant_staff: [],
@@ -407,7 +414,7 @@ const PanelLayout = ({
                   <div>
                     <p className="text-sm font-semibold text-gray-900">Notifications</p>
                     {role === "admin" ? (
-                      <p className="text-xs text-gray-500">Restaurant applications needing review</p>
+                      <p className="text-xs text-gray-500">Applications and updates needing review</p>
                     ) : null}
                   </div>
                   {role === "restaurant_owner" && unreadCount > 0 && (

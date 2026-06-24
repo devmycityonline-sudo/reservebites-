@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,6 +125,11 @@ const OwnerPickup = () => {
           </TabsList>
 
           <TabsContent value="settings" className="mt-4 space-y-4">
+            <div className="flex justify-end">
+              <Button variant="link" asChild className="h-auto p-0">
+                <Link to="/restaurant-panel/drive-through/settings">Drive-through settings →</Link>
+              </Button>
+            </div>
             {settingsQuery.isLoading ? (
               <p className="text-sm text-muted-foreground">Loading settings…</p>
             ) : (

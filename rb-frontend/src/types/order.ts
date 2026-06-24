@@ -6,6 +6,8 @@ export type OrderStatus =
   | 'ready'
   | 'ready_for_pickup'
   | 'picked_up'
+  | 'out_for_delivery'
+  | 'delivered'
   | 'completed'
   | 'cancelled'
   | 'rejected';
@@ -41,31 +43,54 @@ export interface TakeawayOrder {
   order_number: string;
   restaurant: number;
   restaurant_name: string;
+  restaurant_logo?: string | null;
   branch: number;
   branch_name: string;
+  branch_address?: string;
   service_type: OrderType;
   status: TakeawayOrderStatus;
   subtotal: string;
   tax_amount: string;
   discount_amount: string;
+  delivery_fee?: string;
   total_amount: string;
   payment_status: PaymentStatus;
   payment_method: PaymentMethod;
   special_instructions: string;
+  delivery_instructions?: string;
+  delivery_address_label?: string;
+  delivery_address_text?: string;
+  delivery_agent_name?: string;
+  delivery_agent_phone?: string;
+  delivery_agent_vehicle?: string;
+  estimated_delivery_minutes?: number | null;
   cancelled_reason: string;
   rejection_reason?: string;
   scheduled_pickup_time: string | null;
   estimated_ready_at: string | null;
   estimated_ready_time?: string | null;
   picked_up_at: string | null;
+  delivered_at?: string | null;
+  assigned_at?: string | null;
   cancelled_at: string | null;
   version: number;
   customer_name: string;
   customer_phone: string | null;
+<<<<<<< HEAD
   order_source?: 'app' | 'kiosk' | 'pos' | 'staff';
   token_number?: number | null;
   table_number?: string;
   kiosk_name?: string | null;
+=======
+  customer_vehicle_type?: string;
+  customer_vehicle_number?: string;
+  customer_vehicle_color?: string;
+  customer_vehicle_nickname?: string;
+  queue_position?: number | null;
+  queue_status?: string;
+  arrived?: boolean;
+  arrived_at?: string | null;
+>>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
   items: TakeawayOrderItem[];
   status_logs?: OrderStatusLog[];
   created_at: string;
@@ -137,10 +162,23 @@ export interface UpdateTakeawayStatusPayload {
 
 export interface OrderTrackData {
   order_number: string;
+  service_type?: string;
   status: TakeawayOrderStatus;
   estimated_ready_time: string | null;
   scheduled_pickup_time: string | null;
+  pickup_slot?: string;
+  pickup_minutes?: number | null;
+  customer_vehicle_type?: string;
+  customer_vehicle_number?: string;
+  customer_vehicle_color?: string;
+  customer_vehicle_nickname?: string;
   pickup_instructions: string;
+  preparation_note?: string;
+  queue_position?: number | null;
+  queue_status?: string;
+  orders_ahead?: number;
+  estimated_wait_minutes?: number;
+  arrived?: boolean;
   branch_name: string;
   branch_address: string;
   rejection_reason?: string;

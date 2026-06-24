@@ -153,7 +153,7 @@ export interface AddToCartPayload {
 
 export type OrderStatus =
   | 'pending' | 'confirmed' | 'preparing' | 'ready' | 'ready_for_pickup'
-  | 'out_for_delivery' | 'delivered' | 'completed' | 'cancelled';
+  | 'picked_up' | 'out_for_delivery' | 'delivered' | 'completed' | 'cancelled';
 
 export type OrderServiceType = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through';
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
@@ -179,6 +179,7 @@ export interface OrderAPI {
   restaurant_logo: string | null;
   branch: number;
   branch_name: string;
+  branch_address?: string;
   service_type: OrderServiceType;
   status: OrderStatus;
   payment_status: PaymentStatus;
@@ -189,12 +190,24 @@ export interface OrderAPI {
   tax_amount: string;
   total_amount: string;
   delivery_address: number | null;
+  delivery_address_label?: string;
+  delivery_address_text?: string;
   delivery_instructions: string;
   estimated_delivery_minutes: number | null;
   table_number: string;
   number_of_guests: number | null;
   special_instructions: string;
   estimated_ready_at: string | null;
+  delivery_agent_assigned?: boolean;
+  delivery_agent_name?: string;
+  delivery_agent_phone?: string;
+  delivery_agent_vehicle?: string;
+  assigned_at?: string | null;
+  picked_up_at?: string | null;
+  delivered_at?: string | null;
+  cancelled_reason?: string;
+  rejection_reason?: string;
+  status_logs?: { old_status: string; new_status: string; changed_at: string }[];
   items: OrderItemAPI[];
   created_at: string;
   updated_at: string;
@@ -219,4 +232,65 @@ export interface RestaurantListParams {
   price_range?: string;
   pure_veg?: boolean;
   category?: string;
+}
+
+// ── Delivery Agent ────────────────────────────────────────────────────────
+
+export type AgentApprovalStatus = 'pending' | 'approved' | 'rejected';
+export type VehicleType = 'bike' | 'scooter' | 'bicycle' | 'car';
+export type AvailabilityType = 'full_time' | 'part_time';
+
+export interface DeliveryAgentProfile {
+  id: number;
+  username: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  date_of_birth: string | null;
+  profile_photo: string | null;
+  aadhar_number: string;
+  pan_number: string;
+  driving_license_number: string;
+  vehicle_type: VehicleType;
+  vehicle_number: string;
+  city: string;
+  areas: string[];
+  availability: AvailabilityType;
+  account_holder_name: string;
+  account_number: string;
+  ifsc_code: string;
+  bank_name: string;
+  approval_status: AgentApprovalStatus;
+  rejection_reason: string;
+  is_online: boolean;
+  total_deliveries: number;
+  rating: string;
+  submitted_at: string;
+  approved_at: string | null;
+  created_at: string;
+}
+
+export interface DeliveryOrder {
+  id: number;
+  order_number: string;
+  status: string;
+  restaurant_name: string;
+  restaurant_address: string;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address_full: string;
+  delivery_instructions: string;
+  subtotal: string;
+  delivery_fee: string;
+  total_amount: string;
+  payment_method?: string;
+  payment_status?: string;
+  is_cod?: boolean;
+  cod_amount?: string;
+  surge_active?: boolean;
+  items: { menu_item_name: string; variant_name: string; quantity: number; item_total: string }[];
+  created_at: string;
+  estimated_delivery_minutes: number | null;
+  assigned_at: string | null;
+  delivered_at: string | null;
 }

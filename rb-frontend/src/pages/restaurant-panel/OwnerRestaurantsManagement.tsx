@@ -185,6 +185,10 @@ const OwnerRestaurantsManagement = () => {
 
   const handleSaveRestaurant = async () => {
     if (!selectedId) return;
+    if (editForm.service_types.length === 0) {
+      toast.error("Select at least one service type");
+      return;
+    }
     setSaving(true);
     try {
       const updated = await updateRestaurant(selectedId, {

@@ -216,9 +216,24 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     customer_name = serializers.CharField(source='user.full_name', read_only=True)
     customer_phone = serializers.CharField(source='user.phone', read_only=True)
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
+    branch_address = serializers.SerializerMethodField()
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+<<<<<<< HEAD
     kiosk_name = serializers.CharField(source='kiosk.name', read_only=True, allow_null=True)
+=======
+    delivery_address_label = serializers.SerializerMethodField()
+    delivery_address_text = serializers.SerializerMethodField()
+    delivery_instructions = serializers.CharField(read_only=True)
+    delivery_agent_name = serializers.SerializerMethodField()
+    delivery_agent_phone = serializers.SerializerMethodField()
+    delivery_agent_vehicle = serializers.SerializerMethodField()
+    customer_vehicle_color = serializers.CharField(read_only=True)
+    customer_vehicle_nickname = serializers.CharField(read_only=True)
+    queue_position = serializers.SerializerMethodField()
+    arrived = serializers.SerializerMethodField()
+>>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
 
     class Meta:
         model = Order
@@ -227,36 +242,101 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'order_number',
             'restaurant',
             'restaurant_name',
+            'restaurant_logo',
             'branch',
             'branch_name',
+            'branch_address',
             'service_type',
             'status',
             'subtotal',
             'tax_amount',
             'discount_amount',
+            'delivery_fee',
             'total_amount',
             'payment_status',
             'payment_method',
             'special_instructions',
+            'delivery_instructions',
+            'delivery_address_label',
+            'delivery_address_text',
             'cancelled_reason',
             'rejection_reason',
             'scheduled_pickup_time',
             'estimated_ready_at',
             'estimated_ready_time',
+            'estimated_delivery_minutes',
             'picked_up_at',
+            'delivered_at',
+            'assigned_at',
             'cancelled_at',
             'version',
             'customer_name',
             'customer_phone',
+<<<<<<< HEAD
             'order_source',
             'token_number',
             'table_number',
             'kiosk_name',
+=======
+            'delivery_agent_name',
+            'delivery_agent_phone',
+            'delivery_agent_vehicle',
+            'customer_vehicle_type',
+            'customer_vehicle_number',
+            'customer_vehicle_color',
+            'customer_vehicle_nickname',
+            'pickup_slot',
+            'pickup_minutes',
+            'platform_fee',
+            'queue_position',
+            'arrived',
+>>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
             'items',
             'status_logs',
             'created_at',
             'updated_at',
         ]
+
+    def get_branch_address(self, obj):
+        branch = obj.branch
+        if not branch:
+            return ''
+        parts = [branch.address_line1, branch.city, branch.state, branch.pincode]
+        return ', '.join(p for p in parts if p)
+
+    def get_delivery_address_label(self, obj):
+        addr = obj.delivery_address
+        return addr.get_label_display() if addr else ''
+
+    def get_delivery_address_text(self, obj):
+        addr = obj.delivery_address
+        return addr.full_address if addr else ''
+
+    def get_delivery_agent_name(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.full_name or obj.delivery_agent.username
+
+    def get_delivery_agent_phone(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.phone or ''
+
+    def get_delivery_agent_vehicle(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        profile = getattr(obj.delivery_agent, 'delivery_profile', None)
+        if not profile:
+            return ''
+        return profile.vehicle_type or ''
+
+    def get_queue_position(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        return entry.queue_position if entry else None
+
+    def get_arrived(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        return entry.arrived if entry else False
 
 
 class TakeawayOrderStatusSerializer(serializers.Serializer):
@@ -313,16 +393,37 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     branch_address = serializers.SerializerMethodField()
     pickup_instructions = serializers.SerializerMethodField()
+    preparation_note = serializers.SerializerMethodField()
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+    customer_vehicle_color = serializers.CharField(read_only=True)
+    customer_vehicle_nickname = serializers.CharField(read_only=True)
+    queue_position = serializers.SerializerMethodField()
+    queue_status = serializers.SerializerMethodField()
+    orders_ahead = serializers.SerializerMethodField()
+    estimated_wait_minutes = serializers.SerializerMethodField()
+    arrived = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             'order_number',
+            'service_type',
             'status',
             'estimated_ready_time',
             'scheduled_pickup_time',
+            'pickup_slot',
+            'pickup_minutes',
+            'customer_vehicle_type',
+            'customer_vehicle_number',
+            'customer_vehicle_color',
+            'customer_vehicle_nickname',
+            'queue_position',
+            'queue_status',
+            'orders_ahead',
+            'estimated_wait_minutes',
+            'arrived',
             'pickup_instructions',
+            'preparation_note',
             'branch_name',
             'branch_address',
             'rejection_reason',
@@ -336,8 +437,55 @@ class OrderTrackSerializer(serializers.ModelSerializer):
         return ', '.join(p for p in parts if p)
 
     def get_pickup_instructions(self, obj):
+        if obj.service_type == Order.ServiceType.DRIVE_THROUGH:
+            from rb.drive_through_services import get_drive_through_settings
+
+            settings_obj = get_drive_through_settings(obj.branch)
+            return settings_obj.preparation_note or ''
         settings_obj = get_takeaway_settings(obj.branch)
         return settings_obj.pickup_instructions or ''
+
+    def get_preparation_note(self, obj):
+        if obj.service_type != Order.ServiceType.DRIVE_THROUGH:
+            return ''
+        from rb.drive_through_services import get_drive_through_settings
+
+        settings_obj = get_drive_through_settings(obj.branch)
+        return settings_obj.preparation_note or ''
+
+    def get_queue_position(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        return entry.queue_position if entry else None
+
+    def get_queue_status(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        return entry.status if entry else None
+
+    def get_arrived(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        return entry.arrived if entry else False
+
+    def get_orders_ahead(self, obj):
+        entry = getattr(obj, 'queue_entry', None)
+        if not entry:
+            return 0
+        from rb.order_models import DriveThroughQueue
+
+        return (
+            DriveThroughQueue.objects.filter(
+                branch=obj.branch,
+                queue_position__lt=entry.queue_position,
+            )
+            .exclude(status=DriveThroughQueue.Status.COLLECTED)
+            .count()
+        )
+
+    def get_estimated_wait_minutes(self, obj):
+        from rb.drive_through_services import get_drive_through_settings, _avg_prep_minutes
+
+        ahead = self.get_orders_ahead(obj)
+        settings_obj = get_drive_through_settings(obj.branch)
+        return ahead * _avg_prep_minutes(settings_obj)
 
 
 class TakeawayOrderCancelSerializer(serializers.Serializer):

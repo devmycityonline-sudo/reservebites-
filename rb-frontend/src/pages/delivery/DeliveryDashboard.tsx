@@ -1,10 +1,10 @@
-import RequireAuth from '@/components/auth/RequireAuth';
+import DeliveryRequireAuth from '@/components/auth/DeliveryRequireAuth';
 import DeliveryAgentHome from '@/pages/delivery-agent/DeliveryAgentHome';
 
 const DeliveryDashboard = () => (
-  <RequireAuth redirectTo="/delivery/login">
+  <DeliveryRequireAuth>
     <DeliveryAgentHome />
-  </RequireAuth>
+  </DeliveryRequireAuth>
 );
 
 export default DeliveryDashboard;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import {
   CalendarCheck,
+  Car,
   ChevronRight,
   Crown,
   Gift,
@@ -17,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import AddressList from "@/components/address/AddressList";
+import VehicleList from "@/components/vehicles/VehicleList";
 import AppLayout from "@/components/layout/AppLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,6 +66,12 @@ const Profile = () => {
     }
   }, [isAuthenticated, loadProfile]);
 
+  useEffect(() => {
+    if (window.location.hash === "#saved-addresses") {
+      document.getElementById("saved-addresses")?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [loading]);
+
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
@@ -85,7 +93,7 @@ const Profile = () => {
   };
 
   const handleLogout = async () => {
-    await logout();
+      await logout('/');
     toast.success("Logged out");
   };
 
@@ -149,11 +157,18 @@ const Profile = () => {
           </div>
         </div>
 
-        <div className="mb-4 rounded-2xl border bg-card p-4">
+        <div id="saved-addresses" className="mb-4 rounded-2xl border bg-card p-4">
           <h3 className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold">
             <MapPin className="h-4 w-4 text-primary" /> Saved Addresses
           </h3>
           <AddressList />
+        </div>
+
+        <div id="saved-vehicles" className="mb-4 rounded-2xl border bg-card p-4">
+          <h3 className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold">
+            <Car className="h-4 w-4 text-primary" /> My Vehicles
+          </h3>
+          <VehicleList />
         </div>
 
         <div className="divide-y rounded-2xl border bg-card">
