@@ -19,10 +19,21 @@ import {
   HelpCircle,
   UtensilsCrossed,
   Loader2,
+  LogOut,
   Wifi,
 } from "lucide-react";
 
-import { isKioskAuthenticated } from "@/lib/kioskAuth";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
 import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
 import { printKioskCustomerTicket } from "@/utils/printReceipt";
@@ -190,6 +201,8 @@ export default function KioskApp() {
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [restaurantName, setRestaurantName] = useState("ReserveBites");
+  const [kioskName, setKioskName] = useState(() => getKioskName() ?? "Kiosk");
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<KioskOrderResponse | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [paymentSession, setPaymentSession] = useState<KioskPaymentSession | null>(null);
@@ -225,6 +238,7 @@ export default function KioskApp() {
         ]);
         if (contextRes.data.success) {
           setRestaurantName(contextRes.data.data.restaurant.name);
+          setKioskName(contextRes.data.data.kiosk.name);
         }
         if (!menuRes.data.success) {
           throw new Error("Failed to load menu");
@@ -377,6 +391,11 @@ export default function KioskApp() {
     setOrderError(null);
     setPaymentSession(null);
     navigateTo(1);
+  };
+
+  const handleLogout = () => {
+    clearKioskSession();
+    navigate("/kiosk/setup", { replace: true });
   };
 
   const placeOrder = async (
@@ -608,14 +627,47 @@ export default function KioskApp() {
         }
       `}} />
 
-      {/* Device status */}
+      {/* Staff exit / device status */}
+      <div className="absolute top-4 left-4 z-[90]">
+        <button
+          type="button"
+          onClick={() => setLogoutOpen(true)}
+          className="flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/70"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Exit kiosk
+        </button>
+      </div>
+
       <div className="absolute top-4 right-4 z-[90] flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
+        <span className="max-w-[120px] truncate text-white/80">{kioskName}</span>
+        <span className="text-white/30">·</span>
         <Wifi className={`h-3.5 w-3.5 ${deviceOnline ? "text-green-400" : "text-red-400"}`} />
         {deviceOnline ? "Connected" : "Offline"}
         {lastHeartbeat ? (
           <span className="text-white/50">· {lastHeartbeat.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         ) : null}
       </div>
+
+      <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Log out this kiosk?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This device will return to setup. Staff will need the PIN or QR code from Settings → Kiosk to activate again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-[#FF4500] hover:bg-[#e63e00]"
+              onClick={handleLogout}
+            >
+              Log out
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Interactive Toast popup alert */}
       {toastMessage && (

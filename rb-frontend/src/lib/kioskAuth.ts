@@ -23,8 +23,16 @@ export function saveKioskSession(data: {
   localStorage.setItem(KIOSK_KEYS.kioskName, data.kiosk.name);
 }
 
+export function getKioskName(): string | null {
+  return localStorage.getItem(KIOSK_KEYS.kioskName);
+}
+
 export function clearKioskSession() {
   Object.values(KIOSK_KEYS).forEach((key) => localStorage.removeItem(key));
+}
+
+export function logoutKiosk(): void {
+  clearKioskSession();
 }
 
 export function isKioskAuthenticated(): boolean {
