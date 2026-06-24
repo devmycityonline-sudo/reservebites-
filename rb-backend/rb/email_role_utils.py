@@ -37,7 +37,7 @@ def email_registered_message(existing_user, portal_role=None):
     hint = PORTAL_LOGIN_HINTS.get(existing_user.role, 'the correct login page')
     if portal_role and existing_user.role == portal_role:
         return 'This email is already registered. Please log in instead.'
-    return f'This email is already registered as {label}. Please use {hint}.'
+    return f'This email is already registered. Please try a different email or log in.'
 
 
 def get_user_by_email(email):
@@ -63,6 +63,16 @@ def validate_email_available_for_role(email, role):
 def assert_user_matches_portal(user, portal_role):
     if user.role != portal_role:
         raise ValidationError({'email': email_registered_message(user, portal_role)})
+
+
+def validate_email_registered_for_portal(email, portal_role):
+    normalized = normalize_email(email)
+    existing = get_user_by_email(normalized)
+    if not existing:
+        raise serializers.ValidationError('This email is not registered.')
+    if existing.role != portal_role:
+        raise serializers.ValidationError(email_registered_message(existing, portal_role))
+    return normalized
 
 
 def validate_admin_email(email):

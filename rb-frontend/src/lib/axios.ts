@@ -89,10 +89,11 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const pathname = window.location.pathname;
-  const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
-  const token = getAccessToken(role);
+  const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 
@@ -118,8 +119,10 @@ api.interceptors.response.use(
 
     originalRequest._retry = true;
 
-    const pathname = window.location.pathname;
-    const role = pathname.startsWith('/admin') ? 'super_admin' : 'restaurant_owner';
+    const role = getPreferredSessionRole();
+    if (!role) {
+      return Promise.reject(error);
+    }
     const newAccessToken = await refreshAccessToken(role);
 
     if (newAccessToken) {

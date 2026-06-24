@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/axios";
-import { getApiErrorMessage, isEmailAlreadyRegisteredMessage, isSamePortalRegistrationConflict } from "@/lib/apiErrors";
+import { getApiErrorMessage, isEmailAlreadyRegisteredMessage, isEmailNotRegisteredMessage, isSamePortalRegistrationConflict } from "@/lib/apiErrors";
 import { redirectToGoogleSignIn } from "@/lib/googleAuth";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -145,7 +145,15 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
     try {
       await sendOtp(values.email);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Failed to send OTP. Please try again."));
+      const message = getApiErrorMessage(err, "Failed to send OTP. Please try again.");
+      if (isEmailNotRegisteredMessage(message)) {
+        loginForm.setError("email", { message });
+        signupForm.setValue("email", values.email);
+        onTabChange("signup");
+        toast.error(message);
+      } else {
+        toast.error(message);
+      }
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Lock, User } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 
 import { useAuth } from '@/context/AuthContext';
@@ -16,6 +16,11 @@ type PortalLoginCardProps = {
   endpoint: string;
   forbiddenMessage: string;
   variant?: 'default' | 'dark';
+  usernameLabel?: string;
+  usernamePlaceholder?: string;
+  registerPath?: string;
+  registerLabel?: string;
+  footerNote?: string;
 };
 
 const PortalLoginCard = ({
@@ -24,6 +29,11 @@ const PortalLoginCard = ({
   endpoint,
   forbiddenMessage,
   variant = 'default',
+  usernameLabel = 'Username',
+  usernamePlaceholder = 'your_username',
+  registerPath,
+  registerLabel = 'Register here',
+  footerNote,
 }: PortalLoginCardProps) => {
   const navigate = useNavigate();
   const { login } = useAuth();
@@ -52,6 +62,13 @@ const PortalLoginCard = ({
           return;
         }
         if (status === 401) {
+          const detail = typeof err.response?.data === 'object' && err.response.data
+            ? String((err.response.data as { detail?: string }).detail ?? '')
+            : '';
+          if (detail.toLowerCase().includes('disabled')) {
+            setError('Your account is not active yet. Complete registration and wait for admin approval.');
+            return;
+          }
           setError('Invalid username or password');
           return;
         }
@@ -79,14 +96,14 @@ const PortalLoginCard = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className={cn('mb-1 block text-sm font-medium', isDark ? 'text-slate-300' : 'text-gray-700')}>
-              Username
+              {usernameLabel}
             </label>
             <div className="relative">
               <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="your_username"
+                placeholder={usernamePlaceholder}
                 required
                 className={cn('h-11 pl-9', isDark && 'border-slate-700 bg-slate-800 text-white')}
               />
@@ -127,6 +144,19 @@ const PortalLoginCard = ({
             {loading ? 'Signing in...' : 'Sign In'}
           </Button>
         </form>
+
+        {footerNote ? (
+          <p className="mt-4 text-center text-xs text-gray-500">{footerNote}</p>
+        ) : null}
+
+        {registerPath ? (
+          <p className="mt-4 text-center text-sm text-gray-600">
+            New delivery partner?{' '}
+            <Link to={registerPath} className="font-medium text-[#FF4500] hover:underline">
+              {registerLabel}
+            </Link>
+          </p>
+        ) : null}
       </div>
     </div>
   );

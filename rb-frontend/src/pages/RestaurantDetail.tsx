@@ -34,6 +34,8 @@ import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { setPendingOffer } from "@/lib/offerNavigation";
+import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
@@ -44,8 +46,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useAuth } from "@/context/AuthContext";
-import { useAuthModal } from "@/context/AuthModalContext";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
@@ -100,8 +100,6 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { user } = useAuth();
-  const { openLogin } = useAuthModal();
   const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart } = useCartContext();
 
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
@@ -113,6 +111,7 @@ const RestaurantDetail = () => {
 
   const query = new URLSearchParams(routerLocation.search);
   const modeParam = query.get("mode");
+  const offerParam = query.get("offer");
   const currentMode: "delivery" | "dine-in" | "takeaway" | "drive-through" =
     modeParam === "dine-in" || modeParam === "takeaway" || modeParam === "drive-through"
       ? modeParam
@@ -166,6 +165,11 @@ const RestaurantDetail = () => {
       .then((res) => setPageOffers(res.data))
       .catch(() => setPageOffers([]));
   }, [restaurant?.id, currentMode, offerServiceType]);
+
+  useEffect(() => {
+    if (!offerParam || !restaurant?.id) return;
+    setPendingOffer({ code: offerParam.trim().toUpperCase(), restaurantId: restaurant.id });
+  }, [offerParam, restaurant?.id]);
 
   useEffect(() => {
     if (!slug || !restaurant || !cart?.branch) return;
@@ -365,9 +369,48 @@ const RestaurantDetail = () => {
       }
     : null;
 
-  const addToCart = async (payload: AddToCartPayload, itemName?: string) => {
+  const cartUnitPrice = (
+    item: APIMenuItem,
+    variantId: number | null,
+    addonIds: number[],
+  ): string => {
+    const variant = item.variants.find((v) => v.id === variantId);
+    let base = parseFloat(variant?.price ?? item.discounted_price ?? item.base_price) || 0;
+    for (const group of item.addon_groups) {
+      for (const opt of group.options) {
+        if (addonIds.includes(opt.id)) base += parseFloat(opt.price) || 0;
+      }
+    }
+    return base.toFixed(2);
+  };
+
+  const buildCartMeta = (item: APIMenuItem, payload: AddToCartPayload): AddToCartDisplayMeta => {
+    if (!restaurant) throw new Error("Restaurant not loaded");
+    const addonLabels: string[] = [];
+    for (const group of item.addon_groups) {
+      for (const opt of group.options) {
+        if ((payload.selected_addons ?? []).includes(opt.id)) addonLabels.push(opt.name);
+      }
+    }
+    const variant = item.variants.find((v) => v.id === payload.variant_id);
+    return {
+      menu_item_name: item.name,
+      menu_item_image: item.image,
+      variant_name: variant?.name ?? null,
+      unit_price: cartUnitPrice(item, payload.variant_id ?? null, payload.selected_addons ?? []),
+      addon_labels: addonLabels,
+      restaurant: {
+        id: restaurant.id,
+        name: restaurant.name,
+        slug: restaurant.slug,
+        logo: restaurant.logo,
+      },
+    };
+  };
+
+  const addToCart = async (payload: AddToCartPayload, item: APIMenuItem, itemName?: string) => {
     try {
-      await addItem(payload);
+      await addItem(payload, buildCartMeta(item, payload));
       toast.success(itemName ? `${itemName} added` : "Added to cart");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to add item");
@@ -375,13 +418,8 @@ const RestaurantDetail = () => {
   };
 
   const handleConfirmCustomize = async (payload: AddToCartPayload) => {
-    if (!user) {
-      openLogin(() => {
-        void addToCart(payload, customizeItem?.name);
-      });
-      return;
-    }
-    await addToCart(payload, customizeItem?.name);
+    if (!customizeItem) return;
+    await addToCart(payload, customizeItem, customizeItem.name);
   };
 
   const handleAddItem = async (item: APIMenuItem) => {
@@ -397,17 +435,7 @@ const RestaurantDetail = () => {
       service_type: cartServiceType,
     };
 
-    const doAdd = async () => {
-      await addToCart(payload, item.name);
-    };
-
-    if (!user) {
-      openLogin(() => {
-        void doAdd();
-      });
-      return;
-    }
-    await doAdd();
+    await addToCart(payload, item, item.name);
   };
 
   const openCustomizeOrAdd = (item: APIMenuItem) => {

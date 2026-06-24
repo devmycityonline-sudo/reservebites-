@@ -1,33 +1,56 @@
 import type { AuthUser } from '@/types/auth';
 
-// Owner/default keys
 const OW = { access: 'rb_access', refresh: 'rb_refresh', user: 'rb_user' };
-// Admin keys
 const AD = { access: 'rb_admin_access', refresh: 'rb_admin_refresh', user: 'rb_admin_user' };
+const CU = { access: 'rb_customer_access', refresh: 'rb_customer_refresh', user: 'rb_customer_user' };
+const DA = { access: 'rb_delivery_access', refresh: 'rb_delivery_refresh', user: 'rb_delivery_user' };
 
-export type SessionRole = 'restaurant_owner' | 'super_admin' | 'area_admin';
+export type SessionRole = 'customer' | 'restaurant_owner' | 'super_admin' | 'area_admin' | 'delivery_agent';
 
-const keys = (role?: string) => (role === 'super_admin' || role === 'area_admin' ? AD : OW);
+const OWNER_RESTAURANT_PREFIXES = [
+  '/restaurant-panel',
+  '/restaurant-staff',
+  '/restaurant/login',
+  '/restaurant/register',
+  '/restaurant/application',
+];
 
-const rolePriority = (): SessionRole[] => {
-  if (typeof window === 'undefined') {
-    return ['restaurant_owner', 'super_admin'];
+export function isAdminPath(pathname: string): boolean {
+  return pathname.startsWith('/admin');
+}
+
+export function isOwnerPortalPath(pathname: string): boolean {
+  if (OWNER_RESTAURANT_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    return true;
   }
+  if (pathname === '/restaurant') return true;
+  if (/^\/restaurant\/[^/]+\/select-branch/.test(pathname)) return true;
+  if (/^\/restaurant\/[^/]+\/branch\//.test(pathname)) return true;
+  return false;
+}
 
-  const { pathname } = window.location;
-  if (pathname.startsWith('/admin')) {
-    return ['super_admin', 'restaurant_owner'];
-  }
+export function isDeliveryAgentPath(pathname: string): boolean {
+  if (pathname.startsWith('/delivery-agent')) return true;
+  if (pathname.startsWith('/delivery/login')) return true;
+  if (pathname.startsWith('/delivery/register')) return true;
+  if (pathname.startsWith('/delivery/dashboard')) return true;
+  if (pathname === '/delivery-agent-panel' || pathname === '/agent-panel') return true;
+  return false;
+}
 
-  if (pathname.startsWith('/restaurant-panel') || pathname.startsWith('/restaurant')) {
-    return ['restaurant_owner', 'super_admin'];
-  }
+export function isCustomerPath(pathname: string): boolean {
+  return !isAdminPath(pathname) && !isOwnerPortalPath(pathname) && !isDeliveryAgentPath(pathname);
+}
 
-  return ['restaurant_owner', 'super_admin'];
+const keys = (role?: string) => {
+  if (role === 'super_admin' || role === 'area_admin') return AD;
+  if (role === 'customer') return CU;
+  if (role === 'delivery_agent') return DA;
+  return OW;
 };
 
-const readUser = (role: SessionRole): AuthUser | null => {
-  const raw = localStorage.getItem(keys(role).user);
+const readUserFromStorage = (userKey: string): AuthUser | null => {
+  const raw = localStorage.getItem(userKey);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as AuthUser;
@@ -36,94 +59,112 @@ const readUser = (role: SessionRole): AuthUser | null => {
   }
 };
 
+export const getCustomerUser = (): AuthUser | null => {
+  const customer = readUserFromStorage(CU.user);
+  if (customer?.role === 'customer') return customer;
+
+  // Legacy: customer session stored in owner keys before split
+  const legacy = readUserFromStorage(OW.user);
+  return legacy?.role === 'customer' ? legacy : null;
+};
+
+export const getOwnerUser = (): AuthUser | null => {
+  const owner = readUserFromStorage(OW.user);
+  return owner?.role === 'restaurant_owner' ? owner : null;
+};
+
+export const getDeliveryAgentUser = (): AuthUser | null => {
+  const agent = readUserFromStorage(DA.user);
+  if (agent?.role === 'delivery_agent') return agent;
+
+  const legacy = readUserFromStorage(OW.user);
+  return legacy?.role === 'delivery_agent' ? legacy : null;
+};
+
+export const getAdminUser = (): AuthUser | null => {
+  return readUserFromStorage(AD.user);
+};
+
+export const getCustomerAccessToken = (): string | null => {
+  const direct = localStorage.getItem(CU.access);
+  if (direct) return direct;
+  const legacyUser = readUserFromStorage(OW.user);
+  return legacyUser?.role === 'customer' ? localStorage.getItem(OW.access) : null;
+};
+
+export const getOwnerAccessToken = (): string | null => {
+  const owner = getOwnerUser();
+  return owner ? localStorage.getItem(OW.access) : null;
+};
+
+export const getDeliveryAgentAccessToken = (): string | null => {
+  const direct = localStorage.getItem(DA.access);
+  if (direct) return direct;
+  const legacy = readUserFromStorage(OW.user);
+  return legacy?.role === 'delivery_agent' ? localStorage.getItem(OW.access) : null;
+};
+
+export const getAdminAccessToken = (): string | null => localStorage.getItem(AD.access);
+
+export const getCustomerRefreshToken = (): string | null => {
+  const direct = localStorage.getItem(CU.refresh);
+  if (direct) return direct;
+  const legacyUser = readUserFromStorage(OW.user);
+  return legacyUser?.role === 'customer' ? localStorage.getItem(OW.refresh) : null;
+};
+
+export const getOwnerRefreshToken = (): string | null => {
+  const owner = getOwnerUser();
+  return owner ? localStorage.getItem(OW.refresh) : null;
+};
+
+export const getDeliveryAgentRefreshToken = (): string | null => {
+  const direct = localStorage.getItem(DA.refresh);
+  if (direct) return direct;
+  const legacy = readUserFromStorage(OW.user);
+  return legacy?.role === 'delivery_agent' ? localStorage.getItem(OW.refresh) : null;
+};
+
+export const getAdminRefreshToken = (): string | null => localStorage.getItem(AD.refresh);
+
 export const getAccessToken = () => {
-  if (typeof window !== 'undefined') {
-    const { pathname } = window.location;
-    if (pathname.startsWith('/admin')) return getAdminAccessToken() ?? null;
-    if (
-      pathname.startsWith('/restaurant-staff') ||
-      pathname.startsWith('/restaurant') ||
-      pathname.startsWith('/restaurant-panel')
-    ) {
-      return getOwnerAccessToken() ?? null;
-    }
-    // Customer pages (/, /search, /cart, /orders etc) — never use admin token
-    return getOwnerAccessToken() ?? null;
-  }
-  for (const role of rolePriority()) {
-    const token = localStorage.getItem(keys(role).access);
-    if (token) return token;
-  }
-  return null;
+  if (typeof window === 'undefined') return null;
+
+  const { pathname } = window.location;
+  if (isAdminPath(pathname)) return getAdminAccessToken();
+  if (isOwnerPortalPath(pathname)) return getOwnerAccessToken();
+  if (isDeliveryAgentPath(pathname)) return getDeliveryAgentAccessToken();
+  return getCustomerAccessToken();
 };
 
 export const getRefreshToken = () => {
-  if (typeof window !== 'undefined') {
-    const { pathname } = window.location;
-    if (pathname.startsWith('/admin')) return getAdminRefreshToken();
-    if (
-      pathname.startsWith('/restaurant-staff') ||
-      pathname.startsWith('/restaurant')
-    ) {
-      return getOwnerRefreshToken();
-    }
-  }
-  for (const role of rolePriority()) {
-    const token = localStorage.getItem(keys(role).refresh);
-    if (token) return token;
-  }
-  return null;
+  if (typeof window === 'undefined') return null;
+
+  const { pathname } = window.location;
+  if (isAdminPath(pathname)) return getAdminRefreshToken();
+  if (isOwnerPortalPath(pathname)) return getOwnerRefreshToken();
+  if (isDeliveryAgentPath(pathname)) return getDeliveryAgentRefreshToken();
+  return getCustomerRefreshToken();
 };
 
 export const getUser = (): AuthUser | null => {
   if (typeof window === 'undefined') return null;
+
   const { pathname } = window.location;
-
-  if (pathname.startsWith('/admin')) {
-    return getAdminUser();
-  }
-  if (
-    pathname.startsWith('/restaurant-staff') ||
-    pathname.startsWith('/restaurant') ||
-    pathname.startsWith('/restaurant-panel')
-  ) {
-    return getOwnerUser();
-  }
-  // other pages: priority order
-  for (const role of rolePriority()) {
-    const user = readUser(role);
-    if (user) return user;
-  }
-  return null;
+  if (isAdminPath(pathname)) return getAdminUser();
+  if (isOwnerPortalPath(pathname)) return getOwnerUser();
+  if (isDeliveryAgentPath(pathname)) return getDeliveryAgentUser();
+  return getCustomerUser();
 };
-
-// Use this in restaurant context specifically — never returns admin user
-export const getOwnerUser = (): AuthUser | null => {
-  return readUser('restaurant_owner');
-};
-
-export const getAdminUser = (): AuthUser | null => {
-  const raw = localStorage.getItem(AD.user);
-  if (!raw) return null;
-  try { return JSON.parse(raw) as AuthUser; } catch { return null; }
-};
-
-export const getOwnerAccessToken = () => localStorage.getItem(OW.access);
-export const getAdminAccessToken = () => localStorage.getItem(AD.access);
-export const getOwnerRefreshToken = () => localStorage.getItem(OW.refresh);
-export const getAdminRefreshToken = () => localStorage.getItem(AD.refresh);
 
 export const getPreferredSessionRole = (): SessionRole | null => {
   if (typeof window === 'undefined') return null;
+
   const { pathname } = window.location;
-  if (pathname.startsWith('/admin')) return 'super_admin';
-  if (
-    pathname.startsWith('/restaurant-staff') ||
-    pathname.startsWith('/restaurant-panel') ||
-    pathname.startsWith('/restaurant')
-  ) {
-    return 'restaurant_owner';
-  }
+  if (isAdminPath(pathname)) return 'super_admin';
+  if (isOwnerPortalPath(pathname)) return 'restaurant_owner';
+  if (isDeliveryAgentPath(pathname)) return 'delivery_agent';
+  if (isCustomerPath(pathname)) return 'customer';
   return null;
 };
 
@@ -132,6 +173,14 @@ export const isAuthenticated = () => !!getAccessToken();
 export const clearAuth = (role?: string) => {
   const k = keys(role);
   [k.access, k.refresh, k.user].forEach((key) => localStorage.removeItem(key));
+
+  // Clear legacy customer data from owner keys when signing out a customer
+  if (role === 'customer') {
+    const legacy = readUserFromStorage(OW.user);
+    if (legacy?.role === 'customer') {
+      [OW.access, OW.refresh, OW.user].forEach((key) => localStorage.removeItem(key));
+    }
+  }
 };
 
 export const saveAuth = (access: string, refresh: string, user: AuthUser) => {
@@ -139,4 +188,19 @@ export const saveAuth = (access: string, refresh: string, user: AuthUser) => {
   localStorage.setItem(k.access, access);
   localStorage.setItem(k.refresh, refresh);
   localStorage.setItem(k.user, JSON.stringify(user));
+
+  // Avoid leaving a stale customer session in owner keys after migration
+  if (user.role === 'customer') {
+    const legacyOwner = readUserFromStorage(OW.user);
+    if (legacyOwner?.role === 'customer') {
+      [OW.access, OW.refresh, OW.user].forEach((key) => localStorage.removeItem(key));
+    }
+  }
+
+  if (user.role === 'delivery_agent') {
+    const legacyOwner = readUserFromStorage(OW.user);
+    if (legacyOwner?.role === 'delivery_agent') {
+      [OW.access, OW.refresh, OW.user].forEach((key) => localStorage.removeItem(key));
+    }
+  }
 };

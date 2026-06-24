@@ -1,0 +1,16 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p><strong>New delivery partner application</strong></p>
+<ul>
+  <li><strong>Name:</strong> {{ agent_name }}</li>
+  <li><strong>Email:</strong> {{ agent_email }}</li>
+  <li><strong>Phone:</strong> {{ agent_phone }}</li>
+  <li><strong>City:</strong> {{ agent_city }}</li>
+  <li><strong>Area:</strong> {{ agent_area }}</li>
+  <li><strong>Vehicle:</strong> {{ vehicle_type }} ({{ vehicle_number }})</li>
+  <li><strong>Availability:</strong> {{ availability_type }}</li>
+</ul>
+<p style="margin-top:24px;">
+  <a href="{{ admin_panel_url }}" style="background:{{ brand_color }};color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;">Review application</a>
+</p>
+{% endblock %}

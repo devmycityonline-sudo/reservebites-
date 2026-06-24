@@ -19,7 +19,13 @@ function isApiRestaurant(
   return typeof restaurant.id === "number";
 }
 
-const RestaurantCard = ({ restaurant }: { restaurant: CustomerRestaurantCard | MockRestaurant }) => {
+const RestaurantCard = ({
+  restaurant,
+  offerLabel,
+}: {
+  restaurant: CustomerRestaurantCard | MockRestaurant;
+  offerLabel?: string;
+}) => {
   if (isApiRestaurant(restaurant)) {
     const image = getRestaurantCoverImage(restaurant);
     const branchLabel = getRestaurantBranchLabel(restaurant);
@@ -34,6 +40,11 @@ const RestaurantCard = ({ restaurant }: { restaurant: CustomerRestaurantCard | M
               loading="lazy"
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             />
+            {offerLabel ? (
+              <Badge className="absolute left-2 top-2 border-0 bg-[#f05a28] text-white shadow-md">
+                {offerLabel}
+              </Badge>
+            ) : null}
             {!restaurant.is_open_now && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
                 Closed

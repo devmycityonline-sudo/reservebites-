@@ -1,5 +1,5 @@
 import api from '@/lib/axios';
-import type { Offer, OfferMenuItem, OfferValidateResult, OfferWritePayload } from '@/types/offer';
+import type { Offer, MarketplaceOffer, OfferMenuItem, OfferValidateResult, OfferWritePayload } from '@/types/offer';
 
 export const offerApi = {
   list: (restaurantId: number) =>
@@ -8,6 +8,15 @@ export const offerApi = {
   listPublic: (restaurantId: number, serviceType?: string) =>
     api.get<Offer[]>('/api/offers/', {
       params: { restaurantId, public: 'true', ...(serviceType ? { serviceType } : {}) },
+    }),
+
+  listMarketplace: (serviceType: string, city?: string) =>
+    api.get<MarketplaceOffer[]>('/api/offers/', {
+      params: {
+        public: 'true',
+        serviceType,
+        ...(city ? { city } : {}),
+      },
     }),
 
   create: (payload: OfferWritePayload) => api.post<Offer>('/api/offers/', payload),

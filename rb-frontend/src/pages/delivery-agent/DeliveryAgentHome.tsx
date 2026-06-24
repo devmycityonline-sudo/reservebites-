@@ -1,290 +1,580 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock3, MapPin, MessageSquare, Navigation2, PhoneCall, Sparkles, Truck, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatDistanceToNow } from "date-fns";
+import {
+  ChevronDown,
+  Clock3,
+  History,
+  MapPin,
+  Navigation2,
+  PhoneCall,
+  Sparkles,
+  Truck,
+  UtensilsCrossed,
+  X,
+  XCircle,
+} from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 
-import PanelLayout from "@/components/panel/PanelLayout";
+import DeliveryAgentPanelLayout from "@/components/panel/DeliveryAgentPanelLayout";
 import { Button } from "@/components/ui/button";
+import {
+  clearDeclinedHistory,
+  loadDeclinedOrders,
+  saveDeclinedOrder,
+  type DeclinedOrderEntry,
+} from "@/lib/agentOrderHistory";
 import { cn } from "@/lib/utils";
-import { activeAssignment, assignmentSteps, incomingOrder } from "@/data/deliveryAgentMockData";
+import { deliveryAgentApi } from "@/services/customerApi";
+import { deliveryEarningsApi } from "@/services/deliveryEarningsApi";
+import type { DeliveryAgentProfile, DeliveryOrder } from "@/types/customer";
 import scooterImage from "@/assets/delivery_scooter.png";
 
-const stepLabels = {
-  Assigned: "Mark as Picked Up",
-  "Picked Up": "Mark as On the Way",
-  "On the Way": "Mark as Delivered",
-  Delivered: "Completed",
-} as const;
+const agentSteps = ["Picked Up", "Out for Delivery", "Delivered"] as const;
+const ACTIVE_STATUSES = ["picked_up", "out_for_delivery"];
+const INCOMING_TIMEOUT_SEC = 30;
+
+const stepIndexFromStatus = (status: string) => {
+  if (status === "picked_up") return 0;
+  if (status === "out_for_delivery") return 1;
+  if (status === "delivered") return 2;
+  return 0;
+};
+
+const stepLabels: Record<string, string> = {
+  picked_up: "Mark Out for Delivery",
+  out_for_delivery: "Mark as Delivered",
+};
+
+const playIncomingChime = () => {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 740;
+    gain.gain.value = 0.04;
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+  } catch {
+    // audio blocked
+  }
+};
+
+function AvailableOrderCard({
+  order,
+  accepting,
+  onAccept,
+  onDecline,
+  onView,
+  compact,
+}: {
+  order: DeliveryOrder;
+  accepting: boolean;
+  onAccept: (n: string) => void;
+  onDecline: (o: DeliveryOrder) => void;
+  onView: (o: DeliveryOrder) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border bg-white p-3 shadow-sm transition hover:border-orange-200",
+        compact && "p-2.5",
+      )}
+    >
+      <button type="button" className="w-full text-left" onClick={() => onView(order)}>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="font-bold text-slate-800">{order.restaurant_name}</p>
+            <p className="text-xs text-slate-500">#{order.order_number}</p>
+          </div>
+          <span className="rounded-full bg-orange-50 px-2 py-0.5 text-xs font-bold text-[#f05a28]">
+            ₹{order.delivery_fee}
+          </span>
+          {order.is_cod ? (
+            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
+              COD ₹{order.cod_amount ?? order.total_amount}
+            </span>
+          ) : null}
+        </div>
+        <ul className="mt-2 space-y-0.5 text-xs text-slate-600">
+          {order.items.slice(0, compact ? 2 : 4).map((item) => (
+            <li key={`${order.order_number}-${item.menu_item_name}`}>
+              {item.quantity}× {item.menu_item_name}
+            </li>
+          ))}
+          {order.items.length > (compact ? 2 : 4) ? (
+            <li className="text-slate-400">+{order.items.length - (compact ? 2 : 4)} more</li>
+          ) : null}
+        </ul>
+      </button>
+      <div className="mt-2 flex gap-1.5">
+        <Button
+          size="sm"
+          className="h-8 flex-1 bg-green-600 text-white hover:bg-green-700 text-xs"
+          disabled={accepting}
+          onClick={() => onAccept(order.order_number)}
+        >
+          Accept
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 flex-1 text-xs text-red-600 hover:bg-red-50 hover:border-red-200"
+          disabled={accepting}
+          onClick={() => onDecline(order)}
+        >
+          Decline
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 const DeliveryAgentHome = () => {
-  const [hasAssignment, setHasAssignment] = useState(true);
-  const [incomingOpen, setIncomingOpen] = useState(true);
-  const [countdown, setCountdown] = useState(incomingOrder.countdownSec);
+  const [incomingOpen, setIncomingOpen] = useState(false);
+  const [countdown, setCountdown] = useState(INCOMING_TIMEOUT_SEC);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [burst, setBurst] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [accepting, setAccepting] = useState(false);
+  const [profile, setProfile] = useState<DeliveryAgentProfile | null>(null);
+  const [activeOrder, setActiveOrder] = useState<DeliveryOrder | null>(null);
+  const [availableOrders, setAvailableOrders] = useState<DeliveryOrder[]>([]);
+  const [modalOrder, setModalOrder] = useState<DeliveryOrder | null>(null);
+  const [declinedHistory, setDeclinedHistory] = useState<DeclinedOrderEntry[]>(() =>
+    loadDeclinedOrders(),
+  );
+  const [showDeclined, setShowDeclined] = useState(false);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setIsLoading(false), 650);
-    return () => window.clearTimeout(timer);
+  const dismissedModalsRef = useRef<Set<string>>(new Set());
+  const prevAvailableRef = useRef<Set<string>>(new Set());
+  const declinedNumbersRef = useRef<Set<string>>(
+    new Set(loadDeclinedOrders().map((e) => e.order.order_number)),
+  );
+
+  const loadData = useCallback(async () => {
+    try {
+      const [profileRes, myRes, availRes] = await Promise.all([
+        deliveryAgentApi.getProfile(),
+        deliveryAgentApi.myOrders(),
+        deliveryAgentApi.availableOrders(),
+      ]);
+      setProfile(profileRes.data);
+
+      const active =
+        myRes.data.find((order) => ACTIVE_STATUSES.includes(order.status)) ?? null;
+      setActiveOrder(active);
+      if (active) setCurrentStepIndex(stepIndexFromStatus(active.status));
+
+      const available = availRes.data.filter(
+        (o) => !declinedNumbersRef.current.has(o.order_number),
+      );
+      setAvailableOrders(available);
+
+      if (active || !profileRes.data.is_online) {
+        setIncomingOpen(false);
+        prevAvailableRef.current = new Set(available.map((o) => o.order_number));
+        return;
+      }
+
+      const currentNumbers = new Set(available.map((o) => o.order_number));
+      const brandNew = available.find(
+        (o) =>
+          !prevAvailableRef.current.has(o.order_number) &&
+          !dismissedModalsRef.current.has(o.order_number),
+      );
+
+      if (brandNew) {
+        setModalOrder(brandNew);
+        setCountdown(INCOMING_TIMEOUT_SEC);
+        setIncomingOpen(true);
+        playIncomingChime();
+      }
+
+      prevAvailableRef.current = currentNumbers;
+    } catch {
+      toast.error("Failed to load delivery data");
+    }
   }, []);
 
   useEffect(() => {
-    if (!incomingOpen) return;
+    const timer = window.setTimeout(() => {
+      setIsLoading(false);
+      void loadData();
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!profile?.is_online) return;
+    const poll = window.setInterval(() => void loadData(), 10_000);
+    return () => window.clearInterval(poll);
+  }, [profile?.is_online, loadData]);
+
+  const handleDismissModal = useCallback(() => {
+    if (modalOrder) {
+      dismissedModalsRef.current.add(modalOrder.order_number);
+    }
+    setIncomingOpen(false);
+    toast.message("Order moved to sidebar — you can accept it anytime");
+  }, [modalOrder]);
+
+  const handleDecline = useCallback(
+    (order: DeliveryOrder) => {
+      declinedNumbersRef.current.add(order.order_number);
+      const next = saveDeclinedOrder(order);
+      setDeclinedHistory(next);
+      setAvailableOrders((prev) => prev.filter((o) => o.order_number !== order.order_number));
+      dismissedModalsRef.current.add(order.order_number);
+      if (modalOrder?.order_number === order.order_number) {
+        setIncomingOpen(false);
+        setModalOrder(null);
+      }
+      toast.message("Order declined — saved to history");
+    },
+    [modalOrder],
+  );
+
+  useEffect(() => {
+    if (!incomingOpen || !modalOrder) return;
     const timer = window.setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
           window.clearInterval(timer);
-          toast.error("Incoming order timed out");
-          setIncomingOpen(false);
+          handleDismissModal();
           return 0;
         }
-        if (prev === 3) toast.warning("Incoming order expiring soon");
         return prev - 1;
       });
     }, 1000);
-
     return () => window.clearInterval(timer);
-  }, [incomingOpen]);
+  }, [incomingOpen, modalOrder, handleDismissModal]);
 
-  const currentStep = assignmentSteps[currentStepIndex];
-  const nextLabel = stepLabels[currentStep];
-  const isDelivered = currentStep === "Delivered";
-
-  const onAdvance = () => {
-    if (isDelivered) return;
-    setBurst(true);
-    window.setTimeout(() => setBurst(false), 700);
-    setCurrentStepIndex((prev) => Math.min(assignmentSteps.length - 1, prev + 1));
-    toast.success(nextLabel);
+  const openOrderModal = (order: DeliveryOrder) => {
+    setModalOrder(order);
+    setCountdown(INCOMING_TIMEOUT_SEC);
+    setIncomingOpen(true);
   };
 
-  const statusText = useMemo(() => (hasAssignment ? currentStep : "No active order"), [currentStep, hasAssignment]);
+  const handleAccept = async (orderNumber: string) => {
+    if (accepting) return;
+    setAccepting(true);
+    try {
+      await deliveryAgentApi.acceptOrder(orderNumber);
+      setIncomingOpen(false);
+      setModalOrder(null);
+      dismissedModalsRef.current.delete(orderNumber);
+      toast.success("Order accepted — head to restaurant for pickup");
+      await loadData();
+    } catch {
+      toast.error("Could not accept order. It may have been taken by another agent.");
+      await loadData();
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  const handleToggleOnline = async () => {
+    try {
+      const { data } = await deliveryAgentApi.toggleOnline();
+      setProfile((prev) => (prev ? { ...prev, is_online: data.is_online } : prev));
+      toast.success(data.is_online ? "You are now online" : "You are now offline");
+      if (data.is_online) await loadData();
+    } catch {
+      toast.error("Could not update online status");
+    }
+  };
+
+  const onAdvance = async () => {
+    if (!activeOrder || activeOrder.status === "delivered") return;
+    setBurst(true);
+    window.setTimeout(() => setBurst(false), 700);
+    try {
+      if (activeOrder.status === "picked_up") {
+        await deliveryAgentApi.updateStatus(activeOrder.order_number, "out_for_delivery");
+        setCurrentStepIndex(1);
+        toast.success("Marked out for delivery");
+      } else if (activeOrder.status === "out_for_delivery") {
+        await deliveryAgentApi.updateStatus(activeOrder.order_number, "delivered");
+        setCurrentStepIndex(2);
+        toast.success("Marked as delivered");
+        if (activeOrder.is_cod) {
+          try {
+            await deliveryEarningsApi.markCodCollected(activeOrder.id);
+            toast.info(`COD ₹${activeOrder.cod_amount ?? activeOrder.total_amount} marked as collected`);
+          } catch {
+            toast.error("Delivered, but could not record COD collection");
+          }
+        }
+      }
+      await loadData();
+    } catch {
+      toast.error("Could not update order status");
+    }
+  };
+
+  const nextLabel = activeOrder ? stepLabels[activeOrder.status] ?? "Update" : "";
+  const isDelivered = activeOrder?.status === "delivered";
+  const currentStep = agentSteps[currentStepIndex] ?? "Picked Up";
+  const statusText = useMemo(
+    () => (activeOrder ? currentStep : "No active order"),
+    [currentStep, activeOrder],
+  );
+
+  const modalOrderData = modalOrder;
 
   return (
-    <PanelLayout role="delivery_agent" brand="ReserveBites" profileName="Driver">
-      <div className={cn("space-y-6 transition-all duration-300", !hasAssignment && "opacity-90")}>
+    <DeliveryAgentPanelLayout>
+      <div className="space-y-6">
+        {/* Online toggle bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Status</p>
+            <p className="font-semibold text-slate-800">
+              {profile?.is_online ? "You are online" : "You are offline"}
+            </p>
+          </div>
+          <Button
+            className={cn(
+              "rounded-xl",
+              profile?.is_online
+                ? "bg-green-600 hover:bg-green-700"
+                : "bg-[#f05a28] hover:bg-[#d94f21]",
+            )}
+            onClick={() => void handleToggleOnline()}
+          >
+            {profile?.is_online ? "Go Offline" : "Go Online"}
+          </Button>
+        </div>
+
         <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-          <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md hover:border-orange-100">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Live status</p>
-                <h2 className="mt-1 text-xl font-semibold text-slate-800">{statusText}</h2>
-              </div>
-              <div className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 p-1 shadow-sm">
-                {([true, false] as const).map((state) => (
-                  <button
-                    key={String(state)}
-                    type="button"
-                    className={cn(
-                      "rounded-full px-4 py-2 text-xs font-semibold transition-all duration-300 hover:scale-[1.01]",
-                      hasAssignment === state ? "border border-orange-100 bg-orange-50 text-orange-500 shadow-sm" : "text-slate-500",
-                    )}
-                    onClick={() => {
-                      setHasAssignment(state);
-                      toast.success(state ? "Assignment restored" : "No active order state shown");
-                    }}
-                  >
-                    {state ? "Assigned" : "No Order"}
-                  </button>
-                ))}
-              </div>
+          {/* Main delivery area */}
+          <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+            <div className="mb-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Active delivery
+              </p>
+              <h2 className="text-xl font-semibold text-slate-800">{statusText}</h2>
             </div>
 
-            <div className="rounded-3xl border border-slate-100 bg-slate-50/70 p-4 shadow-sm">
-              {hasAssignment ? (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative overflow-hidden rounded-3xl border border-orange-100 border-l-4 border-l-orange-400 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-md">
-                  <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-500">
-                        <Truck className="h-3.5 w-3.5" /> Assigned delivery
+            {activeOrder ? (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="relative overflow-hidden rounded-2xl border border-l-4 border-l-[#f05a28] bg-white p-5 shadow-sm"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#f05a28]">
+                      <Truck className="h-3.5 w-3.5" /> On delivery
+                    </p>
+                    <h3 className="mt-2 text-xl font-bold text-slate-800">
+                      {activeOrder.restaurant_name}
+                    </h3>
+                    <p className="text-sm text-slate-500">{activeOrder.restaurant_address}</p>
+                  </div>
+                  <div className="rounded-xl border border-orange-100 bg-orange-50 px-3 py-2 text-right">
+                    <p className="text-[10px] font-semibold uppercase text-slate-400">Earn</p>
+                    <p className="text-xl font-bold text-[#f05a28]">₹{activeOrder.delivery_fee}</p>
+                    {activeOrder.is_cod ? (
+                      <p className="mt-1 text-xs font-bold text-red-600">
+                        COD ₹{activeOrder.cod_amount ?? activeOrder.total_amount}
                       </p>
-                      <h3 className="mt-3 text-2xl font-bold text-slate-800">{activeAssignment.restaurant.name}</h3>
-                      <p className="mt-1 text-sm text-slate-500">{activeAssignment.restaurant.address}</p>
-                      <p className="mt-1 text-sm font-medium text-slate-600">Distance: {activeAssignment.restaurant.distanceKm} km</p>
-                    </div>
-                    <div className="rounded-2xl border border-orange-100 bg-white px-4 py-3 text-right shadow-sm">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Earnings</p>
-                      <p className="text-2xl font-bold text-orange-500">Rs {activeAssignment.earnings}</p>
-                      <p className="text-xs text-slate-500">+ Rs {activeAssignment.tip} tip</p>
-                    </div>
+                    ) : null}
+                    {activeOrder.surge_active ? (
+                      <p className="text-[10px] font-semibold text-orange-600">🔥 Surge</p>
+                    ) : null}
                   </div>
+                </div>
 
-                  <div className="relative z-10 mt-4 grid gap-4 lg:grid-cols-[1fr_260px]">
-                    <div className="space-y-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Customer</p>
-                          <p className="mt-1 text-lg font-bold text-slate-800">{activeAssignment.customer.name}</p>
-                          <p className="text-sm text-slate-500">{activeAssignment.customer.address}</p>
-                        </div>
-                        <div className="text-right text-sm text-slate-500">
-                          <p className="font-semibold text-slate-800">ETA {activeAssignment.etaMin} min</p>
-                          <p>Order value Rs {activeAssignment.orderValue}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2 text-sm text-slate-600">
-                        {activeAssignment.items.map((item) => (
-                          <span key={item} className="rounded-full bg-white px-3 py-1 shadow-sm">
-                            {item}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Button className="w-full rounded-2xl bg-orange-500 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-orange-600 hover:shadow-md active:scale-[0.98]">
-                        <Navigation2 className="mr-2 h-4 w-4" /> Open in Maps
-                      </Button>
-                      <Button variant="outline" className="w-full rounded-2xl border-slate-200 bg-white transition-all duration-300 hover:scale-[1.01] hover:border-orange-200 hover:bg-orange-50 active:scale-[0.98]">
-                        <PhoneCall className="mr-2 h-4 w-4" /> Call Customer
-                      </Button>
-                      <Button variant="outline" className="w-full rounded-2xl border-slate-200 bg-white transition-all duration-300 hover:scale-[1.01] hover:border-orange-200 hover:bg-orange-50 active:scale-[0.98]">
-                        <MessageSquare className="mr-2 h-4 w-4" /> Message Customer
-                      </Button>
-                    </div>
+                <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                  <p className="text-xs font-semibold uppercase text-slate-400">Customer</p>
+                  <p className="font-bold text-slate-800">{activeOrder.customer_name}</p>
+                  <p className="mt-1 text-sm text-slate-500">{activeOrder.delivery_address_full}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {activeOrder.items.map((item) => (
+                      <span
+                        key={`${item.menu_item_name}-${item.quantity}`}
+                        className="rounded-full bg-white px-2.5 py-0.5 text-xs text-slate-600 shadow-sm"
+                      >
+                        {item.quantity}× {item.menu_item_name}
+                      </span>
+                    ))}
                   </div>
+                </div>
 
-                  <div className="relative z-10 mt-5">
-                    <div className="hidden md:flex items-center gap-3">
-                      {assignmentSteps.map((step, index) => {
-                        const completed = index < currentStepIndex;
-                        const active = index === currentStepIndex;
-                        return (
-                          <div key={step} className="flex-1">
-                            <div className="mb-2 flex items-center gap-2">
-                              <span
-                                className={cn(
-                                  "grid h-6 w-6 place-items-center rounded-full border text-[11px] font-bold transition-all duration-300",
-                                  completed ? "border-orange-200 bg-orange-50 text-orange-500" : active ? "border-orange-200 bg-white text-orange-500 shadow-sm shadow-orange-100" : "border-slate-200 bg-white text-slate-400",
-                                )}
-                              >
-                                {completed ? <CheckCircle2 className="h-3.5 w-3.5" /> : index + 1}
-                              </span>
-                              <span className="text-xs font-semibold text-slate-500">{step}</span>
-                            </div>
-                            <div className="h-1 rounded-full bg-slate-100">
-                              <div className={cn("h-1 rounded-full transition-all duration-300", completed ? "bg-orange-300" : active ? "bg-orange-500" : "bg-transparent")} style={{ width: completed ? "100%" : active ? "55%" : "0%" }} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button className="rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={onAdvance} disabled={isDelivered}>
+                    {nextLabel}
+                  </Button>
+                  <Button variant="outline" className="rounded-xl" onClick={() => activeOrder.customer_phone && window.open(`tel:${activeOrder.customer_phone}`)}>
+                    <PhoneCall className="mr-2 h-4 w-4" /> Call
+                  </Button>
+                  <Button variant="outline" className="rounded-xl">
+                    <Navigation2 className="mr-2 h-4 w-4" /> Maps
+                  </Button>
+                </div>
 
-                    <div className="space-y-2 md:hidden">
-                      {assignmentSteps.map((step, index) => {
-                        const completed = index < currentStepIndex;
-                        const active = index === currentStepIndex;
-                        return (
-                          <div key={step} className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
-                            <span className={cn("grid h-8 w-8 place-items-center rounded-full border font-bold", completed ? "border-orange-100 bg-orange-50 text-orange-500" : active ? "border-orange-100 bg-white text-orange-500 shadow-sm" : "border-slate-200 bg-slate-100 text-slate-400")}>
-                              {completed ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
-                            </span>
-                            <div className="flex-1">
-                              <p className="text-sm font-semibold text-slate-800">{step}</p>
-                              <div className="h-1.5 rounded-full bg-slate-100 mt-2">
-                                <div className={cn("h-1.5 rounded-full transition-all duration-300", completed ? "bg-orange-300" : active ? "bg-orange-500" : "bg-transparent")} style={{ width: completed ? "100%" : active ? "55%" : "0%" }} />
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
-                      <Button className="rounded-2xl bg-orange-500 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-orange-600 hover:shadow-md active:scale-[0.98]" onClick={onAdvance} disabled={isDelivered}>
-                        {nextLabel}
-                      </Button>
-                      <Button variant="outline" className="rounded-2xl border-slate-200 bg-white transition-all duration-300 hover:border-orange-200 hover:bg-orange-50" onClick={() => {
-                        setHasAssignment(false);
-                        toast.success("Marked as delivered");
-                      }}>
-                        Complete & Clear
-                      </Button>
-                    </div>
+                {burst ? (
+                  <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                    <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1.2, opacity: 0 }} className="grid h-20 w-20 place-items-center rounded-full bg-orange-50 text-[#f05a28]">
+                      <Sparkles className="h-8 w-8" />
+                    </motion.div>
                   </div>
-
-                  {burst ? (
-                    <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-                      <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1.2, opacity: 0 }} transition={{ duration: 0.7 }} className="grid h-24 w-24 place-items-center rounded-full bg-orange-50 text-orange-500">
-                        <Sparkles className="h-10 w-10" />
-                      </motion.div>
-                    </div>
-                  ) : null}
-                </motion.div>
-              ) : (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid min-h-[520px] place-items-center rounded-3xl border border-dashed border-slate-200 bg-white p-6 text-center shadow-sm">
-                  <motion.div animate={{ y: [0, -6, 0] }} transition={{ repeat: Infinity, duration: 2.8, ease: "easeInOut" }} className="flex flex-col items-center">
-                    <img src={scooterImage} alt="Delivery scooter" className="h-44 w-44 object-contain drop-shadow-md" />
-                    <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
-                      <span className="h-2.5 w-2.5 rounded-full bg-green-500 animate-pulse" /> Ready for assignment
-                    </div>
-                    <h3 className="mt-4 text-2xl font-bold text-slate-800">Waiting for orders...</h3>
-                    <p className="mt-2 max-w-md text-sm text-slate-500">Stay online to receive deliveries in real time. New assignments will appear here instantly.</p>
-                    <Button className="mt-5 rounded-2xl bg-orange-500 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-orange-600 hover:shadow-md active:scale-[0.98]" onClick={() => setHasAssignment(true)}>
-                      Stay Online
+                ) : null}
+              </motion.div>
+            ) : (
+              <div className="grid min-h-[360px] place-items-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+                <div>
+                  <img src={scooterImage} alt="" className="mx-auto h-36 object-contain" />
+                  <h3 className="mt-4 text-lg font-bold text-slate-800">
+                    {profile?.is_online ? "Waiting for orders…" : "Go online to receive orders"}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Available orders appear in the panel on the right
+                  </p>
+                  {!profile?.is_online ? (
+                    <Button className="mt-4 bg-[#f05a28] text-white" onClick={() => void handleToggleOnline()}>
+                      Go Online
                     </Button>
-                  </motion.div>
-                </motion.div>
-              )}
-            </div>
+                  ) : (
+                    <Button variant="outline" className="mt-4" onClick={() => void loadData()}>
+                      Refresh
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
+          {/* Sidebar */}
           <div className="space-y-4">
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md hover:border-orange-100">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Incoming order</p>
-              <div className="mt-3 rounded-3xl border border-slate-100 bg-slate-50/70 p-4">
-                <p className="text-lg font-bold text-slate-800">{incomingOrder.restaurant}</p>
-                <p className="mt-1 text-sm text-slate-500">{incomingOrder.distanceKm} km away</p>
-                <div className="mt-4 grid grid-cols-3 gap-2 text-sm">
-                  <div className="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
-                    <p className="text-xs text-slate-400">Earnings</p>
-                    <p className="mt-1 font-bold text-orange-500">Rs {incomingOrder.earnings}</p>
-                  </div>
-                  <div className="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
-                    <p className="text-xs text-slate-400">ETA</p>
-                    <p className="mt-1 font-bold text-slate-800">{incomingOrder.etaMin} min</p>
-                  </div>
-                  <div className="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
-                    <p className="text-xs text-slate-400">Timer</p>
-                    <p className={cn("mt-1 font-bold", countdown <= 3 ? "text-red-600" : "text-orange-600")}>
-                      {String(countdown).padStart(2, "0")}s
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-4 flex gap-2">
-                  <Button className="flex-1 rounded-2xl bg-green-600 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-green-700 hover:shadow-md active:scale-[0.98]" onClick={() => {
-                    toast.success("Order accepted");
-                    setIncomingOpen(false);
-                  }}>
-                    Accept
-                  </Button>
-                  <Button variant="outline" className="flex-1 rounded-2xl border-slate-200 bg-white text-slate-700 transition-all duration-300 hover:scale-[1.01] hover:border-orange-200 hover:bg-orange-50 active:scale-[0.98]" onClick={() => {
-                    setIncomingOpen(false);
-                    toast.error("Order declined");
-                  }}>
-                    Decline
-                  </Button>
-                </div>
+            {/* Available orders */}
+            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-sm font-bold text-slate-800">
+                  Available orders
+                  {availableOrders.length > 0 ? (
+                    <span className="ml-2 rounded-full bg-[#f05a28] px-2 py-0.5 text-[10px] text-white">
+                      {availableOrders.length}
+                    </span>
+                  ) : null}
+                </p>
               </div>
+
+              {availableOrders.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-400">
+                  {profile?.is_online ? "No orders available right now" : "Go online to see orders"}
+                </p>
+              ) : (
+                <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+                  {availableOrders.map((order) => (
+                    <AvailableOrderCard
+                      key={order.order_number}
+                      order={order}
+                      accepting={accepting}
+                      onAccept={(n) => void handleAccept(n)}
+                      onDecline={handleDecline}
+                      onView={openOrderModal}
+                      compact
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md hover:border-orange-100">
+            {/* Declined history */}
+            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between"
+                onClick={() => setShowDeclined((v) => !v)}
+              >
+                <p className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                  <History className="h-4 w-4 text-slate-400" />
+                  Declined orders
+                  {declinedHistory.length > 0 ? (
+                    <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">
+                      {declinedHistory.length}
+                    </span>
+                  ) : null}
+                </p>
+                <ChevronDown className={cn("h-4 w-4 text-slate-400 transition", showDeclined && "rotate-180")} />
+              </button>
+
+              {showDeclined ? (
+                <div className="mt-3 space-y-2">
+                  {declinedHistory.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-slate-400">No declined orders yet</p>
+                  ) : (
+                    <>
+                      {declinedHistory.map((entry) => (
+                        <div
+                          key={entry.order.order_number}
+                          className="rounded-xl border border-red-100 bg-red-50/40 p-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-slate-800">
+                                {entry.order.restaurant_name}
+                              </p>
+                              <p className="text-xs text-slate-500">#{entry.order.order_number}</p>
+                            </div>
+                            <span className="flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-600">
+                              <XCircle className="h-3 w-3" />
+                              Declined
+                            </span>
+                          </div>
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
+                            {entry.order.items.slice(0, 3).map((item) => (
+                              <li key={`d-${item.menu_item_name}`}>
+                                {item.quantity}× {item.menu_item_name}
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="mt-1.5 text-[10px] text-slate-400">
+                            {formatDistanceToNow(new Date(entry.declinedAt), { addSuffix: true })}
+                          </p>
+                        </div>
+                      ))}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="w-full text-xs text-slate-500"
+                        onClick={() => {
+                          clearDeclinedHistory();
+                          declinedNumbersRef.current = new Set();
+                          setDeclinedHistory([]);
+                          toast.message("Declined history cleared");
+                        }}
+                      >
+                        Clear history
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Summary */}
+            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-slate-800">Today summary</p>
-                <Clock3 className="h-4 w-4 text-orange-500" />
+                <p className="text-sm font-semibold text-slate-800">Today</p>
+                <Clock3 className="h-4 w-4 text-[#f05a28]" />
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 {[
-                  { label: "Active orders", value: 3 },
-                  { label: "Earnings", value: `Rs ${activeAssignment.earnings + 320}` },
-                  { label: "Tips", value: `Rs ${activeAssignment.tip + 40}` },
-                  { label: "On-time", value: "97%" },
+                  { label: "Active", value: activeOrder ? 1 : 0 },
+                  { label: "Available", value: availableOrders.length },
+                  { label: "Deliveries", value: profile?.total_deliveries ?? 0 },
+                  { label: "Rating", value: profile?.rating ? `${profile.rating}★` : "—" },
                 ].map((item) => (
-                  <div key={item.label} className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
-                    <p className="text-xs text-slate-400">{item.label}</p>
-                    <p className="mt-1 text-lg font-bold text-slate-800">{item.value}</p>
+                  <div key={item.label} className="rounded-xl bg-slate-50 p-2.5">
+                    <p className="text-[10px] text-slate-400">{item.label}</p>
+                    <p className="text-lg font-bold text-slate-800">{item.value}</p>
                   </div>
                 ))}
               </div>
@@ -293,44 +583,99 @@ const DeliveryAgentHome = () => {
         </section>
       </div>
 
+      {/* Incoming modal — close ≠ decline */}
       <AnimatePresence>
-        {incomingOpen ? (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 grid place-items-center bg-white/60 p-4 backdrop-blur-sm">
-            <motion.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }} className="relative w-full max-w-md overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-xl">
-              <div className="relative p-5">
-                <div className="mb-4 flex items-center justify-between">
-                  <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-400">New assignment</p>
-                  <button type="button" onClick={() => setIncomingOpen(false)} className="rounded-full bg-slate-100 p-2 text-slate-500 transition-all duration-300 hover:scale-[1.02] hover:bg-slate-200">
+        {incomingOpen && modalOrderData ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.97, opacity: 0 }}
+              className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            >
+              <div className="bg-gradient-to-r from-[#f05a28] to-orange-400 px-5 py-4 text-white">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider opacity-90">
+                      New delivery request
+                    </p>
+                    <p className="text-lg font-bold">Respond in {countdown}s</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDismissModal}
+                    className="rounded-full bg-white/20 p-2 hover:bg-white/30"
+                    title="Close — order stays in sidebar"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="grid place-items-center">
-                  <motion.div animate={{ rotate: [0, 8, -8, 0] }} transition={{ repeat: Infinity, duration: 3.2 }} className="mb-4 grid h-20 w-20 place-items-center rounded-full border border-orange-100 bg-orange-50 text-orange-500 shadow-sm">
-                    <Truck className="h-9 w-9" />
-                  </motion.div>
+                <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/30">
+                  <motion.div
+                    className="h-full rounded-full bg-white"
+                    animate={{ width: `${(countdown / INCOMING_TIMEOUT_SEC) * 100}%` }}
+                    transition={{ duration: 1, ease: "linear" }}
+                  />
                 </div>
-                <h3 className="text-center text-2xl font-bold text-slate-800">{incomingOrder.restaurant}</h3>
-                <p className="mt-1 text-center text-sm text-slate-500">{incomingOrder.distanceKm} km away • Rs {incomingOrder.earnings} payout</p>
+              </div>
 
-                <div className="mt-4 rounded-3xl border border-slate-100 bg-slate-50 p-4 text-sm text-slate-600">
-                  <p className="font-semibold text-slate-800">Estimated delivery time</p>
-                  <p className="mt-1 text-2xl font-bold text-orange-500">{incomingOrder.etaMin} min</p>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white">
-                    <motion.div initial={{ width: "100%" }} animate={{ width: "0%" }} transition={{ duration: incomingOrder.countdownSec, ease: "linear" }} className={cn("h-full rounded-full", countdown <= 3 ? "bg-red-500" : "bg-orange-400")} />
-                  </div>
+              <div className="p-5">
+                <h3 className="text-xl font-bold text-slate-800">{modalOrderData.restaurant_name}</h3>
+                <p className="text-sm text-slate-500">{modalOrderData.restaurant_address}</p>
+
+                <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/50 p-3">
+                  <p className="mb-2 flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-[#f05a28]">
+                    <UtensilsCrossed className="h-3.5 w-3.5" />
+                    Items to deliver
+                  </p>
+                  <ul className="space-y-1.5 text-sm text-slate-700">
+                    {modalOrderData.items.map((item) => (
+                      <li key={`m-${item.menu_item_name}`} className="flex justify-between gap-2">
+                        <span>
+                          <span className="font-bold">{item.quantity}×</span> {item.menu_item_name}
+                          {item.variant_name ? ` · ${item.variant_name}` : ""}
+                        </span>
+                        <span className="text-slate-400">₹{item.item_total}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 border-t border-orange-100 pt-2 text-sm font-bold text-[#f05a28]">
+                    Earn ₹{modalOrderData.delivery_fee} · Order ₹{modalOrderData.total_amount}
+                  </p>
                 </div>
+
+                <p className="mt-3 flex items-start gap-1.5 text-sm text-slate-600">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
+                  <span>
+                    <span className="font-semibold">{modalOrderData.customer_name}</span>
+                    <br />
+                    <span className="text-xs">{modalOrderData.delivery_address_full}</span>
+                  </span>
+                </p>
+
+                <p className="mt-3 text-center text-xs text-slate-400">
+                  Closing this popup keeps the order in your sidebar
+                </p>
 
                 <div className="mt-4 flex gap-2">
-                  <Button className="flex-1 rounded-2xl bg-orange-500 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-orange-600 hover:shadow-md active:scale-[0.98]" onClick={() => {
-                    setIncomingOpen(false);
-                    toast.success("Incoming order accepted");
-                  }}>
-                    Accept
+                  <Button
+                    className="flex-1 bg-green-600 text-white hover:bg-green-700"
+                    disabled={accepting}
+                    onClick={() => void handleAccept(modalOrderData.order_number)}
+                  >
+                    {accepting ? "Accepting…" : "Accept Order"}
                   </Button>
-                  <Button variant="outline" className="flex-1 rounded-2xl border-slate-200 bg-white text-slate-700 transition-all duration-300 hover:scale-[1.01] hover:border-orange-200 hover:bg-orange-50 active:scale-[0.98]" onClick={() => {
-                    setIncomingOpen(false);
-                    toast.error("Incoming order declined");
-                  }}>
+                  <Button
+                    variant="outline"
+                    className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+                    disabled={accepting}
+                    onClick={() => handleDecline(modalOrderData)}
+                  >
                     Decline
                   </Button>
                 </div>
@@ -340,8 +685,8 @@ const DeliveryAgentHome = () => {
         ) : null}
       </AnimatePresence>
 
-      {!isLoading ? null : <div className="fixed inset-0 z-[60] bg-white" />}
-    </PanelLayout>
+      {isLoading ? <div className="fixed inset-0 z-[60] bg-white" /> : null}
+    </DeliveryAgentPanelLayout>
   );
 };
 

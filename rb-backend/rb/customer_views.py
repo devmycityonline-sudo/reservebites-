@@ -238,8 +238,10 @@ class OrderDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         from rb.order_models import Order
-        return Order.objects.filter(user=self.request.user).prefetch_related('items').select_related(
-            'restaurant', 'branch'
+        return Order.objects.filter(user=self.request.user).prefetch_related(
+            'items', 'status_logs'
+        ).select_related(
+            'restaurant', 'branch', 'delivery_address', 'delivery_agent'
         )
 
 

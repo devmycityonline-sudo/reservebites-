@@ -150,6 +150,10 @@ class AreaAdmin(models.Model):
         return f'AreaAdmin ({self.user.username})'
 
 
+def default_restaurant_service_types():
+    return ['delivery', 'dine_in', 'takeaway']
+
+
 class Restaurant(models.Model):
     class ApprovalStatus(models.TextChoices):
         PENDING = 'pending', 'Pending'
@@ -188,7 +192,7 @@ class Restaurant(models.Model):
     gst_number = models.CharField(max_length=15, blank=True, default='')
     pan_number = models.CharField(max_length=10, blank=True, default='')
     pan_document = models.FileField(upload_to=restaurant_pan_upload_to, null=True, blank=True)
-    service_types = models.JSONField(default=list)
+    service_types = models.JSONField(default=default_restaurant_service_types)
     cuisine_types = models.JSONField(default=list)
     avg_cost_for_two = models.PositiveIntegerField(null=True, blank=True)
     price_range = models.CharField(
@@ -574,8 +578,8 @@ class CustomerAddress(models.Model):
     city = models.CharField(max_length=100)
     state = models.CharField(max_length=100)
     pincode = models.CharField(max_length=6)
-    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -631,6 +635,7 @@ class Notification(models.Model):
         APPLICATION_APPROVED = 'application_approved', 'Application Approved'
         APPLICATION_REJECTED = 'application_rejected', 'Application Rejected'
         NEW_RESTAURANT_APPLICATION = 'new_restaurant_application', 'New Restaurant Application'
+        NEW_DELIVERY_AGENT_APPLICATION = 'new_delivery_agent_application', 'New Delivery Agent Application'
         NEW_ORDER = 'new_order', 'New Order'
         RESERVATION_CREATED = 'reservation_created', 'Reservation Created'
         RESERVATION_UPDATE = 'reservation_update', 'Reservation Update'
@@ -718,5 +723,19 @@ from rb.order_models import (  # noqa: E402, F401
     OrderNumberSequence,
     OrderStatusLog,
     TakeawaySettings,
+    DriveThroughSettings,
+    CustomerVehicle,
+    DriveThroughQueue,
+)
+from rb.delivery_earnings_models import (  # noqa: E402, F401
+    AgentMilestoneAchievement,
+    AgentPayout,
+    DeliveryAgentEarning,
+    DeliveryPricingConfig,
+    DeliveryPricingConfigLog,
+    DeliveryTip,
+    MilestoneRule,
+    PeakHourRule,
+    SpecialBonus,
 )
 from rb.offer_models import Offer, OfferRedemption  # noqa: E402, F401

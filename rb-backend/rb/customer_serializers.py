@@ -8,7 +8,7 @@ from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
 from rb.models import Branch, CustomerAddress, Restaurant
-from rb.order_models import Cart, CartItem, Order, OrderItem
+from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
 
 DELIVERY_FEE = Decimal('40.00')
 GST_RATE = Decimal('0.05')
@@ -482,24 +482,79 @@ class OrderItemSerializer(serializers.ModelSerializer):
         ]
 
 
+class OrderStatusLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderStatusLog
+        fields = ['old_status', 'new_status', 'changed_at']
+
+
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
+    status_logs = OrderStatusLogSerializer(many=True, read_only=True)
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
+    branch_address = serializers.SerializerMethodField()
+    delivery_agent_assigned = serializers.SerializerMethodField()
+    delivery_address_label = serializers.SerializerMethodField()
+    delivery_address_text = serializers.SerializerMethodField()
+    delivery_agent_name = serializers.SerializerMethodField()
+    delivery_agent_phone = serializers.SerializerMethodField()
+    delivery_agent_vehicle = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             'id', 'order_number',
             'restaurant', 'restaurant_name', 'restaurant_logo',
-            'branch', 'branch_name',
+            'branch', 'branch_name', 'branch_address',
             'service_type', 'status', 'payment_status', 'payment_method',
             'subtotal', 'discount_amount', 'delivery_fee', 'tax_amount', 'total_amount',
-            'delivery_address', 'delivery_instructions', 'estimated_delivery_minutes',
+            'delivery_address', 'delivery_address_label', 'delivery_address_text',
+            'delivery_instructions', 'estimated_delivery_minutes',
             'table_number', 'number_of_guests',
-            'special_instructions', 'estimated_ready_at', 'items', 'created_at', 'updated_at',
+            'special_instructions', 'estimated_ready_at',
+            'delivery_agent_assigned', 'delivery_agent_name', 'delivery_agent_phone',
+            'delivery_agent_vehicle', 'assigned_at', 'picked_up_at', 'delivered_at',
+            'cancelled_reason', 'rejection_reason',
+            'items', 'status_logs', 'created_at', 'updated_at',
         ]
+
+    def get_branch_address(self, obj):
+        branch = obj.branch
+        if not branch:
+            return ''
+        parts = [branch.address_line1, branch.city, branch.state, branch.pincode]
+        return ', '.join(p for p in parts if p)
+
+    def get_delivery_agent_assigned(self, obj):
+        return obj.delivery_agent_id is not None
+
+    def get_delivery_address_label(self, obj):
+        addr = obj.delivery_address
+        return addr.get_label_display() if addr else ''
+
+    def get_delivery_address_text(self, obj):
+        addr = obj.delivery_address
+        return addr.full_address if addr else ''
+
+    def get_delivery_agent_name(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.full_name or obj.delivery_agent.username
+
+    def get_delivery_agent_phone(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.phone or ''
+
+    def get_delivery_agent_vehicle(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        profile = getattr(obj.delivery_agent, 'delivery_profile', None)
+        if not profile:
+            return ''
+        return profile.vehicle_type or ''
 
 
 class PlaceOrderSerializer(serializers.Serializer):
@@ -676,5 +731,9 @@ class PlaceOrderSerializer(serializers.Serializer):
             cart.items.all().delete()
             cart.branch = None
             cart.save(update_fields=['branch', 'updated_at'])
+
+        from rb.takeaway_services import log_order_status_change
+
+        log_order_status_change(order, '', Order.Status.PENDING, changed_by=user)
 
         return order

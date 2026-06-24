@@ -17,6 +17,14 @@ export function getRestaurantCardKey(restaurant: Pick<RestaurantCard, 'id' | 'br
   return `${restaurant.id}-${restaurant.branch_id}`;
 }
 
-export function getRestaurantDetailPath(slug: string, branchId: number): string {
-  return `/restaurant/${slug}?branch=${branchId}`;
+export function getRestaurantDetailPath(
+  slug: string,
+  branchId: number,
+  options?: { mode?: string; offer?: string },
+): string {
+  const params = new URLSearchParams();
+  params.set('branch', String(branchId));
+  if (options?.mode) params.set('mode', options.mode);
+  if (options?.offer) params.set('offer', options.offer);
+  return `/restaurant/${slug}?${params.toString()}`;
 }

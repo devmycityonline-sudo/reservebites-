@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/axios";
+import { getApiErrorMessage } from "@/lib/apiErrors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -39,8 +40,8 @@ const ProceedToPayLoginSheet = ({
       await api.post("/api/auth/customer/send-otp/", { email });
       setOtpSent(true);
       toast.success("OTP sent to your email");
-    } catch {
-      toast.error("Failed to send OTP");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to send OTP"));
     } finally {
       setLoading(false);
     }

@@ -16,7 +16,19 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import {
+  getSavedCustomization,
+  matchesSavedCustomization,
+  saveCustomization,
+} from "@/lib/itemCustomizationMemory";
 import type { APIMenuItem, AddToCartPayload } from "@/types/customer";
+
+type InitialCustomization = {
+  variant_id?: number | null;
+  selected_addons?: number[];
+  special_instructions?: string;
+  quantity?: number;
+};
 
 type Props = {
   item: APIMenuItem | null;
@@ -25,6 +37,8 @@ type Props = {
   branchId: number | null;
   serviceType: AddToCartPayload["service_type"];
   onConfirm: (payload: AddToCartPayload) => Promise<void>;
+  initialValues?: InitialCustomization;
+  confirmLabel?: string;
 };
 
 function parsePrice(value: string): number {
@@ -54,6 +68,8 @@ const MenuItemCustomizeSheet = ({
   branchId,
   serviceType,
   onConfirm,
+  initialValues,
+  confirmLabel,
 }: Props) => {
   const [variantId, setVariantId] = useState<string>("");
   const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
@@ -63,12 +79,33 @@ const MenuItemCustomizeSheet = ({
 
   useEffect(() => {
     if (!item || !open) return;
-    const defaultVariant = item.variants.find((v) => v.is_default) ?? item.variants[0];
+    const saved = initialValues
+      ? {
+          variant_id: initialValues.variant_id ?? null,
+          selected_addons: initialValues.selected_addons ?? [],
+          special_instructions: initialValues.special_instructions ?? "",
+        }
+      : getSavedCustomization(item.id);
+
+    const defaultVariant =
+      (saved?.variant_id
+        ? item.variants.find((v) => v.id === saved.variant_id)
+        : null) ??
+      item.variants.find((v) => v.is_default) ??
+      item.variants[0];
+
     setVariantId(defaultVariant ? String(defaultVariant.id) : "");
-    setSelectedAddons([]);
-    setQuantity(1);
-    setInstructions("");
-  }, [item, open]);
+    setSelectedAddons(saved?.selected_addons ?? []);
+    setQuantity(initialValues?.quantity ?? 1);
+    setInstructions(saved?.special_instructions ?? "");
+  }, [item, open, initialValues]);
+
+  const isLastOrdered = useMemo(() => {
+    if (!item) return false;
+    const saved = getSavedCustomization(item.id);
+    const vId = variantId ? Number(variantId) : null;
+    return matchesSavedCustomization(saved, vId, selectedAddons);
+  }, [item, variantId, selectedAddons]);
 
   const unitPrice = useMemo(() => {
     if (!item) return 0;
@@ -128,14 +165,20 @@ const MenuItemCustomizeSheet = ({
 
     setSubmitting(true);
     try {
+      const vId = variantId ? Number(variantId) : null;
       await onConfirm({
         branch_id: branchId,
         menu_item_id: item.id,
-        variant_id: variantId ? Number(variantId) : null,
+        variant_id: vId,
         quantity,
         selected_addons: selectedAddons,
         special_instructions: instructions.trim(),
         service_type: serviceType,
+      });
+      saveCustomization(item.id, {
+        variant_id: vId,
+        selected_addons: selectedAddons,
+        special_instructions: instructions.trim(),
       });
       onOpenChange(false);
     } finally {
@@ -149,7 +192,14 @@ const MenuItemCustomizeSheet = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{item.name}</DialogTitle>
+          <div className="flex items-center gap-2">
+            <DialogTitle>{item.name}</DialogTitle>
+            {isLastOrdered ? (
+              <span className="rounded-full bg-[#f05a28]/10 px-2 py-0.5 text-[10px] font-semibold text-[#f05a28]">
+                Last ordered
+              </span>
+            ) : null}
+          </div>
           <DialogDescription>{item.description || "Customize your order"}</DialogDescription>
         </DialogHeader>
 
@@ -273,7 +323,7 @@ const MenuItemCustomizeSheet = ({
             onClick={() => void handleAdd()}
             disabled={submitting}
           >
-            Add to cart — ₹{lineTotal.toFixed(0)}
+            {submitting ? "Adding..." : confirmLabel ?? `Add to cart — ₹${lineTotal.toFixed(0)}`}
           </Button>
         </DialogFooter>
       </DialogContent>

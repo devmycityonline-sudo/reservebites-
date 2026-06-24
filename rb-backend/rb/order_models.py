@@ -1,5 +1,6 @@
 import random
 import string
+from decimal import Decimal
 
 from django.db import models
 
@@ -119,6 +120,21 @@ class Order(models.Model):
         on_delete=models.SET_NULL,
         related_name='cancelled_orders',
     )
+    delivery_agent = models.ForeignKey(
+        'rb.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='assigned_orders'
+    )
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+
+    pickup_slot = models.CharField(max_length=50, blank=True, default='')
+    pickup_minutes = models.PositiveIntegerField(null=True, blank=True)
+    customer_vehicle_type = models.CharField(max_length=30, blank=True, default='')
+    customer_vehicle_number = models.CharField(max_length=30, blank=True, default='')
+    customer_vehicle_color = models.CharField(max_length=30, blank=True, default='')
+    customer_vehicle_nickname = models.CharField(max_length=50, blank=True, default='')
+    platform_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -212,3 +228,235 @@ class TakeawaySettings(models.Model):
 
     def __str__(self):
         return f'TakeawaySettings({self.branch_id})'
+
+
+def default_drive_through_pickup_slots():
+    return [
+        {'label': '15 min', 'minutes': 15},
+        {'label': '30 min', 'minutes': 30},
+    ]
+
+
+class DriveThroughSettings(models.Model):
+    branch = models.OneToOneField(
+        'rb.Branch', on_delete=models.CASCADE, related_name='drive_through_settings'
+    )
+    is_enabled = models.BooleanField(default=True)
+    allow_asap = models.BooleanField(default=True)
+    asap_prep_minutes = models.PositiveIntegerField(default=10)
+    pickup_time_slots = models.JSONField(default=default_drive_through_pickup_slots)
+    min_pickup_minutes = models.PositiveIntegerField(default=10)
+    max_pickup_minutes = models.PositiveIntegerField(default=60)
+    lane_fee = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('15.00'))
+    platform_fee = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('9.00'))
+    operating_hours = models.JSONField(default=dict, blank=True)
+    preparation_note = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'drive_through_settings'
+
+    def __str__(self):
+        return f'DriveThroughSettings({self.branch_id})'
+
+
+class CustomerVehicle(models.Model):
+    user = models.ForeignKey('rb.User', on_delete=models.CASCADE, related_name='vehicles')
+    vehicle_type = models.CharField(max_length=30)
+    vehicle_number = models.CharField(max_length=30)
+    color = models.CharField(max_length=30, blank=True, default='')
+    nickname = models.CharField(max_length=50, blank=True, default='')
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'customer_vehicles'
+        ordering = ['-is_default', '-created_at']
+
+    def __str__(self):
+        return f'{self.vehicle_type} {self.vehicle_number}'
+
+
+class DriveThroughQueue(models.Model):
+    class Status(models.TextChoices):
+        WAITING = 'waiting', 'Waiting'
+        PREPARING = 'preparing', 'Preparing'
+        READY = 'ready', 'Ready at Lane'
+        AT_WINDOW = 'at_window', 'At Window'
+        COLLECTED = 'collected', 'Collected'
+
+    branch = models.ForeignKey(
+        'rb.Branch', on_delete=models.CASCADE, related_name='drive_through_queue'
+    )
+    order = models.OneToOneField(
+        Order, on_delete=models.CASCADE, related_name='queue_entry'
+    )
+    queue_position = models.PositiveIntegerField()
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.WAITING
+    )
+    arrived = models.BooleanField(default=False)
+    arrived_at = models.DateTimeField(null=True, blank=True)
+    estimated_ready_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'drive_through_queue'
+        ordering = ['queue_position']
+        indexes = [
+            models.Index(fields=['branch', 'status', 'queue_position']),
+        ]
+
+    def __str__(self):
+        return f'Queue #{self.queue_position} order {self.order_id}'
+
+
+class DeliveryAgentProfile(models.Model):
+    class ApprovalStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    class VehicleType(models.TextChoices):
+        BIKE = 'bike', 'Bike'
+        SCOOTER = 'scooter', 'Scooter'
+        BICYCLE = 'bicycle', 'Bicycle'
+        CAR = 'car', 'Car'
+
+    class AvailabilityType(models.TextChoices):
+        FULL_TIME = 'full_time', 'Full Time'
+        PART_TIME = 'part_time', 'Part Time'
+
+    user = models.OneToOneField('rb.User', on_delete=models.CASCADE, related_name='delivery_profile')
+
+    date_of_birth = models.DateField(null=True, blank=True)
+    profile_photo = models.ImageField(upload_to='delivery/profile/', null=True, blank=True)
+
+    aadhar_number = models.CharField(max_length=12, blank=True, default='')
+    aadhar_document = models.FileField(upload_to='delivery/documents/aadhar/', null=True, blank=True)
+    pan_number = models.CharField(max_length=10, blank=True, default='')
+    pan_document = models.FileField(upload_to='delivery/documents/pan/', null=True, blank=True)
+    driving_license_number = models.CharField(max_length=20, blank=True, default='')
+    driving_license_document = models.FileField(upload_to='delivery/documents/license/', null=True, blank=True)
+
+    vehicle_type = models.CharField(max_length=20, choices=VehicleType.choices, blank=True, default='')
+    vehicle_number = models.CharField(max_length=20, blank=True, default='')
+    rc_document = models.FileField(upload_to='delivery/documents/rc/', null=True, blank=True)
+    insurance_document = models.FileField(upload_to='delivery/documents/insurance/', null=True, blank=True)
+
+    city = models.CharField(max_length=100, blank=True, default='')
+    areas = models.JSONField(default=list, blank=True)
+    availability = models.CharField(max_length=20, choices=AvailabilityType.choices, blank=True, default='')
+
+    account_holder_name = models.CharField(max_length=150, blank=True, default='')
+    account_number = models.CharField(max_length=20, blank=True, default='')
+    ifsc_code = models.CharField(max_length=11, blank=True, default='')
+    bank_name = models.CharField(max_length=150, blank=True, default='')
+
+    approval_status = models.CharField(
+        max_length=20, choices=ApprovalStatus.choices, default=ApprovalStatus.PENDING
+    )
+    rejection_reason = models.TextField(blank=True, default='')
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        'rb.User', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='approved_agents'
+    )
+
+    is_online = models.BooleanField(default=False)
+
+    total_deliveries = models.PositiveIntegerField(default=0)
+    rating = models.DecimalField(max_digits=3, decimal_places=2, default=0)
+
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'delivery_agent_profiles'
+
+    def __str__(self):
+        return f'Agent: {self.user.username}'
+
+
+class DeliveryAgent(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    user = models.OneToOneField(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='delivery_agent_account',
+    )
+    name = models.CharField(max_length=255)
+    email = models.EmailField(unique=True)
+    email_verified = models.BooleanField(default=False)
+    phone = models.CharField(max_length=15)
+    alternate_phone = models.CharField(max_length=15, blank=True, default='')
+    date_of_birth = models.DateField(null=True, blank=True)
+    gender = models.CharField(max_length=20, blank=True, default='')
+    profile_photo = models.ImageField(upload_to='agent_photos/', null=True, blank=True)
+
+    city = models.CharField(max_length=100)
+    area = models.CharField(max_length=100, blank=True, default='')
+    address_line = models.CharField(max_length=255, blank=True, default='')
+    pincode = models.CharField(max_length=10, blank=True, default='')
+    preferred_areas = models.JSONField(default=list, blank=True)
+    availability_type = models.CharField(max_length=20, blank=True, default='')
+
+    aadhar_number = models.CharField(max_length=12, blank=True, default='')
+    aadhar_document = models.ImageField(upload_to='agent_documents/aadhar/', null=True, blank=True)
+    pan_number = models.CharField(max_length=10, blank=True, default='')
+    pan_document = models.ImageField(upload_to='agent_documents/pan/', null=True, blank=True)
+    driving_license_number = models.CharField(max_length=20, blank=True, default='')
+    driving_license_document = models.ImageField(upload_to='agent_documents/license/', null=True, blank=True)
+    id_proof = models.ImageField(upload_to='agent_id_proofs/', null=True, blank=True)
+
+    vehicle_type = models.CharField(max_length=50)
+    vehicle_number = models.CharField(max_length=20, blank=True, default='')
+    rc_document = models.ImageField(upload_to='agent_documents/rc/', null=True, blank=True)
+
+    account_holder_name = models.CharField(max_length=150, blank=True, default='')
+    account_number = models.CharField(max_length=20, blank=True, default='')
+    ifsc_code = models.CharField(max_length=11, blank=True, default='')
+    bank_name = models.CharField(max_length=150, blank=True, default='')
+
+    emergency_contact_name = models.CharField(max_length=150, blank=True, default='')
+    emergency_contact_phone = models.CharField(max_length=15, blank=True, default='')
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    rejection_reason = models.TextField(blank=True, default='')
+    is_available = models.BooleanField(default=False)
+    otp = models.CharField(max_length=6, null=True, blank=True)
+    otp_expiry = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'delivery_agents'
+
+    def __str__(self):
+        return f'{self.name} ({self.email})'
+
+
+class DeliveryAgentEmailVerification(models.Model):
+    """Persists pre-registration email verification (survives server restarts)."""
+    email = models.EmailField(unique=True)
+    verified_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'delivery_agent_email_verifications'
+
+    def __str__(self):
+        return self.email

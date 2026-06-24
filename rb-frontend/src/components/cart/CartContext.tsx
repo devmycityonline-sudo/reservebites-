@@ -4,6 +4,15 @@ import { offerApi } from '@/services/offerService';
 import { useAuth } from '@/context/AuthContext';
 import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
 import type { Offer } from '@/types/offer';
+import {
+  addGuestCartItem,
+  clearGuestCart,
+  guestCartToApi,
+  loadGuestCart,
+  removeGuestCartItem,
+  updateGuestCartQuantity,
+  type AddToCartDisplayMeta,
+} from '@/lib/guestCart';
 
 export type OrderMode = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through' | null;
 
@@ -43,9 +52,10 @@ interface CartContextValue {
   mode: OrderMode;
   restaurantId: number | null;
   restaurantName: string | null;
+  restaurantSlug: string | null;
   loading: boolean;
   appliedOffer: AppliedOfferState | null;
-  addItem: (payload: AddToCartPayload) => Promise<void>;
+  addItem: (payload: AddToCartPayload, meta: AddToCartDisplayMeta) => Promise<void>;
   removeItem: (itemId: number) => Promise<void>;
   updateQuantity: (itemId: number, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -72,13 +82,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [appliedOffer, setAppliedOffer] = useState<AppliedOfferState | null>(() => loadStoredOffer());
 
+  const loadGuestIntoState = useCallback(() => {
+    const guest = loadGuestCart();
+    setCart(guest ? guestCartToApi(guest) : null);
+    if (guest) setMode(guest.service_type as OrderMode);
+  }, []);
+
   const fetchCart = useCallback(async () => {
     if (!user) {
-      setCart(null);
+      loadGuestIntoState();
       return;
     }
     try {
       setLoading(true);
+      const guest = loadGuestCart();
+      if (guest?.items.length) {
+        for (const line of guest.items) {
+          await cartApi.addItem(line.payload);
+        }
+        clearGuestCart();
+      }
       const res = await cartApi.get();
       setCart(res.data);
       if (res.data.service_type) {
@@ -89,7 +112,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, loadGuestIntoState]);
 
   useEffect(() => {
     void fetchCart();
@@ -174,9 +197,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery };
   }, [cart, appliedOffer]);
 
-  const addItem = async (payload: AddToCartPayload) => {
+  const addItem = async (payload: AddToCartPayload, meta: AddToCartDisplayMeta) => {
     setLoading(true);
     try {
+      if (!user) {
+        const store = addGuestCartItem(payload, meta);
+        setCart(guestCartToApi(store));
+        setMode(payload.service_type as OrderMode);
+        return;
+      }
       const res = await cartApi.addItem(payload);
       setCart(res.data);
       setMode(payload.service_type as OrderMode);
@@ -186,6 +215,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const removeItem = async (itemId: number) => {
+    if (!user) {
+      const store = removeGuestCartItem(itemId);
+      setCart(store ? guestCartToApi(store) : null);
+      if (!store) {
+        setMode(null);
+        clearAppliedOffer();
+      }
+      return;
+    }
     const res = await cartApi.removeItem(itemId);
     setCart(res.data);
     if (!res.data.items?.length) {
@@ -194,6 +232,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const updateQuantity = async (itemId: number, quantity: number) => {
+    if (!user) {
+      const store = updateGuestCartQuantity(itemId, quantity);
+      setCart(store ? guestCartToApi(store) : null);
+      if (!store) {
+        setMode(null);
+        clearAppliedOffer();
+      }
+      return;
+    }
     if (quantity <= 0) {
       await removeItem(itemId);
       return;
@@ -203,7 +250,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const clearCart = async () => {
-    await cartApi.clear();
+    if (user) {
+      await cartApi.clear();
+    } else {
+      clearGuestCart();
+    }
     setCart(null);
     setMode(null);
     clearAppliedOffer();
@@ -213,6 +264,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const totalItems = cart?.item_count ?? 0;
   const totalPrice = getOrderTotals().total;
   const restaurantName = cart?.restaurant?.name ?? null;
+  const restaurantSlug = cart?.restaurant?.slug ?? null;
 
   return (
     <CartContext.Provider
@@ -224,6 +276,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         mode,
         restaurantId,
         restaurantName,
+        restaurantSlug,
         loading,
         appliedOffer,
         addItem,

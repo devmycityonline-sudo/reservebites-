@@ -1,4 +1,5 @@
 from rb.models import Branch, Restaurant, RestaurantStaff, User
+from rb.order_models import DeliveryAgent
 
 
 def get_owner_primary_restaurant(user):
@@ -130,7 +131,11 @@ def build_auth_user_response(user):
                 data['redirect_to'] = f'/restaurant/{slug}/select-branch'
 
     elif user.role == User.Role.DELIVERY_AGENT:
-        data['redirect_to'] = '/delivery/dashboard'
+        portal_agent = DeliveryAgent.objects.filter(user=user).first()
+        if portal_agent and portal_agent.status == DeliveryAgent.Status.APPROVED:
+            data['redirect_to'] = '/delivery-agent/home'
+        else:
+            data['redirect_to'] = '/delivery-agent/dashboard'
 
     elif user.role == User.Role.CUSTOMER:
         data['redirect_to'] = '/'

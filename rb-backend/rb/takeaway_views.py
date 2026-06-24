@@ -492,7 +492,7 @@ class CustomerMyOrdersView(APIView):
     def get(self, request):
         qs = (
             Order.objects.filter(user=request.user)
-            .select_related('restaurant', 'branch', 'user')
+            .select_related('restaurant', 'branch', 'user', 'delivery_address', 'delivery_agent')
             .prefetch_related('items', 'status_logs')
             .order_by('-created_at')
         )
@@ -528,7 +528,7 @@ class CustomerMyOrderDetailView(APIView):
     def get(self, request, pk):
         order = (
             Order.objects.filter(pk=pk, user=request.user)
-            .select_related('restaurant', 'branch', 'user')
+            .select_related('restaurant', 'branch', 'user', 'delivery_address', 'delivery_agent')
             .prefetch_related('items', 'status_logs')
             .first()
         )

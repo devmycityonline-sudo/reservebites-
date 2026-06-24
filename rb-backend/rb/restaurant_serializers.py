@@ -93,6 +93,8 @@ class OwnerRestaurantDetailSerializer(serializers.ModelSerializer):
 
 
 class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
+    VALID_SERVICE_TYPES = frozenset({'delivery', 'dine_in', 'takeaway', 'drive_through'})
+
     class Meta:
         model = Restaurant
         fields = (
@@ -112,6 +114,16 @@ class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
             'restaurant_gallery',
             'food_gallery',
         )
+
+    def validate_service_types(self, value):
+        if not value:
+            raise serializers.ValidationError('Select at least one service type.')
+        invalid = set(value) - self.VALID_SERVICE_TYPES
+        if invalid:
+            raise serializers.ValidationError(
+                f'Invalid service types: {", ".join(sorted(invalid))}'
+            )
+        return value
 
 
 class OwnerBranchSerializer(serializers.ModelSerializer):

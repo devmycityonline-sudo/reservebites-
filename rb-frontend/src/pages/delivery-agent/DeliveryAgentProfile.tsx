@@ -1,156 +1,149 @@
-import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Check, Star, Upload } from "lucide-react";
-import { toast } from "sonner";
+import { format } from "date-fns";
+import { Loader2, MapPin, Star, Bike, Phone, Mail, CreditCard } from "lucide-react";
 
-import PanelLayout from "@/components/panel/PanelLayout";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import DeliveryAgentPanelLayout from "@/components/panel/DeliveryAgentPanelLayout";
+import { useDeliveryAgentPanelData } from "@/hooks/useDeliveryAgentPanelData";
 import { cn } from "@/lib/utils";
-import { profileSeed } from "@/data/deliveryAgentMockData";
+import { formatVehicleType } from "@/utils/deliveryAgentOrders";
 
-const EditableField = ({
-  label,
-  value,
-  editing,
-  onStart,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  editing: boolean;
-  onStart: () => void;
-  onChange: (next: string) => void;
-}) => {
-  return (
-    <button type="button" onClick={onStart} className="w-full text-left">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <AnimatePresence mode="wait">
-        {editing ? (
-          <motion.div key="input" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-            <Input value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 h-11 rounded-xl border-slate-200 bg-white focus:border-orange-200 focus:ring-orange-100" />
-          </motion.div>
-        ) : (
-          <motion.p key="text" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} className="mt-1 rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-800 transition-all duration-300 hover:border-orange-100 hover:bg-orange-50/40">
-            {value}
-          </motion.p>
-        )}
-      </AnimatePresence>
-    </button>
-  );
-};
+const InfoRow = ({ label, value }: { label: string; value?: string | null }) => (
+  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
+    <p className="text-xs text-slate-400">{label}</p>
+    <p className="mt-1 text-sm font-semibold text-slate-800">{value || '—'}</p>
+  </div>
+);
 
 const DeliveryAgentProfile = () => {
-  const [name, setName] = useState(profileSeed.name);
-  const [email, setEmail] = useState(profileSeed.email);
-  const [phone, setPhone] = useState(profileSeed.phone);
-  const [vehicleType, setVehicleType] = useState(profileSeed.vehicleType);
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [rating, setRating] = useState(profileSeed.rating);
-  const [avatarPulse, setAvatarPulse] = useState(false);
+  const { profile, orders, loading } = useDeliveryAgentPanelData();
 
-  const save = () => {
-    setSaving(true);
-    window.setTimeout(() => {
-      setSaving(false);
-      setEditingKey(null);
-      toast.success("Profile saved");
-    }, 900);
-  };
-
-  const stars = Array.from({ length: 5 }, (_, index) => index < Math.round(rating));
+  const rating = profile ? parseFloat(profile.rating || '0') : 0;
+  const completedOrders = orders.filter((o) => ['delivered', 'completed'].includes(o.status)).length;
+  const successRate = orders.length
+    ? Math.round((completedOrders / orders.length) * 100)
+    : profile?.total_deliveries
+      ? 100
+      : 0;
 
   return (
-    <PanelLayout role="delivery_agent" brand="ReserveBites" profileName="Driver">
+    <DeliveryAgentPanelLayout>
       <div className="space-y-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Profile</p>
           <h2 className="mt-1 text-2xl font-semibold text-slate-800">Your delivery profile</h2>
         </div>
 
-        <div className="grid gap-4 xl:grid-cols-[1fr_0.8fr]">
-          <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-100 hover:shadow-md">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarPulse(true);
-                  toast.success("Avatar updated");
-                  window.setTimeout(() => setAvatarPulse(false), 500);
-                }}
-                className="group relative grid h-24 w-24 place-items-center overflow-hidden rounded-full border border-orange-100 bg-orange-50 ring-4 ring-orange-50 transition-all duration-300 hover:scale-[1.02]"
-              >
-                <motion.div animate={avatarPulse ? { scale: [1, 1.08, 1] } : { scale: 1 }} transition={{ duration: 0.4 }} className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(249,115,22,0.12),transparent_50%)]" />
-                <Upload className="relative z-10 h-6 w-6 text-orange-500" />
-                <span className="absolute inset-x-0 bottom-0 bg-black/40 px-2 py-1 text-[10px] font-semibold text-white opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-                  Tap to change
-                </span>
-              </button>
-
-              <div className="flex-1">
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Aarav Patel</p>
-                <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-500">
-                  <Star className="h-3.5 w-3.5 fill-orange-400 text-orange-400" /> {rating.toFixed(1)} rating
-                </div>
-                <div className="mt-4 grid gap-3 md:grid-cols-2">
-                  <EditableField label="Name" value={name} editing={editingKey === "name"} onStart={() => setEditingKey("name")} onChange={setName} />
-                  <EditableField label="Email" value={email} editing={editingKey === "email"} onStart={() => setEditingKey("email")} onChange={setEmail} />
-                  <EditableField label="Phone" value={phone} editing={editingKey === "phone"} onStart={() => setEditingKey("phone")} onChange={setPhone} />
-                  <EditableField label="Vehicle Type" value={vehicleType} editing={editingKey === "vehicle"} onStart={() => setEditingKey("vehicle")} onChange={setVehicleType} />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              {[
-                { label: "Total Deliveries", value: profileSeed.totalDeliveries.toLocaleString() },
-                { label: "Active Since", value: profileSeed.activeSince },
-                { label: "Success Rate", value: `${profileSeed.successRate}%` },
-              ].map((item) => (
-                <div key={item.label} className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
-                  <p className="text-xs text-slate-400">{item.label}</p>
-                  <p className="mt-1 text-lg font-bold text-slate-800">{item.value}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Button className="rounded-2xl bg-orange-500 text-white shadow-sm transition-all duration-300 hover:scale-[1.01] hover:bg-orange-600 hover:shadow-md active:scale-[0.98]" onClick={save} disabled={saving}>
-                {saving ? <span className="inline-flex items-center gap-2"><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Saving...</span> : <span className="inline-flex items-center gap-2"><Check className="h-4 w-4" /> Save Profile</span>}
-              </Button>
-              <Button variant="outline" className="rounded-2xl border-slate-200 bg-white transition-all duration-300 hover:border-orange-200 hover:bg-orange-50" onClick={() => setRating((prev) => Math.min(5, prev + 0.1))}>
-                Improve Rating
-              </Button>
-            </div>
+        {loading ? (
+          <div className="flex min-h-[40vh] items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
           </div>
+        ) : profile ? (
+          <div className="grid gap-4 xl:grid-cols-[1fr_0.8fr]">
+            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="grid h-24 w-24 place-items-center overflow-hidden rounded-full border border-orange-100 bg-orange-50 text-2xl font-bold text-orange-500">
+                  {(profile.full_name || 'P').charAt(0).toUpperCase()}
+                </div>
 
-          <div className="space-y-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-100 hover:shadow-md">
-            <div>
-              <p className="text-sm font-semibold text-slate-800">Performance</p>
-              <div className="mt-3 space-y-3">
-                {[
-                  { label: "Last 7 days", value: "98% on-time" },
-                  { label: "Cancellation rate", value: "0.4%" },
-                  { label: "Avg customer rating", value: rating.toFixed(1) },
-                ].map((item) => (
-                  <div key={item.label} className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
-                    <p className="text-xs text-slate-400">{item.label}</p>
-                    <p className="mt-1 text-base font-bold text-slate-800">{item.value}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xl font-bold text-slate-800">{profile.full_name}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-500">
+                      <Star className="h-3.5 w-3.5 fill-orange-400 text-orange-400" />
+                      {rating.toFixed(1)} rating
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-full px-3 py-1 text-xs font-semibold',
+                        profile.is_online ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600',
+                      )}
+                    >
+                      {profile.is_online ? '● Online' : 'Offline'}
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold capitalize text-emerald-700">
+                      {profile.approval_status}
+                    </span>
                   </div>
-                ))}
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <InfoRow label="Email" value={profile.email} />
+                    <InfoRow label="Phone" value={profile.phone} />
+                    <InfoRow label="Vehicle" value={`${formatVehicleType(profile.vehicle_type)} — ${profile.vehicle_number || '—'}`} />
+                    <InfoRow label="City" value={profile.city} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
+                  <p className="text-xs text-slate-400">Total Deliveries</p>
+                  <p className="mt-1 text-lg font-bold text-slate-800">
+                    {Math.max(profile.total_deliveries, completedOrders).toLocaleString()}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
+                  <p className="text-xs text-slate-400">Active Since</p>
+                  <p className="mt-1 text-lg font-bold text-slate-800">
+                    {profile.approved_at
+                      ? format(new Date(profile.approved_at), 'dd MMM yyyy')
+                      : format(new Date(profile.created_at), 'dd MMM yyyy')}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm">
+                  <p className="text-xs text-slate-400">Completion Rate</p>
+                  <p className="mt-1 text-lg font-bold text-slate-800">{successRate}%</p>
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-dashed border-orange-100 bg-orange-50/60 p-4 text-sm text-slate-600">
-              <p className="font-semibold text-slate-800">Tip</p>
-              <p className="mt-1">Tap any field to edit inline. Mobile uses larger touch targets and keeps the experience lightweight.
-              </p>
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                <p className="mb-3 text-sm font-semibold text-slate-800">Work zones</p>
+                <div className="flex items-start gap-2 text-sm text-slate-600">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />
+                  <p>{profile.areas?.length ? profile.areas.join(', ') : profile.city || '—'}</p>
+                </div>
+                <p className="mt-2 text-xs capitalize text-slate-500">
+                  Availability: {profile.availability?.replace(/_/g, ' ') || '—'}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  <CreditCard className="h-4 w-4 text-orange-500" />
+                  Bank details
+                </p>
+                <div className="space-y-2 text-sm text-slate-600">
+                  <p><span className="font-medium text-slate-800">Holder:</span> {profile.account_holder_name || '—'}</p>
+                  <p><span className="font-medium text-slate-800">Account:</span> {profile.account_number ? `••••${profile.account_number.slice(-4)}` : '—'}</p>
+                  <p><span className="font-medium text-slate-800">IFSC:</span> {profile.ifsc_code || '—'}</p>
+                  <p><span className="font-medium text-slate-800">Bank:</span> {profile.bank_name || '—'}</p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                <p className="mb-3 text-sm font-semibold text-slate-800">Documents on file</p>
+                <div className="grid gap-2 text-sm text-slate-600">
+                  <p className="inline-flex items-center gap-2"><Bike className="h-4 w-4 text-orange-500" /> License: {profile.driving_license_number || '—'}</p>
+                  <p className="inline-flex items-center gap-2"><Mail className="h-4 w-4 text-orange-500" /> PAN: {profile.pan_number || '—'}</p>
+                  <p className="inline-flex items-center gap-2"><Phone className="h-4 w-4 text-orange-500" /> Aadhar: {profile.aadhar_number ? `••••${profile.aadhar_number.slice(-4)}` : '—'}</p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-dashed border-orange-100 bg-orange-50/60 p-4 text-sm text-slate-600">
+                <p className="font-semibold text-slate-800">Need to update details?</p>
+                <p className="mt-1">
+                  Contact support if your documents or bank details change. Rejected applications can be edited from the partner dashboard.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            Could not load your profile.
+          </div>
+        )}
       </div>
-    </PanelLayout>
+    </DeliveryAgentPanelLayout>
   );
 };
 

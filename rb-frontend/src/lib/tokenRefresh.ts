@@ -5,6 +5,10 @@ import {
   getAccessToken,
   getAdminRefreshToken,
   getAdminUser,
+  getCustomerRefreshToken,
+  getCustomerUser,
+  getDeliveryAgentRefreshToken,
+  getDeliveryAgentUser,
   getOwnerRefreshToken,
   getOwnerUser,
   getPreferredSessionRole,
@@ -18,18 +22,37 @@ const refreshPromises = new Map<SessionRole, Promise<string | null>>();
 const getRefreshTokenForRole = (role?: SessionRole) => {
   if (role === 'super_admin' || role === 'area_admin') return getAdminRefreshToken();
   if (role === 'restaurant_owner') return getOwnerRefreshToken();
-  return getPreferredSessionRole() === 'super_admin' ? getAdminRefreshToken() : getOwnerRefreshToken();
+  if (role === 'delivery_agent') return getDeliveryAgentRefreshToken();
+  if (role === 'customer') return getCustomerRefreshToken();
+  return null;
 };
 
 const getUserForRole = (role?: SessionRole): AuthUser | null => {
   if (role === 'super_admin' || role === 'area_admin') return getAdminUser();
   if (role === 'restaurant_owner') return getOwnerUser();
-  return getPreferredSessionRole() === 'super_admin' ? getAdminUser() : getOwnerUser();
+  if (role === 'delivery_agent') return getDeliveryAgentUser();
+  if (role === 'customer') return getCustomerUser();
+  return null;
+};
+
+const storageKeysForRole = (role: SessionRole) => {
+  if (role === 'super_admin' || role === 'area_admin') {
+    return { access: 'rb_admin_access', refresh: 'rb_admin_refresh' };
+  }
+  if (role === 'customer') {
+    return { access: 'rb_customer_access', refresh: 'rb_customer_refresh' };
+  }
+  if (role === 'delivery_agent') {
+    return { access: 'rb_delivery_access', refresh: 'rb_delivery_refresh' };
+  }
+  return { access: 'rb_access', refresh: 'rb_refresh' };
 };
 
 /** Silently refresh the access token; returns null if refresh is unavailable. */
 export async function refreshAccessToken(role?: SessionRole): Promise<string | null> {
-  const effectiveRole = role ?? getPreferredSessionRole() ?? 'restaurant_owner';
+  const effectiveRole = role ?? getPreferredSessionRole();
+  if (!effectiveRole) return null;
+
   const refresh = getRefreshTokenForRole(effectiveRole);
   if (!refresh) {
     return null;
@@ -48,13 +71,9 @@ export async function refreshAccessToken(role?: SessionRole): Promise<string | n
       if (user) {
         saveAuth(data.access, nextRefresh, user);
       } else {
-        if (effectiveRole === 'super_admin') {
-          localStorage.setItem('rb_admin_access', data.access);
-          localStorage.setItem('rb_admin_refresh', nextRefresh);
-        } else {
-          localStorage.setItem('rb_access', data.access);
-          localStorage.setItem('rb_refresh', nextRefresh);
-        }
+        const keys = storageKeysForRole(effectiveRole);
+        localStorage.setItem(keys.access, data.access);
+        localStorage.setItem(keys.refresh, nextRefresh);
       }
       return data.access;
     })

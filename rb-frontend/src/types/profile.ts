@@ -52,3 +52,22 @@ export type AddressPayload = {
   longitude?: number | null;
   is_default?: boolean;
 };
+
+export type CustomerVehicle = {
+  id: number;
+  vehicle_type: string;
+  vehicle_number: string;
+  color: string;
+  nickname: string;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VehiclePayload = {
+  vehicle_type: string;
+  vehicle_number: string;
+  color?: string;
+  nickname?: string;
+  is_default?: boolean;
+};

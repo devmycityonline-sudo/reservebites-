@@ -14,6 +14,7 @@ from rb.permissions import IsSuperAdmin
 from rb.serializers import (
     BranchSerializer,
     CustomerAddressSerializer,
+    CustomerVehicleSerializer,
     CustomerRegisterSerializer,
     GoogleAuthSerializer,
     OwnerVerifyOTPSerializer,
@@ -53,9 +54,20 @@ class CustomerRegisterView(PublicAuthAPIView):
 
 class SendOTPView(PublicAuthAPIView):
     def post(self, request):
+        email = (request.data.get('email') or '').strip()
+        if not email:
+            return Response({'detail': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not User.objects.filter(email__iexact=email).exists():
+            return Response(
+                {'detail': 'This email is not registered.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         serializer = SendOTPSerializer(
             data=request.data,
-            context={'portal_role': User.Role.CUSTOMER},
+            context={
+                'portal_role': User.Role.CUSTOMER,
+                'require_existing_user': True,
+            },
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -66,7 +78,10 @@ class VerifyOTPView(PublicAuthAPIView):
     def post(self, request):
         serializer = VerifyOTPSerializer(
             data=request.data,
-            context={'portal_role': User.Role.CUSTOMER},
+            context={
+                'portal_role': User.Role.CUSTOMER,
+                'require_existing_user': True,
+            },
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -316,6 +331,64 @@ class CustomerAddressSetDefaultView(APIView):
         address.is_default = True
         address.save()
         return Response(CustomerAddressSerializer(address).data)
+
+
+class CustomerVehicleListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from rb.order_models import CustomerVehicle
+
+        vehicles = CustomerVehicle.objects.filter(user=request.user)
+        return Response(CustomerVehicleSerializer(vehicles, many=True).data)
+
+    def post(self, request):
+        serializer = CustomerVehicleSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        vehicle = serializer.save(user=request.user)
+        return Response(
+            CustomerVehicleSerializer(vehicle).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CustomerVehicleDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self, request, pk):
+        from rb.order_models import CustomerVehicle
+
+        return get_object_or_404(CustomerVehicle, pk=pk, user=request.user)
+
+    def put(self, request, pk):
+        return self.patch(request, pk)
+
+    def patch(self, request, pk):
+        vehicle = self.get_object(request, pk)
+        serializer = CustomerVehicleSerializer(vehicle, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        vehicle = self.get_object(request, pk)
+        vehicle.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CustomerVehicleSetDefaultView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        from rb.order_models import CustomerVehicle
+
+        vehicle = get_object_or_404(CustomerVehicle, pk=pk, user=request.user)
+        CustomerVehicle.objects.filter(user=request.user).update(is_default=False)
+        vehicle.is_default = True
+        vehicle.save(update_fields=['is_default', 'updated_at'])
+        return Response(CustomerVehicleSerializer(vehicle).data)
 
 
 class BranchListView(APIView):

@@ -6,7 +6,9 @@ export type SortId = "relevance" | "rating" | "fastest" | "costLow";
 export function applyBasicRestaurantFilter(
   restaurants: RestaurantCard[],
   filter: BasicFilterId,
+  options?: { restaurantIdsWithOffers?: Set<number> },
 ): RestaurantCard[] {
+  const offerIds = options?.restaurantIdsWithOffers;
   return restaurants.filter((restaurant) => {
     switch (filter) {
       case "rating":
@@ -18,9 +20,9 @@ export function applyBasicRestaurantFilter(
       case "open":
         return restaurant.is_open_now;
       case "offers":
-        return false;
+        return offerIds ? offerIds.has(restaurant.id) : false;
       case "fast":
-        return true;
+        return restaurant.is_open_now;
       default:
         return true;
     }

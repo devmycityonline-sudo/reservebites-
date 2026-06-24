@@ -22,4 +22,18 @@ export const profileApi = {
     api.patch<CustomerAddress>(`/api/profile/addresses/${id}/`, payload).then((res) => res.data),
 
   deleteAddress: (id: number) => api.delete(`/api/profile/addresses/${id}/`),
+
+  listVehicles: () =>
+    api.get<import('@/types/profile').CustomerVehicle[]>('/api/profile/vehicles/').then((res) => res.data),
+
+  createVehicle: (payload: import('@/types/profile').VehiclePayload) =>
+    api.post<import('@/types/profile').CustomerVehicle>('/api/profile/vehicles/', payload).then((res) => res.data),
+
+  updateVehicle: (id: number, payload: Partial<import('@/types/profile').VehiclePayload>) =>
+    api.patch<import('@/types/profile').CustomerVehicle>(`/api/profile/vehicles/${id}/`, payload).then((res) => res.data),
+
+  deleteVehicle: (id: number) => api.delete(`/api/profile/vehicles/${id}/`),
+
+  setDefaultVehicle: (id: number) =>
+    api.patch<import('@/types/profile').CustomerVehicle>(`/api/profile/vehicles/${id}/set-default/`).then((res) => res.data),
 };

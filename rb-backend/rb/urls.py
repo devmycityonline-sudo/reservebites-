@@ -18,6 +18,42 @@ from rb.reservation_views import (
     PublicAvailableTablesView,
     PublicBranchTimeSlotsView,
 )
+from rb.delivery_order_views import BranchDeliveryOrdersListView, DeliveryOrderStatusUpdateView
+from rb.delivery_earnings_views import (
+    AdminBulkApprovePayoutsView,
+    AdminCodOutstandingView,
+    AdminDeliveryEarningsListView,
+    AdminDeliveryPricingConfigView,
+    AdminMarkCodDepositedView,
+    AdminMilestoneRuleDetailView,
+    AdminMilestoneRuleListView,
+    AdminPayoutApproveView,
+    AdminPayoutHoldView,
+    AdminPayoutListView,
+    AdminPeakHourRuleDetailView,
+    AdminPeakHourRuleListView,
+    AdminSpecialBonusDetailView,
+    AdminSpecialBonusListView,
+    AdminSurgeToggleView,
+    AgentCodPendingView,
+    AgentEarningsHistoryView,
+    AgentEarningsTodayView,
+    AgentEarningsWeekView,
+    AgentMarkCodCollectedView,
+    AgentMarkCodDepositedView,
+    AgentMilestonesView,
+    AgentPayoutHistoryView,
+    CustomerDeliveryTipView,
+)
+from rb.drive_through_views import (
+    CreateDriveThroughOrderView,
+    CustomerImHereView,
+    DriveThroughSettingsView,
+    OwnerDriveThroughQueueActionView,
+    OwnerDriveThroughQueueView,
+    PublicDriveThroughOptionsView,
+    PublicDriveThroughQueueStatusView,
+)
 from rb.takeaway_views import (
     CreateTakeawayOrderView,
     CustomerMyOrderCancelView,
@@ -92,6 +128,9 @@ from rb.views import (
     CustomerAddressDetailView,
     CustomerAddressListCreateView,
     CustomerAddressSetDefaultView,
+    CustomerVehicleDetailView,
+    CustomerVehicleListCreateView,
+    CustomerVehicleSetDefaultView,
     CustomerRegisterView,
     DeliveryLoginView,
     GoogleAuthView,
@@ -131,6 +170,34 @@ from rb.offer_views import (
     OfferValidateView,
     RestaurantMenuItemsListView,
 )
+from rb.delivery_agent_portal_views import (
+    AdminDeliveryAgentApproveView,
+    AdminDeliveryAgentDetailView,
+    AdminDeliveryAgentListView,
+    AdminDeliveryAgentRejectView,
+    DeliveryAgentAvailabilityView,
+    DeliveryAgentApplicationResubmitView,
+    DeliveryAgentMeView,
+    DeliveryAgentMyOrdersView,
+    DeliveryAgentRegisterSendEmailOTPView,
+    DeliveryAgentRegisterVerifyEmailView,
+    DeliveryAgentRegisterView as PortalDeliveryAgentRegisterView,
+    DeliveryAgentSendOTPView,
+    DeliveryAgentVerifyOTPView,
+)
+from rb.delivery_views import (
+    DeliveryAgentRegisterView,
+    AdminAgentListView,
+    AdminAgentDetailView,
+    AdminAgentApproveView,
+    AdminAgentRejectView,
+    AgentToggleOnlineView,
+    AgentAvailableOrdersView,
+    AgentMyOrdersView,
+    AgentAcceptOrderView,
+    AgentUpdateOrderStatusView,
+    AgentProfileView,
+)
 
 urlpatterns = [
     path('auth/customer/register/', CustomerRegisterView.as_view()),
@@ -143,6 +210,7 @@ urlpatterns = [
     path('auth/admin/send-otp/', AdminSendOTPView.as_view()),
     path('auth/login/restaurant/', RestaurantLoginView.as_view()),
     path('auth/login/delivery/', DeliveryLoginView.as_view()),
+    path('auth/delivery/register/', DeliveryAgentRegisterView.as_view()),
     path('auth/login/admin/', AdminLoginView.as_view()),
     path('auth/logout/', LogoutView.as_view()),
     path('auth/me/', MeView.as_view()),
@@ -157,6 +225,58 @@ urlpatterns = [
     path('admin/restaurants/<int:pk>/detail/', AdminApplicationDetailView.as_view()),
     path('admin/restaurants/<int:pk>/approve/', AdminApproveRestaurantView.as_view()),
     path('admin/restaurants/<int:pk>/reject/', AdminRejectRestaurantView.as_view()),
+
+    path('admin/agents/', AdminAgentListView.as_view()),
+    path('admin/agents/<int:pk>/', AdminAgentDetailView.as_view()),
+    path('admin/agents/<int:pk>/approve/', AdminAgentApproveView.as_view()),
+    path('admin/agents/<int:pk>/reject/', AdminAgentRejectView.as_view()),
+
+    path('delivery/profile/', AgentProfileView.as_view()),
+    path('delivery/toggle-online/', AgentToggleOnlineView.as_view()),
+    path('delivery/orders/available/', AgentAvailableOrdersView.as_view()),
+    path('delivery/orders/my/', AgentMyOrdersView.as_view()),
+    path('delivery/orders/<str:order_number>/accept/', AgentAcceptOrderView.as_view()),
+    path('delivery/orders/<str:order_number>/update-status/', AgentUpdateOrderStatusView.as_view()),
+
+    path('delivery/earnings/today/', AgentEarningsTodayView.as_view()),
+    path('delivery/earnings/this-week/', AgentEarningsWeekView.as_view()),
+    path('delivery/earnings/history/', AgentEarningsHistoryView.as_view()),
+    path('delivery/earnings/milestones/', AgentMilestonesView.as_view()),
+    path('delivery/cod/pending/', AgentCodPendingView.as_view()),
+    path('delivery/cod/<int:order_id>/mark-collected/', AgentMarkCodCollectedView.as_view()),
+    path('delivery/cod/<int:order_id>/mark-deposited/', AgentMarkCodDepositedView.as_view()),
+    path('delivery/payouts/', AgentPayoutHistoryView.as_view()),
+
+    path('admin/delivery/pricing-config/', AdminDeliveryPricingConfigView.as_view()),
+    path('admin/delivery/peak-hours/', AdminPeakHourRuleListView.as_view()),
+    path('admin/delivery/peak-hours/<int:pk>/', AdminPeakHourRuleDetailView.as_view()),
+    path('admin/delivery/special-bonuses/', AdminSpecialBonusListView.as_view()),
+    path('admin/delivery/special-bonuses/<int:pk>/', AdminSpecialBonusDetailView.as_view()),
+    path('admin/delivery/milestone-rules/', AdminMilestoneRuleListView.as_view()),
+    path('admin/delivery/milestone-rules/<int:pk>/', AdminMilestoneRuleDetailView.as_view()),
+    path('admin/delivery/earnings/', AdminDeliveryEarningsListView.as_view()),
+    path('admin/delivery/payouts/', AdminPayoutListView.as_view()),
+    path('admin/delivery/payouts/bulk-approve/', AdminBulkApprovePayoutsView.as_view()),
+    path('admin/delivery/payouts/<int:pk>/approve/', AdminPayoutApproveView.as_view()),
+    path('admin/delivery/payouts/<int:pk>/hold/', AdminPayoutHoldView.as_view()),
+    path('admin/delivery/cod-outstanding/', AdminCodOutstandingView.as_view()),
+    path('admin/delivery/cod/<int:agent_id>/mark-deposited/', AdminMarkCodDepositedView.as_view()),
+    path('admin/delivery/surge/', AdminSurgeToggleView.as_view()),
+
+    path('delivery-agent/register/send-email-otp/', DeliveryAgentRegisterSendEmailOTPView.as_view()),
+    path('delivery-agent/register/verify-email/', DeliveryAgentRegisterVerifyEmailView.as_view()),
+    path('delivery-agent/register/', PortalDeliveryAgentRegisterView.as_view()),
+    path('delivery-agent/send-otp/', DeliveryAgentSendOTPView.as_view()),
+    path('delivery-agent/verify-otp/', DeliveryAgentVerifyOTPView.as_view()),
+    path('delivery-agent/me/', DeliveryAgentMeView.as_view()),
+    path('delivery-agent/application/resubmit/', DeliveryAgentApplicationResubmitView.as_view()),
+    path('delivery-agent/availability/', DeliveryAgentAvailabilityView.as_view()),
+    path('delivery-agent/orders/', DeliveryAgentMyOrdersView.as_view()),
+
+    path('admin/delivery-agents/', AdminDeliveryAgentListView.as_view()),
+    path('admin/delivery-agents/<int:pk>/', AdminDeliveryAgentDetailView.as_view()),
+    path('admin/delivery-agents/<int:pk>/approve/', AdminDeliveryAgentApproveView.as_view()),
+    path('admin/delivery-agents/<int:pk>/reject/', AdminDeliveryAgentRejectView.as_view()),
 
     path('admin/area-admins/', AreaAdminListCreateView.as_view()),
     path('admin/area-admins/<int:pk>/', AreaAdminDetailView.as_view()),
@@ -193,6 +313,9 @@ urlpatterns = [
     path('profile/addresses/', CustomerAddressListCreateView.as_view()),
     path('profile/addresses/<int:pk>/', CustomerAddressDetailView.as_view()),
     path('profile/addresses/<int:pk>/set-default/', CustomerAddressSetDefaultView.as_view()),
+    path('profile/vehicles/', CustomerVehicleListCreateView.as_view()),
+    path('profile/vehicles/<int:pk>/', CustomerVehicleDetailView.as_view()),
+    path('profile/vehicles/<int:pk>/set-default/', CustomerVehicleSetDefaultView.as_view()),
 
     path('restaurant/<slug:slug>/branches/', BranchListView.as_view()),
 
@@ -282,6 +405,18 @@ urlpatterns = [
         TakeawaySettingsView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/drive-through/settings/',
+        DriveThroughSettingsView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/drive-through/queue/',
+        OwnerDriveThroughQueueView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/drive-through/queue/<int:order_id>/action/',
+        OwnerDriveThroughQueueActionView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/orders/',
         OwnerTakeawayOrdersView.as_view(),
     ),
@@ -318,6 +453,14 @@ urlpatterns = [
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway-orders/<int:pk>/cancel/',
         TakeawayOrderCancelView.as_view(),
     ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/delivery-orders/',
+        BranchDeliveryOrdersListView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/delivery-orders/<int:pk>/status/',
+        DeliveryOrderStatusUpdateView.as_view(),
+    ),
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
 
@@ -347,6 +490,8 @@ urlpatterns = [
     path('restaurants/', CatalogRestaurantListCreateView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
+    path('branches/<int:branch_id>/drive-through/options/', PublicDriveThroughOptionsView.as_view()),
+    path('branches/<int:branch_id>/drive-through/queue-status/', PublicDriveThroughQueueStatusView.as_view()),
 
     # Customer: Cart
     path('cart/', CartView.as_view()),
@@ -356,10 +501,13 @@ urlpatterns = [
 
     # Customer: Orders
     path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
+    path('orders/drive-through/', CreateDriveThroughOrderView.as_view()),
+    path('orders/<str:order_number>/im-here/', CustomerImHereView.as_view()),
     path('orders/my/', CustomerMyOrdersView.as_view()),
     path('orders/my/<int:pk>/', CustomerMyOrderDetailView.as_view()),
     path('orders/my/<int:pk>/cancel/', CustomerMyOrderCancelView.as_view()),
     path('orders/track/<str:order_number>/', TrackOrderView.as_view()),
+    path('orders/<str:order_number>/tip/', CustomerDeliveryTipView.as_view()),
     path('orders/', OrderListView.as_view()),
     path('orders/place/', PlaceOrderView.as_view()),
     path('orders/<str:order_number>/', OrderDetailView.as_view()),
