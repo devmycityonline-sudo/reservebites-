@@ -655,6 +655,60 @@ class Notification(models.Model):
         return f'{self.type} → {self.user.username}'
 
 
+class FoodCategory(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    image = models.ImageField(upload_to='food_categories/', blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'food_categories'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class CatalogRestaurant(models.Model):
+    name = models.CharField(max_length=200)
+    location = models.CharField(max_length=255)
+    rating = models.DecimalField(max_digits=3, decimal_places=1, default=4.0)
+    image = models.ImageField(upload_to='catalog_restaurants/', blank=True, null=True)
+    categories = models.JSONField(default=list)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'catalog_restaurants'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class FoodItem(models.Model):
+    restaurant = models.ForeignKey(
+        CatalogRestaurant,
+        on_delete=models.CASCADE,
+        related_name='food_items',
+    )
+    name = models.CharField(max_length=200)
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    image = models.ImageField(upload_to='food_items/', blank=True, null=True)
+    category = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'food_items'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 # Order models imported here to keep them in the rb app namespace
 from rb.order_models import (  # noqa: E402, F401
     Cart,
@@ -665,3 +719,4 @@ from rb.order_models import (  # noqa: E402, F401
     OrderStatusLog,
     TakeawaySettings,
 )
+from rb.offer_models import Offer, OfferRedemption  # noqa: E402, F401
