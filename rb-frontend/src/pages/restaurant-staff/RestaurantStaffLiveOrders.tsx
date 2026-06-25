@@ -191,24 +191,15 @@ const RestaurantStaffLiveOrders = () => {
   return (
     <RestaurantPanelLayout {...panel}>
       <AppPageTransition>
-<<<<<<< HEAD
         {!isReady ? (
           <StaffBranchBlockingView context={ctx} />
         ) : (
-        <div className="space-y-6">
-          <section className="relative overflow-hidden rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">
-            <div className="relative flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-orange-600">
-                  <Sparkles className="h-3.5 w-3.5" /> Kitchen Display
-=======
         <div className="flex h-[calc(100vh-4.25rem)] min-h-0 flex-col gap-2">
           <section className="shrink-0 rounded-xl border border-orange-100/70 bg-white px-3 py-2 shadow-sm">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex min-w-0 shrink-0 items-center gap-2">
                 <p className="hidden items-center gap-1.5 rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-orange-600 sm:inline-flex">
                   <Sparkles className="h-3 w-3" /> KDS
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
                 </p>
                 <h1 className="truncate text-lg font-semibold text-slate-900 sm:text-xl">
                   Live Orders / KDS

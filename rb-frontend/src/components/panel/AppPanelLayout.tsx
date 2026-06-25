@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-<<<<<<< HEAD
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Receipt, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
-=======
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, SquareMenu, Store, TableProperties, CheckCircle2, Users } from "lucide-react";
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
+
+import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Receipt, SquareMenu, Store, TableProperties, CheckCircle2, Users } from "lucide-react";
+
+
 
 import PanelLayout, { type PanelNavItem, type PanelRole } from "@/components/panel/PanelLayout";
 import StaffBranchSwitcher from '@/components/staff/StaffBranchSwitcher';

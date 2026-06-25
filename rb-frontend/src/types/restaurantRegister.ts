@@ -115,3 +115,62 @@ export const defaultOperatingHours = (): OperatingHours =>
     }),
     {} as OperatingHours,
   );
+
+const DAY_KEY_ALIASES: Record<string, DayKey> = {
+  mon: 'mon',
+  monday: 'mon',
+  tue: 'tue',
+  tuesday: 'tue',
+  wed: 'wed',
+  wednesday: 'wed',
+  thu: 'thu',
+  thursday: 'thu',
+  fri: 'fri',
+  friday: 'fri',
+  sat: 'sat',
+  saturday: 'sat',
+  sun: 'sun',
+  sunday: 'sun',
+};
+
+const BACKEND_DAY_KEYS: Record<DayKey, string> = {
+  mon: 'monday',
+  tue: 'tuesday',
+  wed: 'wednesday',
+  thu: 'thursday',
+  fri: 'friday',
+  sat: 'saturday',
+  sun: 'sunday',
+};
+
+export const normalizeOperatingHours = (
+  raw?: OperatingHours | Record<string, unknown> | null,
+): OperatingHours => {
+  const defaults = defaultOperatingHours();
+  if (!raw || typeof raw !== 'object') return defaults;
+
+  const normalized = { ...defaults };
+  for (const [key, hours] of Object.entries(raw)) {
+    const dayKey = DAY_KEY_ALIASES[key.toLowerCase()];
+    if (!dayKey) continue;
+    if (!hours || typeof hours !== 'object') continue;
+    const dayHours = hours as Partial<OperatingHoursDay>;
+    normalized[dayKey] = {
+      is_open: dayHours.is_open ?? defaults[dayKey].is_open,
+      open: String(dayHours.open || defaults[dayKey].open),
+      close: String(dayHours.close || defaults[dayKey].close),
+    };
+  }
+  return normalized;
+};
+
+export const toBackendOperatingHours = (
+  hours: OperatingHours,
+): Record<string, OperatingHoursDay> =>
+  DAYS.reduce(
+    (acc, day) => ({
+      ...acc,
+      [BACKEND_DAY_KEYS[day.key]]: hours[day.key],
+    }),
+    {} as Record<string, OperatingHoursDay>,
+  );

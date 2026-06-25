@@ -8,13 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/context/AuthContext';
-import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getRegistrationStatus, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
-<<<<<<< HEAD
 import type { AuthUser } from '@/types/auth';
-=======
-import { toast } from 'sonner';
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
 
 type LoginStatus = 'idle' | 'pending' | 'rejected' | 'approved';
 
@@ -58,10 +53,8 @@ const LoginOtp = ({ onSwitchRegister, onResubmit, onAuthenticated }: LoginOtpPro
       await sendOwnerOtp(email.trim().toLowerCase());
       setOtpSent(true);
       setResendIn(60);
-    } catch (err) {
-      const message = getApiErrorMessage(err, 'Failed to send OTP.');
-      setError(message);
-      toast.error(message);
+    } catch {
+      setError('Failed to send OTP.');
     } finally {
       setSending(false);
     }
@@ -116,8 +109,6 @@ const LoginOtp = ({ onSwitchRegister, onResubmit, onAuthenticated }: LoginOtpPro
             approval_status?: string;
             rejection_reason?: string;
             detail?: string;
-            error?: string;
-            message?: string;
             otp?: string[];
             email?: string[];
           };
@@ -130,14 +121,10 @@ const LoginOtp = ({ onSwitchRegister, onResubmit, onAuthenticated }: LoginOtpPro
             setStatus('rejected');
             return;
           }
-          const message = getApiErrorMessage(err, 'Invalid OTP, try again');
-          setError(message);
-          toast.error(message);
+          setError(body?.otp?.[0] || body?.email?.[0] || body?.detail || 'Invalid OTP, try again');
           return;
         }
-        const message = 'Something went wrong.';
-        setError(message);
-        toast.error(message);
+        setError('Something went wrong.');
       } finally {
         verifyLockRef.current = false;
         setLoading(false);

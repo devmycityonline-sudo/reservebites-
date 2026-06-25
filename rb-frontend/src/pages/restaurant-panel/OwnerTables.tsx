@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import QRCode from "qrcode";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
@@ -621,7 +622,6 @@ const OwnerTables = () => {
     if (tables.length === 0) return;
     setDownloadingAllQrs(true);
     try {
-      const QRCode = await import("qrcode");
       for (const table of tables) {
         const url = table.qr_url || `${window.location.origin}/menu?tableId=${table.id}`;
         const dataUrl = await QRCode.toDataURL(url, { width: 260, margin: 2 });

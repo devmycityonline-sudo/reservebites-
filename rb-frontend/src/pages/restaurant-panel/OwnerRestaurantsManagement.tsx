@@ -55,7 +55,7 @@ import {
   uploadRestaurantImage,
 } from "@/services/restaurantService";
 import type { Branch, BranchWrite, Restaurant, RestaurantListItem, RestaurantStats } from "@/types/restaurant";
-import { defaultOperatingHours, type OperatingHours } from "@/types/restaurantRegister";
+import { defaultOperatingHours, normalizeOperatingHours, toBackendOperatingHours, type OperatingHours } from "@/types/restaurantRegister";
 
 const SERVICE_OPTIONS = [
   { value: "dine_in", label: "Dine In", description: "Guests dine at your place" },
@@ -138,7 +138,7 @@ const OwnerRestaurantsManagement = () => {
       service_types: restaurant.service_types || [],
       avg_cost_for_two: restaurant.avg_cost_for_two ? String(restaurant.avg_cost_for_two) : "",
       price_range: restaurant.price_range || "",
-      operating_hours: (restaurant.operating_hours as OperatingHours) || defaultOperatingHours(),
+      operating_hours: normalizeOperatingHours(restaurant.operating_hours),
       google_maps_link: restaurant.google_maps_link || "",
     });
   }, []);
@@ -213,7 +213,7 @@ const OwnerRestaurantsManagement = () => {
         service_types: editForm.service_types,
         avg_cost_for_two: editForm.avg_cost_for_two ? Number(editForm.avg_cost_for_two) : null,
         price_range: editForm.price_range,
-        operating_hours: editForm.operating_hours,
+        operating_hours: toBackendOperatingHours(editForm.operating_hours),
         google_maps_link: editForm.google_maps_link,
       });
       setDetail(updated);
@@ -254,7 +254,7 @@ const OwnerRestaurantsManagement = () => {
         phone: branch.phone,
         email: branch.email,
         google_maps_link: branch.google_maps_link,
-        operating_hours: (branch.operating_hours as OperatingHours) || defaultOperatingHours(),
+        operating_hours: normalizeOperatingHours(branch.operating_hours),
         is_active: branch.is_active,
       });
     } else {
@@ -272,12 +272,16 @@ const OwnerRestaurantsManagement = () => {
     }
     setBranchSaving(true);
     try {
+      const payload = {
+        ...branchForm,
+        operating_hours: toBackendOperatingHours(branchForm.operating_hours),
+      };
       if (editingBranch) {
-        const updated = await updateBranch(selectedId, editingBranch.id, branchForm);
+        const updated = await updateBranch(selectedId, editingBranch.id, payload);
         setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
         toast.success("Branch updated");
       } else {
-        const created = await createBranch(selectedId, branchForm);
+        const created = await createBranch(selectedId, payload);
         setBranches((prev) => [...prev, created]);
         toast.success("Branch created");
       }

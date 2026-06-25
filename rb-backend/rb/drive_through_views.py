@@ -23,7 +23,7 @@ from rb.drive_through_services import (
 )
 from rb.models import Branch
 from rb.order_models import DriveThroughQueue, Order
-<<<<<<< HEAD
+
 from rb.restaurant_permissions import (
     IsBranchOwner,
     IsBranchStaffOrOwnerForTakeaway,
@@ -31,10 +31,10 @@ from rb.restaurant_permissions import (
     get_owner_branch_or_404,
 )
 from rb.takeaway_services import log_order_status_change, validate_takeaway_status_transition
-=======
+
 from rb.restaurant_permissions import IsBranchOwner, IsBranchStaffOrOwner, get_branch_for_user, get_owner_branch_or_404
 from rb.takeaway_services import log_order_status_change, validate_takeaway_status_transition, TERMINAL_STATUSES
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
+
 from rb.utils import error_response, success_response, validation_error_response
 
 QUEUE_ACTION_MAP = {

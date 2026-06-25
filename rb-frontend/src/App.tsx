@@ -54,11 +54,11 @@ import RestaurantStaffMenuManagement from "./pages/restaurant-staff/RestaurantSt
 import RestaurantStaffTables from "./pages/restaurant-staff/RestaurantStaffTables";
 import RestaurantStaffReservations from "./pages/restaurant-staff/RestaurantStaffReservations";
 import RestaurantStaffTakeaway from "./pages/restaurant-staff/RestaurantStaffTakeaway";
-<<<<<<< HEAD
+
 import RestaurantStaffOrders from "./pages/restaurant-staff/RestaurantStaffOrders";
-=======
+
 import StaffWalkInQueue from "./pages/restaurant-staff/StaffWalkInQueue";
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
+
 import StaffLogin from "./pages/staff/StaffLogin";
 import StaffLoginInvalid from "./pages/staff/StaffLoginInvalid";
 import StaffRequireAuth from "./components/guards/StaffRequireAuth";
@@ -237,7 +237,7 @@ const App = () => {
                   </StaffPermissionProvider>
                 }
               >
-<<<<<<< HEAD
+
                 <Route element={<StaffModuleRouteGuard />}>
                   <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
                   <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
@@ -247,7 +247,6 @@ const App = () => {
                   <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
                   <Route path="/restaurant-staff/orders" element={<RestaurantStaffOrders />} />
                 </Route>
-=======
                 <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
                 <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
                 <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
@@ -255,7 +254,6 @@ const App = () => {
                 <Route path="/restaurant-staff/walkin" element={<StaffWalkInQueue />} />
                 <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
                 <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
               </Route>
 
               <Route path="/delivery-agent-panel" element={<Navigate to="/delivery-agent" replace />} />
@@ -263,7 +261,7 @@ const App = () => {
               <Route path="/restaurant-panel/delivery" element={<Navigate to="/delivery-agent" replace />} />
 
               {/* Restaurant Owner Panel */}
-<<<<<<< HEAD
+
               <Route element={<OwnerRequireAuth />}>
                 <Route path="/restaurant-panel" element={<OwnerDashboard />} />
                 <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
@@ -291,7 +289,7 @@ const App = () => {
                 <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
                 <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
               </Route>
-=======
+
               <Route path="/restaurant-panel" element={<OwnerDashboard />} />
               <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<OwnerRestaurantsManagement />} />
@@ -322,7 +320,6 @@ const App = () => {
               <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
               <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
               <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
 
               {/* Legacy partner routes -> owner panel */}
               <Route path="/partner" element={<Navigate to="/restaurant-panel" replace />} />
@@ -354,16 +351,16 @@ const App = () => {
                 <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
                 <Route path="/admin/orders" element={<AdminOrders />} />
                 <Route path="/admin/bookings" element={<AdminBookings />} />
-<<<<<<< HEAD
+
                 <Route path="/admin/financials" element={<AdminFinancials />} />
                 <Route path="/admin/settlements" element={<AdminSettlements />} />
                 <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
-=======
+
                 <Route element={<AdminRequirePermission permission="financials.view" />}>
                   <Route path="/admin/financials" element={<AdminFinancials />} />
                   <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
                 </Route>
->>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
+
                 <Route path="/admin/agents" element={<AdminAgents />} />
                 <Route path="/admin/agents/:id" element={<AdminDeliveryAgentDetail />} />
                 <Route element={<AdminRequirePermission permission="marketing.manage" />}>
