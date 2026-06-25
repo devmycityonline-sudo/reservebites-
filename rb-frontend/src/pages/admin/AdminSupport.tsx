@@ -1,49 +1,258 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
-import { adminSupportTickets } from "@/data/panelMockData";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  adminPlatformApi,
+  type SupportTicket,
+  type SupportTicketDetail,
+} from "@/services/adminPlatformService";
+
+const statusTone = (status: string) => {
+  if (status === "resolved" || status === "closed") return "green";
+  if (status === "open") return "red";
+  return "amber";
+};
 
 const AdminSupport = () => {
-  const [tickets, setTickets] = useState(adminSupportTickets);
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [reply, setReply] = useState("");
+
+  const ticketsQuery = useQuery({
+    queryKey: ["admin-support-tickets", statusFilter, priorityFilter],
+    queryFn: async () => {
+      const { data } = await adminPlatformApi.supportTickets({
+        status: statusFilter === "all" ? undefined : statusFilter,
+        priority: priorityFilter === "all" ? undefined : priorityFilter,
+      });
+      return data.results;
+    },
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ["admin-support-ticket", selectedId],
+    queryFn: async () => {
+      const { data } = await adminPlatformApi.supportTicket(selectedId!);
+      return data;
+    },
+    enabled: selectedId != null,
+  });
+
+  const adminsQuery = useQuery({
+    queryKey: ["admin-support-admins"],
+    queryFn: async () => {
+      const { data } = await adminPlatformApi.supportAdmins();
+      return data.results;
+    },
+  });
+
+  useEffect(() => {
+    if (!selectedId && ticketsQuery.data?.length) {
+      setSelectedId(ticketsQuery.data[0].id);
+    }
+  }, [ticketsQuery.data, selectedId]);
+
+  const updateTicket = useMutation({
+    mutationFn: (payload: { status?: string; priority?: string; assigned_to?: number | null }) =>
+      adminPlatformApi.updateSupportTicket(selectedId!, payload),
+    onSuccess: (res) => {
+      queryClient.setQueryData(["admin-support-ticket", selectedId], res.data);
+      void queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
+      toast.success("Ticket updated");
+    },
+    onError: () => toast.error("Failed to update ticket"),
+  });
+
+  const replyMutation = useMutation({
+    mutationFn: (message: string) => adminPlatformApi.replySupportTicket(selectedId!, message),
+    onSuccess: () => {
+      setReply("");
+      void queryClient.invalidateQueries({ queryKey: ["admin-support-ticket", selectedId] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
+      toast.success("Reply sent");
+    },
+    onError: () => toast.error("Failed to send reply"),
+  });
+
+  const ticket: SupportTicketDetail | undefined = detailQuery.data;
+  const tickets: SupportTicket[] = ticketsQuery.data ?? [];
 
   return (
     <AdminPanelLayout>
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+      <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="rounded-2xl bg-white p-4 shadow-sm">
-          <h1 className="mb-3 text-2xl font-bold">Support Tickets</h1>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-gray-500"><th className="px-3 py-2">Ticket</th><th className="px-3 py-2">User</th><th className="px-3 py-2">Issue</th><th className="px-3 py-2">Assignee</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Actions</th></tr></thead>
-              <tbody>
-                {tickets.map((ticket, idx) => (
-                  <tr key={ticket.id} className={"border-b " + (idx % 2 === 0 ? "bg-gray-50" : "bg-white") + " hover:bg-orange-50/40"}>
-                    <td className="px-3 py-2 font-medium">{ticket.id}</td>
-                    <td className="px-3 py-2">{ticket.user}</td>
-                    <td className="px-3 py-2">{ticket.issue}</td>
-                    <td className="px-3 py-2">{ticket.assignee}</td>
-                    <td className="px-3 py-2"><StatusPill label={ticket.status} tone={ticket.status === "Resolved" ? "green" : ticket.status === "Open" ? "red" : "amber"} /></td>
-                    <td className="px-3 py-2"><div className="flex gap-1"><Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => setTickets((prev) => prev.map((row) => row.id === ticket.id ? { ...row, status: "In Progress" } : row))}>Assign</Button><Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => setTickets((prev) => prev.map((row) => row.id === ticket.id ? { ...row, status: "Resolved" } : row))}>Resolve</Button></div></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-bold">Support Tickets</h1>
+            <div className="flex gap-2">
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-36">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All status</SelectItem>
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="in_progress">In Progress</SelectItem>
+                  <SelectItem value="resolved">Resolved</SelectItem>
+                  <SelectItem value="closed">Closed</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+                <SelectTrigger className="w-36">
+                  <SelectValue placeholder="Priority" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All priority</SelectItem>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+
+          {ticketsQuery.isLoading ? (
+            <div className="flex min-h-[30vh] items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-gray-500">
+                    <th className="px-3 py-2">Ticket</th>
+                    <th className="px-3 py-2">User</th>
+                    <th className="px-3 py-2">Subject</th>
+                    <th className="px-3 py-2">Priority</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tickets.map((row, idx) => (
+                    <tr
+                      key={row.id}
+                      onClick={() => setSelectedId(row.id)}
+                      className={`cursor-pointer border-b ${idx % 2 === 0 ? "bg-gray-50" : "bg-white"} ${selectedId === row.id ? "bg-orange-50" : "hover:bg-orange-50/40"}`}
+                    >
+                      <td className="px-3 py-2 font-medium">{row.ticket_number}</td>
+                      <td className="px-3 py-2">{row.user_name}</td>
+                      <td className="px-3 py-2">{row.subject}</td>
+                      <td className="px-3 py-2 capitalize">{row.priority}</td>
+                      <td className="px-3 py-2">
+                        <StatusPill label={row.status.replace("_", " ")} tone={statusTone(row.status)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {tickets.length === 0 && (
+                <p className="py-8 text-center text-gray-500">No tickets found.</p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-lg font-bold">Inline Chat</h2>
-          <div className="space-y-2 text-sm">
-            <div className="rounded-xl bg-gray-100 p-2">User: My refund has not arrived yet.</div>
-            <div className="rounded-xl bg-orange-50 p-2 text-orange-700">Support: We are checking with the payments team.</div>
-            <div className="rounded-xl bg-gray-100 p-2">User: Please update ETA.</div>
-          </div>
-          <div className="mt-3 flex gap-2">
-            <Input placeholder="Type your reply" />
-            <Button className="rounded-xl bg-orange-500 text-white hover:bg-orange-600">Send</Button>
-          </div>
+          {!selectedId || detailQuery.isLoading ? (
+            <div className="flex min-h-[40vh] items-center justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+            </div>
+          ) : ticket ? (
+            <>
+              <h2 className="text-lg font-bold">{ticket.ticket_number}</h2>
+              <p className="text-sm text-gray-600">{ticket.subject}</p>
+              <p className="mt-1 text-xs text-gray-500">
+                {ticket.user_name} • {ticket.user_email}
+              </p>
+
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                <Select
+                  value={ticket.status}
+                  onValueChange={(v) => updateTicket.mutate({ status: v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="open">Open</SelectItem>
+                    <SelectItem value="in_progress">In Progress</SelectItem>
+                    <SelectItem value="resolved">Resolved</SelectItem>
+                    <SelectItem value="closed">Closed</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={ticket.assigned_to ? String(ticket.assigned_to) : "none"}
+                  onValueChange={(v) =>
+                    updateTicket.mutate({
+                      assigned_to: v === "none" ? null : Number(v),
+                    })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Assign to" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Unassigned</SelectItem>
+                    {(adminsQuery.data ?? []).map((admin) => (
+                      <SelectItem key={admin.id} value={String(admin.id)}>
+                        {admin.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="mt-4 max-h-72 space-y-2 overflow-y-auto text-sm">
+                {(ticket.messages ?? []).map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`rounded-xl p-2 ${msg.sender_role === "customer" ? "bg-gray-100" : "bg-orange-50 text-orange-800"}`}
+                  >
+                    <p className="text-xs font-semibold">{msg.sender_name}</p>
+                    <p>{msg.message}</p>
+                    <p className="mt-1 text-[10px] text-gray-400">
+                      {format(new Date(msg.created_at), "MMM d, h:mm a")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex gap-2">
+                <Input
+                  placeholder="Type your reply"
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && reply.trim()) replyMutation.mutate(reply.trim());
+                  }}
+                />
+                <Button
+                  className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+                  disabled={!reply.trim() || replyMutation.isPending}
+                  onClick={() => replyMutation.mutate(reply.trim())}
+                >
+                  Send
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">Select a ticket to view details.</p>
+          )}
         </div>
       </div>
     </AdminPanelLayout>

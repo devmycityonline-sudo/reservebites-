@@ -159,3 +159,71 @@ def validate_offer_for_checkout(
         'discount_amount': discount,
         'free_delivery': offer.type == Offer.OfferType.FREE_DELIVERY and discount > 0,
     }
+
+
+def record_offer_redemption(offer: Offer, user, order) -> None:
+    from django.db.models import F
+
+    OfferRedemption.objects.create(offer=offer, user=user, order=order)
+    Offer.objects.filter(pk=offer.pk).update(
+        total_used_count=F('total_used_count') + 1,
+    )
+
+
+def collect_menu_ids_from_line_items(line_items) -> tuple[list[int], list[int]]:
+    menu_item_ids = []
+    category_ids = []
+    for line in line_items or []:
+        menu_item = line.get('menu_item')
+        if not menu_item:
+            continue
+        menu_item_ids.append(menu_item.id)
+        category_id = getattr(menu_item, 'category_id', None)
+        if category_id:
+            category_ids.append(category_id)
+    return menu_item_ids, category_ids
+
+
+def resolve_offer_for_order(
+    offer_code: str,
+    *,
+    user,
+    restaurant_id,
+    subtotal,
+    delivery_fee=Decimal('0'),
+    line_items=None,
+    menu_item_ids=None,
+    category_ids=None,
+    service_type=None,
+):
+    """
+    Validate an offer code for checkout. Returns (offer, discount_amount, free_delivery).
+    Raises ValueError with message on invalid code or failed validation.
+    """
+    code = (offer_code or '').strip()
+    if not code:
+        return None, Decimal('0'), False
+
+    offer = Offer.objects.filter(
+        restaurant_id=restaurant_id,
+        code__iexact=code,
+    ).first()
+    if not offer:
+        raise ValueError('Invalid offer code.')
+
+    if menu_item_ids is None and category_ids is None and line_items is not None:
+        menu_item_ids, category_ids = collect_menu_ids_from_line_items(line_items)
+
+    result = validate_offer_for_checkout(
+        offer,
+        user=user,
+        subtotal=subtotal,
+        delivery_fee=delivery_fee,
+        cart_menu_item_ids=menu_item_ids or [],
+        cart_category_ids=category_ids or [],
+        service_type=service_type,
+    )
+    if not result['valid']:
+        raise ValueError(result['errors'][0] if result['errors'] else 'Invalid offer code.')
+
+    return offer, result['discount_amount'], result['free_delivery']

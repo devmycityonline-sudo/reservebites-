@@ -71,7 +71,6 @@ const Header = () => {
   const { totalItems } = useCartContext();
   const { location, status, setManualLocation, history } = useLocation2();
   const [locationOpen, setLocationOpen] = useState(false);
-  const [mobileAuthOpen, setMobileAuthOpen] = useState(false);
 
   const [query, setQuery] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -80,9 +79,8 @@ const Header = () => {
   const [gpsLoading, setGpsLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const mobileAuthRef = useRef<HTMLDivElement>(null);
 
-  // Close on outside click
+  // Close location picker on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
@@ -90,18 +88,14 @@ const Header = () => {
         setQuery("");
         setResults([]);
       }
-
-      if (mobileAuthRef.current && !mobileAuthRef.current.contains(e.target as Node)) {
-        setMobileAuthOpen(false);
-      }
     };
 
-    if (locationOpen || mobileAuthOpen) {
+    if (locationOpen) {
       document.addEventListener("mousedown", handler);
     }
 
     return () => document.removeEventListener("mousedown", handler);
-  }, [locationOpen, mobileAuthOpen]);
+  }, [locationOpen]);
 
   // Debounced LocationIQ autocomplete
   useEffect(() => {
@@ -192,92 +186,56 @@ const Header = () => {
   const locationLabel =
     status === "loading" ? "Detecting..." : location ? location.area : "Set Location";
 
+  const profileMenuItems = isAuthenticated ? (
+    <>
+      <div className="hidden px-2 py-1.5 md:block">
+        <p className="text-sm font-semibold text-foreground">{user?.full_name}</p>
+        <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+      </div>
+      <DropdownMenuSeparator className="hidden md:block" />
+      <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => logout("/")} className="text-destructive focus:text-destructive">
+        Logout
+      </DropdownMenuItem>
+    </>
+  ) : (
+    <>
+      <DropdownMenuItem onClick={() => openLogin()}>Login</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => openSignup()}>Sign Up</DropdownMenuItem>
+    </>
+  );
+
   return (
     <>
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md shadow-md border-b border-gray-100">
+      <header className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md shadow-md border-b border-gray-100">
         <div className="w-full px-4 md:px-8 py-4 flex flex-col md:flex-row md:items-center gap-2 md:gap-8">
           <div className="w-full md:w-auto flex items-center justify-between gap-3 shrink-0 md:mr-2">
             <Link to="/" className="flex items-center gap-2 shrink-0">
               <span className="text-xl md:text-2xl font-heading font-bold text-gradient">ReserveBites</span>
             </Link>
 
-            <div ref={mobileAuthRef} className="md:hidden flex items-center gap-2 shrink-0 relative">
-              <button
-                type="button"
-                onClick={() => setMobileAuthOpen((prev) => !prev)}
-                className="h-9 w-9 rounded-full border border-gray-200 bg-white/80 flex items-center justify-center shrink-0"
-              >
-                {isAuthenticated ? (
-                  <Avatar className="h-8 w-8 border border-primary/20">
-                    <AvatarFallback className="bg-primary/10 text-primary font-semibold">{initials}</AvatarFallback>
-                  </Avatar>
-                ) : (
-                  <UserCircle className="h-5 w-5 text-muted-foreground" />
-                )}
-              </button>
-
-              <div
-                className={`absolute right-12 top-11 w-44 rounded-xl border bg-card shadow-lg z-50 transition-all duration-200 ${mobileAuthOpen ? "opacity-100 translate-y-0 pointer-events-auto" : "opacity-0 -translate-y-2 pointer-events-none"
-                  }`}
-              >
-                {isAuthenticated ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileAuthOpen(false);
-                        navigate("/orders");
-                      }}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-muted rounded-t-xl"
-                    >
-                      My Orders
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileAuthOpen(false);
-                        navigate("/profile");
-                      }}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-muted"
-                    >
-                      My Profile
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileAuthOpen(false);
-                        logout('/');
-                      }}
-                      className="w-full px-3 py-2 text-left text-sm text-destructive hover:bg-muted rounded-b-xl"
-                    >
-                      Logout
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileAuthOpen(false);
-                        openLogin();
-                      }}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-muted rounded-t-xl"
-                    >
-                      Login
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileAuthOpen(false);
-                        openSignup();
-                      }}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-muted rounded-b-xl"
-                    >
-                      Sign Up
-                    </button>
-                  </>
-                )}
-              </div>
+            <div className="md:hidden flex items-center gap-2 shrink-0">
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="h-9 w-9 rounded-full border border-gray-200 bg-white/80 flex items-center justify-center shrink-0"
+                  >
+                    {isAuthenticated ? (
+                      <Avatar className="h-8 w-8 border border-primary/20">
+                        <AvatarFallback className="bg-primary/10 text-primary font-semibold">{initials}</AvatarFallback>
+                      </Avatar>
+                    ) : (
+                      <UserCircle className="h-5 w-5 text-muted-foreground" />
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={8} className="w-44">
+                  {profileMenuItems}
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               <Link to="/cart" className="shrink-0">
                 <Button variant="ghost" size="icon" className="relative shrink-0">
@@ -449,7 +407,7 @@ const Header = () => {
 
           <div className="hidden md:flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
-              <DropdownMenu>
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button className="rounded-full ring-offset-background focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 shrink-0">
                     <Avatar className="h-9 w-9 border border-primary/20">
@@ -458,21 +416,7 @@ const Header = () => {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
-                  <div className="px-2 py-1.5">
-                    <p className="text-sm font-semibold text-foreground">{user?.full_name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link to="/orders">My Orders</Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link to="/profile">My Profile</Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => logout('/')} className="text-destructive focus:text-destructive">
-                    Logout
-                  </DropdownMenuItem>
+                  {profileMenuItems}
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
@@ -495,6 +439,9 @@ const Header = () => {
           </div>
         </div>
       </header>
+
+      {/* Reserve space for the fixed header (taller on mobile: logo row + location/search row) */}
+      <div aria-hidden className="h-[7.25rem] md:h-[4.5rem] shrink-0" />
 
     </>
   );

@@ -1,4 +1,5 @@
 import datetime
+from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Avg, Count, F, Q, Sum
@@ -25,6 +26,7 @@ from rb.takeaway_serializers import (
     TakeawaySettingsSerializer,
 )
 from rb.takeaway_services import (
+    ACTIVE_TAKEAWAY_STATUSES,
     QUEUE_STATUSES,
     TERMINAL_STATUSES,
     default_estimated_ready_at,
@@ -225,9 +227,14 @@ class TakeawayOrderStatusUpdateView(APIView):
         update_fields = ['status', 'version', 'updated_at']
 
         if new_status in (Order.Status.ACCEPTED, Order.Status.CONFIRMED):
-            settings_obj = get_takeaway_settings(branch)
-            order.estimated_ready_at = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
+            prep_minutes = serializer.validated_data['prep_minutes']
+            order.estimated_ready_at = timezone.now() + timedelta(minutes=prep_minutes)
             update_fields.append('estimated_ready_at')
+            if order.service_type == Order.ServiceType.DRIVE_THROUGH:
+                entry = getattr(order, 'queue_entry', None)
+                if entry:
+                    entry.estimated_ready_at = order.estimated_ready_at
+                    entry.save(update_fields=['estimated_ready_at', 'updated_at'])
 
         if new_status == Order.Status.REJECTED:
             order.rejection_reason = serializer.validated_data.get('rejection_reason', '').strip()
@@ -320,10 +327,14 @@ class TakeawayOrderCancelView(APIView):
         )
 
 
-def _takeaway_orders_for_branch(branch):
+def _pickup_orders_for_branch(branch):
+    """Takeaway and drive-through orders for a branch."""
     return (
-        Order.objects.filter(branch=branch, service_type=Order.ServiceType.TAKEAWAY)
-        .select_related('user', 'restaurant', 'branch')
+        Order.objects.filter(
+            branch=branch,
+            service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH],
+        )
+        .select_related('user', 'restaurant', 'branch', 'queue_entry')
         .prefetch_related('items', 'status_logs')
     )
 
@@ -360,16 +371,26 @@ class OwnerTakeawayOrdersView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
-        qs = _takeaway_orders_for_branch(branch).order_by('-created_at')
+        qs = _pickup_orders_for_branch(branch).order_by('-created_at')
 
         date_param = request.query_params.get('date')
         if date_param:
             try:
-                qs = qs.filter(created_at__date=datetime.date.fromisoformat(date_param))
+                filter_date = datetime.date.fromisoformat(date_param)
             except ValueError:
                 return error_response('Invalid date. Use YYYY-MM-DD.', 400)
+            if filter_date == timezone.localdate():
+                qs = qs.filter(
+                    Q(created_at__date=filter_date)
+                    | Q(
+                        status__in=ACTIVE_TAKEAWAY_STATUSES,
+                        created_at__date__lt=filter_date,
+                    )
+                )
+            else:
+                qs = qs.filter(created_at__date=filter_date)
         else:
-            qs = qs.filter(created_at__date=timezone.now().date())
+            qs = qs.filter(created_at__date=timezone.localdate())
 
         if status_filter := request.query_params.get('status'):
             qs = qs.filter(status=status_filter)
@@ -419,7 +440,12 @@ class OwnerTakeawayOrderCancelView(APIView):
         branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
         order = (
             Order.objects.select_for_update()
-            .filter(pk=pk, branch=branch, service_type=Order.ServiceType.TAKEAWAY)
+            .filter(
+                pk=pk,
+                branch=branch,
+                service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH],
+            )
+            .select_related('queue_entry')
             .first()
         )
         if order is None:
@@ -454,6 +480,13 @@ class OwnerTakeawayOrderCancelView(APIView):
         )
         log_order_status_change(order, old_status, Order.Status.CANCELLED, changed_by=request.user)
 
+        if order.service_type == Order.ServiceType.DRIVE_THROUGH:
+            from rb.drive_through_services import sync_queue_status_from_order
+            from rb.order_models import DriveThroughQueue
+
+            if getattr(order, 'queue_entry', None):
+                sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+
         order = Order.objects.prefetch_related('items', 'status_logs').select_related(
             'user', 'restaurant', 'branch'
         ).get(pk=order.pk)
@@ -470,7 +503,7 @@ class TakeawayQueueView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
-        qs = _takeaway_orders_for_branch(branch).filter(status__in=QUEUE_STATUSES)
+        qs = _pickup_orders_for_branch(branch).filter(status__in=QUEUE_STATUSES)
 
         since = request.query_params.get('since')
         if since:
@@ -495,10 +528,8 @@ class TakeawayStaffOrderDetailView(APIView):
         order, err = _get_pickup_order_for_branch(branch, pk)
         if err:
             return err
-        if order.service_type != Order.ServiceType.TAKEAWAY:
-            return error_response('Order not found.', status=status.HTTP_404_NOT_FOUND)
         order = (
-            Order.objects.select_related('user', 'restaurant', 'branch')
+            Order.objects.select_related('user', 'restaurant', 'branch', 'queue_entry')
             .prefetch_related('items', 'status_logs')
             .get(pk=pk)
         )
@@ -518,7 +549,7 @@ class CustomerMyOrdersView(APIView):
         qs = (
             Order.objects.filter(user=request.user)
             .select_related('restaurant', 'branch', 'user', 'delivery_address', 'delivery_agent')
-            .prefetch_related('items', 'status_logs')
+            .prefetch_related('items__menu_item', 'status_logs')
             .order_by('-created_at')
         )
 
@@ -554,7 +585,7 @@ class CustomerMyOrderDetailView(APIView):
         order = (
             Order.objects.filter(pk=pk, user=request.user)
             .select_related('restaurant', 'branch', 'user', 'delivery_address', 'delivery_agent')
-            .prefetch_related('items', 'status_logs')
+            .prefetch_related('items__menu_item', 'status_logs')
             .first()
         )
         if order is None:
@@ -599,6 +630,13 @@ class CustomerMyOrderCancelView(APIView):
             ]
         )
         log_order_status_change(order, old_status, Order.Status.CANCELLED, changed_by=request.user)
+
+        if order.service_type == Order.ServiceType.DRIVE_THROUGH:
+            from rb.drive_through_services import sync_queue_status_from_order
+            from rb.order_models import DriveThroughQueue
+
+            if getattr(order, 'queue_entry', None):
+                sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
 
         order = Order.objects.prefetch_related('items', 'status_logs').select_related(
             'user', 'restaurant', 'branch'

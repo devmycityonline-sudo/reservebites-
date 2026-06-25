@@ -10,7 +10,10 @@ import {
   Building2,
   ChefHat,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
+  Calendar,
   HandCoins,
   Headset,
   History,
@@ -29,7 +32,6 @@ import {
   Truck,
   UserCircle2,
   Users,
-  UtensilsCrossed,
   Percent,
   BadgeCheck,
   ShieldCheck,
@@ -58,6 +60,7 @@ export type PanelNavItem = {
   end?: boolean;
   children?: Array<{ label: string; path: string }>;
   superadminOnly?: boolean;
+  permission?: string;
 };
 
 export type PanelNotification = {
@@ -70,40 +73,49 @@ export type PanelNotification = {
 
 const menuByRole: Record<PanelRole, PanelNavItem[]> = {
   admin: [
-    { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true },
+    { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true, superadminOnly: true },
     {
       label: "Restaurants",
       path: "/admin/restaurants",
       icon: Building2,
+      permission: "restaurants.view",
       children: [
         { label: "All Restaurants", path: "/admin/restaurants" },
-        { label: "Homepage Restaurants", path: "/admin/restaurants/catalog" },
         { label: "Pending Approvals", path: "/admin/restaurants/pending" },
         { label: "Branches", path: "/admin/restaurants/branches" },
       ],
     },
     { label: "Categories", path: "/admin/categories", icon: SquareMenu, superadminOnly: true },
+<<<<<<< HEAD
     { label: "Food Items", path: "/admin/food-items", icon: UtensilsCrossed, superadminOnly: true },
     { label: "Users", path: "/admin/users", icon: Users },
     { label: "Orders", path: "/admin/orders", icon: ShoppingCart },
     { label: "Financials", path: "/admin/financials", icon: HandCoins },
     { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck },
     { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee },
+=======
+    { label: "Users", path: "/admin/users", icon: Users, permission: "users.view" },
+    { label: "Orders", path: "/admin/orders", icon: ShoppingCart, permission: "orders.view" },
+    { label: "Reservations", path: "/admin/bookings", icon: Calendar, permission: "orders.view" },
+    { label: "Financials", path: "/admin/financials", icon: HandCoins, permission: "financials.view" },
+    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee, permission: "financials.view" },
+>>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
     { label: "Area Admins", path: "/admin/area-admins", icon: ShieldCheck, superadminOnly: true },
-    { label: "Delivery Agents", path: "/admin/agents", icon: Truck },
+    { label: "Delivery Agents", path: "/admin/agents", icon: Truck, permission: "agents.view" },
     {
       label: "Access Control",
       path: "/admin/roles",
       icon: LockKeyhole,
+      superadminOnly: true,
       children: [
         { label: "Roles", path: "/admin/roles" },
         { label: "Permissions", path: "/admin/permissions" },
       ],
     },
-    { label: "Offers & Banners", path: "/admin/marketing", icon: Megaphone },
-    { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
-    { label: "Support", path: "/admin/support", icon: Headset },
-    { label: "Settings", path: "/admin/settings", icon: Settings },
+    { label: "Offers & Banners", path: "/admin/marketing", icon: Megaphone, permission: "marketing.manage" },
+    { label: "Analytics", path: "/admin/analytics", icon: BarChart3, permission: "analytics.view" },
+    { label: "Support", path: "/admin/support", icon: Headset, permission: "support.manage" },
+    { label: "Settings", path: "/admin/settings", icon: Settings, superadminOnly: true },
   ],
   restaurant_owner: [
     { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard },
@@ -112,13 +124,22 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       path: "/restaurant-panel/restaurants",
       icon: Building2,
       children: [
-        { label: "All Restaurants", path: "/restaurant-panel/restaurants" },
-        { label: "All Branches", path: "/restaurant-panel/restaurants/branches" },
+        { label: "Restaurants", path: "/restaurant-panel/restaurants" },
+        { label: "Branches", path: "/restaurant-panel/restaurants/branches" },
       ],
     },
-    { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
+    {
+      label: "Orders",
+      path: "/restaurant-panel/orders",
+      icon: ShoppingCart,
+      children: [
+        { label: "Live Orders", path: "/restaurant-panel/orders" },
+        { label: "All Orders", path: "/restaurant-panel/orders/all" },
+      ],
+    },
     { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
     { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
+    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users },
     { label: "Reservations", path: "/restaurant-panel/reservations", icon: ClipboardList },
     { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store,
       children: [
@@ -131,6 +152,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Settlements", path: "/restaurant-panel/settlements", icon: IndianRupee },
     { label: "Reviews", path: "/restaurant-panel/reviews", icon: Star },
     { label: "Offers", path: "/restaurant-panel/offers", icon: Percent },
+    { label: "Deals", path: "/restaurant-panel/deals", icon: BadgeCheck },
     { label: "Staff Management", path: "/restaurant-panel/staff", icon: ChefHat },
     { label: "Settings", path: "/restaurant-panel/settings", icon: Settings },
   ],
@@ -153,7 +175,18 @@ type PanelLayoutProps = {
   notificationItems?: PanelNotification[];
   onLogout?: () => void;
   isSuperAdmin?: boolean;
+  adminPermissions?: string[];
   children: React.ReactNode;
+};
+
+const SIDEBAR_COLLAPSED_KEY = "rb-panel-sidebar-collapsed";
+
+const readSidebarCollapsed = () => {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
 };
 
 const getActiveLabel = (items: PanelNavItem[], pathname: string) => {
@@ -175,15 +208,38 @@ const PanelLayout = ({
   notificationItems,
   onLogout,
   isSuperAdmin,
+  adminPermissions = [],
   children,
 }: PanelLayoutProps) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const navItems = navItemsOverride ?? menuByRole[role];
+  const baseNavItems = navItemsOverride ?? menuByRole[role];
+  const navItems = useMemo(() => {
+    if (role !== "admin") return baseNavItems;
+    return baseNavItems.filter((item) => {
+      if (item.superadminOnly && !isSuperAdmin) return false;
+      if (item.permission && !isSuperAdmin && !adminPermissions.includes(item.permission)) {
+        return false;
+      }
+      return true;
+    });
+  }, [baseNavItems, role, isSuperAdmin, adminPermissions]);
   const [open, setOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const [isPageLoading, setIsPageLoading] = useState(true);
+
+  const toggleSidebar = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   // Owner notifications
   const [ownerNotifications, setOwnerNotifications] = useState<any[]>([]);
@@ -243,25 +299,11 @@ const PanelLayout = ({
   }, [pathname, navItems]);
 
   useEffect(() => {
-    const id = window.setTimeout(() => setIsPageLoading(false), 520);
+    const id = window.setTimeout(() => setIsPageLoading(false), 280);
     return () => window.clearTimeout(id);
   }, []);
 
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth < 1400) {
-        setCollapsed(true);
-      } else {
-        setCollapsed(false);
-      }
-    };
-
-    handleResize();
-    window.addEventListener("resize", handleResize);
-
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
+  const isStaffLayout = role === "restaurant_staff";
   const sidebarWidthClass = collapsed ? "lg:pl-20" : "lg:pl-72";
   const activeLabel = useMemo(() => pageTitle ?? getActiveLabel(navItems, pathname), [navItems, pageTitle, pathname]);
   const notificationCount = role === "restaurant_owner" ? unreadCount : (notificationItems?.length ?? 0);
@@ -285,8 +327,17 @@ const PanelLayout = ({
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-16 items-center border-b px-5">
-          <p className="truncate text-lg font-bold text-gray-900">{brand}</p>
+        <div className={cn("flex h-16 items-center border-b px-3", collapsed ? "justify-center" : "justify-between gap-2")}>
+          {!collapsed ? <p className="truncate text-lg font-bold text-gray-900">{brand}</p> : null}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-500 transition-colors hover:bg-orange-50 hover:text-orange-600"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </button>
         </div>
         <nav className="space-y-1 p-3">
           {navItems.map((item) => {
@@ -382,7 +433,13 @@ const PanelLayout = ({
         {role === "restaurant_staff" ? (
           <StaffHeader onMenuClick={() => setOpen(true)} />
         ) : (
-        <header className="sticky top-0 z-20 border-b bg-white/95 backdrop-blur-md">
+        <header
+          className={cn(
+            "fixed top-0 right-0 z-50 border-b bg-white/95 backdrop-blur-md transition-[left] duration-300 ease-in-out",
+            collapsed ? "lg:left-20" : "lg:left-72",
+            "left-0",
+          )}
+        >
           <div className="flex h-16 items-center gap-3 px-4 lg:px-6">
             <Button variant="ghost" size="icon" className="shrink-0 lg:hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]" onClick={() => setOpen(true)}>
               <Menu className="h-5 w-5" />
@@ -396,7 +453,7 @@ const PanelLayout = ({
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-2">
-            <DropdownMenu>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -494,7 +551,7 @@ const PanelLayout = ({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <DropdownMenu>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <button className="flex items-center gap-2 rounded-xl border border-gray-200 px-2 py-1.5 transition-all duration-300 hover:scale-[1.02] hover:shadow-sm active:scale-[0.98]" type="button">
                   <Avatar className="h-8 w-8">
@@ -519,7 +576,12 @@ const PanelLayout = ({
         </header>
         )}
 
-        <main className="panel-page p-4 lg:p-6">
+        <main
+          className={cn(
+            "panel-page min-h-0",
+            isStaffLayout ? "p-2 sm:p-3" : "p-3 pt-16 lg:p-4 lg:pt-16",
+          )}
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={pathname}

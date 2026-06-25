@@ -1,8 +1,11 @@
 from django.utils import timezone
 from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from rb.utils import error_response
 
 from rb.delivery_agent_utils import ensure_delivery_agent_profile, sync_delivery_agent_profile
 from rb.delivery_agent_portal_serializers import (
@@ -82,7 +85,10 @@ class DeliveryAgentVerifyOTPView(APIView):
     def post(self, request):
         serializer = DeliveryAgentVerifyOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return Response(serializer.save())
+        try:
+            return Response(serializer.save())
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
 class DeliveryAgentMeView(APIView):

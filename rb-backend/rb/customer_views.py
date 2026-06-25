@@ -265,3 +265,49 @@ class CancelOrderView(APIView):
         order.status = Order.Status.CANCELLED
         order.save(update_fields=['status', 'updated_at'])
         return Response(OrderSerializer(order).data)
+
+
+class ActiveOrderView(APIView):
+    """GET /api/orders/active/ — most recent in-progress order for the customer."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from django.utils import timezone
+
+        from rb.order_models import Order
+
+        active_statuses = [
+            Order.Status.PENDING,
+            Order.Status.ACCEPTED,
+            Order.Status.CONFIRMED,
+            Order.Status.PREPARING,
+            Order.Status.READY,
+            Order.Status.READY_FOR_PICKUP,
+            Order.Status.OUT_FOR_DELIVERY,
+            Order.Status.PICKED_UP,
+        ]
+        order = (
+            Order.objects.filter(user=request.user, status__in=active_statuses)
+            .select_related('restaurant')
+            .order_by('-created_at')
+            .first()
+        )
+
+        if not order:
+            return Response({})
+
+        estimated_minutes = None
+        if order.estimated_ready_at:
+            delta = order.estimated_ready_at - timezone.now()
+            estimated_minutes = max(0, int(delta.total_seconds() / 60))
+        elif order.estimated_delivery_minutes is not None:
+            estimated_minutes = order.estimated_delivery_minutes
+
+        return Response({
+            'order_number': order.order_number,
+            'status': order.status,
+            'restaurant_name': order.restaurant.name if order.restaurant else '',
+            'service_type': order.service_type,
+            'estimated_minutes': estimated_minutes,
+        })

@@ -56,6 +56,7 @@ export interface CreateDriveThroughOrderPayload {
   save_to_profile?: boolean;
   payment_method?: 'cash' | 'card' | 'upi' | 'online';
   special_instructions?: string;
+  offer_code?: string;
 }
 
 export function buildPickupOptions(options: PublicDriveThroughOptions): PickupSlotSelection[] {

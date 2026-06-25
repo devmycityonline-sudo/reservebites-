@@ -55,8 +55,8 @@ const ProceedToPayLoginSheet = ({
       toast.success("Logged in successfully");
       onOpenChange(false);
       onAuthenticated();
-    } catch {
-      toast.error("Invalid OTP");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Invalid OTP"));
     } finally {
       setLoading(false);
     }

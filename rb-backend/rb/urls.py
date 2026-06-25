@@ -1,10 +1,43 @@
 from django.urls import path
 
+from rb.admin_platform_views import (
+    AdminFinancialsView,
+    AdminOrderDetailView,
+    AdminOrderListView,
+    AdminUserDetailView,
+    AdminUserListView,
+    AdminUserUpdateView,
+)
+from rb.admin_platform_dashboard import (
+    AdminAnalyticsView,
+    AdminDashboardView,
+    AdminPermissionsMeView,
+    AdminSettingsView,
+)
+from rb.deal_views import OwnerDealDetailView, OwnerDealListCreateView, PublicRestaurantDealListView
+from rb.platform_public_views import PublicPlatformBannerListView, PublicPlatformOfferListView
+from rb.admin_marketing_views import (
+    AdminBannerDetailView,
+    AdminBannerListCreateView,
+    AdminOfferDetailView,
+    AdminOfferListCreateView,
+)
+from rb.admin_support_views import (
+    AdminSupportAdminsListView,
+    AdminSupportTicketDetailView,
+    AdminSupportTicketListView,
+    AdminSupportTicketReplyView,
+)
 from rb.admin_restaurant_views import (
+    AdminActivateRestaurantView,
     AdminApproveRestaurantView,
+    AdminApplicationDetailView,
+    AdminBranchListView,
     AdminPendingRestaurantsView,
     AdminRejectRestaurantView,
-    AdminApplicationDetailView,
+    AdminRestaurantListView,
+    AdminRestaurantManageDetailView,
+    AdminSuspendRestaurantView,
 )
 from rb.reservation_views import (
     AdminReservationListView,
@@ -20,6 +53,7 @@ from rb.reservation_views import (
     PublicBranchTimeSlotsView,
 )
 from rb.delivery_order_views import BranchDeliveryOrdersListView, DeliveryOrderStatusUpdateView
+from rb.live_order_views import BranchLiveOrdersListView  # delivery + takeaway + drive-through
 from rb.delivery_earnings_views import (
     AdminBulkApprovePayoutsView,
     AdminCodOutstandingView,
@@ -73,6 +107,7 @@ from rb.takeaway_views import (
     TrackOrderView,
 )
 from rb.customer_views import (
+    ActiveOrderView,
     CancelOrderView,
     CartAddView,
     CartClearView,
@@ -145,6 +180,16 @@ from rb.kiosk_payment_views import (
     RazorpayWebhookView,
 )
 from rb.kds_views import KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
+from rb.walkin_views import (
+    BranchWalkInAvailableTablesView,
+    BranchWalkInQueueView,
+    PublicWalkInBranchView,
+    PublicWalkInCancelView,
+    PublicWalkInJoinView,
+    PublicWalkInSeatView,
+    PublicWalkInStatusView,
+    WalkInQueueActionView,
+)
 from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderView
 from rb.table_views import (
     BranchStaffListView,
@@ -192,6 +237,7 @@ from rb.views import (
     AreaAdminListCreateView,
     AreaAdminDetailView,
 )
+from rb.admin_geo_views import AdminGeoAreasView, AdminGeoCitiesView
 from rb.catalog_views import (
     CatalogRestaurantAdminListView,
     CatalogRestaurantDetailView,
@@ -280,6 +326,30 @@ urlpatterns = [
     path('admin/restaurants/<int:pk>/detail/', AdminApplicationDetailView.as_view()),
     path('admin/restaurants/<int:pk>/approve/', AdminApproveRestaurantView.as_view()),
     path('admin/restaurants/<int:pk>/reject/', AdminRejectRestaurantView.as_view()),
+    path('admin/restaurants/<int:pk>/suspend/', AdminSuspendRestaurantView.as_view()),
+    path('admin/restaurants/<int:pk>/activate/', AdminActivateRestaurantView.as_view()),
+    path('admin/restaurants/<int:pk>/', AdminRestaurantManageDetailView.as_view()),
+    path('admin/restaurants/', AdminRestaurantListView.as_view()),
+    path('admin/branches/', AdminBranchListView.as_view()),
+    path('admin/users/', AdminUserListView.as_view()),
+    path('admin/users/<int:pk>/', AdminUserDetailView.as_view()),
+    path('admin/users/<int:pk>/update/', AdminUserUpdateView.as_view()),
+    path('admin/orders/', AdminOrderListView.as_view()),
+    path('admin/orders/<int:pk>/', AdminOrderDetailView.as_view()),
+    path('admin/financials/', AdminFinancialsView.as_view()),
+
+    path('admin/dashboard/', AdminDashboardView.as_view()),
+    path('admin/analytics/', AdminAnalyticsView.as_view()),
+    path('admin/settings/', AdminSettingsView.as_view()),
+    path('admin/permissions/me/', AdminPermissionsMeView.as_view()),
+    path('admin/marketing/banners/', AdminBannerListCreateView.as_view()),
+    path('admin/marketing/banners/<int:pk>/', AdminBannerDetailView.as_view()),
+    path('admin/marketing/offers/', AdminOfferListCreateView.as_view()),
+    path('admin/marketing/offers/<int:pk>/', AdminOfferDetailView.as_view()),
+    path('admin/support/tickets/', AdminSupportTicketListView.as_view()),
+    path('admin/support/tickets/admins/', AdminSupportAdminsListView.as_view()),
+    path('admin/support/tickets/<int:pk>/', AdminSupportTicketDetailView.as_view()),
+    path('admin/support/tickets/<int:pk>/reply/', AdminSupportTicketReplyView.as_view()),
 
     path('admin/agents/', AdminAgentListView.as_view()),
     path('admin/agents/<int:pk>/', AdminAgentDetailView.as_view()),
@@ -343,6 +413,8 @@ urlpatterns = [
 
     path('admin/area-admins/', AreaAdminListCreateView.as_view()),
     path('admin/area-admins/<int:pk>/', AreaAdminDetailView.as_view()),
+    path('admin/geo/cities/', AdminGeoCitiesView.as_view()),
+    path('admin/geo/areas/', AdminGeoAreasView.as_view()),
 
     path('admin/reservations/', AdminReservationListView.as_view()),
 
@@ -431,6 +503,8 @@ urlpatterns = [
         RestaurantStaffResetPasswordView.as_view(),
     ),
     path('restaurants/my/<int:restaurant_id>/branches/', OwnerBranchListCreateView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/deals/', OwnerDealListCreateView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/deals/<int:pk>/', OwnerDealDetailView.as_view()),
     path('restaurants/my/<int:restaurant_id>/branches/<int:pk>/', OwnerBranchDetailView.as_view()),
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:pk>/set_primary/',
@@ -471,6 +545,19 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/status/',
         KdsOrderStatusView.as_view(),
+    ),
+
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/walkin/',
+        BranchWalkInQueueView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/walkin/available-tables/',
+        BranchWalkInAvailableTablesView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/walkin/<int:pk>/action/',
+        WalkInQueueActionView.as_view(),
     ),
 
     path(
@@ -585,6 +672,10 @@ urlpatterns = [
         TakeawayOrderCancelView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/live-orders/',
+        BranchLiveOrdersListView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/delivery-orders/',
         BranchDeliveryOrdersListView.as_view(),
     ),
@@ -594,6 +685,12 @@ urlpatterns = [
     ),
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
+
+    path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),
+    path('walkin/<int:branch_id>/join/', PublicWalkInJoinView.as_view()),
+    path('walkin/status/<uuid:token>/', PublicWalkInStatusView.as_view()),
+    path('walkin/status/<uuid:token>/cancel/', PublicWalkInCancelView.as_view()),
+    path('walkin/status/<uuid:token>/seat/', PublicWalkInSeatView.as_view()),
 
     path('notifications/', NotificationListView.as_view()),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view()),
@@ -616,9 +713,14 @@ urlpatterns = [
     path('offers/<str:code>/validate/', OfferValidateView.as_view()),
     path('menu-items/', RestaurantMenuItemsListView.as_view()),
 
+    # Platform marketing (public customer)
+    path('platform/banners/', PublicPlatformBannerListView.as_view()),
+    path('platform/offers/', PublicPlatformOfferListView.as_view()),
+
     # Customer: Public restaurant endpoints
     path('discover/restaurants/', PublicRestaurantListView.as_view()),
     path('restaurants/', CatalogRestaurantListCreateView.as_view()),
+    path('restaurants/<slug:slug>/deals/', PublicRestaurantDealListView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
     path('branches/<int:branch_id>/drive-through/options/', PublicDriveThroughOptionsView.as_view()),
@@ -637,6 +739,7 @@ urlpatterns = [
     path('orders/my/', CustomerMyOrdersView.as_view()),
     path('orders/my/<int:pk>/', CustomerMyOrderDetailView.as_view()),
     path('orders/my/<int:pk>/cancel/', CustomerMyOrderCancelView.as_view()),
+    path('orders/active/', ActiveOrderView.as_view()),
     path('orders/track/<str:order_number>/', TrackOrderView.as_view()),
     path('orders/<str:order_number>/tip/', CustomerDeliveryTipView.as_view()),
     path('orders/', OrderListView.as_view()),

@@ -50,6 +50,7 @@ export function setActiveRestaurantAndBranch(restaurantId: number, branchId: num
   localStorage.setItem('rb_owner_active_branch_id', String(branchId));
 }
 
+<<<<<<< HEAD
 export function syncOwnerSessionFromAuthUser(user: {
   role?: string;
   restaurant?: { id: number } | null;
@@ -63,6 +64,11 @@ export function syncOwnerSessionFromAuthUser(user: {
   } else {
     localStorage.setItem('rb_owner_active_restaurant_id', String(user.restaurant.id));
   }
+=======
+export function clearActiveRestaurantAndBranch() {
+  localStorage.removeItem('rb_owner_active_restaurant_id');
+  localStorage.removeItem('rb_owner_active_branch_id');
+>>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
 }
 
 export const getMyRestaurants = () =>

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
@@ -10,7 +9,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 
 const AdminAddDeliveryAgent = () => {
-  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [vehicleType, setVehicleType] = useState("");
@@ -31,8 +29,7 @@ const AdminAddDeliveryAgent = () => {
       toast.error("Fix the highlighted fields");
       return;
     }
-    toast.info("Complete full registration on the delivery partner form");
-    navigate("/delivery/register");
+    toast.info("Admin agent creation is not available yet. Partners can register at /delivery/register.");
   };
 
   return (

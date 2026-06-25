@@ -66,20 +66,21 @@ def assert_user_matches_portal(user, portal_role):
 
 
 def validate_email_registered_for_portal(email, portal_role):
-    normalized = normalize_email(email)
-    existing = get_user_by_email(normalized)
-    if not existing:
-        raise serializers.ValidationError('This email is not registered.')
-    if existing.role != portal_role:
-        raise serializers.ValidationError(email_registered_message(existing, portal_role))
-    return normalized
+    from rb.auth_constants import require_portal_user_for_login
+
+    require_portal_user_for_login(email, portal_role)
+    return normalize_email(email)
 
 
 def validate_admin_email(email):
+    from rb.auth_constants import ACCOUNT_NOT_FOUND_MESSAGE, ACCOUNT_SUSPENDED_MESSAGE
+
     normalized = normalize_email(email)
     user = get_user_by_email(normalized)
     if not user:
-        raise serializers.ValidationError('No admin account found for this email.')
+        raise serializers.ValidationError(ACCOUNT_NOT_FOUND_MESSAGE)
     if user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
         raise serializers.ValidationError(email_registered_message(user, User.Role.SUPER_ADMIN))
+    if not user.is_active:
+        raise serializers.ValidationError(ACCOUNT_SUSPENDED_MESSAGE)
     return normalized

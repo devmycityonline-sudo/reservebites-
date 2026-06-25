@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { cartApi } from '@/services/customerApi';
 import { offerApi } from '@/services/offerService';
+import { toApiServiceType } from '@/types/offer';
 import { useAuth } from '@/context/AuthContext';
 import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
 import type { Offer } from '@/types/offer';
@@ -139,7 +140,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       const subtotal = parseFloat(currentCart.subtotal ?? '0');
       const cartItems = currentCart.items ?? [];
-      const serviceType = currentCart.service_type ?? mode ?? undefined;
+      const serviceType = toApiServiceType(cart.service_type ?? mode ?? undefined);
       try {
         const res = await offerApi.validate(code.trim(), {
           restaurantId: currentCart.restaurant.id,
@@ -184,7 +185,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         clearAppliedOffer();
       }
     });
-  }, [cart?.subtotal, cart?.items?.length, cart?.restaurant?.id]);
+  }, [cart?.subtotal, cart?.items?.length, cart?.restaurant?.id, cart?.service_type, mode]);
 
   const getOrderTotals = useCallback(() => {
     const subtotal = parseFloat(cart?.subtotal ?? '0');

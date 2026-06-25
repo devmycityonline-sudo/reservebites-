@@ -14,6 +14,7 @@ from rb.drive_through_services import (
     validate_pickup_selection,
 )
 from rb.models import Branch
+from rb.offer_services import record_offer_redemption, resolve_offer_for_order
 from rb.order_models import CustomerVehicle, DriveThroughSettings, Order, OrderItem
 from rb.takeaway_serializers import TakeawayOrderItemInputSerializer, TakeawayOrderSerializer
 from rb.takeaway_services import (
@@ -156,6 +157,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         required=False,
     )
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+    offer_code = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate_items(self, value):
         if not value:
@@ -236,6 +238,29 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             attrs['vehicle_color'] = vehicle.color
             attrs['vehicle_nickname'] = vehicle.nickname
 
+        subtotal, _, lane_fee, _, _ = compute_drive_through_totals(line_items, settings_obj)
+        offer_code = (attrs.get('offer_code') or '').strip()
+        attrs['offer'] = None
+        attrs['offer_discount'] = Decimal('0')
+        attrs['offer_free_delivery'] = False
+
+        if offer_code:
+            try:
+                offer, discount, free_delivery = resolve_offer_for_order(
+                    offer_code,
+                    user=user,
+                    restaurant_id=branch.restaurant_id,
+                    subtotal=subtotal,
+                    delivery_fee=lane_fee,
+                    line_items=line_items,
+                    service_type='drive_through',
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({'offer_code': str(exc)}) from exc
+            attrs['offer'] = offer
+            attrs['offer_discount'] = discount
+            attrs['offer_free_delivery'] = free_delivery
+
         return attrs
 
     def create(self, validated_data):
@@ -250,6 +275,13 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
             line_items, settings_obj
         )
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        if validated_data.get('offer_free_delivery'):
+            lane_fee = Decimal('0')
+        total_amount = subtotal + tax_amount + lane_fee + platform_fee - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+        offer = validated_data.get('offer')
         ready_at = pickup_time_for_minutes(pickup_minutes)
         initial_status = Order.Status.PENDING
 
@@ -264,13 +296,14 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 status=initial_status,
                 subtotal=subtotal,
                 tax_amount=tax_amount,
+                discount_amount=discount_amount,
                 delivery_fee=lane_fee,
                 platform_fee=platform_fee,
                 total_amount=total_amount,
                 special_instructions=validated_data['special_instructions'],
                 idempotency_key=validated_data['idempotency_key'],
                 scheduled_pickup_time=ready_at,
-                estimated_ready_at=ready_at,
+                estimated_ready_at=None,
                 pickup_slot=validated_data['pickup_slot'],
                 pickup_minutes=pickup_minutes,
                 customer_vehicle_type=validated_data.get('vehicle_type', '').strip(),
@@ -298,6 +331,9 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             create_queue_entry(order, settings_obj)
             notify_drive_through_new_order(order)
             create_takeaway_order_notifications(order)
+
+            if offer:
+                record_offer_redemption(offer, user, order)
 
             if validated_data.get('save_to_profile') and validated_data.get('vehicle_number'):
                 CustomerVehicle.objects.filter(user=user).update(is_default=False)

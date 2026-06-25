@@ -1,10 +1,11 @@
 import { ChevronDown, Loader2, Store } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
 import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import {
   getActiveBranchId,
@@ -19,6 +20,7 @@ type RestaurantWithBranches = RestaurantListItem & { branches: Branch[] };
 
 const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [restaurants, setRestaurants] = useState<RestaurantWithBranches[]>([]);
@@ -94,6 +96,15 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
     window.location.reload();
   };
 
+  const profileName = useMemo(
+    () => user?.full_name || user?.username || user?.email?.split("@")[0] || "Owner",
+    [user],
+  );
+
+  const handleLogout = async () => {
+    await logout("/restaurant");
+  };
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -114,7 +125,8 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
     <PanelLayout
       role="restaurant_owner"
       brand="Restaurant Panel"
-      profileName="Owner"
+      profileName={profileName}
+      onLogout={() => void handleLogout()}
       topbarLeft={
         <div className="relative">
           <Button

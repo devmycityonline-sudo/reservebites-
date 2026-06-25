@@ -14,6 +14,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from rb.auth_constants import ACCOUNT_SUSPENDED_MESSAGE, assert_user_account_active
 from rb.auth_utils import (
     build_auth_user_response,
     check_owner_can_login,
@@ -74,6 +75,7 @@ def _lock_otp_for_use(otp_record):
 
 
 def build_login_response(user):
+    assert_user_account_active(user)
     refresh = RefreshToken.for_user(user)
     return {
         'access': str(refresh.access_token),
@@ -85,7 +87,19 @@ def build_login_response(user):
 class PermissionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Permission
-        fields = ['id', 'name', 'codename', 'description', 'created_at']
+        fields = ['id', 'name', 'codename', 'description', 'applicable_panels', 'created_at']
+
+    def validate_applicable_panels(self, value):
+        from rb.access_control import PANEL_CHOICES, panels_for_codename
+        if not value:
+            codename = (self.initial_data.get('codename') or '').strip()
+            if codename:
+                return panels_for_codename(codename)
+            return value
+        invalid = [p for p in value if p not in PANEL_CHOICES]
+        if invalid:
+            raise ValidationError(f'Invalid panels: {", ".join(invalid)}')
+        return value
 
 
 class RoleSerializer(serializers.ModelSerializer):
@@ -109,6 +123,15 @@ class RoleSerializer(serializers.ModelSerializer):
 
     def get_user_count(self, obj):
         return User.objects.filter(role=obj.slug).count()
+
+    def validate(self, attrs):
+        from rb.access_control import validate_role_permissions
+
+        panel = attrs.get('panel', getattr(self.instance, 'panel', None))
+        permissions = attrs.get('permissions')
+        if permissions is not None:
+            validate_role_permissions(panel, permissions)
+        return attrs
 
 
 class BranchSerializer(serializers.ModelSerializer):
@@ -236,7 +259,8 @@ class VerifyOTPSerializer(serializers.Serializer):
             user = get_user_by_email(email)
             if not user:
                 if self.context.get('require_existing_user'):
-                    raise ValidationError({'email': 'This email is not registered. Please sign up first.'})
+                    from rb.auth_constants import ACCOUNT_NOT_FOUND_MESSAGE
+                    raise ValidationError({'email': ACCOUNT_NOT_FOUND_MESSAGE})
                 user = User.objects.create_user(
                     username=email,
                     email=email,
@@ -340,7 +364,7 @@ class StaffLoginSerializer(serializers.Serializer):
             raise AuthenticationFailed('Invalid username or password.')
 
         if not user.is_active:
-            raise AuthenticationFailed('User account is disabled.')
+            raise AuthenticationFailed(ACCOUNT_SUSPENDED_MESSAGE)
 
         if user.role == User.Role.CUSTOMER:
             raise PermissionDenied(email_registered_message(user))
@@ -501,6 +525,7 @@ class ProfileSerializer(serializers.Serializer):
 
 
 def build_owner_token_response(user, *, is_new_user):
+    assert_user_account_active(user)
     refresh = RefreshToken.for_user(user)
     restaurant = get_owner_primary_restaurant(user)
     needs_registration = (

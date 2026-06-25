@@ -116,6 +116,8 @@ export type PublicTable = {
   floor_name: string | null;
   branch_name: string;
   restaurant_name: string;
+  branch_id: number;
+  restaurant_slug: string;
 };
 
 export type ListTablesParams = {

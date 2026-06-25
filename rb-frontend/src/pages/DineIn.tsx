@@ -29,6 +29,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import {
+  buildRestaurantOfferMap,
+  buildRestaurantOfferCodeMap,
+  restaurantIdsWithOffers,
+  useMarketplaceOffers,
+} from "@/hooks/useMarketplaceOffers";
 import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
@@ -94,6 +100,7 @@ const getDishImage = (imageUrl: string | undefined, index: number) => {
 const DineIn = () => {
   const navigate = useNavigate();
   const { restaurants: dineInRestaurants, loading } = useServiceRestaurants("dine_in");
+  const { offers: marketplaceOffers } = useMarketplaceOffers("dine_in");
   const [activeVibe, setActiveVibe] = useState<VibeId>("all");
   const [draftVibe, setDraftVibe] = useState<VibeId>("all");
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
@@ -102,6 +109,15 @@ const DineIn = () => {
   const [draftFilters, setDraftFilters] = useState<DineFilters>(defaultFilters);
 
   const dineInRestaurantsList = dineInRestaurants;
+
+  const offers = useMemo(() => {
+    const restaurantIds = new Set(dineInRestaurantsList.map((r) => r.id));
+    return marketplaceOffers.filter((offer) => restaurantIds.has(offer.restaurantId));
+  }, [marketplaceOffers, dineInRestaurantsList]);
+
+  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
+  const offerMap = useMemo(() => buildRestaurantOfferMap(offers), [offers]);
+  const offerCodeMap = useMemo(() => buildRestaurantOfferCodeMap(offers), [offers]);
 
   const availableCuisines = useMemo(
     () => getRestaurantCuisines(dineInRestaurantsList),
@@ -323,8 +339,9 @@ const DineIn = () => {
         }
       })();
 
+      const offersPass = !appliedFilters.offersOnly || offerIds.has(restaurant.id);
+
       const morePass =
-        !appliedFilters.offersOnly &&
         !appliedFilters.outdoorSeating &&
         (!appliedFilters.openNow || restaurant.is_open_now) &&
         !appliedFilters.petFriendly;
@@ -352,7 +369,7 @@ const DineIn = () => {
         }
       })();
 
-      return cuisinePass && ratingPass && costPass && morePass && vibePass;
+      return cuisinePass && ratingPass && costPass && offersPass && morePass && vibePass;
     });
 
     return [...base].sort((a, b) => {
@@ -367,7 +384,7 @@ const DineIn = () => {
           return b.avg_rating - a.avg_rating;
       }
     });
-  }, [activeVibe, appliedFilters, dineInRestaurantsList]);
+  }, [activeVibe, appliedFilters, dineInRestaurantsList, offerIds]);
 
   const dineCollections = useMemo(() => {
     const premiumCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) >= 900).length;
@@ -598,13 +615,19 @@ const DineIn = () => {
               <motion.button
                 key={getRestaurantCardKey(restaurant)}
                 type="button"
-                onClick={() =>
-                  navigate(`${getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}&mode=dine-in`)
-                }
+                onClick={() => {
+                  const offerCode = offerCodeMap.get(restaurant.id);
+                  navigate(
+                    getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
+                      mode: "dine-in",
+                      offer: offerCode,
+                    }),
+                  );
+                }}
                 className="text-left [&>a]:pointer-events-none"
                 variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
               >
-                <RestaurantCard restaurant={restaurant} />
+                <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />
               </motion.button>
             ))}
           </motion.div>

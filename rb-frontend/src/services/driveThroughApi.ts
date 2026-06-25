@@ -99,7 +99,7 @@ export const driveThroughApi = {
     branchId: number,
     orderId: number,
     action: string,
-    extra?: { rejection_reason?: string },
+    extra?: { rejection_reason?: string; prep_minutes?: number },
   ) =>
     request(
       api.post<ApiEnvelope<import('@/types/order').TakeawayOrder>>(

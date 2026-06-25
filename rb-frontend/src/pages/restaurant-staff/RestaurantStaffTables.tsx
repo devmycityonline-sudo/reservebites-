@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { Link2, Loader2, RefreshCw, Sparkles, Unlink } from "lucide-react";
+import { Link2, Loader2, QrCode, RefreshCw, Sparkles, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
+import { TableQRModal } from "@/components/tables/TableQRModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -214,6 +215,7 @@ const RestaurantStaffTables = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [availableModalTable, setAvailableModalTable] = useState<Table | null>(null);
   const [reservedModalTable, setReservedModalTable] = useState<Table | null>(null);
+  const [qrTable, setQrTable] = useState<Table | null>(null);
 
   const floorsQuery = useQuery({
     queryKey: ["staff-floors", restaurantId, branchId],
@@ -528,25 +530,28 @@ const RestaurantStaffTables = () => {
                     );
                   })}
                   {visibleTables.map((table, idx) => (
-                    <motion.button
+                    <div
                       key={table.id}
-                      type="button"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.25, delay: idx * 0.02 }}
-                      onClick={() => {
-                        if (mergeMode) toggleMergePick(table);
-                        else setSelectedId(table.id);
-                      }}
-                      className={cn(
-                        "absolute z-10 border px-3 py-2 text-left text-xs font-semibold shadow-md transition-all",
-                        SHAPE_CLASS[table.shape],
-                        table.merge_group_id ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
-                        selectedId === table.id && "ring-2 ring-orange-400",
-                        mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600",
-                      )}
+                      className="absolute z-10"
                       style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
                     >
+                      <motion.button
+                        type="button"
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ duration: 0.25, delay: idx * 0.02 }}
+                        onClick={() => {
+                          if (mergeMode) toggleMergePick(table);
+                          else setSelectedId(table.id);
+                        }}
+                        className={cn(
+                          "border px-3 py-2 text-left text-xs font-semibold shadow-md transition-all",
+                          SHAPE_CLASS[table.shape],
+                          table.merge_group_id ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
+                          selectedId === table.id && "ring-2 ring-orange-400",
+                          mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600",
+                        )}
+                      >
                       <div className="flex items-center justify-between gap-1">
                         <span>{table.table_number}</span>
                         {table.status === "occupied" ? (
@@ -563,7 +568,18 @@ const RestaurantStaffTables = () => {
                       {table.floor_name && activeFloor === ALL_FLOORS ? (
                         <div className="text-[10px] text-slate-500">{table.floor_name}</div>
                       ) : null}
-                    </motion.button>
+                      </motion.button>
+                      {!mergeMode && table.status !== "inactive" ? (
+                        <button
+                          type="button"
+                          onClick={() => setQrTable(table)}
+                          title="Show QR code"
+                          className="absolute -right-1 -top-1 z-20 rounded-full border border-slate-200 bg-white p-0.5 text-slate-600 shadow-sm hover:bg-orange-50 hover:text-orange-600"
+                        >
+                          <QrCode className="h-2.5 w-2.5" />
+                        </button>
+                      ) : null}
+                    </div>
                   ))}
                 </div>
               )}
@@ -614,8 +630,20 @@ const RestaurantStaffTables = () => {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="mt-3 space-y-1">
-                    <Label className="text-xs">Guest count</Label>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs">Guest count</Label>
+                      {selectedTable.status !== "inactive" ? (
+                        <button
+                          type="button"
+                          onClick={() => setQrTable(selectedTable)}
+                          title="Show QR code"
+                          className="rounded-md p-1 text-slate-500 hover:bg-orange-50 hover:text-orange-600"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
                     <div className="flex gap-2">
                       <Input
                         type="number"
@@ -639,9 +667,21 @@ const RestaurantStaffTables = () => {
                 <div key={`control-${table.id}`} className="rounded-2xl border border-slate-100 bg-slate-50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-slate-800">{table.table_number}</p>
-                    <Badge className={cn("rounded-full border px-2 py-0.5 text-[11px] capitalize", STATUS_CARD_CLASS[table.status])}>
-                      {STATUS_LABELS[table.status]}
-                    </Badge>
+                    <div className="flex items-center gap-1">
+                      {table.status !== "inactive" ? (
+                        <button
+                          type="button"
+                          onClick={() => setQrTable(table)}
+                          title="Show QR code"
+                          className="rounded-md p-1 text-slate-500 hover:bg-orange-50 hover:text-orange-600"
+                        >
+                          <QrCode className="h-3 w-3" />
+                        </button>
+                      ) : null}
+                      <Badge className={cn("rounded-full border px-2 py-0.5 text-[11px] capitalize", STATUS_CARD_CLASS[table.status])}>
+                        {STATUS_LABELS[table.status]}
+                      </Badge>
+                    </div>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
                     {table.guest_count}/{table.capacity} seated · {table.waiter_name || "No waiter"}
@@ -727,6 +767,10 @@ const RestaurantStaffTables = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {qrTable ? (
+        <TableQRModal table={qrTable} open onClose={() => setQrTable(null)} />
+      ) : null}
     </RestaurantPanelLayout>
   );
 };

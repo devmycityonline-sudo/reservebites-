@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuth } from '@/context/AuthContext';
 import { deliveryAgentPortalApi } from '@/services/deliveryAgentPortalApi';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
@@ -40,13 +40,7 @@ const DeliveryAgentLoginPage = () => {
     return () => window.clearTimeout(timer);
   }, [resendIn]);
 
-  const parseError = (err: unknown) => {
-    if (!axios.isAxiosError(err) || !err.response?.data) return 'Something went wrong';
-    const data = err.response.data as Record<string, string | string[]>;
-    if (typeof data.detail === 'string') return data.detail;
-    const first = Object.values(data)[0];
-    return Array.isArray(first) ? first[0] : String(first);
-  };
+  const parseError = (err: unknown) => getApiErrorMessage(err, 'Something went wrong');
 
   const handleSendOtp = async () => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

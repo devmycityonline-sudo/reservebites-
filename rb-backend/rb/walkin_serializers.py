@@ -1,0 +1,211 @@
+from django.conf import settings
+from rest_framework import serializers
+
+from rb.models import Branch, WalkInQueue
+from rb.walkin_services import get_available_tables_for_party, position_in_waiting_line
+
+
+class PublicWalkInJoinSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WalkInQueue
+        fields = (
+            'guest_name',
+            'guest_phone',
+            'party_size',
+            'notes',
+            'token',
+            'queue_position',
+            'status',
+            'estimated_wait',
+            'joined_at',
+        )
+        read_only_fields = (
+            'token',
+            'queue_position',
+            'status',
+            'estimated_wait',
+            'joined_at',
+        )
+
+    def validate_party_size(self, value):
+        if value < 1:
+            raise serializers.ValidationError('Party size must be at least 1.')
+        if value > 50:
+            raise serializers.ValidationError('Party size cannot exceed 50.')
+        return value
+
+    def validate_guest_name(self, value):
+        name = (value or '').strip()
+        if len(name) < 2:
+            raise serializers.ValidationError('Name must be at least 2 characters.')
+        return name
+
+
+class WalkInAssignedTableSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    table_number = serializers.CharField()
+    floor_name = serializers.CharField(allow_null=True)
+    capacity = serializers.IntegerField()
+    qr_token = serializers.UUIDField(allow_null=True, required=False)
+
+
+class WalkInAvailableTableSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    table_number = serializers.CharField()
+    capacity = serializers.IntegerField()
+    min_capacity = serializers.IntegerField()
+    floor_name = serializers.CharField(allow_null=True)
+
+
+def _serialize_assigned_table(table):
+    if table is None:
+        return None
+    return {
+        'id': table.id,
+        'table_number': table.table_number,
+        'floor_name': table.floor.name if table.floor_id else None,
+        'capacity': table.capacity,
+        'qr_token': str(table.qr_token) if table.qr_token else None,
+    }
+
+
+def _serialize_available_tables(branch, party_size):
+    tables = get_available_tables_for_party(branch, party_size)
+    return [
+        {
+            'id': table.id,
+            'table_number': table.table_number,
+            'capacity': table.capacity,
+            'min_capacity': table.min_capacity,
+            'floor_name': table.floor.name if table.floor_id else None,
+        }
+        for table in tables
+    ]
+
+
+class WalkInQueueSerializer(serializers.ModelSerializer):
+    assigned_table = serializers.SerializerMethodField()
+    available_tables = serializers.SerializerMethodField()
+    position_in_line = serializers.SerializerMethodField()
+    wait_minutes = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WalkInQueue
+        fields = (
+            'id',
+            'guest_name',
+            'guest_phone',
+            'party_size',
+            'queue_position',
+            'position_in_line',
+            'status',
+            'token',
+            'notes',
+            'assigned_table',
+            'available_tables',
+            'estimated_wait',
+            'wait_minutes',
+            'joined_at',
+            'called_at',
+            'seated_at',
+        )
+
+    def get_assigned_table(self, obj):
+        return _serialize_assigned_table(obj.assigned_table)
+
+    def get_available_tables(self, obj):
+        if obj.status not in (WalkInQueue.Status.WAITING, WalkInQueue.Status.CALLED):
+            return []
+        return _serialize_available_tables(obj.branch, obj.party_size)
+
+    def get_position_in_line(self, obj):
+        return position_in_waiting_line(obj)
+
+    def get_wait_minutes(self, obj):
+        from django.utils import timezone
+
+        if obj.status != WalkInQueue.Status.WAITING:
+            return None
+        delta = timezone.now() - obj.joined_at
+        return max(0, int(delta.total_seconds() // 60))
+
+
+class WalkInStatusSerializer(serializers.ModelSerializer):
+    assigned_table = serializers.SerializerMethodField()
+    position_in_line = serializers.SerializerMethodField()
+    branch_walkin_token = serializers.SerializerMethodField()
+    restaurant_name = serializers.SerializerMethodField()
+    branch_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WalkInQueue
+        fields = (
+            'token',
+            'guest_name',
+            'party_size',
+            'queue_position',
+            'position_in_line',
+            'status',
+            'estimated_wait',
+            'assigned_table',
+            'joined_at',
+            'called_at',
+            'branch_walkin_token',
+            'restaurant_name',
+            'branch_name',
+        )
+
+    def get_assigned_table(self, obj):
+        table = obj.assigned_table
+        if table is None:
+            return None
+        return {
+            'table_number': table.table_number,
+            'floor_name': table.floor.name if table.floor_id else None,
+            'qr_token': str(table.qr_token) if table.qr_token else None,
+        }
+
+    def get_position_in_line(self, obj):
+        return position_in_waiting_line(obj)
+
+    def get_branch_walkin_token(self, obj):
+        return str(obj.branch.walkin_qr_token)
+
+    def get_restaurant_name(self, obj):
+        return obj.branch.restaurant.name
+
+    def get_branch_name(self, obj):
+        return obj.branch.name
+
+
+class WalkInQueueActionSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(
+        choices=['call', 'seat', 'cancel', 'no_show'],
+    )
+    table_id = serializers.IntegerField(required=False)
+
+
+class PublicWalkInBranchSerializer(serializers.ModelSerializer):
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_slug = serializers.CharField(source='restaurant.slug', read_only=True)
+    walkin_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Branch
+        fields = (
+            'id',
+            'name',
+            'restaurant_name',
+            'restaurant_slug',
+            'walkin_url',
+            'walkin_qr_token',
+        )
+
+    def get_walkin_url(self, obj):
+        base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
+        return f'{base}/walkin/{obj.walkin_qr_token}'
+
+
+def get_branch_walkin_url(branch):
+    base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
+    return f'{base}/walkin/{branch.walkin_qr_token}'

@@ -1,5 +1,6 @@
 import re
 
+from django.conf import settings
 from rest_framework import serializers
 
 from rb.models import Branch, Restaurant, User
@@ -407,6 +408,8 @@ class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
 
 
 class OwnerBranchSerializer(serializers.ModelSerializer):
+    walkin_url = serializers.SerializerMethodField()
+
     class Meta:
         model = Branch
         fields = (
@@ -426,8 +429,15 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'is_active',
             'accepts_takeaway',
             'kiosk_upi_vpa',
+            'walkin_qr_token',
+            'walkin_url',
             'created_at',
         )
+        read_only_fields = ('walkin_qr_token', 'walkin_url', 'created_at')
+
+    def get_walkin_url(self, obj):
+        base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
+        return f'{base}/walkin/{obj.walkin_qr_token}'
 
 
 class OwnerBranchWriteSerializer(serializers.ModelSerializer):

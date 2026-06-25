@@ -283,19 +283,53 @@ const PickupTracking = () => {
               <h2 className="mb-1 text-base font-semibold">
                 {isDriveThrough ? "Estimated pickup time" : "Estimated Ready In"}
               </h2>
+              {isDriveThrough ? (
+                formattedReadyTime ? (
+                  <>
+                    <p className="font-heading text-2xl font-extrabold text-primary">
+                      Your order will be ready at <span className="text-3xl">{formattedReadyTime}</span>
+                    </p>
+                    <p className="mt-2 font-heading text-3xl font-extrabold text-primary">
+                      {estimatedAt && !isPast(new Date(estimatedAt)) ? countdown : "Soon"}
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-heading text-xl font-semibold text-primary">
+                    Restaurant is preparing your order...
+                  </p>
+                )
+              ) : (
+                <>
+                  {formattedReadyTime ? (
+                    <>
+                      <p className="font-heading text-2xl font-extrabold text-primary">
+                        Ready by <span className="text-3xl">{formattedReadyTime}</span>
+                      </p>
+                      <p className="mt-2 font-heading text-3xl font-extrabold text-primary">
+                        {estimatedAt && !isPast(new Date(estimatedAt)) ? countdown : "Soon"}
+                      </p>
+                    </>
+                  ) : track.status === "pending" ? (
+                    <p className="font-heading text-lg font-semibold text-primary">
+                      Waiting for the restaurant to confirm your pickup time…
+                    </p>
+                  ) : (
+                    <>
+                      <p className="font-heading text-4xl font-extrabold text-primary">
+                        {estimatedAt && !isPast(new Date(estimatedAt)) ? countdown : "Soon"}
+                      </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        We will notify you when your order is ready.
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
               {isDriveThrough && formattedReadyTime ? (
-                <p className="font-heading text-2xl font-extrabold text-primary">
-                  Your order will be ready at <span className="text-3xl">{formattedReadyTime}</span>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Head to the drive-through lane when your order is ready.
                 </p>
               ) : null}
-              <p className="font-heading text-4xl font-extrabold text-primary">
-                {estimatedAt && !isPast(new Date(estimatedAt)) ? countdown : "Soon"}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {isDriveThrough
-                  ? "Head to the drive-through lane when your order is ready."
-                  : "We will notify you when your order is ready."}
-              </p>
             </section>
           ) : null}
         </div>

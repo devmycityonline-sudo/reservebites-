@@ -227,9 +227,15 @@ export default function AdminAreaAdmins() {
       </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-lg">
-          <div className="max-h-[80vh] overflow-y-auto px-1">
-            <DialogHeader>
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+          onInteractOutside={(event) => {
+            if ((event.target as HTMLElement).closest("[data-geo-dropdown]")) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <DialogHeader>
               <DialogTitle>{editingAdmin ? "Edit Area Admin" : "Add Area Admin"}</DialogTitle>
               <DialogDescription>
                 Assign coverage by state, city, and optionally specific areas.
@@ -272,7 +278,6 @@ export default function AdminAreaAdmins() {
                 {editingAdmin ? "Update" : "Add"}
               </Button>
             </DialogFooter>
-          </div>
         </DialogContent>
       </Dialog>
     </AdminPanelLayout>

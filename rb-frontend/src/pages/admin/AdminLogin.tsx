@@ -6,6 +6,7 @@ import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage, getApiFieldError } from '@/lib/apiErrors';
 import { loginAdminWithOtp, sendAdminOtp } from '@/services/adminAuthService';
+import { toast } from 'sonner';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
@@ -77,10 +78,11 @@ const AdminLogin = () => {
       startResend();
     } catch (err) {
       const axiosData = (err as { response?: { data?: unknown } })?.response?.data;
-      setError(
+      const message =
         getApiFieldError(axiosData, 'email') ||
-          getApiErrorMessage(err, 'Failed to send OTP.'),
-      );
+        getApiErrorMessage(err, 'Failed to send OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       setSending(false);
     }
@@ -108,7 +110,9 @@ const AdminLogin = () => {
       }
     } catch (err) {
       setOtpError(true);
-      setError(getApiErrorMessage(err, 'Invalid OTP.'));
+      const message = getApiErrorMessage(err, 'Invalid OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       verifyLock.current = false;
       setLoading(false);

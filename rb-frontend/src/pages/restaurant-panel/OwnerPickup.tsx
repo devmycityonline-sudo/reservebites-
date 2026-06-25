@@ -17,14 +17,19 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useBranchContext } from "@/hooks/useBranchContext";
+<<<<<<< HEAD
 import { getTakeawayQueueAction } from "@/lib/takeawayQueue";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
+=======
+import { cn } from "@/lib/utils";
+>>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
 import { takeawayApi } from "@/services/takeawayApi";
 import type { TakeawayOrder, TakeawaySettings } from "@/types/order";
 
@@ -35,6 +40,16 @@ const COMPLETED_STATUSES = new Set(["picked_up", "completed"]);
 const CANCELLED_STATUSES = new Set(["cancelled", "rejected"]);
 
 const todayIso = () => format(new Date(), "yyyy-MM-dd");
+
+const pickupTypeLabel = (serviceType?: string) => {
+  if (serviceType === "drive_through") return "Drive-through";
+  return "Takeaway";
+};
+
+const pickupTypeBadgeClass = (serviceType?: string) => {
+  if (serviceType === "drive_through") return "border-violet-200 bg-violet-50 text-violet-700";
+  return "border-sky-200 bg-sky-50 text-sky-700";
+};
 
 const itemsSummary = (order: TakeawayOrder) =>
   order.items.map((item) => `${item.quantity}x ${item.menu_item_name}`).join(", ");
@@ -65,7 +80,11 @@ const OwnerPickup = () => {
         page_size: 100,
       }),
     enabled: Boolean(restaurantId && branchId),
+<<<<<<< HEAD
     refetchInterval: OWNER_POLL.STANDARD_MS,
+=======
+    refetchInterval: 15_000,
+>>>>>>> cfd031eb245494aa819646eebecf8cc5fede0365
   });
 
   const saveSettingsMutation = useMutation({
@@ -138,7 +157,22 @@ const OwnerPickup = () => {
   return (
     <OwnerPanelLayout>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Takeaway Management</h1>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Takeaway &amp; Drive-Through</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Pickup and drive-through orders for branch #{branchId}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/restaurant-panel/orders">Live Orders</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/restaurant-panel/drive-through/queue">Drive-Through Queue</Link>
+            </Button>
+          </div>
+        </div>
 
         <Tabs defaultValue="orders">
           <TabsList>
@@ -279,6 +313,9 @@ const OwnerPickup = () => {
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="w-auto"
               />
+              <p className="text-xs text-muted-foreground">
+                Today&apos;s orders plus any still-active orders from earlier dates
+              </p>
               <Input
                 placeholder="Search order # or customer"
                 value={search}
@@ -304,28 +341,48 @@ const OwnerPickup = () => {
               <p className="text-sm text-muted-foreground">Loading orders…</p>
             ) : filteredOrders.length === 0 ? (
               <div className="rounded-2xl border bg-white p-8 text-center text-sm text-muted-foreground">
-                No takeaway orders for this date.
+                No pickup orders for this date.
               </div>
             ) : (
-              <div className="grid gap-3">
+              <div className="grid gap-4">
                 {filteredOrders.map((order) => (
-                  <div key={order.id} className="rounded-2xl border bg-white p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold">{order.order_number}</p>
-                        <p className="text-sm text-muted-foreground">{order.customer_name}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{itemsSummary(order)}</p>
+                  <div key={order.id} className="rounded-2xl border bg-white p-5 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-lg font-semibold">{order.order_number}</p>
+                          <Badge
+                            className={cn(
+                              "border text-[10px] font-medium",
+                              pickupTypeBadgeClass(order.service_type),
+                            )}
+                          >
+                            {pickupTypeLabel(order.service_type)}
+                          </Badge>
+                        </div>
+                        <p className="text-sm font-medium text-foreground">{order.customer_name}</p>
+                        {order.service_type === "drive_through" && order.customer_vehicle_number ? (
+                          <p className="text-xs text-muted-foreground">
+                            🚗 {order.customer_vehicle_color ? `${order.customer_vehicle_color} · ` : ""}
+                            {order.customer_vehicle_number}
+                          </p>
+                        ) : null}
+                        <p className="text-sm leading-relaxed text-muted-foreground">{itemsSummary(order)}</p>
                       </div>
-                      <div className="text-right">
+                      <div className="shrink-0 text-right space-y-1">
                         <StatusPill label={order.status.replace(/_/g, " ")} tone="blue" />
-                        <p className="mt-1 text-sm font-semibold">₹{order.total_amount}</p>
+                        <p className="text-lg font-bold">₹{order.total_amount}</p>
                         <p className="text-xs text-muted-foreground">
-                          {order.scheduled_pickup_time
-                            ? format(new Date(order.scheduled_pickup_time), "PPp")
-                            : "ASAP"}
+                          {order.estimated_ready_at
+                            ? `Ready by ${format(new Date(order.estimated_ready_at), "h:mm a")}`
+                            : order.scheduled_pickup_time
+                              ? `Pickup ${format(new Date(order.scheduled_pickup_time), "PPp")}`
+                              : order.status === "pending"
+                                ? "Awaiting accept + prep time"
+                                : "ASAP"}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {format(new Date(order.created_at), "p")}
+                          Placed {format(new Date(order.created_at), "MMM d, h:mm a")}
                         </p>
                       </div>
                     </div>

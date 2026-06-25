@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -143,7 +145,13 @@ class DeliveryOrderStatusUpdateView(APIView):
         update_fields = ['status', 'version', 'updated_at']
 
         if new_status in (Order.Status.CONFIRMED, Order.Status.ACCEPTED):
-            order.estimated_ready_at = default_estimated_ready_at(30)
+            prep_minutes = serializer.validated_data.get('prep_minutes')
+            if prep_minutes is None:
+                return error_response(
+                    'prep_minutes is required when accepting an order.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            order.estimated_ready_at = timezone.now() + timedelta(minutes=prep_minutes)
             update_fields.append('estimated_ready_at')
 
         if new_status == Order.Status.REJECTED:

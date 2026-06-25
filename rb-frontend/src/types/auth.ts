@@ -23,6 +23,8 @@ export type AuthUser = {
   branch?: AuthBranch | null;
   branches?: AuthBranch[];
   redirect_to: string;
+  permissions?: string[];
+  is_super_admin?: boolean;
 };
 
 export type LoginResponse = {
