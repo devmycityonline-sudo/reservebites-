@@ -1,0 +1,7 @@
+Hi,
+
+Order {{ order.order_number }} at {{ restaurant.name }} is past the estimated ready time.
+
+Please check the kitchen queue in your owner panel.
+
+— {{ brand_name }}

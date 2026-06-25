@@ -50,6 +50,21 @@ export function setActiveRestaurantAndBranch(restaurantId: number, branchId: num
   localStorage.setItem('rb_owner_active_branch_id', String(branchId));
 }
 
+export function syncOwnerSessionFromAuthUser(user: {
+  role?: string;
+  restaurant?: { id: number } | null;
+  branch?: { id: number } | null;
+  branches?: { id: number }[];
+}) {
+  if (user.role !== 'restaurant_owner' || !user.restaurant?.id) return;
+  const branchId = user.branch?.id ?? (user.branches?.length === 1 ? user.branches[0].id : null);
+  if (branchId) {
+    setActiveRestaurantAndBranch(user.restaurant.id, branchId);
+  } else {
+    localStorage.setItem('rb_owner_active_restaurant_id', String(user.restaurant.id));
+  }
+}
+
 export const getMyRestaurants = () =>
   api.get<ApiEnvelope<RestaurantListItem[]>>('/api/restaurants/my/').then(unwrapList);
 
@@ -58,6 +73,19 @@ export const getMyRestaurant = (id: number) =>
 
 export const updateRestaurant = (id: number, body: RestaurantUpdate) =>
   api.patch<ApiEnvelope<Restaurant>>(`/api/restaurants/my/${id}/`, body).then(unwrap);
+
+export const uploadRestaurantImage = (restaurantId: number, file: File, kind: 'logo' | 'banner') => {
+  const formData = new FormData();
+  formData.append('image', file);
+  formData.append('kind', kind);
+  return api
+    .post<ApiEnvelope<{ url: string; kind: string }>>(
+      `/api/restaurants/my/${restaurantId}/upload-image/`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    )
+    .then(unwrap);
+};
 
 export const getRestaurantStats = (id: number) =>
   api.get<ApiEnvelope<RestaurantStats>>(`/api/restaurants/my/${id}/stats/`).then(unwrap);

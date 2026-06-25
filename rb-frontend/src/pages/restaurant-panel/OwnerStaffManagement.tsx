@@ -56,23 +56,9 @@ import staffApi, { type StaffMember } from "@/services/staffApi";
 
 
 
-const permissionLabels: Record<string, string> = {
+import { PERMISSION_LABELS } from "./staffFormShared";
 
-  orders: "Orders",
-
-  menu: "Menu",
-
-  tables: "Tables",
-
-  reservations: "Reservations",
-
-  takeaway: "Takeaway",
-
-  pos: "POS",
-
-  kds: "KDS",
-
-};
+const permissionLabels: Record<string, string> = PERMISSION_LABELS;
 
 
 

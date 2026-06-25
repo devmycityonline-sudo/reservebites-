@@ -1,3 +1,7 @@
+import os
+
+from django.conf import settings
+from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils.text import slugify
 from rest_framework import status
@@ -92,6 +96,68 @@ class RestaurantSettingsView(APIView):
             RestaurantSettingsSerializer(restaurant).data,
             message='Settings saved successfully',
         )
+
+
+class RestaurantSettingsImageUploadView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+
+    def post(self, request, restaurant_id):
+        restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
+        image = request.FILES.get('image')
+        if not image:
+            return error_response('Image file is required.', status.HTTP_400_BAD_REQUEST)
+        if not (image.content_type or '').startswith('image/'):
+            return error_response('File must be an image.', status.HTTP_400_BAD_REQUEST)
+
+        ext = os.path.splitext(image.name)[1].lower() or '.jpg'
+        if ext not in {'.jpg', '.jpeg', '.png', '.webp', '.gif'}:
+            ext = '.jpg'
+        safe_name = slugify(os.path.splitext(image.name)[0]) or 'logo'
+        slug = restaurant.slug or f'restaurant-{restaurant.id}'
+        path = default_storage.save(
+            f'restaurants/{restaurant.id}_{slug}/logo/{safe_name}{ext}',
+            image,
+        )
+        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+        restaurant.logo = url
+        restaurant.save(update_fields=['logo'])
+        return success_response({'url': url}, message='Image uploaded successfully')
+
+
+class OwnerRestaurantImageUploadView(APIView):
+    """POST /api/restaurants/my/<pk>/upload-image/ — kind=logo|banner"""
+
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, pk):
+        restaurant = get_owner_restaurant_or_404(request.user, pk)
+        image = request.FILES.get('image')
+        if not image:
+            return error_response('Image file is required.', status.HTTP_400_BAD_REQUEST)
+        if not (image.content_type or '').startswith('image/'):
+            return error_response('File must be an image.', status.HTTP_400_BAD_REQUEST)
+
+        kind = (request.data.get('kind') or request.query_params.get('kind') or 'logo').strip().lower()
+        if kind not in ('logo', 'banner'):
+            return error_response('kind must be logo or banner.', status.HTTP_400_BAD_REQUEST)
+
+        ext = os.path.splitext(image.name)[1].lower() or '.jpg'
+        if ext not in {'.jpg', '.jpeg', '.png', '.webp', '.gif'}:
+            ext = '.jpg'
+        safe_name = slugify(os.path.splitext(image.name)[0]) or kind
+        slug = restaurant.slug or f'restaurant-{restaurant.id}'
+        path = default_storage.save(
+            f'restaurants/{restaurant.id}_{slug}/{kind}/{safe_name}{ext}',
+            image,
+        )
+        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+        if kind == 'banner':
+            restaurant.banner = url
+            restaurant.save(update_fields=['banner'])
+        else:
+            restaurant.logo = url
+            restaurant.save(update_fields=['logo'])
+        return success_response({'url': url, 'kind': kind}, message='Image uploaded successfully')
 
 
 class OwnerRestaurantStatsView(APIView):

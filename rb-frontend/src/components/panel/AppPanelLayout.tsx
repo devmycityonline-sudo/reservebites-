@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
+import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Receipt, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
 
 import PanelLayout, { type PanelNavItem, type PanelRole } from "@/components/panel/PanelLayout";
+import StaffBranchSwitcher from '@/components/staff/StaffBranchSwitcher';
 import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ export const defaultStaffPermissions: StaffPermissionMap = {
   table_management: ["view", "update"],
   reservations: ["view", "update"],
   takeaway_drive: ["view", "update"],
+  order_history: ["view", "update"],
 };
 
 export type AppPanelRole = PanelRole | "restaurant_staff";
@@ -45,6 +47,7 @@ const staffModules: StaffModule[] = [
   { key: "table_management", label: "Table Management", path: "/restaurant-staff/tables", icon: TableProperties },
   { key: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList },
   { key: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store },
+  { key: "order_history", label: "Order History", path: "/restaurant-staff/orders", icon: Receipt },
 ];
 
 const buildStaffNavItemsWithPos = (
@@ -165,9 +168,12 @@ export const AppPanelLayout = ({ role, permissions = defaultStaffPermissions, re
     pathname === "/restaurant-staff" ||
     (includePos && pathname === "/pos");
   const topbarLeft = (
-    <div className="min-w-0">
-      <p className="truncate text-sm font-semibold text-slate-800">{restaurantName}</p>
-      <p className="truncate text-xs text-slate-500">{branchName}</p>
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-slate-800">{restaurantName}</p>
+        <p className="truncate text-xs text-slate-500">{branchName}</p>
+      </div>
+      {role === "restaurant_staff" ? <StaffBranchSwitcher /> : null}
     </div>
   );
 

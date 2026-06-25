@@ -1,0 +1,5 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Order <strong>{{ order.order_number }}</strong> at {{ restaurant.name }} is past the estimated ready time.</p>
+<p>Please check the kitchen queue in your owner panel.</p>
+{% endblock %}

@@ -19,7 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useBranchContext } from "@/hooks/useBranchContext";
+import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { kdsApi } from "@/services/kdsApi";
@@ -73,7 +74,7 @@ const isOverdue = (order: TakeawayOrder) => (order.estimated_ready_at ? isPast(n
 
 const RestaurantStaffLiveOrders = () => {
   const panel = useStaffPanelProps("Live Orders / KDS");
-  const { restaurantId, branchId } = useBranchContext();
+  const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [openOrder, setOpenOrder] = useState<TakeawayOrder | null>(null);
@@ -104,7 +105,7 @@ const RestaurantStaffLiveOrders = () => {
       }
       return rows;
     },
-    enabled: Boolean(restaurantId && branchId),
+    enabled: isReady && Boolean(restaurantId && branchId),
     staleTime: 0,
     refetchInterval: 15_000,
   });
@@ -168,6 +169,9 @@ const RestaurantStaffLiveOrders = () => {
   return (
     <RestaurantPanelLayout {...panel}>
       <AppPageTransition>
+        {!isReady ? (
+          <StaffBranchBlockingView context={ctx} />
+        ) : (
         <div className="space-y-6">
           <section className="relative overflow-hidden rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">
             <div className="relative flex flex-wrap items-center justify-between gap-4">
@@ -311,6 +315,7 @@ const RestaurantStaffLiveOrders = () => {
             </SheetContent>
           </Sheet>
         </div>
+        )}
       </AppPageTransition>
     </RestaurantPanelLayout>
   );

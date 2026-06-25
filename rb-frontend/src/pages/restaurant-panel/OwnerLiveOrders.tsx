@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import {
   BellRing,
@@ -21,11 +21,25 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { formatOrderItemsList } from "@/lib/orderItems";
+import {
+  deliveryNextAction,
+  dineInNextAction,
+  driveThroughAction,
+  orderMatchesTab,
+  SERVICE_CHANNELS,
+  type OrderTabKey,
+  type ServiceChannel,
+} from "@/lib/ownerOrderHub";
+import { getTakeawayQueueAction } from "@/lib/takeawayQueue";
+import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
+import { driveThroughApi } from "@/services/driveThroughApi";
+import { kdsApi } from "@/services/kdsApi";
+import { takeawayApi } from "@/services/takeawayApi";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
-type TabKey = "new" | "preparing" | "ready" | "completed";
+type TabKey = OrderTabKey;
 
 const tabs: { key: TabKey; label: string; icon: typeof Package }[] = [
   { key: "new", label: "New", icon: BellRing },
@@ -34,11 +48,13 @@ const tabs: { key: TabKey; label: string; icon: typeof Package }[] = [
   { key: "completed", label: "Completed", icon: Clock },
 ];
 
-const nextAction: Partial<Record<TakeawayOrderStatus, { status: TakeawayOrderStatus; label: string }>> = {
-  pending: { status: "confirmed", label: "Accept Order" },
-  confirmed: { status: "preparing", label: "Start Preparing" },
-  accepted: { status: "preparing", label: "Start Preparing" },
-  preparing: { status: "ready", label: "Mark Ready" },
+const nextAction = deliveryNextAction;
+
+const channelSubtitle: Record<ServiceChannel, string> = {
+  delivery: "Delivery orders for your branch",
+  takeaway: "Takeaway pickup queue",
+  drive_through: "Drive-through lane queue",
+  dine_in: "Kiosk dine-in / kitchen orders",
 };
 
 const playChime = () => {
@@ -60,6 +76,7 @@ const playChime = () => {
 const OwnerLiveOrders = () => {
   const { restaurantId, branchId } = useBranchContext();
   const queryClient = useQueryClient();
+  const [serviceChannel, setServiceChannel] = useState<ServiceChannel>("delivery");
   const [activeTab, setActiveTab] = useState<TabKey>("new");
   const [soundOn, setSoundOn] = useState(true);
   const [selected, setSelected] = useState<TakeawayOrder | null>(null);
@@ -72,22 +89,72 @@ const OwnerLiveOrders = () => {
     queries: tabs.map((tab) => ({
       queryKey: ["delivery-orders", restaurantId, branchId, tab.key],
       queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: tab.key }),
-      enabled,
-      refetchInterval: 10_000,
+      enabled: enabled && serviceChannel === "delivery",
+      refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
     })),
   });
 
+  const takeawayQuery = useQuery({
+    queryKey: ["owner-hub-takeaway", restaurantId, branchId],
+    queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!),
+    enabled: enabled && serviceChannel === "takeaway",
+    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+  });
+
+  const driveThroughQuery = useQuery({
+    queryKey: ["owner-hub-drive-through", restaurantId, branchId],
+    queryFn: () => driveThroughApi.getOwnerQueue(restaurantId!, branchId!),
+    enabled: enabled && serviceChannel === "drive_through",
+    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+  });
+
+  const dineInQuery = useQuery({
+    queryKey: ["owner-hub-kds", restaurantId, branchId],
+    queryFn: () => kdsApi.getQueue(restaurantId!, branchId!),
+    enabled: enabled && serviceChannel === "dine_in",
+    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+  });
+
+  const channelOrders = useMemo(() => {
+    if (serviceChannel === "takeaway") return takeawayQuery.data ?? [];
+    if (serviceChannel === "drive_through") return driveThroughQuery.data ?? [];
+    if (serviceChannel === "dine_in") return dineInQuery.data ?? [];
+    return [];
+  }, [serviceChannel, takeawayQuery.data, driveThroughQuery.data, dineInQuery.data]);
+
   const tabData = useMemo(() => {
+    if (serviceChannel === "delivery") {
+      const map = {} as Record<TabKey, TakeawayOrder[]>;
+      tabs.forEach((tab, i) => {
+        map[tab.key] = queueQueries[i]?.data?.results ?? [];
+      });
+      return map;
+    }
+
     const map = {} as Record<TabKey, TakeawayOrder[]>;
-    tabs.forEach((tab, i) => {
-      map[tab.key] = queueQueries[i]?.data?.results ?? [];
+    tabs.forEach((tab) => {
+      map[tab.key] = channelOrders.filter((order) => orderMatchesTab(order, tab.key, serviceChannel));
     });
     return map;
-  }, [queueQueries]);
+  }, [serviceChannel, queueQueries, channelOrders]);
 
   const orders = tabData[activeTab] ?? [];
-  const isLoading = queueQueries.some((q) => q.isLoading);
-  const isError = queueQueries.some((q) => q.isError);
+  const isLoading =
+    serviceChannel === "delivery"
+      ? queueQueries.some((q) => q.isLoading)
+      : serviceChannel === "takeaway"
+        ? takeawayQuery.isLoading
+        : serviceChannel === "drive_through"
+          ? driveThroughQuery.isLoading
+          : dineInQuery.isLoading;
+  const isError =
+    serviceChannel === "delivery"
+      ? queueQueries.some((q) => q.isError)
+      : serviceChannel === "takeaway"
+        ? takeawayQuery.isError
+        : serviceChannel === "drive_through"
+          ? driveThroughQuery.isError
+          : dineInQuery.isError;
 
   const tabCounts = useMemo(
     () =>
@@ -103,6 +170,9 @@ const OwnerLiveOrders = () => {
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
   }, [queryClient, restaurantId, branchId]);
 
   useEffect(() => {
@@ -122,11 +192,24 @@ const OwnerLiveOrders = () => {
     if (!restaurantId || !branchId) return;
     setUpdatingId(order.id);
     try {
-      await deliveryOrdersApi.updateStatus(restaurantId, branchId, order.id, {
-        status,
-        version: order.version,
-        ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
-      });
+      if (serviceChannel === "delivery") {
+        await deliveryOrdersApi.updateStatus(restaurantId, branchId, order.id, {
+          status,
+          version: order.version,
+          ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+        });
+      } else if (serviceChannel === "takeaway") {
+        await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
+          status,
+          version: order.version,
+          ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+        });
+      } else if (serviceChannel === "dine_in") {
+        await kdsApi.updateOrderStatus(restaurantId, branchId, order.id, {
+          status,
+          version: order.version,
+        });
+      }
       toast.success(status === "rejected" ? "Order rejected" : "Order updated");
       setSelected(null);
       invalidate();
@@ -135,6 +218,38 @@ const OwnerLiveOrders = () => {
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  const handleDriveThroughAction = async (order: TakeawayOrder, action: string) => {
+    if (!restaurantId || !branchId) return;
+    setUpdatingId(order.id);
+    try {
+      await driveThroughApi.queueAction(restaurantId, branchId, order.id, action);
+      toast.success("Order updated");
+      setSelected(null);
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const resolveCardAction = (order: TakeawayOrder) => {
+    if (serviceChannel === "takeaway") {
+      const action = getTakeawayQueueAction(order.status);
+      return action ? { type: "status" as const, status: action.nextStatus, label: action.actionLabel } : null;
+    }
+    if (serviceChannel === "dine_in") {
+      const action = dineInNextAction[order.status];
+      return action ? { type: "status" as const, status: action.status, label: action.label } : null;
+    }
+    if (serviceChannel === "drive_through") {
+      const action = driveThroughAction(order);
+      return action ? { type: "drive_action" as const, action: action.action, label: action.label } : null;
+    }
+    const action = nextAction[order.status];
+    return action ? { type: "status" as const, status: action.status, label: action.label } : null;
   };
 
   if (!restaurantId || !branchId) {
@@ -165,12 +280,30 @@ const OwnerLiveOrders = () => {
                 Live
               </span>
             </div>
-            <p className="mt-0.5 text-sm text-slate-500">Delivery orders for your branch</p>
+            <p className="mt-0.5 text-sm text-slate-500">{channelSubtitle[serviceChannel]}</p>
           </div>
           <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
             <BellRing className="mr-2 h-4 w-4" />
             {soundOn ? "Sound On" : "Sound Off"}
           </Button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {SERVICE_CHANNELS.map((channel) => (
+            <Button
+              key={channel.key}
+              size="sm"
+              variant={serviceChannel === channel.key ? "default" : "outline"}
+              className={cn(serviceChannel === channel.key && "bg-[#f05a28] hover:bg-[#d94f21]")}
+              onClick={() => {
+                setServiceChannel(channel.key);
+                setActiveTab("new");
+                setSelected(null);
+              }}
+            >
+              {channel.label}
+            </Button>
+          ))}
         </div>
 
         {/* Stats strip */}
@@ -223,13 +356,15 @@ const OwnerLiveOrders = () => {
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-14 text-center">
             <ChefHat className="mx-auto mb-3 h-12 w-12 text-slate-200" />
             <p className="font-medium text-slate-600">No {activeTab} orders</p>
-            <p className="mt-1 text-sm text-slate-400">New delivery orders will appear here automatically</p>
+            <p className="mt-1 text-sm text-slate-400">
+              New {SERVICE_CHANNELS.find((c) => c.key === serviceChannel)?.label.toLowerCase()} orders will appear here automatically
+            </p>
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {orders.map((order) => {
               const status = getOrderStatusDisplay(order.status);
-              const action = nextAction[order.status];
+              const action = resolveCardAction(order);
               const itemLines = formatOrderItemsList(order);
 
               return (
@@ -299,13 +434,18 @@ const OwnerLiveOrders = () => {
                   </button>
 
                   <div className="border-t bg-slate-50/50 px-4 py-3">
-                    {order.status === "pending" ? (
+                    {order.status === "pending" && serviceChannel !== "drive_through" ? (
                       <div className="flex gap-2">
                         <Button
                           size="sm"
                           className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
                           disabled={updatingId === order.id}
-                          onClick={() => void handleStatus(order, "confirmed")}
+                          onClick={() =>
+                            void handleStatus(
+                              order,
+                              serviceChannel === "takeaway" ? "accepted" : "confirmed",
+                            )
+                          }
                         >
                           {updatingId === order.id ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -325,12 +465,38 @@ const OwnerLiveOrders = () => {
                           Reject
                         </Button>
                       </div>
+                    ) : order.status === "pending" && serviceChannel === "drive_through" ? (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                          disabled={updatingId === order.id}
+                          onClick={() => void handleDriveThroughAction(order, "accept")}
+                        >
+                          Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+                          disabled={updatingId === order.id}
+                          onClick={() => void handleDriveThroughAction(order, "reject")}
+                        >
+                          Reject
+                        </Button>
+                      </div>
                     ) : action ? (
                       <Button
                         size="sm"
                         className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
                         disabled={updatingId === order.id}
-                        onClick={() => void handleStatus(order, action.status)}
+                        onClick={() => {
+                          if (action.type === "drive_action") {
+                            void handleDriveThroughAction(order, action.action);
+                          } else {
+                            void handleStatus(order, action.status);
+                          }
+                        }}
                       >
                         {updatingId === order.id ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -402,12 +568,35 @@ const OwnerLiveOrders = () => {
                 ) : null}
 
                 <div className="flex gap-2">
-                  {selected.status === "pending" ? (
+                  {selected.status === "pending" && serviceChannel === "drive_through" ? (
                     <>
                       <Button
                         className="flex-1 bg-[#f05a28] text-white"
                         disabled={updatingId === selected.id}
-                        onClick={() => void handleStatus(selected, "confirmed")}
+                        onClick={() => void handleDriveThroughAction(selected, "accept")}
+                      >
+                        Accept
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="flex-1 text-destructive"
+                        disabled={updatingId === selected.id}
+                        onClick={() => void handleDriveThroughAction(selected, "reject")}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ) : selected.status === "pending" ? (
+                    <>
+                      <Button
+                        className="flex-1 bg-[#f05a28] text-white"
+                        disabled={updatingId === selected.id}
+                        onClick={() =>
+                          void handleStatus(
+                            selected,
+                            serviceChannel === "takeaway" ? "accepted" : "confirmed",
+                          )
+                        }
                       >
                         Accept
                       </Button>
@@ -422,17 +611,25 @@ const OwnerLiveOrders = () => {
                         Reject
                       </Button>
                     </>
-                  ) : nextAction[selected.status] ? (
-                    <Button
-                      className="w-full bg-[#f05a28] text-white"
-                      disabled={updatingId === selected.id}
-                      onClick={() =>
-                        void handleStatus(selected, nextAction[selected.status]!.status)
-                      }
-                    >
-                      {nextAction[selected.status]!.label}
-                    </Button>
-                  ) : null}
+                  ) : (() => {
+                    const sheetAction = resolveCardAction(selected);
+                    if (!sheetAction) return null;
+                    return (
+                      <Button
+                        className="w-full bg-[#f05a28] text-white"
+                        disabled={updatingId === selected.id}
+                        onClick={() => {
+                          if (sheetAction.type === "drive_action") {
+                            void handleDriveThroughAction(selected, sheetAction.action);
+                          } else {
+                            void handleStatus(selected, sheetAction.status);
+                          }
+                        }}
+                      >
+                        {sheetAction.label}
+                      </Button>
+                    );
+                  })()}
                 </div>
               </div>
             </>

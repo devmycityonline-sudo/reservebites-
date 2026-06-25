@@ -1,0 +1,175 @@
+"""Weekly restaurant settlement generation and payout helpers."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from rb.models import Restaurant
+from rb.order_models import Order
+from rb.settlement_models import PayoutBankDetail, RestaurantSettlement, SettlementOrderLink, week_bounds_for
+
+# Platform commission — single source of truth (15%).
+PLATFORM_COMMISSION_RATE_PERCENT = Decimal('15.00')
+
+COMPLETED_STATUSES = (
+    Order.Status.DELIVERED,
+    Order.Status.PICKED_UP,
+    Order.Status.COMPLETED,
+)
+
+
+def _quantize_money(value: Decimal) -> Decimal:
+    return value.quantize(Decimal('0.01'))
+
+
+def mask_account_number(account_number: str | None) -> str:
+    raw = (account_number or '').strip()
+    if len(raw) <= 4:
+        return raw
+    return f"{'*' * (len(raw) - 4)}{raw[-4:]}"
+
+
+def get_order_completed_at(order: Order) -> datetime | None:
+    if order.delivered_at:
+        return order.delivered_at
+    if order.picked_up_at:
+        return order.picked_up_at
+    if order.status in COMPLETED_STATUSES:
+        return order.updated_at
+    return None
+
+
+def snapshot_bank_details(restaurant: Restaurant) -> dict:
+    payout, _ = PayoutBankDetail.objects.get_or_create(
+        restaurant=restaurant,
+        defaults={
+            'account_holder_name': restaurant.account_holder_name or '',
+            'account_number': restaurant.bank_account_number or '',
+            'ifsc_code': restaurant.ifsc_code or '',
+            'bank_name': restaurant.bank_name or '',
+        },
+    )
+    return {
+        'account_holder_name': payout.account_holder_name,
+        'account_number_masked': mask_account_number(payout.account_number),
+        'ifsc_code': payout.ifsc_code,
+        'bank_name': payout.bank_name,
+        'branch_name': payout.branch_name,
+        'upi_id': payout.upi_id,
+        'is_verified': payout.is_verified,
+    }
+
+
+def qualifying_orders_for_week(restaurant: Restaurant, week_start: date, week_end: date):
+    """Orders completed within the week window."""
+    qs = Order.objects.filter(
+        restaurant=restaurant,
+        status__in=COMPLETED_STATUSES,
+    ).select_related('branch')
+
+    order_ids = []
+    for order in qs.iterator():
+        completed_at = get_order_completed_at(order)
+        if completed_at is None:
+            continue
+        completed_date = timezone.localtime(completed_at).date()
+        if week_start <= completed_date <= week_end:
+            order_ids.append(order.id)
+    return Order.objects.filter(id__in=order_ids).order_by('id')
+
+
+@transaction.atomic
+def generate_settlement_for_restaurant(
+    restaurant: Restaurant,
+    week_start: date,
+    week_end: date,
+    *,
+    refresh_pending: bool = True,
+) -> RestaurantSettlement:
+    orders_qs = qualifying_orders_for_week(restaurant, week_start, week_end)
+    order_count = orders_qs.count()
+    gross = _quantize_money(
+        sum((order.total_amount for order in orders_qs), Decimal('0')),
+    )
+    commission_rate = PLATFORM_COMMISSION_RATE_PERCENT
+    commission_amount = _quantize_money(gross * commission_rate / Decimal('100'))
+    net_payout = _quantize_money(gross - commission_amount)
+    bank_snapshot = snapshot_bank_details(restaurant)
+
+    settlement, created = RestaurantSettlement.objects.get_or_create(
+        restaurant=restaurant,
+        week_start=week_start,
+        week_end=week_end,
+        defaults={
+            'order_count': order_count,
+            'gross_revenue': gross,
+            'commission_rate': commission_rate,
+            'commission_amount': commission_amount,
+            'net_payout': net_payout,
+            'bank_account_snapshot': bank_snapshot,
+        },
+    )
+
+    if not created and refresh_pending and settlement.status == RestaurantSettlement.Status.PENDING:
+        settlement.order_count = order_count
+        settlement.gross_revenue = gross
+        settlement.commission_rate = commission_rate
+        settlement.commission_amount = commission_amount
+        settlement.net_payout = net_payout
+        settlement.bank_account_snapshot = bank_snapshot
+        settlement.save(
+            update_fields=[
+                'order_count',
+                'gross_revenue',
+                'commission_rate',
+                'commission_amount',
+                'net_payout',
+                'bank_account_snapshot',
+                'updated_at',
+            ]
+        )
+        SettlementOrderLink.objects.filter(settlement=settlement).delete()
+
+    if created or (refresh_pending and settlement.status == RestaurantSettlement.Status.PENDING):
+        SettlementOrderLink.objects.bulk_create(
+            [SettlementOrderLink(settlement=settlement, order=order) for order in orders_qs],
+            ignore_conflicts=True,
+        )
+
+    return settlement
+
+
+def generate_weekly_settlements_for_all(week_start: date | None = None) -> list[RestaurantSettlement]:
+    if week_start is None:
+        week_start, week_end = week_bounds_for(timezone.localdate())
+    else:
+        week_end = week_start + timedelta(days=6)
+
+    restaurants = Restaurant.objects.filter(
+        is_active=True,
+        approval_status='approved',
+    )
+    results = []
+    for restaurant in restaurants:
+        results.append(
+            generate_settlement_for_restaurant(restaurant, week_start, week_end),
+        )
+    return results
+
+
+def sync_restaurant_settlements(restaurant, weeks_back: int = 8):
+    """Backfill recent weeks — used by owner list view."""
+    today = timezone.localdate()
+    current_start, _ = week_bounds_for(today)
+    settlements = []
+    for offset in range(weeks_back):
+        week_start = current_start - timedelta(weeks=offset)
+        week_end = week_start + timedelta(days=6)
+        settlements.append(
+            generate_settlement_for_restaurant(restaurant, week_start, week_end),
+        )
+    return settlements

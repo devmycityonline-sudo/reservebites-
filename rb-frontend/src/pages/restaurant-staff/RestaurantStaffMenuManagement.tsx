@@ -8,7 +8,8 @@ import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/App
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useBranchContext } from "@/hooks/useBranchContext";
+import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { getMenuCategories, getMenuItems, toggleMenuItemAvailability } from "@/services/menuService";
@@ -32,7 +33,7 @@ const foodTypeTone: Record<FoodType, string> = {
 
 const RestaurantStaffMenuManagement = () => {
   const panel = useStaffPanelProps("Menu Management");
-  const { branchId } = useBranchContext();
+  const { ctx, branchId, isReady } = useStaffBranchIds();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<number | "all">("all");
@@ -41,13 +42,13 @@ const RestaurantStaffMenuManagement = () => {
   const { data: categories = [], isLoading: categoriesLoading } = useQuery({
     queryKey: ["staff-menu-categories", branchId],
     queryFn: () => getMenuCategories(branchId!),
-    enabled: Boolean(branchId),
+    enabled: isReady && Boolean(branchId),
   });
 
   const { data: items = [], isLoading: itemsLoading } = useQuery({
     queryKey: ["staff-menu-items", branchId],
     queryFn: () => getMenuItems(branchId!),
-    enabled: Boolean(branchId),
+    enabled: isReady && Boolean(branchId),
   });
 
   const toggleMutation = useMutation({
@@ -93,10 +94,8 @@ const RestaurantStaffMenuManagement = () => {
             <p className="mt-1 text-sm text-slate-500">View menu items and toggle availability for your branch.</p>
           </section>
 
-          {!branchId ? (
-            <div className="rounded-3xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">
-              No branch assigned. Contact your restaurant owner.
-            </div>
+          {!isReady ? (
+            <StaffBranchBlockingView context={ctx} />
           ) : isLoading ? (
             <div className="grid min-h-[40vh] place-items-center">
               <Loader2 className="h-8 w-8 animate-spin text-orange-500" />

@@ -14,19 +14,20 @@ export function useBranchContext() {
   const user = getUser();
 
   return useMemo(() => {
+    if (isStaffAuthenticated()) {
+      return {
+        restaurantId: getStaffRestaurantId(),
+        branchId: getStaffBranchId(),
+        isOwner: false,
+        isStaff: true,
+        user,
+      };
+    }
+
     const isStaff = user ? STAFF_ROLES.has(user.role) : false;
     const isOwner = user?.role === 'restaurant_owner';
 
     if (isStaff) {
-      if (isStaffAuthenticated()) {
-        return {
-          restaurantId: getStaffRestaurantId(),
-          branchId: getStaffBranchId(),
-          isOwner: false,
-          isStaff: true,
-          user,
-        };
-      }
       if (user) {
         const restaurantId = user.restaurant?.id ?? null;
         const branchId =

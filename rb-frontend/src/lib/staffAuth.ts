@@ -12,9 +12,12 @@ export const STAFF_KEYS = {
   branchName: 'staff_branch_name',
   branchCode: 'staff_branch_code',
   branchAddress: 'staff_branch_address',
+  hasAllBranches: 'staff_has_all_branches',
   staffName: 'staff_name',
   username: 'staff_username',
 } as const;
+
+export const STAFF_BRANCH_CHANGED_EVENT = 'staff-branch-changed';
 
 export interface StaffPermissions {
   orders: boolean;
@@ -52,6 +55,7 @@ export interface StaffLoginData {
   branch_name: string | null;
   branch_code: string | null;
   branch_address: string | null;
+  has_all_branches?: boolean;
   permissions: StaffPermissions;
 }
 
@@ -124,6 +128,23 @@ export function getStaffBranchName(): string | null {
   return localStorage.getItem(STAFF_KEYS.branchName);
 }
 
+export function getStaffHasAllBranches(): boolean {
+  return localStorage.getItem(STAFF_KEYS.hasAllBranches) === '1';
+}
+
+export function setStaffActiveBranch(branch: {
+  id: number;
+  name: string;
+  branch_code: string;
+  address?: string | null;
+}) {
+  localStorage.setItem(STAFF_KEYS.branchId, String(branch.id));
+  localStorage.setItem(STAFF_KEYS.branchName, branch.name);
+  localStorage.setItem(STAFF_KEYS.branchCode, branch.branch_code);
+  localStorage.setItem(STAFF_KEYS.branchAddress, branch.address ?? '');
+  window.dispatchEvent(new Event(STAFF_BRANCH_CHANGED_EVENT));
+}
+
 export function getStaffName(): string | null {
   return localStorage.getItem(STAFF_KEYS.staffName);
 }
@@ -149,6 +170,10 @@ export function saveStaffSession(data: StaffLoginData) {
   localStorage.setItem(STAFF_KEYS.branchName, data.branch_name ?? '');
   localStorage.setItem(STAFF_KEYS.branchCode, data.branch_code ?? '');
   localStorage.setItem(STAFF_KEYS.branchAddress, data.branch_address ?? '');
+  localStorage.setItem(
+    STAFF_KEYS.hasAllBranches,
+    data.has_all_branches ? '1' : '0',
+  );
   localStorage.setItem(STAFF_KEYS.staffName, data.name);
   localStorage.setItem(STAFF_KEYS.username, data.username);
 }
@@ -167,6 +192,7 @@ export const PANEL_MODULE_TO_PERMISSION: Record<string, keyof StaffPermissions> 
   table_management: 'tables',
   reservations: 'reservations',
   takeaway_drive: 'takeaway',
+  order_history: 'orders',
 };
 
 export function getRestaurantInitials(name: string): string {

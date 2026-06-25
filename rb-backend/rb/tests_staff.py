@@ -62,6 +62,24 @@ class StaffManagementTests(APITestCase):
             RestaurantStaff.objects.filter(restaurant=self.restaurant, user__username='floor_staff').exists()
         )
 
+    def test_owner_can_create_multiple_staff_without_email(self):
+        for username in ('staff_no_email_a', 'staff_no_email_b'):
+            response = self.client.post(
+                self.base_url,
+                {
+                    'username': username,
+                    'password': 'password123',
+                    'name': username.replace('_', ' ').title(),
+                    'branch_id': self.branch.id,
+                    'permissions': {'tables': True, 'orders': True},
+                },
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+            self.assertIsNone(
+                UserModel.objects.get(username=username).email,
+            )
+
     def test_non_owner_cannot_list_staff(self):
         other_token = RefreshToken.for_user(self.other_owner)
         other_client = APIClient()
@@ -212,3 +230,239 @@ class StaffManagementTests(APITestCase):
         self.assertEqual(update_response.data['data']['name'], 'Updated Staff Name')
         self.assertTrue(update_response.data['data']['permissions']['menu'])
         self.assertIsNone(update_response.data['data']['branch'])
+
+    def test_all_branches_staff_login_returns_session_branch_and_flag(self):
+        staff_user = UserModel.objects.create_user(
+            username='all_branch_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='All Branch Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=None,
+            permissions={'menu': True, 'tables': True, 'takeaway': True, 'kds': True},
+            is_active=True,
+        )
+        anon = APIClient()
+        response = anon.post(
+            '/api/auth/login/staff/',
+            {
+                'username': 'all_branch_staff',
+                'password': 'password123',
+                'restaurant_slug': self.restaurant.slug,
+                'branch_code': self.branch.branch_code,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = response.data['data']
+        self.assertTrue(payload['has_all_branches'])
+        self.assertEqual(payload['branch_id'], self.branch.id)
+        self.assertEqual(payload['branch_code'], self.branch.branch_code)
+
+    def test_staff_can_list_branches_when_all_branches(self):
+        staff_user = UserModel.objects.create_user(
+            username='branch_list_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Branch List Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=None,
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get('/api/staff/branches/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['data']), 1)
+        self.assertEqual(response.data['data'][0]['id'], self.branch.id)
+
+    def test_single_branch_staff_lists_only_assigned_branch(self):
+        branch_two = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='staff-branch-2',
+            name='Second',
+            city='Bengaluru',
+            is_active=True,
+        )
+        staff_user = UserModel.objects.create_user(
+            username='single_branch_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Single Branch Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get('/api/staff/branches/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['data']), 1)
+        self.assertEqual(response.data['data'][0]['id'], self.branch.id)
+        self.assertNotEqual(response.data['data'][0]['id'], branch_two.id)
+
+    def test_staff_without_menu_permission_denied_menu_list(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_menu_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Menu',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'tables': True, 'kds': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(f'/api/menu/branches/{self.branch.id}/items/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_without_tables_permission_denied_table_list(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_tables_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Tables',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True, 'kds': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/tables/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_owner_can_reset_staff_password(self):
+        create_response = self.client.post(
+            self.base_url,
+            {
+                'username': 'reset_pw_staff',
+                'password': 'password123',
+                'name': 'Reset PW Staff',
+                'branch_id': self.branch.id,
+            },
+            format='json',
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+        staff_id = create_response.data['data']['id']
+
+        response = self.client.post(
+            f'{self.base_url}{staff_id}/reset-password/',
+            {'new_password': 'newpassword99'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        staff_user = UserModel.objects.get(username='reset_pw_staff')
+        self.assertTrue(staff_user.check_password('newpassword99'))
+
+    def test_staff_with_orders_permission_can_list_branch_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='orders_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Orders Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'orders': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('results', response.data['data'])
+
+    def test_staff_without_orders_permission_denied_branch_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_orders_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Orders',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_with_takeaway_permission_can_list_drive_through_queue(self):
+        staff_user = UserModel.objects.create_user(
+            username='dt_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Drive Through Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'takeaway': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/drive-through/queue/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_staff_without_takeaway_permission_denied_drive_through_queue(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_dt_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Drive Through',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/drive-through/queue/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

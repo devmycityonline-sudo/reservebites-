@@ -1,13 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Building2, Clock3, Flame, IndianRupee, ShoppingBag, TableProperties, Timer } from "lucide-react";
+import { format, formatDistanceToNow } from "date-fns";
+import {
+  ArrowRight,
+  Building2,
+  Clock3,
+  IndianRupee,
+  Loader2,
+  ShoppingBag,
+  TableProperties,
+  Timer,
+  UtensilsCrossed,
+} from "lucide-react";
 import { Link } from "react-router-dom";
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
-import { ownerLiveOrders, ownerRevenueSeries, ownerReviews, ownerStats, tableGrid } from "@/data/panelMockData";
+import { STATUS_LABELS, STATUS_TONE } from "@/constants/tableManagement";
+import { useBranchContext } from "@/hooks/useBranchContext";
+import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { cn } from "@/lib/utils";
+import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
+import { getMyRestaurants, getRestaurantStats } from "@/services/restaurantService";
+import { getOwnerAnalytics } from "@/services/ownerAnalyticsApi";
+import { listTables } from "@/services/tablesService";
+import { takeawayApi } from "@/services/takeawayApi";
+import type { Table, TableStatus } from "@/types/table";
+import type { TakeawayOrder } from "@/types/order";
 
 const AnimatedValue = ({ value, prefix = "" }: { value: number; prefix?: string }) => {
   const [display, setDisplay] = useState(0);
@@ -24,49 +44,176 @@ const AnimatedValue = ({ value, prefix = "" }: { value: number; prefix?: string 
     return () => window.clearInterval(id);
   }, [value]);
 
-  return <span>{prefix}{display.toLocaleString()}</span>;
+  return (
+    <span>
+      {prefix}
+      {display.toLocaleString()}
+    </span>
+  );
 };
 
+type LiveFeedItem = {
+  id: string;
+  label: string;
+  guest: string;
+  items: string;
+  type: "takeaway" | "delivery";
+  status: string;
+  createdAt: string;
+};
+
+const tableStatusClass: Record<TableStatus, string> = {
+  available: "border-emerald-200 bg-emerald-50",
+  reserved: "border-amber-200 bg-amber-50",
+  occupied: "border-red-200 bg-red-50",
+  cleaning: "border-sky-200 bg-sky-50",
+  inactive: "border-slate-200 bg-slate-50",
+};
+
+const orderItemsSummary = (order: TakeawayOrder) =>
+  order.items.map((item) => `${item.quantity}x ${item.menu_item_name}`).join(", ");
+
 const OwnerDashboard = () => {
-  const [range, setRange] = useState<"today" | "week" | "month">("today");
-  const [feed, setFeed] = useState(ownerLiveOrders);
-  const [selectedTable, setSelectedTable] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { restaurantId, branchId } = useBranchContext();
+  const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
+  const today = format(new Date(), "yyyy-MM-dd");
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setFeed((prev) =>
-        prev.map((order, idx) =>
-          idx === 0
-            ? { ...order, elapsedSec: order.elapsedSec + 15 }
-            : order,
-        ),
-      );
-    }, 15000);
+  const restaurantsQuery = useQuery({
+    queryKey: ["owner-dashboard-restaurants"],
+    queryFn: getMyRestaurants,
+  });
 
-    const timer = window.setTimeout(() => setLoading(false), 650);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(timer);
-    };
-  }, []);
+  const statsQuery = useQuery({
+    queryKey: ["owner-dashboard-stats", restaurantId],
+    queryFn: () => getRestaurantStats(restaurantId!),
+    enabled: Boolean(restaurantId),
+  });
 
-  const selectedTableData = useMemo(() => tableGrid.find((table) => table.id === selectedTable), [selectedTable]);
+  const tablesQuery = useQuery({
+    queryKey: ["owner-dashboard-tables", restaurantId, branchId],
+    queryFn: () => listTables(restaurantId!, branchId!),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: OWNER_POLL.STANDARD_MS,
+  });
+
+  const takeawayQueueQuery = useQuery({
+    queryKey: ["owner-dashboard-takeaway-queue", restaurantId, branchId],
+    queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: OWNER_POLL.DASHBOARD_MS,
+  });
+
+  const deliveryNewQuery = useQuery({
+    queryKey: ["owner-dashboard-delivery-new", restaurantId, branchId],
+    queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: "new" }),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: OWNER_POLL.DASHBOARD_MS,
+  });
+
+  const deliveryPreparingQuery = useQuery({
+    queryKey: ["owner-dashboard-delivery-preparing", restaurantId, branchId],
+    queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: "preparing" }),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: OWNER_POLL.DASHBOARD_MS,
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: ["owner-dashboard-analytics", restaurantId, branchId],
+    queryFn: () => getOwnerAnalytics(restaurantId!, { period: "week", branch_id: branchId ?? undefined }),
+    enabled: Boolean(restaurantId),
+    refetchInterval: OWNER_POLL.ANALYTICS_MS,
+  });
+
+  const todayOrdersQuery = useQuery({
+    queryKey: ["owner-dashboard-today-orders", restaurantId, branchId, today],
+    queryFn: () => takeawayApi.getOwnerOrders(restaurantId!, branchId!, { date: today, page_size: 1 }),
+    enabled: Boolean(restaurantId && branchId),
+    refetchInterval: OWNER_POLL.STANDARD_MS,
+  });
+
+  const restaurants = restaurantsQuery.data ?? [];
+  const stats = statsQuery.data;
+  const tables = tablesQuery.data ?? [];
+
+  const activeTables = useMemo(
+    () => tables.filter((table) => table.status === "occupied" || table.status === "reserved").length,
+    [tables],
+  );
+
+  const liveFeed = useMemo(() => {
+    const takeawayRows: LiveFeedItem[] = (takeawayQueueQuery.data ?? []).map((order) => ({
+      id: `takeaway-${order.id}`,
+      label: order.order_number,
+      guest: order.customer_name,
+      items: orderItemsSummary(order),
+      type: "takeaway" as const,
+      status: order.status.replace(/_/g, " "),
+      createdAt: order.created_at,
+    }));
+
+    const deliveryRows: LiveFeedItem[] = [
+      ...(deliveryNewQuery.data?.results ?? []),
+      ...(deliveryPreparingQuery.data?.results ?? []),
+    ].map((order) => ({
+      id: `delivery-${order.id}`,
+      label: order.order_number,
+      guest: order.customer_name,
+      items: orderItemsSummary(order),
+      type: "delivery" as const,
+      status: order.status.replace(/_/g, " "),
+      createdAt: order.created_at,
+    }));
+
+    return [...takeawayRows, ...deliveryRows]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 8);
+  }, [takeawayQueueQuery.data, deliveryNewQuery.data, deliveryPreparingQuery.data]);
+
+  const selectedTable = useMemo(
+    () => tables.find((table) => table.id === selectedTableId) ?? null,
+    [tables, selectedTableId],
+  );
+
+  const loading =
+    restaurantsQuery.isLoading ||
+    (Boolean(restaurantId) && statsQuery.isLoading) ||
+    (Boolean(restaurantId && branchId) && tablesQuery.isLoading);
+
+  const todayOrderCount = todayOrdersQuery.data?.meta?.total_orders ?? 0;
+  const todayRevenue = todayOrdersQuery.data?.meta?.total_revenue
+    ? parseFloat(todayOrdersQuery.data.meta.total_revenue)
+    : 0;
+
+  const kpiCards = [
+    { label: "Today's Orders", icon: ShoppingBag, value: todayOrderCount },
+    { label: "Today's Takeaway Revenue", icon: IndianRupee, value: todayRevenue, prefix: "Rs " },
+    { label: "Active Tables", icon: TableProperties, value: activeTables },
+    { label: "Menu Items", icon: UtensilsCrossed, value: stats?.menu_item_count ?? 0 },
+  ];
 
   return (
     <OwnerPanelLayout>
-      <motion.div className="space-y-6" initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.08 } } }}>
-        <motion.h1 className="text-2xl font-bold text-slate-800" variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}>
+      <motion.div
+        className="space-y-6"
+        initial="hidden"
+        animate="show"
+        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.08 } } }}
+      >
+        <motion.h1
+          className="text-2xl font-bold text-slate-800"
+          variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
+        >
           Restaurant Dashboard
         </motion.h1>
 
+        {!restaurantId || !branchId ? (
+          <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
+            Select a restaurant and branch to load live dashboard data.
+          </div>
+        ) : null}
+
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { label: "Today's Orders", icon: ShoppingBag, value: ownerStats.todaysOrders },
-            { label: "Revenue", icon: IndianRupee, value: ownerStats.revenue, prefix: "Rs " },
-            { label: "Active Tables", icon: TableProperties, value: ownerStats.activeTables },
-            { label: "Pending Bookings", icon: Clock3, value: ownerStats.pendingBookings },
-          ].map((stat) => (
+          {kpiCards.map((stat) => (
             <motion.div
               key={stat.label}
               variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
@@ -78,9 +225,8 @@ const OwnerDashboard = () => {
                   <stat.icon className="h-5 w-5" />
                 </span>
               </div>
-              <p className="text-2xl font-bold text-slate-800"><AnimatedValue value={loading ? 0 : stat.value} prefix={stat.prefix} /></p>
-              <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-600">
-                <Flame className="h-3.5 w-3.5" /> Live
+              <p className="text-2xl font-bold text-slate-800">
+                {loading ? <Loader2 className="h-6 w-6 animate-spin text-orange-500" /> : <AnimatedValue value={stat.value} prefix={stat.prefix} />}
               </p>
             </motion.div>
           ))}
@@ -111,9 +257,9 @@ const OwnerDashboard = () => {
 
           <div className="mt-5 grid gap-3 md:grid-cols-3">
             {[
-              { label: "Restaurants", value: "3 active" },
-              { label: "Branches", value: "9 live" },
-              { label: "Branch Uptime", value: "98.4%" },
+              { label: "Restaurants", value: `${restaurants.filter((entry) => entry.is_active).length} active` },
+              { label: "Branches", value: stats ? `${stats.branch_count} total` : "—" },
+              { label: "Staff", value: stats ? `${stats.staff_count} members` : "—" },
             ].map((item) => (
               <div key={item.label} className="rounded-2xl border border-slate-100 bg-gradient-to-br from-white to-orange-50/40 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{item.label}</p>
@@ -124,91 +270,164 @@ const OwnerDashboard = () => {
         </motion.section>
 
         <div className="grid gap-4 xl:grid-cols-[1.05fr_1fr]">
-          <motion.div className="rounded-2xl bg-white p-4 shadow-sm" variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
+          <motion.div
+            className="rounded-2xl bg-white p-4 shadow-sm"
+            variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+          >
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-800">Revenue Trend</h2>
-              <div className="flex rounded-xl bg-slate-100 p-1">
-                {(["today", "week", "month"] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setRange(item)}
-                    className={cn("rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-300 hover:scale-[1.02]", range === item ? "bg-white text-orange-600 shadow-md shadow-orange-100" : "text-slate-500")}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
+              <Link to="/restaurant-panel/analytics" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                Full analytics
+              </Link>
             </div>
-            <ResponsiveContainer width="100%" height={250}>
-              <LineChart data={ownerRevenueSeries[range]}>
-                <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                <YAxis tickLine={false} axisLine={false} />
-                <Tooltip
-                  contentStyle={{ borderRadius: 16, border: "1px solid #FED7AA", boxShadow: "0 12px 32px rgba(249,115,22,0.12)", background: "#fff" }}
-                />
-                <Line type="monotone" dataKey="value" stroke="#f97316" strokeWidth={3} dot={{ fill: "#f59e0b", r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
+            {analyticsQuery.isLoading ? (
+              <div className="flex min-h-[250px] items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              </div>
+            ) : !analyticsQuery.data?.revenue_by_day.length ? (
+              <div className="flex min-h-[250px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
+                <IndianRupee className="mb-3 h-8 w-8 text-slate-400" />
+                <p className="text-sm font-medium text-slate-700">No revenue data this week</p>
+                <p className="mt-1 text-xs text-slate-500">Completed orders will appear here automatically.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-slate-600">
+                  Week total:{" "}
+                  <span className="font-bold text-slate-800">
+                    ₹{parseFloat(analyticsQuery.data.summary.total_revenue).toFixed(0)}
+                  </span>{" "}
+                  · {analyticsQuery.data.summary.total_orders} orders
+                </p>
+                <div className="flex h-40 items-end gap-2">
+                  {analyticsQuery.data.revenue_by_day.map((row) => {
+                    const max = Math.max(...analyticsQuery.data!.revenue_by_day.map((entry) => entry.value), 1);
+                    const height = Math.max(12, (row.value / max) * 100);
+                    return (
+                      <div key={row.date || row.label} className="flex flex-1 flex-col items-center gap-1">
+                        <div
+                          className="w-full rounded-t-lg bg-orange-500"
+                          style={{ height: `${height}%` }}
+                          title={`₹${row.value}`}
+                        />
+                        <span className="text-[10px] font-medium text-slate-500">{row.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </motion.div>
 
-          <motion.div className="rounded-2xl bg-white p-4 shadow-sm" variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
+          <motion.div
+            className="rounded-2xl bg-white p-4 shadow-sm"
+            variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+          >
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-800">Live Orders Feed</h2>
-              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-600">
-                <Flame className="h-3.5 w-3.5" /> Real-time
-              </span>
+              <Link to="/restaurant-panel/orders" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                View all
+              </Link>
             </div>
-            <div className="space-y-2">
-              {feed.map((order) => (
-                <div key={order.id} className="rounded-xl border border-slate-100 bg-gradient-to-r from-white to-orange-50/40 p-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-sm">
-                  <div className="mb-1 flex items-center justify-between">
-                    <p className="text-sm font-semibold text-slate-800">{order.id} • {order.guest}</p>
-                    <StatusPill
-                      label={order.type}
-                      tone={order.type === "delivery" ? "blue" : order.type === "dine-in" ? "green" : order.type === "drive-through" ? "amber" : "slate"}
-                    />
+            {takeawayQueueQuery.isLoading || deliveryNewQuery.isLoading ? (
+              <div className="flex min-h-[200px] items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              </div>
+            ) : liveFeed.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center text-sm text-slate-500">
+                No active takeaway or delivery orders right now.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {liveFeed.map((order) => (
+                  <div
+                    key={order.id}
+                    className="rounded-xl border border-slate-100 bg-gradient-to-r from-white to-orange-50/40 p-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-sm"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-slate-800">
+                        {order.label} • {order.guest}
+                      </p>
+                      <StatusPill
+                        label={order.type}
+                        tone={order.type === "delivery" ? "blue" : "amber"}
+                      />
+                    </div>
+                    <p className="text-xs text-slate-500">{order.items}</p>
+                    <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-orange-600">
+                      <Timer className="h-3.5 w-3.5" />
+                      {order.status} • {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-500">{order.items.join(", ")}</p>
-                  <p className={cn("mt-1 inline-flex items-center gap-1 text-xs font-medium", order.elapsedSec > 900 ? "text-red-600" : "text-orange-600")}>
-                    <Timer className={cn("h-3.5 w-3.5", order.elapsedSec > 900 && "animate-pulse")} /> {Math.floor(order.elapsedSec / 60)}m {order.elapsedSec % 60}s
-                  </p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </motion.div>
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[1fr_330px]">
-          <motion.div className="rounded-2xl bg-white p-4 shadow-sm" variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
-            <h2 className="mb-3 text-lg font-bold text-slate-800">Table Occupancy Grid</h2>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-              {tableGrid.map((table) => (
-                <button
-                  key={table.id}
-                  type="button"
-                  onClick={() => setSelectedTable(table.id)}
-                  className={cn(
-                    "rounded-xl border p-2 text-left transition-all duration-300 ease-in-out hover:-translate-y-1 hover:shadow-md",
-                    table.status === "free" ? "border-emerald-200 bg-emerald-50" : table.status === "occupied" ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50",
-                    selectedTable === table.id ? "ring-2 ring-orange-500" : "",
-                  )}
-                >
-                  <p className="text-xs font-bold">{table.id}</p>
-                  <p className="text-[11px] text-gray-600">{table.capacity} seats</p>
-                </button>
-              ))}
+          <motion.div
+            className="rounded-2xl bg-white p-4 shadow-sm"
+            variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-800">Table Occupancy Grid</h2>
+              <Link to="/restaurant-panel/tables" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                Manage tables
+              </Link>
             </div>
+            {tablesQuery.isLoading ? (
+              <div className="flex min-h-[160px] items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              </div>
+            ) : tables.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center text-sm text-slate-500">
+                No tables configured for this branch yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                {tables.map((table: Table) => (
+                  <button
+                    key={table.id}
+                    type="button"
+                    onClick={() => setSelectedTableId(table.id)}
+                    className={cn(
+                      "rounded-xl border p-2 text-left transition-all duration-300 ease-in-out hover:-translate-y-1 hover:shadow-md",
+                      tableStatusClass[table.status],
+                      selectedTableId === table.id ? "ring-2 ring-orange-500" : "",
+                    )}
+                  >
+                    <p className="text-xs font-bold">{table.table_number}</p>
+                    <p className="text-[11px] text-gray-600">{table.capacity} seats</p>
+                  </button>
+                ))}
+              </div>
+            )}
           </motion.div>
 
-          <motion.div className="rounded-2xl bg-white p-4 shadow-sm" variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
+          <motion.div
+            className="rounded-2xl bg-white p-4 shadow-sm"
+            variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+          >
             <h2 className="mb-3 text-lg font-bold text-slate-800">Selected Table</h2>
-            {selectedTableData ? (
+            {selectedTable ? (
               <div className="space-y-2 text-sm text-slate-600">
-                <p><span className="font-semibold">Table:</span> {selectedTableData.id}</p>
-                <p><span className="font-semibold">Capacity:</span> {selectedTableData.capacity}</p>
-                <p><span className="font-semibold">Area:</span> {selectedTableData.area}</p>
-                <p><span className="font-semibold">Status:</span> {selectedTableData.status}</p>
+                <p>
+                  <span className="font-semibold">Table:</span> {selectedTable.table_number}
+                </p>
+                <p>
+                  <span className="font-semibold">Capacity:</span> {selectedTable.capacity}
+                </p>
+                <p>
+                  <span className="font-semibold">Zone:</span> {selectedTable.zone || "—"}
+                </p>
+                <p>
+                  <span className="font-semibold">Floor:</span> {selectedTable.floor_name || "—"}
+                </p>
+                <p className="flex items-center gap-2">
+                  <span className="font-semibold">Status:</span>
+                  <StatusPill label={STATUS_LABELS[selectedTable.status]} tone={STATUS_TONE[selectedTable.status]} />
+                </p>
               </div>
             ) : (
               <p className="text-sm text-slate-500">Click any table tile to inspect details.</p>
@@ -216,16 +435,20 @@ const OwnerDashboard = () => {
           </motion.div>
         </div>
 
-        <motion.div className="rounded-2xl bg-white p-4 shadow-sm" variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}>
-          <h2 className="mb-3 text-lg font-bold text-slate-800">Recent Reviews</h2>
-          <div className="flex gap-3 overflow-x-auto pb-1">
-            {ownerReviews.map((review) => (
-              <div key={review.id} className="min-w-[280px] rounded-xl border border-slate-100 bg-gradient-to-br from-white to-orange-50/40 p-3 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-                <p className="text-sm font-semibold">{review.user}</p>
-                <p className="text-xs text-gray-500">{review.date}</p>
-                <p className="mt-1 text-sm text-gray-700">{review.comment}</p>
-              </div>
-            ))}
+        <motion.div
+          className="rounded-2xl bg-white p-4 shadow-sm"
+          variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-slate-800">Recent Reviews</h2>
+            <Link to="/restaurant-panel/reviews" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+              Reviews page
+            </Link>
+          </div>
+          <div className="flex min-h-[120px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
+            <Clock3 className="mb-2 h-6 w-6 text-slate-400" />
+            <p className="text-sm font-medium text-slate-700">No reviews on the dashboard yet</p>
+            <p className="mt-1 text-xs text-slate-500">Review data will be connected in a later phase.</p>
           </div>
         </motion.div>
       </motion.div>

@@ -479,3 +479,34 @@ class DeliveryAgentEmailVerification(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class RestaurantReview(models.Model):
+    restaurant = models.ForeignKey(
+        'rb.Restaurant', on_delete=models.CASCADE, related_name='reviews'
+    )
+    branch = models.ForeignKey(
+        'rb.Branch', on_delete=models.CASCADE, related_name='reviews', null=True, blank=True
+    )
+    order = models.OneToOneField(
+        Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='review'
+    )
+    customer = models.ForeignKey(
+        'rb.User', on_delete=models.CASCADE, related_name='restaurant_reviews'
+    )
+    customer_name = models.CharField(max_length=150, blank=True, default='')
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(blank=True, default='')
+    owner_reply = models.TextField(blank=True, default='')
+    owner_replied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'restaurant_reviews'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['restaurant', 'rating', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'Review({self.restaurant_id}, {self.rating}★)'

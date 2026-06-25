@@ -1,0 +1,106 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from rb.models import Branch, Restaurant, User
+from rb.order_models import Order
+from rb.settlement_models import RestaurantSettlement
+from rb.services.settlement_service import sync_restaurant_settlements
+
+UserModel = get_user_model()
+
+
+class RestaurantSettlementTests(APITestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='settlement-owner',
+            email='settlement-owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.admin = UserModel.objects.create_user(
+            username='settlement-admin',
+            email='settlement-admin@example.com',
+            password='pass12345',
+            role=User.Role.SUPER_ADMIN,
+        )
+        self.customer = UserModel.objects.create_user(
+            username='settlement-customer',
+            email='settlement-customer@example.com',
+            password='pass12345',
+            role=User.Role.CUSTOMER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='Settlement Bistro',
+            slug='settlement-bistro',
+            owner=self.owner,
+            is_active=True,
+            approval_status='approved',
+            commission_rate=Decimal('10.00'),
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            branch_code='settlement-main',
+            address_line1='Road 1',
+            city='Ahmedabad',
+            state='Gujarat',
+            pincode='380001',
+            is_primary=True,
+            is_active=True,
+        )
+        Order.objects.create(
+            order_number='RBSET10001',
+            user=self.customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+            status=Order.Status.PICKED_UP,
+            subtotal=Decimal('500.00'),
+            total_amount=Decimal('500.00'),
+            platform_fee=Decimal('0.00'),
+            created_at=timezone.now(),
+        )
+
+        owner_token = RefreshToken.for_user(self.owner)
+        self.owner_client = APIClient()
+        self.owner_client.credentials(HTTP_AUTHORIZATION=f'Bearer {owner_token.access_token}')
+        self.owner_url = f'/api/restaurants/my/{self.restaurant.id}/settlements/'
+
+        admin_token = RefreshToken.for_user(self.admin)
+        self.admin_client = APIClient()
+        self.admin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {admin_token.access_token}')
+
+    def test_owner_can_list_settlements(self):
+        response = self.owner_client.get(self.owner_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertGreaterEqual(len(response.data['data']['results']), 1)
+        current = response.data['data']['current_week']
+        self.assertIsNotNone(current)
+        self.assertEqual(current['total_orders'], 1)
+
+    def test_owner_api_settlements_list(self):
+        response = self.owner_client.get(
+            '/api/owner/settlements/',
+            {'restaurant_id': self.restaurant.id},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+
+    def test_admin_mark_settlement_paid_via_new_api(self):
+        sync_restaurant_settlements(self.restaurant, weeks_back=1)
+        settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
+        response = self.admin_client.post(
+            f'/api/admin/settlements/{settlement.id}/mark-paid/',
+            {'transaction_id': 'UTR123456'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        settlement.refresh_from_db()
+        self.assertEqual(settlement.status, RestaurantSettlement.Status.PAID)
+        self.assertEqual(settlement.payment_reference, 'UTR123456')

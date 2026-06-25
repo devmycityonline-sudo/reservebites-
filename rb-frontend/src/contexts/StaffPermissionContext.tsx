@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import {
@@ -15,6 +15,7 @@ import {
   getStaffRestaurantSlug,
   isStaffAuthenticated,
   PANEL_MODULE_TO_PERMISSION,
+  STAFF_BRANCH_CHANGED_EVENT,
   STAFF_KEYS,
   type StaffPermissions,
 } from '@/lib/staffAuth';
@@ -51,6 +52,12 @@ export const StaffPermissionProvider = ({ children }: { children: React.ReactNod
   const refreshFromStorage = useCallback(() => {
     setVersion((v) => v + 1);
   }, []);
+
+  useEffect(() => {
+    const onBranchChanged = () => refreshFromStorage();
+    window.addEventListener(STAFF_BRANCH_CHANGED_EVENT, onBranchChanged);
+    return () => window.removeEventListener(STAFF_BRANCH_CHANGED_EVENT, onBranchChanged);
+  }, [refreshFromStorage]);
 
   const value = useMemo<StaffPermissionContextType>(() => {
     void version;

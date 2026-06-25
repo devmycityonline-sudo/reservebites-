@@ -234,6 +234,13 @@ def create_takeaway_order_notifications(order: Order):
             redirect_url=redirect_url,
         )
 
+    try:
+        from rb.owner_notifications import notify_owner_new_order_email
+
+        notify_owner_new_order_email(order)
+    except Exception:
+        pass
+
 
 def notify_order_ready_to_customer(order: Order):
     if not order.user_id:

@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>Daily summary for <strong>{{ restaurant.name }}</strong> (since {{ period_label }}):</p>
+<ul>
+  <li><strong>Orders completed:</strong> {{ total_orders }}</li>
+  <li><strong>Revenue:</strong> ₹{{ total_revenue }}</li>
+</ul>
+{% endblock %}

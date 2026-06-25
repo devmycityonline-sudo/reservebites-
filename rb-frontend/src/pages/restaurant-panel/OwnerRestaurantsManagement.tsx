@@ -18,6 +18,7 @@ import CuisineChips from "@/components/restaurant-auth/CuisineChips";
 import ServiceCard from "@/components/restaurant-auth/ServiceCard";
 import OperatingHoursGrid from "@/components/restaurant-register/OperatingHoursGrid";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +52,7 @@ import {
   toggleBranchActive,
   updateBranch,
   updateRestaurant,
+  uploadRestaurantImage,
 } from "@/services/restaurantService";
 import type { Branch, BranchWrite, Restaurant, RestaurantListItem, RestaurantStats } from "@/types/restaurant";
 import { defaultOperatingHours, type OperatingHours } from "@/types/restaurantRegister";
@@ -104,6 +106,8 @@ const OwnerRestaurantsManagement = () => {
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [branchForm, setBranchForm] = useState(emptyBranchForm());
   const [branchSaving, setBranchSaving] = useState(false);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
 
   const [editForm, setEditForm] = useState({
     description: "",
@@ -191,10 +195,20 @@ const OwnerRestaurantsManagement = () => {
     }
     setSaving(true);
     try {
+      let logo = editForm.logo;
+      let banner = editForm.banner;
+      if (logoFile) {
+        const uploaded = await uploadRestaurantImage(selectedId, logoFile, 'logo');
+        logo = uploaded.url;
+      }
+      if (bannerFile) {
+        const uploaded = await uploadRestaurantImage(selectedId, bannerFile, 'banner');
+        banner = uploaded.url;
+      }
       const updated = await updateRestaurant(selectedId, {
         description: editForm.description,
-        logo: editForm.logo || null,
-        banner: editForm.banner || null,
+        logo: logo || null,
+        banner: banner || null,
         cuisine_types: editForm.cuisine_types,
         service_types: editForm.service_types,
         avg_cost_for_two: editForm.avg_cost_for_two ? Number(editForm.avg_cost_for_two) : null,
@@ -203,6 +217,8 @@ const OwnerRestaurantsManagement = () => {
         google_maps_link: editForm.google_maps_link,
       });
       setDetail(updated);
+      setLogoFile(null);
+      setBannerFile(null);
       setRestaurants((prev) =>
         prev.map((r) =>
           r.id === updated.id
@@ -469,21 +485,19 @@ const OwnerRestaurantsManagement = () => {
                           rows={3}
                         />
                       </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div>
-                          <Label>Logo URL</Label>
-                          <Input
-                            value={editForm.logo}
-                            onChange={(e) => setEditForm((p) => ({ ...p, logo: e.target.value }))}
-                          />
-                        </div>
-                        <div>
-                          <Label>Banner URL</Label>
-                          <Input
-                            value={editForm.banner}
-                            onChange={(e) => setEditForm((p) => ({ ...p, banner: e.target.value }))}
-                          />
-                        </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <UploadDropzone
+                          label="Logo"
+                          value={logoFile}
+                          existingUrl={editForm.logo}
+                          onChange={setLogoFile}
+                        />
+                        <UploadDropzone
+                          label="Banner"
+                          value={bannerFile}
+                          existingUrl={editForm.banner}
+                          onChange={setBannerFile}
+                        />
                       </div>
                       <div>
                         <Label>Avg cost for two (₹)</Label>

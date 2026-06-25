@@ -7,6 +7,41 @@ from rb.reservation_utils import WEEKDAY_KEYS
 
 SERVICE_MODE_KEYS = ('delivery', 'dine_in', 'takeaway', 'drive_through')
 TIME_PATTERN = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+NOTIFICATION_PREF_KEYS = (
+    'new_order_push',
+    'kitchen_delay_alerts',
+    'reservation_reminders',
+    'daily_summary_email',
+)
+
+
+def default_owner_notification_preferences():
+    return {
+        'new_order_push': True,
+        'kitchen_delay_alerts': True,
+        'reservation_reminders': True,
+        'daily_summary_email': False,
+    }
+
+
+def _mask_bank_account(value):
+    raw = str(value or '').strip()
+    if not raw:
+        return ''
+    if len(raw) <= 4:
+        return '*' * len(raw)
+    return '*' * (len(raw) - 4) + raw[-4:]
+
+
+def _normalize_notification_preferences(value):
+    defaults = default_owner_notification_preferences()
+    if not value:
+        return defaults
+    normalized = {**defaults}
+    for key in NOTIFICATION_PREF_KEYS:
+        if key in value:
+            normalized[key] = bool(value[key])
+    return normalized
 
 
 def _format_restaurant_address(restaurant):
@@ -79,6 +114,11 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     max_party_size = serializers.IntegerField(required=False, min_value=1)
     advance_booking_days = serializers.IntegerField(required=False, min_value=0)
     delivery_radius_km = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    minimum_order_amount = serializers.DecimalField(
+        required=False, max_digits=10, decimal_places=2, min_value=0
+    )
+    payout_details = serializers.DictField(required=False)
+    notification_preferences = serializers.DictField(required=False)
 
     def to_representation(self, instance):
         return {
@@ -92,6 +132,18 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             'max_party_size': instance.max_party_size,
             'advance_booking_days': instance.advance_booking_days,
             'delivery_radius_km': instance.delivery_radius_km,
+            'minimum_order_amount': instance.minimum_order_amount,
+            'payout_details': {
+                'bank_account_number_masked': _mask_bank_account(instance.bank_account_number),
+                'bank_account_number': instance.bank_account_number or '',
+                'ifsc_code': instance.ifsc_code or '',
+                'account_holder_name': instance.account_holder_name or '',
+                'pan_number': instance.pan_number or '',
+                'bank_name': instance.bank_name or '',
+            },
+            'notification_preferences': _normalize_notification_preferences(
+                instance.owner_notification_preferences
+            ),
         }
 
     def validate_operating_hours(self, value):
@@ -137,6 +189,42 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             raise serializers.ValidationError(errors)
         return value
 
+    def validate_notification_preferences(self, value):
+        if value is None:
+            return value
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Notification preferences must be an object.')
+        errors = {}
+        for key, enabled in value.items():
+            if key not in NOTIFICATION_PREF_KEYS:
+                errors[key] = 'Invalid notification preference.'
+                continue
+            if not isinstance(enabled, bool):
+                errors[key] = 'Must be a boolean.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return value
+
+    def validate_payout_details(self, value):
+        if value is None:
+            return value
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Payout details must be an object.')
+        allowed = {
+            'bank_account_number',
+            'ifsc_code',
+            'account_holder_name',
+            'pan_number',
+            'bank_name',
+        }
+        errors = {}
+        for key in value:
+            if key not in allowed:
+                errors[key] = 'Invalid payout field.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return value
+
     def update(self, instance, validated_data):
         if 'name' in validated_data:
             instance.name = validated_data['name'].strip()
@@ -168,6 +256,28 @@ class RestaurantSettingsSerializer(serializers.Serializer):
 
         if 'delivery_radius_km' in validated_data:
             instance.delivery_radius_km = validated_data['delivery_radius_km']
+
+        if 'minimum_order_amount' in validated_data:
+            instance.minimum_order_amount = validated_data['minimum_order_amount']
+
+        payout_details = validated_data.get('payout_details')
+        if payout_details:
+            if 'bank_account_number' in payout_details:
+                instance.bank_account_number = str(payout_details['bank_account_number']).strip()
+            if 'ifsc_code' in payout_details:
+                instance.ifsc_code = str(payout_details['ifsc_code']).strip().upper()
+            if 'account_holder_name' in payout_details:
+                instance.account_holder_name = str(payout_details['account_holder_name']).strip()
+            if 'pan_number' in payout_details:
+                instance.pan_number = str(payout_details['pan_number']).strip().upper()
+            if 'bank_name' in payout_details:
+                instance.bank_name = str(payout_details['bank_name']).strip()
+
+        notification_preferences = validated_data.get('notification_preferences')
+        if notification_preferences is not None:
+            current = _normalize_notification_preferences(instance.owner_notification_preferences)
+            current.update(notification_preferences)
+            instance.owner_notification_preferences = current
 
         instance.save()
         return instance

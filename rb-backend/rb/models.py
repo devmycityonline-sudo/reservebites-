@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
@@ -237,6 +238,9 @@ class Restaurant(models.Model):
     business_type = models.CharField(max_length=30, blank=True, default='')
     account_type = models.CharField(max_length=20, blank=True, default='')
     bank_name = models.CharField(max_length=150, blank=True, default='')
+    minimum_order_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('15.00'))
+    owner_notification_preferences = models.JSONField(default=dict, blank=True)
     cancelled_cheque_document = models.FileField(
         upload_to=restaurant_cheque_upload_to, null=True, blank=True
     )

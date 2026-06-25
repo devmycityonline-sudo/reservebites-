@@ -1,0 +1,12 @@
+Hi,
+
+A new reservation was submitted for {{ restaurant.name }} ({{ branch_name }}).
+
+Guest: {{ reservation.guest_name }}
+Date: {{ reservation.reservation_date }}
+Time: {{ reservation.reservation_time }}
+Party size: {{ reservation.party_size }}
+
+Review it in your owner panel under Reservations.
+
+— {{ brand_name }}

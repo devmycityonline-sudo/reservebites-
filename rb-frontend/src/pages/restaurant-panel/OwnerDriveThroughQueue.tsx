@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import type { TakeawayOrder } from "@/types/order";
 
@@ -81,7 +82,7 @@ const OwnerDriveThroughQueue = () => {
     queryKey: ["owner-drive-through-queue", restaurantId, branchId],
     queryFn: () => driveThroughApi.getOwnerQueue(restaurantId!, branchId!),
     enabled: Boolean(restaurantId && branchId),
-    refetchInterval: 10_000,
+    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
   });
 
   const orders = useMemo(() => {

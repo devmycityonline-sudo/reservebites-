@@ -8,7 +8,7 @@ import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { useBranchContext } from '@/hooks/useBranchContext';
 import { getRestaurantInitials, type StaffPermissions } from '@/lib/staffAuth';
 import { cn } from '@/lib/utils';
-import { getMyRestaurant } from '@/services/restaurantService';
+import { getBranches } from '@/services/restaurantService';
 import staffApi from '@/services/staffApi';
 
 import {
@@ -19,6 +19,7 @@ import {
   ROLES,
   ROLE_PRESETS,
   SectionTitle,
+  countEnabledPermissions,
   detectRoleFromPermissions,
   fieldInputClass,
   permissionFields,
@@ -36,17 +37,20 @@ const OwnerEditStaff = () => {
   const [phone, setPhone] = useState('');
   const [branchId, setBranchId] = useState<string>('all');
   const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
-  const [selectedRole, setSelectedRole] = useState<StaffRole | null>(null);
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
+  const activePreset = useMemo(() => detectRoleFromPermissions(permissions), [permissions]);
+
   const numericStaffId = Number(staffId);
 
-  const { data: restaurant } = useQuery({
-    queryKey: ['owner-restaurant-branches', restaurantId],
-    queryFn: () => getMyRestaurant(restaurantId!),
+  const { data: branchList = [] } = useQuery({
+    queryKey: ['owner-branches', restaurantId],
+    queryFn: () => getBranches(restaurantId!),
     enabled: Boolean(restaurantId),
   });
+
+  const branches = useMemo(() => branchList.filter((b) => b.is_active), [branchList]);
 
   const {
     data: staff,
@@ -58,8 +62,6 @@ const OwnerEditStaff = () => {
     enabled: Boolean(restaurantId && staffId && Number.isFinite(numericStaffId)),
   });
 
-  const branches = restaurant?.branches ?? [];
-
   useEffect(() => {
     if (!staff || hydrated) return;
     setName(staff.name);
@@ -68,14 +70,10 @@ const OwnerEditStaff = () => {
     setPhone(staff.phone ?? '');
     setBranchId(staff.branch != null ? String(staff.branch) : 'all');
     setPermissions({ ...staff.permissions });
-    setSelectedRole(detectRoleFromPermissions(staff.permissions));
     setHydrated(true);
   }, [staff, hydrated]);
 
-  const enabledCount = useMemo(
-    () => Object.values(permissions).filter(Boolean).length,
-    [permissions],
-  );
+  const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const branchLabel = useMemo(() => {
     if (branchId === 'all') return 'All branches';
@@ -86,12 +84,10 @@ const OwnerEditStaff = () => {
   const initials = getRestaurantInitials(name.trim() || 'SN');
 
   const applyRole = (role: StaffRole) => {
-    setSelectedRole(role);
     setPermissions({ ...ROLE_PRESETS[role] });
   };
 
   const togglePermission = (key: keyof StaffPermissions, checked: boolean) => {
-    setSelectedRole(null);
     setPermissions((prev) => ({ ...prev, [key]: checked }));
   };
 
@@ -324,9 +320,12 @@ const OwnerEditStaff = () => {
 
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
               <SectionTitle>Access Level</SectionTitle>
+              {activePreset === null ? (
+                <p className="mb-3 text-xs font-medium text-[#888]">Custom — permissions no longer match a preset</p>
+              ) : null}
               <div className="space-y-2.5">
                 {ROLES.map((role) => {
-                  const isSelected = selectedRole === role.id;
+                  const isSelected = activePreset === role.id;
                   return (
                     <button
                       key={role.id}

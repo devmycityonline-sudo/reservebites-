@@ -20,66 +20,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useBranchContext } from "@/hooks/useBranchContext";
+import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import StaffDriveThroughPanel from "@/components/staff/StaffDriveThroughPanel";
+import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { takeawayApi } from "@/services/takeawayApi";
-import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import {
+  getTakeawayQueueAction,
+  TAKEAWAY_QUEUE_COLUMNS,
+  takeawayColumnKeyForStatus,
+  type TakeawayQueueColumn,
+} from "@/lib/takeawayQueue";
+import type { TakeawayOrder } from "@/types/order";
 import { printOrderReceipt } from "@/utils/printReceipt";
 
-type QueueColumnKey = "pending" | "accepted" | "preparing" | "ready";
-
-type QueueColumn = {
-  key: QueueColumnKey;
-  title: string;
-  hint: string;
-  tone: string;
-  nextStatus?: TakeawayOrderStatus;
-  actionLabel?: string;
-};
-
-const columns: QueueColumn[] = [
-  {
-    key: "pending",
-    title: "Pending",
-    hint: "Awaiting acceptance",
-    tone: "bg-slate-50 text-slate-700 border-slate-100",
-    nextStatus: "accepted",
-    actionLabel: "Accept",
-  },
-  {
-    key: "accepted",
-    title: "Accepted",
-    hint: "Ready to start prep",
-    tone: "bg-sky-50 text-sky-700 border-sky-100",
-    nextStatus: "preparing",
-    actionLabel: "Start Prep",
-  },
-  {
-    key: "preparing",
-    title: "Preparing",
-    hint: "Kitchen is working on it",
-    tone: "bg-orange-50 text-orange-700 border-orange-100",
-    nextStatus: "ready",
-    actionLabel: "Mark Ready",
-  },
-  {
-    key: "ready",
-    title: "Ready",
-    hint: "Waiting for guest pickup",
-    tone: "bg-emerald-50 text-emerald-700 border-emerald-100",
-    nextStatus: "picked_up",
-    actionLabel: "Picked Up",
-  },
-];
-
-const columnKeyForStatus = (status: TakeawayOrderStatus): QueueColumnKey | null => {
-  if (status === "pending") return "pending";
-  if (status === "accepted" || status === "confirmed") return "accepted";
-  if (status === "preparing") return "preparing";
-  if (status === "ready" || status === "ready_for_pickup") return "ready";
-  return null;
-};
+const columns = TAKEAWAY_QUEUE_COLUMNS;
+const columnKeyForStatus = takeawayColumnKeyForStatus;
+type QueueColumn = TakeawayQueueColumn;
 
 const playNewOrderChime = () => {
   try {
@@ -255,7 +213,8 @@ const OrderCard = ({
 
 const RestaurantStaffTakeaway = () => {
   const panel = useStaffPanelProps("Takeaway & Drive");
-  const { restaurantId, branchId } = useBranchContext();
+  const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
+  const [activeTab, setActiveTab] = useState<"takeaway" | "drive">("takeaway");
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -298,7 +257,7 @@ const RestaurantStaffTakeaway = () => {
 
       return rows;
     },
-    enabled: Boolean(restaurantId && branchId),
+    enabled: isReady && Boolean(restaurantId && branchId),
     staleTime: 0,
     refetchOnMount: true,
     refetchInterval: 15_000,
@@ -354,19 +313,19 @@ const RestaurantStaffTakeaway = () => {
   );
 
   const handleAdvance = async (order: TakeawayOrder) => {
-    const column = columns.find((c) => c.key === columnKeyForStatus(order.status));
-    if (!column?.nextStatus || !restaurantId || !branchId) return;
+    const action = getTakeawayQueueAction(order.status);
+    if (!action || !restaurantId || !branchId) return;
 
     setBusyOrderId(order.id);
     const previous = queryClient.getQueryData<TakeawayOrder[]>(queueQueryKey) ?? [];
     queryClient.setQueryData<TakeawayOrder[]>(queueQueryKey, (current = []) =>
       current.map((row) =>
-        row.id === order.id ? { ...row, status: column.nextStatus!, version: row.version + 1 } : row,
+        row.id === order.id ? { ...row, status: action.nextStatus, version: row.version + 1 } : row,
       ),
     );
     try {
       await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
-        status: column.nextStatus,
+        status: action.nextStatus,
         version: order.version,
       });
       lastPollRef.current = null;
@@ -436,13 +395,11 @@ const RestaurantStaffTakeaway = () => {
 
   const overdueCount = activeOrders.filter(isOverdue).length;
 
-  if (!restaurantId || !branchId) {
+  if (!isReady) {
     return (
       <RestaurantPanelLayout {...panel}>
         <AppPageTransition>
-          <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
-            Your branch could not be resolved. Log out and sign in again, or contact your restaurant owner.
-          </div>
+          <StaffBranchBlockingView context={ctx} />
         </AppPageTransition>
       </RestaurantPanelLayout>
     );
@@ -454,13 +411,48 @@ const RestaurantStaffTakeaway = () => {
         <div className="space-y-6">
           <section className="rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">
             <p className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-orange-600">
-              <Sparkles className="h-3.5 w-3.5" /> Takeaway Queue
+              <Sparkles className="h-3.5 w-3.5" /> {activeTab === "takeaway" ? "Takeaway Queue" : "Drive-Through Queue"}
             </p>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-semibold text-slate-900">Takeaway Orders</h1>
-                <p className="mt-1 text-sm text-slate-500">Live queue for pickup orders. Refreshes every 15 seconds.</p>
+                <h1 className="text-2xl font-semibold text-slate-900">Takeaway & Drive</h1>
+                <p className="mt-1 text-sm text-slate-500">
+                  {activeTab === "takeaway"
+                    ? "Live queue for pickup orders. Refreshes every 15 seconds."
+                    : "Manage vehicles in the drive-through lane."}
+                </p>
               </div>
+              <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    activeTab === "takeaway" ? "bg-white text-orange-600 shadow-sm" : "text-slate-600",
+                  )}
+                  onClick={() => setActiveTab("takeaway")}
+                >
+                  Takeaway
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    activeTab === "drive" ? "bg-white text-orange-600 shadow-sm" : "text-slate-600",
+                  )}
+                  onClick={() => setActiveTab("drive")}
+                >
+                  Drive-through
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {activeTab === "drive" ? (
+            <StaffDriveThroughPanel restaurantId={restaurantId} branchId={branchId} />
+          ) : (
+          <>
+          <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <div
                   className={cn(
@@ -474,16 +466,15 @@ const RestaurantStaffTakeaway = () => {
                   <BellRing className="mr-2 h-4 w-4" /> {soundOn ? "Sound On" : "Sound Off"}
                 </Button>
               </div>
-            </div>
-
-            <div className="relative mt-4 max-w-md">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search order #, name, or phone"
-                className="rounded-xl pl-9"
-              />
+              <div className="relative w-full max-w-md sm:w-auto sm:flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search order #, name, or phone"
+                  className="rounded-xl pl-9"
+                />
+              </div>
             </div>
           </section>
 
@@ -535,7 +526,6 @@ const RestaurantStaffTakeaway = () => {
           {isFetching && !isLoading ? (
             <p className="text-center text-xs text-slate-400">Refreshing queue…</p>
           ) : null}
-        </div>
 
         <Sheet open={Boolean(openOrder)} onOpenChange={(open) => !open && setOpenOrder(null)}>
           <SheetContent side="right" className="w-full max-w-[520px] border-l border-orange-100 bg-white/95 p-0 sm:max-w-[520px]">
@@ -627,6 +617,9 @@ const RestaurantStaffTakeaway = () => {
             </div>
           </SheetContent>
         </Sheet>
+          </>
+          )}
+        </div>
       </AppPageTransition>
     </RestaurantPanelLayout>
   );

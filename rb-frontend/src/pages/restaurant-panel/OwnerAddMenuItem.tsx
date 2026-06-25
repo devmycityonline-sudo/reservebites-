@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
@@ -9,23 +10,53 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
+import {
+  createMenuItem,
+  createMenuItemVariant,
+  getMenuCategories,
+  uploadMenuItemImage,
+} from "@/services/menuService";
+import type { MenuCategory } from "@/types/menu";
 
 type VariantRow = { id: number; size: string; price: string };
 type Errors = { name?: string; description?: string; price?: string; category?: string };
 
 const OwnerAddMenuItem = () => {
+  const navigate = useNavigate();
+  const { branchId } = useBranchContext();
   const [image, setImage] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [loadingCategories, setLoadingCategories] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [isVeg, setIsVeg] = useState(true);
   const [isAvailable, setIsAvailable] = useState(true);
   const [variants, setVariants] = useState<VariantRow[]>([{ id: 1, size: "Regular", price: "" }]);
   const [errors, setErrors] = useState<Errors>({});
 
   const previewPrice = useMemo(() => Number(price || 0), [price]);
+
+  const loadCategories = useCallback(async () => {
+    if (!branchId) return;
+    setLoadingCategories(true);
+    try {
+      const data = await getMenuCategories(branchId);
+      setCategories(data.filter((entry) => entry.is_active));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load categories");
+    } finally {
+      setLoadingCategories(false);
+    }
+  }, [branchId]);
+
+  useEffect(() => {
+    void loadCategories();
+  }, [loadCategories]);
 
   const validate = () => {
     const next: Errors = {};
@@ -37,13 +68,66 @@ const OwnerAddMenuItem = () => {
     return Object.keys(next).length === 0;
   };
 
-  const save = () => {
+  const save = async () => {
+    if (!branchId) {
+      toast.error("Select a branch before adding menu items");
+      return;
+    }
     if (!validate()) {
       toast.error("Fix highlighted fields before saving");
       return;
     }
-    toast.success("Menu item saved");
+
+    setSaving(true);
+    try {
+      let imageUrl = "";
+      if (image) {
+        const uploaded = await uploadMenuItemImage(branchId, image);
+        imageUrl = uploaded.url;
+      }
+
+      const created = await createMenuItem(branchId, {
+        category: Number(category),
+        name: name.trim(),
+        description: description.trim(),
+        image: imageUrl,
+        food_type: isVeg ? "veg" : "non_veg",
+        base_price: price,
+        discount_percent: "0",
+        is_available: isAvailable,
+        is_featured: false,
+        prep_time_minutes: null,
+        calories: null,
+        tags: [],
+      });
+
+      for (const variant of variants) {
+        if (!variant.size.trim() || !variant.price) continue;
+        await createMenuItemVariant(created.id, {
+          name: variant.size.trim(),
+          price: variant.price,
+          is_default: false,
+        });
+      }
+
+      toast.success("Menu item created");
+      navigate("/restaurant-panel/menu");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save menu item");
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (!branchId) {
+    return (
+      <OwnerPanelLayout>
+        <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
+          Select a branch to add menu items.
+        </div>
+      </OwnerPanelLayout>
+    );
+  }
 
   return (
     <OwnerPanelLayout>
@@ -101,15 +185,17 @@ const OwnerAddMenuItem = () => {
                     setCategory(value);
                     setErrors((prev) => ({ ...prev, category: undefined }));
                   }}
+                  disabled={loadingCategories}
                 >
                   <SelectTrigger className={cn(errors.category ? "border-red-500 field-shake" : "")}>
-                    <SelectValue placeholder="Category" />
+                    <SelectValue placeholder={loadingCategories ? "Loading categories…" : "Category"} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Starters">Starters</SelectItem>
-                    <SelectItem value="Mains">Mains</SelectItem>
-                    <SelectItem value="Desserts">Desserts</SelectItem>
-                    <SelectItem value="Drinks">Drinks</SelectItem>
+                    {categories.map((entry) => (
+                      <SelectItem key={entry.id} value={String(entry.id)}>
+                        {entry.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 {errors.category ? <p className="mt-1 text-xs text-red-500">{errors.category}</p> : null}
@@ -130,6 +216,7 @@ const OwnerAddMenuItem = () => {
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-sm font-semibold">Variants</p>
                 <Button
+                  type="button"
                   variant="outline"
                   className="h-8 rounded-lg"
                   onClick={() => setVariants((prev) => [...prev, { id: Date.now(), size: "", price: "" }])}
@@ -157,12 +244,10 @@ const OwnerAddMenuItem = () => {
                       placeholder="Price"
                     />
                     <Button
+                      type="button"
                       variant="outline"
                       className="h-10 rounded-lg"
-                      onClick={() => {
-                        setVariants((prev) => prev.filter((row) => row.id !== variant.id));
-                        toast.success("Variant removed");
-                      }}
+                      onClick={() => setVariants((prev) => prev.filter((row) => row.id !== variant.id))}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -171,7 +256,13 @@ const OwnerAddMenuItem = () => {
               </div>
             </div>
 
-            <Button className="rounded-xl bg-orange-500 text-white hover:bg-orange-600" onClick={save}>
+            <Button
+              type="button"
+              className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Save Menu Item
             </Button>
           </div>
@@ -185,7 +276,9 @@ const OwnerAddMenuItem = () => {
               <div className="mt-3 flex items-start justify-between">
                 <div>
                   <p className="font-semibold text-gray-900">{name || "Item Name"}</p>
-                  <p className="text-xs text-gray-500">{category || "Category"}</p>
+                  <p className="text-xs text-gray-500">
+                    {categories.find((entry) => String(entry.id) === category)?.name || "Category"}
+                  </p>
                 </div>
                 <span className={cn("inline-flex h-3 w-3 rounded-full", isVeg ? "bg-emerald-500" : "bg-red-500")} />
               </div>

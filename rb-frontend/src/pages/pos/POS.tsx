@@ -375,7 +375,10 @@ const POS: React.FC = () => {
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#F8FAFC] text-slate-800">
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900">
+        POS prototype — demo data only. Live menu, tables, and payments are not connected yet.
+      </div>
+      <div className="flex h-[calc(100%-2.5rem)] min-h-0 flex-col">
         <div className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 shadow-sm">
           <div className="flex items-center gap-4">
             <div className="text-2xl font-black tracking-tight text-[#F97316]">ReserveBites</div>

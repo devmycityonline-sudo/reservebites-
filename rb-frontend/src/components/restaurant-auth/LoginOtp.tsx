@@ -9,15 +9,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/context/AuthContext';
 import { getRegistrationStatus, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
+import type { AuthUser } from '@/types/auth';
 
 type LoginStatus = 'idle' | 'pending' | 'rejected' | 'approved';
 
 type LoginOtpProps = {
   onSwitchRegister: () => void;
   onResubmit: (email: string, submittedAt?: string | null) => void;
+  onAuthenticated?: (user: AuthUser) => void;
 };
 
-const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
+const LoginOtp = ({ onSwitchRegister, onResubmit, onAuthenticated }: LoginOtpProps) => {
   const navigate = useNavigate();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
@@ -69,6 +71,7 @@ const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
         const normalizedEmail = email.trim().toLowerCase();
         const { data } = await loginRestaurantWithOtp(normalizedEmail, code);
         login(data.access, data.refresh, data.user);
+        onAuthenticated?.(data.user);
 
         if (data.approval_status === 'approved') {
           navigate(data.user.redirect_to || '/restaurant-panel');
@@ -127,7 +130,7 @@ const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
         setLoading(false);
       }
     },
-    [email, login, navigate, onSwitchRegister],
+    [email, login, navigate, onAuthenticated, onSwitchRegister],
   );
 
   if (status === 'pending') {

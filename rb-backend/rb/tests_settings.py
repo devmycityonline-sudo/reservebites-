@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -92,3 +93,22 @@ class RestaurantSettingsTests(APITestCase):
         self.assertFalse(response.data['data']['service_modes']['takeaway'])
         self.restaurant.refresh_from_db()
         self.assertNotIn('takeaway', self.restaurant.service_types)
+
+    def test_owner_can_upload_settings_image(self):
+        upload_url = f'/api/restaurants/my/{self.restaurant.id}/settings/upload-image/'
+        image = SimpleUploadedFile(
+            'logo.png',
+            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR',
+            content_type='image/png',
+        )
+        response = self.client.post(upload_url, {'image': image}, format='multipart')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertIn('url', response.data['data'])
+        self.restaurant.refresh_from_db()
+        self.assertEqual(self.restaurant.logo, response.data['data']['url'])
+
+    def test_upload_settings_image_requires_file(self):
+        upload_url = f'/api/restaurants/my/{self.restaurant.id}/settings/upload-image/'
+        response = self.client.post(upload_url, {}, format='multipart')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

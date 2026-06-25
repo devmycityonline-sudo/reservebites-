@@ -17,6 +17,22 @@ export interface ServiceModes {
   drive_through: boolean;
 }
 
+export interface PayoutDetails {
+  bank_account_number_masked: string;
+  bank_account_number: string;
+  ifsc_code: string;
+  account_holder_name: string;
+  pan_number: string;
+  bank_name: string;
+}
+
+export interface NotificationPreferences {
+  new_order_push: boolean;
+  kitchen_delay_alerts: boolean;
+  reservation_reminders: boolean;
+  daily_summary_email: boolean;
+}
+
 export interface RestaurantSettings {
   id: number;
   name: string;
@@ -28,6 +44,9 @@ export interface RestaurantSettings {
   max_party_size: number;
   advance_booking_days: number;
   delivery_radius_km: number | null;
+  minimum_order_amount: string | number;
+  payout_details: PayoutDetails;
+  notification_preferences: NotificationPreferences;
 }
 
 type SettingsResponse = {
@@ -41,3 +60,16 @@ export const getRestaurantSettings = (restaurantId: number) =>
 
 export const updateRestaurantSettings = (restaurantId: number, payload: Partial<RestaurantSettings>) =>
   axios.patch<SettingsResponse>(`/api/restaurants/my/${restaurantId}/settings/`, payload);
+
+export const uploadRestaurantSettingsImage = (restaurantId: number, file: File) => {
+  const formData = new FormData();
+  formData.append('image', file);
+  return axios
+    .post<SettingsResponse>(`/api/restaurants/my/${restaurantId}/settings/upload-image/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    .then((res) => {
+      if (!res.data.success) throw new Error('Failed to upload image');
+      return res.data.data as unknown as { url: string };
+    });
+};

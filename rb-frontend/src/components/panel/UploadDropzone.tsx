@@ -6,15 +6,19 @@ import { cn } from "@/lib/utils";
 type UploadDropzoneProps = {
   label: string;
   value?: File | null;
+  existingUrl?: string | null;
   onChange: (file: File | null) => void;
   className?: string;
 };
 
-const UploadDropzone = ({ label, value, onChange, className }: UploadDropzoneProps) => {
+const UploadDropzone = ({ label, value, existingUrl, onChange, className }: UploadDropzoneProps) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const previewUrl = useMemo(() => (value ? URL.createObjectURL(value) : ""), [value]);
+  const previewUrl = useMemo(() => {
+    if (value) return URL.createObjectURL(value);
+    return existingUrl ?? "";
+  }, [value, existingUrl]);
 
   const onFile = (file?: File | null) => {
     if (!file) {

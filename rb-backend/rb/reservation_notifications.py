@@ -59,3 +59,10 @@ def create_reservation_notification(reservation, event: str):
                 message=message,
                 redirect_url=redirect_url,
             )
+            if event == 'created':
+                try:
+                    from rb.owner_notifications import notify_owner_reservation_email
+
+                    notify_owner_reservation_email(reservation)
+                except Exception:
+                    pass

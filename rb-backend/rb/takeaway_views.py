@@ -134,6 +134,20 @@ class TakeawayOrderListView(APIView):
         start = (page - 1) * page_size
         page_qs = qs[start : start + page_size]
 
+        if request.query_params.get('pickup_queue') in ('true', '1', 'yes'):
+            try:
+                from rb.owner_notifications import maybe_notify_kitchen_delay
+
+                active_statuses = (
+                    Order.Status.PENDING,
+                    Order.Status.ACCEPTED,
+                    Order.Status.PREPARING,
+                )
+                for order in qs.filter(status__in=active_statuses).order_by('estimated_ready_at')[:25]:
+                    maybe_notify_kitchen_delay(order)
+            except Exception:
+                pass
+
         return success_response(
             {
                 'results': TakeawayOrderSerializer(page_qs, many=True).data,

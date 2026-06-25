@@ -81,8 +81,13 @@ export async function staffLogin(
   branchCode: string,
 ): Promise<StaffLoginData> {
   const { data } = await axios.post<ApiEnvelope<StaffLoginData>>(
-    `${getApiBaseUrl()}/api/auth/login/restaurant/`,
-    { username, password, restaurant_slug: restaurantSlug, branch_code: branchCode },
+    `${getApiBaseUrl()}/api/auth/login/staff/`,
+    {
+      username,
+      password,
+      restaurant_slug: restaurantSlug,
+      branch_code: branchCode,
+    },
   );
   const payload = unwrap(data);
   saveStaffSession(payload);

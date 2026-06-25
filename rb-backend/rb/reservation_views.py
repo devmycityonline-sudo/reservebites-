@@ -298,6 +298,38 @@ class BranchTimeSlotListCreateView(APIView):
         return success_response(TimeSlotSerializer(slot).data, 'Time slot created.', status.HTTP_201_CREATED)
 
 
+class BranchTimeSlotDetailView(APIView):
+    """PATCH/DELETE /api/restaurants/my/<restaurant_id>/branches/<branch_id>/time-slots/<pk>/"""
+
+    permission_classes = [IsAuthenticated]
+
+    def _get_slot(self, request, restaurant_id, branch_id, pk):
+        if not user_owns_branch(request.user, restaurant_id, branch_id):
+            if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+                return None, error_response('Access denied.', 403)
+        slot = TimeSlot.objects.filter(pk=pk, branch_id=branch_id, branch__restaurant_id=restaurant_id).first()
+        if slot is None:
+            return None, error_response('Time slot not found.', status.HTTP_404_NOT_FOUND)
+        return slot, None
+
+    def patch(self, request, restaurant_id, branch_id, pk):
+        slot, err = self._get_slot(request, restaurant_id, branch_id, pk)
+        if err:
+            return err
+        serializer = TimeSlotSerializer(slot, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        slot = serializer.save()
+        return success_response(TimeSlotSerializer(slot).data, 'Time slot updated.')
+
+    def delete(self, request, restaurant_id, branch_id, pk):
+        slot, err = self._get_slot(request, restaurant_id, branch_id, pk)
+        if err:
+            return err
+        slot.delete()
+        return success_response(None, 'Time slot deleted.')
+
+
 class AdminReservationListView(APIView):
     """GET /api/admin/reservations/"""
 

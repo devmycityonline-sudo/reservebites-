@@ -1,0 +1,11 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>You have a new order at <strong>{{ restaurant.name }}</strong>.</p>
+<ul>
+  <li><strong>Order:</strong> {{ order.order_number }}</li>
+  <li><strong>Branch:</strong> {{ branch_name }}</li>
+  <li><strong>Total:</strong> ₹{{ order.total_amount }}</li>
+  <li><strong>Status:</strong> {{ order.get_status_display }}</li>
+</ul>
+<p>Open your owner panel to manage live orders.</p>
+{% endblock %}

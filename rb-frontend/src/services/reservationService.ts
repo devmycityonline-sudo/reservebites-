@@ -121,6 +121,26 @@ export const createTimeSlot = (
     )
     .then(unwrap);
 
+export const updateTimeSlot = (
+  restaurantId: number,
+  branchId: number,
+  slotId: number,
+  payload: Partial<TimeSlot>,
+) =>
+  api
+    .patch<ApiEnvelope<TimeSlot>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/time-slots/${slotId}/`,
+      payload,
+    )
+    .then(unwrap);
+
+export const deleteTimeSlot = (restaurantId: number, branchId: number, slotId: number) =>
+  api
+    .delete<ApiEnvelope<unknown>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/time-slots/${slotId}/`,
+    )
+    .then(unwrap);
+
 export const getAdminReservations = (
   filters: { status?: string; date?: string; search?: string; page?: number } = {},
 ) =>

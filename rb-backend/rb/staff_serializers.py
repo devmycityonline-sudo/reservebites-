@@ -19,6 +19,10 @@ class StaffCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError('This username is already taken.')
         return username
 
+    def validate_email(self, value):
+        cleaned = (value or '').strip()
+        return cleaned or None
+
     def validate_permissions(self, value):
         if value is None:
             return dict(RestaurantStaff.DEFAULT_PERMISSIONS)
@@ -46,8 +50,8 @@ class StaffCreateSerializer(serializers.Serializer):
         user = User.objects.create_user(
             username=validated_data['username'],
             password=validated_data['password'],
-            email=validated_data.get('email') or '',
-            phone=validated_data.get('phone') or '',
+            email=validated_data.get('email'),
+            phone=(validated_data.get('phone') or '').strip() or None,
             full_name=validated_data['name'],
             role=User.Role.RESTAURANT_STAFF,
         )
@@ -98,9 +102,11 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
         if 'name' in validated_data:
             user_fields['full_name'] = validated_data.pop('name')
         if 'email' in validated_data:
-            user_fields['email'] = validated_data.pop('email')
+            email = (validated_data.pop('email') or '').strip() or None
+            user_fields['email'] = email
         if 'phone' in validated_data:
-            user_fields['phone'] = validated_data.pop('phone')
+            phone = (validated_data.pop('phone') or '').strip() or None
+            user_fields['phone'] = phone
 
         if user_fields:
             for key, value in user_fields.items():

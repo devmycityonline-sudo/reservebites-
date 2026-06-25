@@ -1,0 +1,11 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<p>A new reservation was submitted for <strong>{{ restaurant.name }}</strong> ({{ branch_name }}).</p>
+<ul>
+  <li><strong>Guest:</strong> {{ reservation.guest_name }}</li>
+  <li><strong>Date:</strong> {{ reservation.reservation_date }}</li>
+  <li><strong>Time:</strong> {{ reservation.reservation_time }}</li>
+  <li><strong>Party size:</strong> {{ reservation.party_size }}</li>
+</ul>
+<p>Review it in your owner panel under Reservations.</p>
+{% endblock %}

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   LayoutDashboard,
   Package,
+  Receipt,
   Sparkles,
   SquareMenu,
   Store,
@@ -24,7 +25,8 @@ const modules = [
   { key: "menu", panelKey: "menu_management", label: "Menu", path: "/restaurant-staff/menu", icon: SquareMenu, accent: "from-sky-100 to-sky-50" },
   { key: "tables", panelKey: "table_management", label: "Tables", path: "/restaurant-staff/tables", icon: TableProperties, accent: "from-violet-100 to-violet-50" },
   { key: "reservations", panelKey: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList, accent: "from-emerald-100 to-emerald-50" },
-  { key: "takeaway", panelKey: "takeaway_drive", label: "Takeaway Queue", path: "/restaurant-staff/takeaway", icon: Store, accent: "from-amber-100 to-amber-50" },
+  { key: "takeaway", panelKey: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store, accent: "from-amber-100 to-amber-50" },
+  { key: "orders", panelKey: "order_history", label: "Order History", path: "/restaurant-staff/orders", icon: Receipt, accent: "from-indigo-100 to-indigo-50" },
   { key: "pos", panelKey: "pos", label: "POS", path: "/pos", icon: Package, accent: "from-rose-100 to-rose-50" },
 ] as const;
 

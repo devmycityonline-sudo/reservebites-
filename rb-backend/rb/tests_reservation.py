@@ -2,6 +2,7 @@ import datetime
 
 from django.test import TestCase
 from django.utils import timezone
+from rest_framework import status
 from rest_framework.test import APIClient
 
 from rb.models import Branch, Reservation, Restaurant, TimeSlot, User
@@ -97,3 +98,48 @@ class ReservationApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['data']['total'], 1)
+
+    def test_owner_can_create_time_slot(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/time-slots/',
+            {
+                'day_of_week': 2,
+                'start_time': '18:00:00',
+                'end_time': '22:00:00',
+                'slot_duration_minutes': 60,
+                'max_capacity': 15,
+                'is_active': True,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['success'])
+        self.assertEqual(response.data['data']['day_of_week'], 2)
+
+    def test_owner_can_update_and_delete_time_slot(self):
+        self.client.force_authenticate(user=self.owner)
+        create = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/time-slots/',
+            {
+                'day_of_week': 3,
+                'start_time': '12:00:00',
+                'end_time': '15:00:00',
+                'slot_duration_minutes': 45,
+                'max_capacity': 10,
+            },
+            format='json',
+        )
+        slot_id = create.data['data']['id']
+        patch = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/time-slots/{slot_id}/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(patch.status_code, 200)
+        self.assertFalse(patch.data['data']['is_active'])
+
+        delete = self.client.delete(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/time-slots/{slot_id}/',
+        )
+        self.assertEqual(delete.status_code, 200)

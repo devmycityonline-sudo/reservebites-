@@ -23,6 +23,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { getTakeawayQueueAction } from "@/lib/takeawayQueue";
+import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { takeawayApi } from "@/services/takeawayApi";
 import type { TakeawayOrder, TakeawaySettings } from "@/types/order";
 
@@ -45,6 +47,7 @@ const OwnerPickup = () => {
   const [search, setSearch] = useState("");
   const [cancelTarget, setCancelTarget] = useState<TakeawayOrder | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Partial<TakeawaySettings>>({});
 
   const settingsQuery = useQuery({
@@ -62,7 +65,7 @@ const OwnerPickup = () => {
         page_size: 100,
       }),
     enabled: Boolean(restaurantId && branchId),
-    refetchInterval: 60_000,
+    refetchInterval: OWNER_POLL.STANDARD_MS,
   });
 
   const saveSettingsMutation = useMutation({
@@ -86,6 +89,25 @@ const OwnerPickup = () => {
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const handleAdvance = async (order: TakeawayOrder) => {
+    const action = getTakeawayQueueAction(order.status);
+    if (!action || !restaurantId || !branchId) return;
+
+    setBusyOrderId(order.id);
+    try {
+      await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
+        status: action.nextStatus,
+        version: order.version,
+      });
+      toast.success(`Order ${action.actionLabel.toLowerCase()}`);
+      void queryClient.invalidateQueries({ queryKey: ["owner-takeaway-orders"] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update order");
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
 
   const settings = settingsQuery.data;
   const draft = { ...settings, ...settingsDraft } as TakeawaySettings;
@@ -308,14 +330,26 @@ const OwnerPickup = () => {
                       </div>
                     </div>
                     {!COMPLETED_STATUSES.has(order.status) && !CANCELLED_STATUSES.has(order.status) ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="mt-3 text-red-600"
-                        onClick={() => setCancelTarget(order)}
-                      >
-                        Cancel order
-                      </Button>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {getTakeawayQueueAction(order.status) ? (
+                          <Button
+                            size="sm"
+                            disabled={busyOrderId === order.id}
+                            onClick={() => void handleAdvance(order)}
+                          >
+                            {getTakeawayQueueAction(order.status)?.actionLabel}
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-red-600"
+                          disabled={busyOrderId === order.id}
+                          onClick={() => setCancelTarget(order)}
+                        >
+                          Cancel order
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                 ))}

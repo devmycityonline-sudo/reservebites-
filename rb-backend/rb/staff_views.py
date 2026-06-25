@@ -1,10 +1,21 @@
+from django.db.models import Q
+
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from rb.models import RestaurantStaff
-from rb.restaurant_permissions import IsOwnerOfRestaurant, get_owner_restaurant_or_404
+from rb.models import Branch, RestaurantStaff
+from rb.order_models import Order
+from rb.restaurant_permissions import (
+    IsBranchStaffOrOwnerForOrders,
+    IsOwnerOfRestaurant,
+    get_branch_for_user,
+    get_owner_restaurant_or_404,
+)
+from rb.restaurant_serializers import OwnerBranchSerializer
+from rb.staff_permissions import IsStaffMember
 from rb.staff_serializers import StaffCreateSerializer, StaffDetailSerializer, StaffUpdateSerializer
+from rb.takeaway_serializers import TakeawayOrderSerializer
 from rb.utils import error_response, success_list_response, success_response, validation_error_response
 
 
@@ -107,3 +118,69 @@ class RestaurantStaffResetPasswordView(APIView):
         staff.user.set_password(new_password)
         staff.user.save(update_fields=['password'])
         return success_response(None, message='Password updated')
+
+
+class StaffBranchListView(APIView):
+    """GET /api/staff/branches/ — active branches for the logged-in staff member's restaurant."""
+
+    permission_classes = [IsAuthenticated, IsStaffMember]
+
+    def get(self, request):
+        staff = (
+            RestaurantStaff.objects.filter(user=request.user, is_active=True)
+            .select_related('restaurant')
+            .first()
+        )
+        if staff is None:
+            return error_response('Staff access required.', status=status.HTTP_403_FORBIDDEN)
+
+        branches = Branch.objects.filter(
+            restaurant_id=staff.restaurant_id,
+            is_active=True,
+        ).order_by('-is_primary', 'name')
+        if staff.branch_id is not None:
+            branches = branches.filter(id=staff.branch_id)
+
+        return success_list_response(OwnerBranchSerializer(branches, many=True).data)
+
+
+class BranchStaffOrdersListView(APIView):
+    """GET /api/restaurants/my/<restaurant_id>/branches/<branch_id>/staff-orders/"""
+
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForOrders]
+
+    def get(self, request, restaurant_id, branch_id):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        qs = (
+            Order.objects.filter(branch=branch)
+            .select_related('user', 'restaurant', 'branch')
+            .prefetch_related('items')
+            .order_by('-created_at')
+        )
+
+        if status_filter := request.query_params.get('status'):
+            qs = qs.filter(status=status_filter)
+
+        if search := request.query_params.get('search', '').strip():
+            qs = qs.filter(
+                Q(order_number__icontains=search)
+                | Q(user__full_name__icontains=search)
+                | Q(user__phone__icontains=search)
+                | Q(user__username__icontains=search)
+            )
+
+        page = max(int(request.query_params.get('page', 1)), 1)
+        page_size = min(max(int(request.query_params.get('page_size', 20)), 1), 100)
+        total = qs.count()
+        start = (page - 1) * page_size
+        page_qs = qs[start : start + page_size]
+
+        return success_response(
+            {
+                'results': TakeawayOrderSerializer(page_qs, many=True).data,
+                'count': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': (total + page_size - 1) // page_size if total else 1,
+            }
+        )

@@ -5,14 +5,20 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import UploadDropzone from "@/components/panel/UploadDropzone";
 import OwnerKioskSection from "@/components/restaurant-panel/OwnerKioskSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import {
   getRestaurantSettings,
+  type NotificationPreferences,
+  type PayoutDetails,
   type RestaurantSettings,
   updateRestaurantSettings,
+  uploadRestaurantSettingsImage,
 } from "@/services/restaurantSettings";
 
 const DAYS = [
@@ -32,12 +38,25 @@ const SERVICE_MODES = [
   { key: "drive_through", label: "Drive-through" },
 ] as const;
 
+const NOTIFICATION_OPTIONS: { key: keyof NotificationPreferences; label: string }[] = [
+  { key: "new_order_push", label: "New order push" },
+  { key: "kitchen_delay_alerts", label: "Kitchen delay alerts" },
+  { key: "reservation_reminders", label: "Reservation reminders" },
+  { key: "daily_summary_email", label: "Daily summary email" },
+];
+
 type ServiceModeKey = (typeof SERVICE_MODES)[number]["key"];
+
+type SettingsForm = Partial<RestaurantSettings> & {
+  payout_details?: Partial<PayoutDetails>;
+  notification_preferences?: Partial<NotificationPreferences>;
+};
 
 const OwnerSettings = () => {
   const { restaurantId, branchId } = useBranchContext();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<Partial<RestaurantSettings>>({});
+  const [form, setForm] = useState<SettingsForm>({});
+  const [logoFile, setLogoFile] = useState<File | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["restaurant-settings", restaurantId],
@@ -54,9 +73,32 @@ const OwnerSettings = () => {
   }, [settings]);
 
   const mutation = useMutation({
-    mutationFn: (payload: Partial<RestaurantSettings>) =>
-      updateRestaurantSettings(restaurantId!, payload),
+    mutationFn: async (payload: SettingsForm) => {
+      const payout = payload.payout_details;
+      const payoutPayload = payout
+        ? {
+            bank_account_number: payout.bank_account_number,
+            ifsc_code: payout.ifsc_code,
+            account_holder_name: payout.account_holder_name,
+            pan_number: payout.pan_number,
+            bank_name: payout.bank_name,
+          }
+        : undefined;
+
+      let imageUrl = payload.image;
+      if (logoFile && restaurantId) {
+        const uploaded = await uploadRestaurantSettingsImage(restaurantId, logoFile);
+        imageUrl = uploaded.url;
+      }
+
+      return updateRestaurantSettings(restaurantId!, {
+        ...payload,
+        image: imageUrl,
+        payout_details: payoutPayload,
+      });
+    },
     onSuccess: () => {
+      setLogoFile(null);
       void queryClient.invalidateQueries({ queryKey: ["restaurant-settings", restaurantId] });
       toast.success("Settings saved successfully");
     },
@@ -96,6 +138,34 @@ const OwnerSettings = () => {
     }));
   };
 
+  const updatePayout = (field: keyof PayoutDetails, value: string) => {
+    setForm((prev) => ({
+      ...prev,
+      payout_details: {
+        bank_account_number_masked: prev.payout_details?.bank_account_number_masked ?? "",
+        bank_account_number: prev.payout_details?.bank_account_number ?? "",
+        ifsc_code: prev.payout_details?.ifsc_code ?? "",
+        account_holder_name: prev.payout_details?.account_holder_name ?? "",
+        pan_number: prev.payout_details?.pan_number ?? "",
+        bank_name: prev.payout_details?.bank_name ?? "",
+        [field]: value,
+      },
+    }));
+  };
+
+  const updateNotification = (key: keyof NotificationPreferences, checked: boolean) => {
+    setForm((prev) => ({
+      ...prev,
+      notification_preferences: {
+        new_order_push: prev.notification_preferences?.new_order_push ?? true,
+        kitchen_delay_alerts: prev.notification_preferences?.kitchen_delay_alerts ?? true,
+        reservation_reminders: prev.notification_preferences?.reservation_reminders ?? true,
+        daily_summary_email: prev.notification_preferences?.daily_summary_email ?? false,
+        [key]: checked,
+      },
+    }));
+  };
+
   if (!restaurantId) {
     return (
       <OwnerPanelLayout>
@@ -126,6 +196,9 @@ const OwnerSettings = () => {
     );
   }
 
+  const payout = form.payout_details ?? settings.payout_details;
+  const notifications = form.notification_preferences ?? settings.notification_preferences;
+
   return (
     <OwnerPanelLayout>
       <div className="space-y-6">
@@ -149,10 +222,13 @@ const OwnerSettings = () => {
               value={form.address ?? ""}
               onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
             />
-            <Input
-              placeholder="Image URL"
-              value={form.image ?? ""}
-              onChange={(e) => setForm((prev) => ({ ...prev, image: e.target.value }))}
+          </div>
+          <div className="mt-3">
+            <UploadDropzone
+              label="Restaurant logo"
+              value={logoFile}
+              existingUrl={form.image}
+              onChange={setLogoFile}
             />
           </div>
         </section>
@@ -207,30 +283,69 @@ const OwnerSettings = () => {
             ))}
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <Input
-              placeholder="Delivery Radius (km)"
-              type="number"
-              min={0}
-              value={form.delivery_radius_km ?? ""}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  delivery_radius_km: e.target.value === "" ? null : Number(e.target.value),
-                }))
-              }
-            />
-            <Input
-              placeholder="Minimum order"
-              type="number"
-              min={0}
-              value={form.advance_booking_days ?? ""}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  advance_booking_days: Number(e.target.value) || 0,
-                }))
-              }
-            />
+            <div>
+              <Label>Delivery radius (km)</Label>
+              <Input
+                type="number"
+                min={0}
+                value={form.delivery_radius_km ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    delivery_radius_km: e.target.value === "" ? null : Number(e.target.value),
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <Label>Minimum order amount (₹)</Label>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.minimum_order_amount ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    minimum_order_amount: e.target.value === "" ? 0 : e.target.value,
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <h2 className="mb-3 text-lg font-bold">Reservations</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <Label>Max party size</Label>
+              <Input
+                type="number"
+                min={1}
+                value={form.max_party_size ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    max_party_size: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <Label>Advance booking window (days)</Label>
+              <Input
+                type="number"
+                min={0}
+                value={form.advance_booking_days ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    advance_booking_days: Number(e.target.value) || 0,
+                  }))
+                }
+              />
+            </div>
           </div>
         </section>
 
@@ -244,26 +359,66 @@ const OwnerSettings = () => {
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="mb-3 text-lg font-bold">Payout Details</h2>
+          {payout.bank_account_number_masked ? (
+            <p className="mb-3 text-xs text-muted-foreground">
+              On file: {payout.bank_account_number_masked}
+            </p>
+          ) : null}
           <div className="grid gap-3 md:grid-cols-2">
-            <Input placeholder="Bank account" defaultValue="XXXXXX1245" />
-            <Input placeholder="IFSC" defaultValue="HDFC0000108" />
-            <Input placeholder="UPI" defaultValue="spicegarden@upi" />
-            <Input placeholder="PAN" defaultValue="AAAPL1234C" />
+            <div>
+              <Label>Bank account number</Label>
+              <Input
+                placeholder="Account number"
+                value={payout.bank_account_number ?? ""}
+                onChange={(e) => updatePayout("bank_account_number", e.target.value)}
+              />
+            </div>
+            <div>
+              <Label>IFSC</Label>
+              <Input
+                placeholder="IFSC code"
+                value={payout.ifsc_code ?? ""}
+                onChange={(e) => updatePayout("ifsc_code", e.target.value.toUpperCase())}
+              />
+            </div>
+            <div>
+              <Label>Account holder name</Label>
+              <Input
+                placeholder="Account holder"
+                value={payout.account_holder_name ?? ""}
+                onChange={(e) => updatePayout("account_holder_name", e.target.value)}
+              />
+            </div>
+            <div>
+              <Label>PAN</Label>
+              <Input
+                placeholder="PAN number"
+                value={payout.pan_number ?? ""}
+                onChange={(e) => updatePayout("pan_number", e.target.value.toUpperCase())}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <Label>Bank name</Label>
+              <Input
+                placeholder="Bank name"
+                value={payout.bank_name ?? ""}
+                onChange={(e) => updatePayout("bank_name", e.target.value)}
+              />
+            </div>
           </div>
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="mb-3 text-lg font-bold">Notification Preferences</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {[
-              "New order push",
-              "Kitchen delay alerts",
-              "Reservation reminders",
-              "Daily summary email",
-            ].map((item) => (
-              <label key={item} className="inline-flex items-center gap-2 text-sm">
-                <input type="checkbox" defaultChecked /> {item}
-              </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {NOTIFICATION_OPTIONS.map(({ key, label }) => (
+              <div key={key} className="flex items-center justify-between rounded-xl border px-3 py-2">
+                <span className="text-sm font-medium">{label}</span>
+                <Switch
+                  checked={notifications[key] ?? false}
+                  onCheckedChange={(checked) => updateNotification(key, checked)}
+                />
+              </div>
             ))}
           </div>
         </section>

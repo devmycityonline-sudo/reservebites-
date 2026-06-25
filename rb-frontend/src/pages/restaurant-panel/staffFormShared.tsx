@@ -11,8 +11,8 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     orders: true,
     menu: false,
     tables: true,
-    reservations: true,
-    takeaway: true,
+    reservations: false,
+    takeaway: false,
     pos: false,
     kds: false,
   },
@@ -62,6 +62,10 @@ export const permissionFields: {
   { key: 'orders', label: 'Orders', icon: '🧾', description: 'Order history & tracking' },
 ];
 
+export const PERMISSION_LABELS: Record<keyof StaffPermissions, string> = Object.fromEntries(
+  permissionFields.map(({ key, label }) => [key, label]),
+) as Record<keyof StaffPermissions, string>;
+
 export const fieldInputClass =
   'h-11 w-full rounded-lg border border-[#E8E8E8] bg-[#FAFAFA] px-3.5 text-sm text-[#1a1a1a] outline-none transition-all duration-200 ease-in-out focus:border-[#E8441A] focus:shadow-[0_0_0_3px_rgba(232,68,26,0.1)]';
 
@@ -74,6 +78,10 @@ export function detectRoleFromPermissions(perms: StaffPermissions): StaffRole | 
     if (matches) return role.id;
   }
   return null;
+}
+
+export function countEnabledPermissions(perms: StaffPermissions): number {
+  return permissionFields.filter(({ key }) => perms[key]).length;
 }
 
 export function SectionTitle({ children }: { children: React.ReactNode }) {

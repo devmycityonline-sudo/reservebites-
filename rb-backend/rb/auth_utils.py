@@ -93,23 +93,18 @@ def build_auth_user_response(user):
             data['restaurant'] = _restaurant_payload(restaurant)
             branches = _active_branches(restaurant)
             data['branches'] = branches
-            slug = restaurant.slug
             if len(branches) == 1:
-                code = branches[0]['branch_code']
-                data['redirect_to'] = f'/restaurant/{slug}/branch/{code}/dashboard'
-            elif len(branches) > 1:
-                data['redirect_to'] = f'/restaurant/{slug}/select-branch'
-            else:
-                data['redirect_to'] = '/restaurant-panel'
+                data['branch'] = branches[0]
+            data['redirect_to'] = '/restaurant-panel'
         else:
             pending_restaurant = get_owner_primary_restaurant(user)
             if pending_restaurant:
                 if pending_restaurant.approval_status == Restaurant.ApprovalStatus.PENDING:
-                    data['redirect_to'] = '/restaurant/register'
+                    data['redirect_to'] = '/restaurant/application'
                 elif pending_restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED:
-                    data['redirect_to'] = '/restaurant/register/details'
+                    data['redirect_to'] = '/restaurant/register'
             else:
-                data['redirect_to'] = '/restaurant/register/details'
+                data['redirect_to'] = '/restaurant/register'
 
     elif user.role in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
         staff = (
@@ -259,6 +254,7 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
         'branch_name': branch.name if branch else None,
         'branch_code': branch.branch_code if branch else None,
         'branch_address': _format_branch_address(branch),
+        'has_all_branches': staff.branch_id is None,
         'permissions': staff.get_permissions(),
     }
 

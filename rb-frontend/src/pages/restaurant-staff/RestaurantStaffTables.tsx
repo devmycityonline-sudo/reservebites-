@@ -35,7 +35,8 @@ import {
   TABLE_CARD_WIDTH,
 } from "@/constants/tableManagement";
 import { TABLE_SHAPE_LABELS } from "@/constants/tableShapes";
-import { useBranchContext } from "@/hooks/useBranchContext";
+import StaffBranchGate, { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { listFloors } from "@/services/floorsService";
 import {
@@ -204,7 +205,7 @@ function StaffTableStatusActions({
 const RestaurantStaffTables = () => {
   const panel = useStaffPanelProps("Table Management");
   const queryClient = useQueryClient();
-  const { restaurantId, branchId } = useBranchContext();
+  const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
   const [activeFloor, setActiveFloor] = useState<FloorFilter>(ALL_FLOORS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [guestDraft, setGuestDraft] = useState("");
@@ -217,21 +218,21 @@ const RestaurantStaffTables = () => {
   const floorsQuery = useQuery({
     queryKey: ["staff-floors", restaurantId, branchId],
     queryFn: () => listFloors(restaurantId!, branchId!),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: isReady && Boolean(restaurantId && branchId),
     refetchInterval: 15_000,
   });
 
   const tablesQuery = useQuery({
     queryKey: ["staff-tables", restaurantId, branchId],
     queryFn: () => listTables(restaurantId!, branchId!),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: isReady && Boolean(restaurantId && branchId),
     refetchInterval: 15_000,
   });
 
   const staffQuery = useQuery({
     queryKey: ["branch-staff", restaurantId, branchId],
     queryFn: () => listBranchStaffMembers(restaurantId!, branchId!),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: isReady && Boolean(restaurantId && branchId),
   });
 
   useEffect(() => {
@@ -416,12 +417,12 @@ const RestaurantStaffTables = () => {
     if (selectedTable) setGuestDraft(String(selectedTable.guest_count ?? 0));
   }, [selectedTable]);
 
-  if (!restaurantId || !branchId) {
+  if (!isReady) {
     return (
       <RestaurantPanelLayout {...panel} pageTitle="Table Management">
-        <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
-          <p className="text-slate-600">Sign in with your staff account to manage live tables.</p>
-        </div>
+        <AppPageTransition>
+          <StaffBranchBlockingView context={ctx} />
+        </AppPageTransition>
       </RestaurantPanelLayout>
     );
   }

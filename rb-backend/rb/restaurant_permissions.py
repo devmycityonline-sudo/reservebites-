@@ -128,6 +128,10 @@ class IsBranchStaffOrOwnerForReservations(IsBranchStaffOrOwnerWithModule):
     module = 'reservations'
 
 
+class IsBranchStaffOrOwnerForOrders(IsBranchStaffOrOwnerWithModule):
+    module = 'orders'
+
+
 class IsOwnerOfRestaurant(BasePermission):
     """Owner must own the restaurant_id in URL kwargs (no branch required)."""
 

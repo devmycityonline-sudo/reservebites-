@@ -1,0 +1,8 @@
+Hi,
+
+Daily summary for {{ restaurant.name }} (since {{ period_label }}):
+
+Orders completed: {{ total_orders }}
+Revenue: ₹{{ total_revenue }}
+
+— {{ brand_name }}

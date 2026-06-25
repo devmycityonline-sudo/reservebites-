@@ -21,7 +21,12 @@ from rb.drive_through_services import (
 )
 from rb.models import Branch
 from rb.order_models import DriveThroughQueue, Order
-from rb.restaurant_permissions import IsBranchOwner, IsBranchStaffOrOwner, get_branch_for_user, get_owner_branch_or_404
+from rb.restaurant_permissions import (
+    IsBranchOwner,
+    IsBranchStaffOrOwnerForTakeaway,
+    get_branch_for_user,
+    get_owner_branch_or_404,
+)
 from rb.takeaway_services import log_order_status_change, validate_takeaway_status_transition
 from rb.utils import error_response, success_response, validation_error_response
 
@@ -187,7 +192,7 @@ class CreateDriveThroughOrderView(APIView):
 class OwnerDriveThroughQueueView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/drive-through/queue/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -205,7 +210,7 @@ class OwnerDriveThroughQueueView(APIView):
 class OwnerDriveThroughQueueActionView(APIView):
     """POST /api/restaurants/my/<rid>/branches/<bid>/drive-through/queue/<order_id>/action/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def post(self, request, restaurant_id, branch_id, order_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)

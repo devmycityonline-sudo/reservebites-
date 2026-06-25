@@ -1,0 +1,12 @@
+Hi,
+
+You have a new order at {{ restaurant.name }}.
+
+Order: {{ order.order_number }}
+Branch: {{ branch_name }}
+Total: ₹{{ order.total_amount }}
+Status: {{ order.get_status_display }}
+
+Open your owner panel to manage live orders.
+
+— {{ brand_name }}

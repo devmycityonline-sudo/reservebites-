@@ -76,8 +76,9 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
-import { getStaffAccessToken } from '@/lib/staffAuth';
+import { getStaffAccessToken, getStaffRefreshToken } from '@/lib/staffAuth';
 import { getKioskToken, clearKioskSession } from '@/lib/kioskAuth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 
@@ -105,6 +106,13 @@ api.interceptors.request.use((config) => {
     /^\/restaurant-staff\/[^/]+\/[^/]+\/login\/?$/.test(pathname) ||
     pathname === '/restaurant-staff/invalid';
   if (pathname.startsWith('/restaurant-staff') && !isStaffLoginPage) {
+    const staffToken = getStaffAccessToken();
+    if (staffToken) {
+      config.headers.Authorization = `Bearer ${staffToken}`;
+      return config;
+    }
+  }
+  if (pathname === '/pos' || pathname.startsWith('/pos/')) {
     const staffToken = getStaffAccessToken();
     if (staffToken) {
       config.headers.Authorization = `Bearer ${staffToken}`;
@@ -152,6 +160,35 @@ api.interceptors.response.use(
     }
 
     originalRequest._retry = true;
+
+    const isStaffLoginPage =
+      /^\/restaurant-staff\/[^/]+\/[^/]+\/login\/?$/.test(pathname) ||
+      pathname === '/restaurant-staff/invalid';
+    const isStaffContext =
+      (pathname.startsWith('/restaurant-staff') && !isStaffLoginPage) ||
+      pathname === '/pos' ||
+      pathname.startsWith('/pos/');
+
+    if (isStaffContext && getStaffAccessToken()) {
+      const refresh = getStaffRefreshToken();
+      if (!refresh) {
+        return Promise.reject(error);
+      }
+      try {
+        const { data } = await axios.post<{ access: string; refresh?: string }>(
+          `${getApiBaseUrl()}/api/token/refresh/`,
+          { refresh },
+        );
+        localStorage.setItem('staff_access', data.access);
+        if (data.refresh) {
+          localStorage.setItem('staff_refresh', data.refresh);
+        }
+        originalRequest.headers.Authorization = `Bearer ${data.access}`;
+        return api(originalRequest);
+      } catch {
+        return Promise.reject(error);
+      }
+    }
 
     const role = getPreferredSessionRole();
     if (!role) {

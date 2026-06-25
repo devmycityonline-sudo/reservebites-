@@ -11,6 +11,7 @@ from rb.reservation_views import (
     BranchReservationListView,
     BranchReservationUpdateView,
     BranchTimeSlotListCreateView,
+    BranchTimeSlotDetailView,
     CustomerCancelReservationView,
     CustomerReservationCreateView,
     CustomerReservationDetailView,
@@ -98,15 +99,34 @@ from rb.owner_views import (
     OwnerApplicationsView,
     OwnerApprovedRestaurantsView,
 )
+from rb.settlement_views import (
+    AdminRestaurantSettlementApproveView,
+    AdminRestaurantSettlementHoldView,
+    AdminRestaurantSettlementListView,
+    OwnerSettlementListView,
+)
+from rb.settlement_api_views import (
+    AdminPayoutBankVerifyView,
+    AdminSettlementGenerateView,
+    AdminSettlementListView,
+    AdminSettlementMarkPaidView,
+    OwnerPayoutBankView,
+    OwnerSettlementDetailView,
+    OwnerSettlementListView as OwnerSettlementApiListView,
+)
+from rb.owner_analytics_views import OwnerAnalyticsView
+from rb.owner_review_views import OwnerReviewListView, OwnerReviewReplyView
 from rb.restaurant_views import (
     OwnerBranchDetailView,
     OwnerBranchListCreateView,
     OwnerBranchSetPrimaryView,
     OwnerBranchToggleActiveView,
     OwnerRestaurantDetailView,
+    OwnerRestaurantImageUploadView,
     OwnerRestaurantListView,
     OwnerRestaurantStatsView,
     RestaurantSettingsView,
+    RestaurantSettingsImageUploadView,
 )
 from rb.kiosk_views import (
     KioskActivateView,
@@ -194,7 +214,10 @@ from rb.offer_views import (
 from rb.staff_views import (
     RestaurantStaffDetailView,
     RestaurantStaffListCreateView,
-    RestaurantStaffResetPasswordView,)
+    RestaurantStaffResetPasswordView,
+    StaffBranchListView,
+    BranchStaffOrdersListView,
+)
 from rb.delivery_agent_portal_views import (
     AdminDeliveryAgentApproveView,
     AdminDeliveryAgentDetailView,
@@ -235,6 +258,7 @@ urlpatterns = [
     path('auth/admin/send-otp/', AdminSendOTPView.as_view()),
     path('auth/login/restaurant/', RestaurantLoginView.as_view()),
     path('auth/login/staff/', StaffPortalLoginView.as_view()),
+    path('staff/branches/', StaffBranchListView.as_view(), name='staff-branches'),
     path(
         'auth/staff-login-info/<slug:restaurant_slug>/<slug:branch_code>/',
         StaffLoginInfoView.as_view(),
@@ -294,6 +318,14 @@ urlpatterns = [
     path('admin/delivery/cod/<int:agent_id>/mark-deposited/', AdminMarkCodDepositedView.as_view()),
     path('admin/delivery/surge/', AdminSurgeToggleView.as_view()),
 
+    path('admin/restaurant-settlements/', AdminRestaurantSettlementListView.as_view()),
+    path('admin/restaurant-settlements/<int:pk>/approve/', AdminRestaurantSettlementApproveView.as_view()),
+    path('admin/restaurant-settlements/<int:pk>/hold/', AdminRestaurantSettlementHoldView.as_view()),
+    path('admin/settlements/', AdminSettlementListView.as_view()),
+    path('admin/settlements/generate/', AdminSettlementGenerateView.as_view()),
+    path('admin/settlements/<int:pk>/mark-paid/', AdminSettlementMarkPaidView.as_view()),
+    path('admin/payout-bank/<int:restaurant_id>/verify/', AdminPayoutBankVerifyView.as_view()),
+
     path('delivery-agent/register/send-email-otp/', DeliveryAgentRegisterSendEmailOTPView.as_view()),
     path('delivery-agent/register/verify-email/', DeliveryAgentRegisterVerifyEmailView.as_view()),
     path('delivery-agent/register/', PortalDeliveryAgentRegisterView.as_view()),
@@ -339,6 +371,10 @@ urlpatterns = [
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/',
         BranchTimeSlotListCreateView.as_view(),
     ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/<int:pk>/',
+        BranchTimeSlotDetailView.as_view(),
+    ),
 
     path('profile/', ProfileView.as_view()),
     path('profile/addresses/', CustomerAddressListCreateView.as_view()),
@@ -366,6 +402,23 @@ urlpatterns = [
     path('restaurants/my/', OwnerRestaurantListView.as_view()),
     path('restaurants/my/<int:pk>/', OwnerRestaurantDetailView.as_view()),
     path('restaurants/my/<int:pk>/stats/', OwnerRestaurantStatsView.as_view()),
+    path('restaurants/my/<int:pk>/upload-image/', OwnerRestaurantImageUploadView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/settlements/', OwnerSettlementListView.as_view()),
+
+    path('owner/settlements/', OwnerSettlementApiListView.as_view()),
+    path('owner/settlements/<int:pk>/', OwnerSettlementDetailView.as_view()),
+    path('owner/payout-bank/', OwnerPayoutBankView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/analytics/', OwnerAnalyticsView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/reviews/', OwnerReviewListView.as_view()),
+    path(
+        'restaurants/my/<int:restaurant_id>/reviews/<int:review_id>/reply/',
+        OwnerReviewReplyView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/settings/upload-image/',
+        RestaurantSettingsImageUploadView.as_view(),
+        name='restaurant-settings-upload-image',
+    ),
     path(
         'restaurants/my/<int:restaurant_id>/settings/',
         RestaurantSettingsView.as_view(),
@@ -509,6 +562,10 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/takeaway/queue/',
         TakeawayQueueView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/staff-orders/',
+        BranchStaffOrdersListView.as_view(),
     ),
 
     path(

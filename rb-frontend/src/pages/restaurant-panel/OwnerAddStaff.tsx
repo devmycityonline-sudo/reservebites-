@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { useBranchContext } from '@/hooks/useBranchContext';
 import { getRestaurantInitials, type StaffPermissions } from '@/lib/staffAuth';
-import { getMyRestaurant } from '@/services/restaurantService';
+import { getBranches } from '@/services/restaurantService';
 import staffApi from '@/services/staffApi';
 import { cn } from '@/lib/utils';
 
@@ -19,6 +19,8 @@ import {
   ROLES,
   ROLE_PRESETS,
   SectionTitle,
+  countEnabledPermissions,
+  detectRoleFromPermissions,
   fieldInputClass,
   permissionFields,
   type StaffRole,
@@ -41,41 +43,39 @@ const OwnerAddStaff = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [branchId, setBranchId] = useState<string>('all');
   const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
-  const [selectedRole, setSelectedRole] = useState<StaffRole | null>('manager');
   const [saving, setSaving] = useState(false);
 
-  const { data: restaurant } = useQuery({
-    queryKey: ['owner-restaurant-branches', restaurantId],
-    queryFn: () => getMyRestaurant(restaurantId!),
+  const activePreset = useMemo(() => detectRoleFromPermissions(permissions), [permissions]);
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['owner-branches', restaurantId],
+    queryFn: () => getBranches(restaurantId!),
     enabled: Boolean(restaurantId),
   });
 
-  const branches = restaurant?.branches ?? [];
+  const activeBranches = useMemo(() => branches.filter((b) => b.is_active), [branches]);
 
-  const enabledCount = useMemo(
-    () => Object.values(permissions).filter(Boolean).length,
-    [permissions],
-  );
+  const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const passwordStrength = getPasswordStrength(password);
 
   const branchLabel = useMemo(() => {
     if (branchId === 'all') return 'All branches';
-    return branches.find((b) => String(b.id) === branchId)?.name ?? 'Branch';
-  }, [branchId, branches]);
+    return activeBranches.find((b) => String(b.id) === branchId)?.name ?? 'Branch';
+  }, [branchId, activeBranches]);
 
   const displayName = name.trim() || 'Staff Name';
   const initials = getRestaurantInitials(name.trim() || 'SN');
 
   const applyRole = (role: StaffRole) => {
-    setSelectedRole(role);
     setPermissions({ ...ROLE_PRESETS[role] });
   };
 
   const togglePermission = (key: keyof StaffPermissions, checked: boolean) => {
-    setSelectedRole(null);
     setPermissions((prev) => ({ ...prev, [key]: checked }));
   };
 
@@ -91,6 +91,8 @@ const OwnerAddStaff = () => {
         name: name.trim(),
         username: username.trim(),
         password,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
         branch_id: branchId === 'all' ? null : Number(branchId),
         permissions,
       });
@@ -214,6 +216,35 @@ const OwnerAddStaff = () => {
               </div>
             </div>
 
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="staff-email" className="mb-1.5 block text-[13px] text-[#555]">
+                  Email <span className="text-[#bbb]">(optional)</span>
+                </label>
+                <input
+                  id="staff-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={fieldInputClass}
+                  placeholder="staff@restaurant.com"
+                />
+              </div>
+              <div>
+                <label htmlFor="staff-phone" className="mb-1.5 block text-[13px] text-[#555]">
+                  Phone <span className="text-[#bbb]">(optional)</span>
+                </label>
+                <input
+                  id="staff-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className={fieldInputClass}
+                  placeholder="10-digit mobile"
+                />
+              </div>
+            </div>
+
             <div className="mt-4">
               <label htmlFor="staff-branch" className="mb-1.5 block text-[13px] text-[#555]">
                 Branch access
@@ -226,7 +257,7 @@ const OwnerAddStaff = () => {
                   className={cn(fieldInputClass, 'appearance-none pr-10')}
                 >
                   <option value="all">All branches</option>
-                  {branches.map((branch) => (
+                  {activeBranches.map((branch) => (
                     <option key={branch.id} value={String(branch.id)}>
                       {branch.name}
                     </option>
@@ -291,9 +322,12 @@ const OwnerAddStaff = () => {
             {/* Role assignment card */}
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
               <SectionTitle>Access Level</SectionTitle>
+              {activePreset === null ? (
+                <p className="mb-3 text-xs font-medium text-[#888]">Custom — permissions no longer match a preset</p>
+              ) : null}
               <div className="space-y-2.5">
                 {ROLES.map((role) => {
-                  const isSelected = selectedRole === role.id;
+                  const isSelected = activePreset === role.id;
                   return (
                     <button
                       key={role.id}
