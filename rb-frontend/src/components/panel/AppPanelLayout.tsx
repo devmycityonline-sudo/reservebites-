@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, SquareMenu, Store, TableProperties, CheckCircle2 } from "lucide-react";
+import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, SquareMenu, Store, TableProperties, CheckCircle2, Users } from "lucide-react";
 
 import PanelLayout, { type PanelNavItem, type PanelRole } from "@/components/panel/PanelLayout";
 import { useStaffPermission } from "@/contexts/StaffPermissionContext";
@@ -14,6 +14,7 @@ export const defaultStaffPermissions: StaffPermissionMap = {
   live_orders: ["view", "update"],
   menu_management: ["view", "update"],
   table_management: ["view", "update"],
+  walkin_queue: ["view", "update"],
   reservations: ["view", "update"],
   takeaway_drive: ["view", "update"],
 };
@@ -43,6 +44,7 @@ const staffModules: StaffModule[] = [
   { key: "live_orders", label: "Live Orders", path: "/restaurant-staff/live-orders", icon: AudioLines },
   { key: "menu_management", label: "Menu Management", path: "/restaurant-staff/menu", icon: SquareMenu },
   { key: "table_management", label: "Table Management", path: "/restaurant-staff/tables", icon: TableProperties },
+  { key: "walkin_queue", label: "Walk-in Queue", path: "/restaurant-staff/walkin", icon: Users },
   { key: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList },
   { key: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store },
 ];

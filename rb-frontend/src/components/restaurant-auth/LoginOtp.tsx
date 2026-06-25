@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getRegistrationStatus, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
+import { toast } from 'sonner';
 
 type LoginStatus = 'idle' | 'pending' | 'rejected' | 'approved';
 
@@ -51,8 +53,10 @@ const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
       await sendOwnerOtp(email.trim().toLowerCase());
       setOtpSent(true);
       setResendIn(60);
-    } catch {
-      setError('Failed to send OTP.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, 'Failed to send OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       setSending(false);
     }
@@ -106,6 +110,8 @@ const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
             approval_status?: string;
             rejection_reason?: string;
             detail?: string;
+            error?: string;
+            message?: string;
             otp?: string[];
             email?: string[];
           };
@@ -118,10 +124,14 @@ const LoginOtp = ({ onSwitchRegister, onResubmit }: LoginOtpProps) => {
             setStatus('rejected');
             return;
           }
-          setError(body?.otp?.[0] || body?.email?.[0] || body?.detail || 'Invalid OTP, try again');
+          const message = getApiErrorMessage(err, 'Invalid OTP, try again');
+          setError(message);
+          toast.error(message);
           return;
         }
-        setError('Something went wrong.');
+        const message = 'Something went wrong.';
+        setError(message);
+        toast.error(message);
       } finally {
         verifyLockRef.current = false;
         setLoading(false);

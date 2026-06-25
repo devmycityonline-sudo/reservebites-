@@ -6,6 +6,7 @@ import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getOwnerApplications, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
+import { toast } from 'sonner';
 
 const RestaurantLogin = () => {
   const navigate = useNavigate();
@@ -54,7 +55,9 @@ const RestaurantLogin = () => {
       setOtpResetKey((k) => k + 1);
       startResend();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Failed to send OTP.'));
+      const message = getApiErrorMessage(err, 'Failed to send OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       setSending(false);
     }
@@ -80,7 +83,9 @@ const RestaurantLogin = () => {
       return;
     } catch (err) {
       setOtpError(true);
-      setError(getApiErrorMessage(err, 'Invalid OTP.'));
+      const message = getApiErrorMessage(err, 'Invalid OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       verifyLock.current = false;
       setLoading(false);

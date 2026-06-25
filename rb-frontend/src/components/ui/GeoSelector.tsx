@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useGooglePlaces, type PlaceSearchType } from "@/hooks/useGooglePlaces";
+import { INDIAN_STATES } from "@/constants/indianStates";
+import {
+  getAreasForCities,
+  getCitiesForStates,
+  mergeUniqueSorted,
+} from "@/constants/indianGeo";
+import { geoApi } from "@/services/geoService";
 import { cn } from "@/lib/utils";
 
 export type GeoSelectorProps = {
@@ -15,63 +20,53 @@ export type GeoSelectorProps = {
   onChange: (states: string[], cities: string[], areas: string[]) => void;
 };
 
-type DropdownPosition = {
-  top: number;
-  left: number;
-  width: number;
-};
-
-type GeoSearchFieldProps = {
+type GeoMultiSelectFieldProps = {
   label: string;
   placeholder: string;
-  type: PlaceSearchType;
   selected: string[];
   onSelectedChange: (items: string[]) => void;
+  options: string[];
+  loading?: boolean;
   disabled?: boolean;
   required?: boolean;
-  filterState?: string;
-  filterCity?: string;
+  allowCustom?: boolean;
+  emptyMessage?: string;
 };
 
-function GeoSearchField({
+function GeoMultiSelectField({
   label,
   placeholder,
-  type,
   selected,
   onSelectedChange,
+  options,
+  loading = false,
   disabled = false,
   required = false,
-  filterState,
-  filterCity,
-}: GeoSearchFieldProps) {
-  const { searchPlaces } = useGooglePlaces();
+  allowCustom = true,
+  emptyMessage = "No options found.",
+}: GeoMultiSelectFieldProps) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<DropdownPosition>({ top: 0, left: 0, width: 0 });
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trimmedQuery = query.trim();
+  const filteredOptions = options.filter(
+    (option) =>
+      !selected.includes(option) &&
+      (!trimmedQuery || option.toLowerCase().includes(trimmedQuery.toLowerCase())),
+  );
 
-  const updatePosition = useCallback(() => {
-    if (!inputRef.current) return;
-    const rect = inputRef.current.getBoundingClientRect();
-    setPosition({
-      top: rect.bottom + 4,
-      left: rect.left,
-      width: rect.width,
-    });
-  }, []);
+  const canAddCustom =
+    allowCustom &&
+    trimmedQuery.length > 0 &&
+    !selected.some((item) => item.toLowerCase() === trimmedQuery.toLowerCase()) &&
+    !options.some((item) => item.toLowerCase() === trimmedQuery.toLowerCase());
 
   const addSelection = (value: string) => {
-    if (!selected.includes(value)) {
-      onSelectedChange([...selected, value]);
-    }
+    const normalized = value.trim();
+    if (!normalized || selected.includes(normalized)) return;
+    onSelectedChange([...selected, normalized]);
     setQuery("");
-    setResults([]);
-    setOpen(false);
   };
 
   const removeSelection = (value: string) => {
@@ -79,62 +74,10 @@ function GeoSearchField({
   };
 
   useEffect(() => {
-    if (disabled) {
-      setQuery("");
-      setResults([]);
-      setOpen(false);
-      setLoading(false);
-      return;
-    }
-
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setResults([]);
-      setLoading(false);
-      setOpen(false);
-      return;
-    }
-
-    setLoading(true);
-    setOpen(true);
-
-    debounceRef.current = setTimeout(async () => {
-      const places = await searchPlaces(trimmed, type, filterState, filterCity);
-      setResults(places.filter((place) => !selected.includes(place)));
-      setLoading(false);
-      updatePosition();
-    }, 300);
-
-    return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
-    };
-  }, [
-    query,
-    type,
-    filterState,
-    filterCity,
-    disabled,
-    searchPlaces,
-    selected,
-    updatePosition,
-  ]);
-
-  useEffect(() => {
     if (!open) return;
 
-    updatePosition();
-
     const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (inputRef.current?.contains(target) || panelRef.current?.contains(target)) {
-        return;
-      }
+      if (rootRef.current?.contains(event.target as Node)) return;
       setOpen(false);
     };
 
@@ -142,69 +85,19 @@ function GeoSearchField({
       if (event.key === "Escape") {
         setOpen(false);
         setQuery("");
-        setResults([]);
       }
     };
 
-    const handleReposition = () => updatePosition();
-
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
-    window.addEventListener("resize", handleReposition);
-    window.addEventListener("scroll", handleReposition, true);
-
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleEscape);
-      window.removeEventListener("resize", handleReposition);
-      window.removeEventListener("scroll", handleReposition, true);
     };
-  }, [open, updatePosition]);
-
-  const showDropdown = open && !disabled && query.trim().length > 0;
-
-  const dropdown = showDropdown
-    ? createPortal(
-        <div
-          ref={panelRef}
-          className="fixed z-[9999] overflow-hidden rounded-md border bg-white shadow-lg"
-          style={{
-            top: position.top,
-            left: position.left,
-            width: position.width,
-          }}
-        >
-          <ul className="max-h-52 overflow-y-auto p-1">
-            {loading ? (
-              <li className="flex items-center justify-center gap-2 px-2 py-6 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Searching...
-              </li>
-            ) : results.length === 0 ? (
-              <li className="px-2 py-6 text-center text-sm text-muted-foreground">
-                No results found.
-              </li>
-            ) : (
-              results.map((result) => (
-                <li key={result}>
-                  <button
-                    type="button"
-                    className="flex w-full rounded-sm px-2 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                    onClick={() => addSelection(result)}
-                  >
-                    {result}
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </div>,
-        document.body,
-      )
-    : null;
+  }, [open]);
 
   return (
-    <div className="space-y-2">
+    <div ref={rootRef} className="space-y-2">
       <Label className="text-gray-700">
         {label}
         {required && <span className="text-red-500"> *</span>}
@@ -231,16 +124,16 @@ function GeoSearchField({
 
       <div className="relative">
         <Input
-          ref={inputRef}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setTimeout(updatePosition, 10);
+            setOpen(true);
           }}
-          onFocus={() => {
-            if (query.trim()) {
-              setOpen(true);
-              setTimeout(updatePosition, 10);
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && canAddCustom) {
+              e.preventDefault();
+              addSelection(trimmedQuery);
             }
           }}
           placeholder={placeholder}
@@ -252,7 +145,52 @@ function GeoSearchField({
         )}
       </div>
 
-      {dropdown}
+      {open && !disabled && (
+        <div
+          data-geo-dropdown
+          className="max-h-52 overflow-y-auto rounded-md border bg-white shadow-md"
+        >
+          <ul className="p-1">
+            {loading ? (
+              <li className="flex items-center justify-center gap-2 px-2 py-6 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading...
+              </li>
+            ) : (
+              <>
+                {canAddCustom && (
+                  <li>
+                    <button
+                      type="button"
+                      className="flex w-full rounded-sm px-2 py-2 text-left text-sm font-medium text-primary hover:bg-accent"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => addSelection(trimmedQuery)}
+                    >
+                      Add &quot;{trimmedQuery}&quot;
+                    </button>
+                  </li>
+                )}
+                {filteredOptions.length === 0 && !canAddCustom ? (
+                  <li className="px-2 py-6 text-center text-sm text-muted-foreground">{emptyMessage}</li>
+                ) : (
+                  filteredOptions.map((option) => (
+                    <li key={option}>
+                      <button
+                        type="button"
+                        className="flex w-full rounded-sm px-2 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => addSelection(option)}
+                      >
+                        {option}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </>
+            )}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -263,6 +201,72 @@ export default function GeoSelector({
   selectedAreas,
   onChange,
 }: GeoSelectorProps) {
+  const [cityOptions, setCityOptions] = useState<string[]>(() =>
+    getCitiesForStates(selectedStates),
+  );
+  const [areaOptions, setAreaOptions] = useState<string[]>(() =>
+    getAreasForCities(selectedCities),
+  );
+  const [loadingCities, setLoadingCities] = useState(false);
+  const [loadingAreas, setLoadingAreas] = useState(false);
+
+  useEffect(() => {
+    const staticCities = getCitiesForStates(selectedStates);
+    setCityOptions(mergeUniqueSorted(staticCities, selectedCities));
+
+    if (selectedStates.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingCities(true);
+    void geoApi
+      .cities({ states: selectedStates })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setCityOptions(mergeUniqueSorted(staticCities, [...data, ...selectedCities]));
+      })
+      .catch(() => {
+        if (!cancelled) setCityOptions(mergeUniqueSorted(staticCities, selectedCities));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCities(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStates, selectedCities]);
+
+  useEffect(() => {
+    const staticAreas = getAreasForCities(selectedCities);
+    setAreaOptions(mergeUniqueSorted(staticAreas, selectedAreas));
+
+    if (selectedStates.length === 0 || selectedCities.length === 0) {
+      if (selectedCities.length === 0) setAreaOptions([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingAreas(true);
+    void geoApi
+      .areas({ states: selectedStates, cities: selectedCities })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setAreaOptions(mergeUniqueSorted(staticAreas, [...data, ...selectedAreas]));
+      })
+      .catch(() => {
+        if (!cancelled) setAreaOptions(mergeUniqueSorted(staticAreas, selectedAreas));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAreas(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStates, selectedCities, selectedAreas]);
+
   const handleStatesChange = (states: string[]) => {
     const stateRemoved = selectedStates.some((state) => !states.includes(state));
     if (stateRemoved) {
@@ -283,33 +287,46 @@ export default function GeoSelector({
 
   return (
     <div className="space-y-4">
-      <GeoSearchField
+      <GeoMultiSelectField
         label="States"
-        placeholder="Type to search states..."
-        type="state"
+        placeholder="Click to browse or type to filter states..."
         selected={selectedStates}
         onSelectedChange={handleStatesChange}
+        options={[...INDIAN_STATES]}
         required
+        allowCustom={false}
+        emptyMessage="No matching states."
       />
-      <GeoSearchField
+      <GeoMultiSelectField
         label="Cities"
-        placeholder={selectedStates.length === 0 ? "Select states first" : "Type to search cities..."}
-        type="city"
+        placeholder={
+          selectedStates.length === 0
+            ? "Select states first"
+            : "Click to browse or type to filter cities..."
+        }
         selected={selectedCities}
         onSelectedChange={handleCitiesChange}
+        options={cityOptions}
+        loading={loadingCities}
         disabled={selectedStates.length === 0}
-        filterState={selectedStates[0]}
         required
+        allowCustom
+        emptyMessage="No cities for selected state(s) — type a name and press Enter to add."
       />
-      <GeoSearchField
+      <GeoMultiSelectField
         label="Areas"
-        placeholder={selectedCities.length === 0 ? "Select cities first" : "Type to search areas (optional)..."}
-        type="area"
+        placeholder={
+          selectedCities.length === 0
+            ? "Select cities first"
+            : "Click to browse or type areas (optional)..."
+        }
         selected={selectedAreas}
         onSelectedChange={(areas) => onChange(selectedStates, selectedCities, areas)}
+        options={areaOptions}
+        loading={loadingAreas}
         disabled={selectedCities.length === 0}
-        filterState={selectedStates[0]}
-        filterCity={selectedCities[0]}
+        allowCustom
+        emptyMessage="No areas for selected city — type a name and press Enter to add."
       />
     </div>
   );

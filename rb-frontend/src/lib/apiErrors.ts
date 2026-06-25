@@ -114,11 +114,27 @@ export function isEmailAlreadyRegisteredMessage(message: string): boolean {
   );
 }
 
-export function isEmailNotRegisteredMessage(message: string): boolean {
-  const lower = message.toLowerCase();
-  return lower.includes('not registered') || lower.includes('sign up first') || lower.includes('no account');
-}
-
 export function isSamePortalRegistrationConflict(message: string): boolean {
   return message.includes('Please log in instead.');
+}
+
+export const ACCOUNT_SUSPENDED_MESSAGE =
+  'Your account has been suspended. Please contact the administrator.';
+
+export const ACCOUNT_NOT_FOUND_MESSAGE =
+  'No account found with this email. Please register first.';
+
+export function isAccountSuspendedMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('suspended') && lower.includes('contact');
+}
+
+export function isEmailNotRegisteredMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('no account found') ||
+    lower.includes('not registered') ||
+    lower.includes('sign up first') ||
+    lower.includes('register first')
+  );
 }

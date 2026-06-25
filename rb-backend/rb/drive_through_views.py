@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -22,7 +24,7 @@ from rb.drive_through_services import (
 from rb.models import Branch
 from rb.order_models import DriveThroughQueue, Order
 from rb.restaurant_permissions import IsBranchOwner, IsBranchStaffOrOwner, get_branch_for_user, get_owner_branch_or_404
-from rb.takeaway_services import log_order_status_change, validate_takeaway_status_transition
+from rb.takeaway_services import log_order_status_change, validate_takeaway_status_transition, TERMINAL_STATUSES
 from rb.utils import error_response, success_response, validation_error_response
 
 QUEUE_ACTION_MAP = {
@@ -194,6 +196,7 @@ class OwnerDriveThroughQueueView(APIView):
         entries = (
             DriveThroughQueue.objects.filter(branch=branch)
             .exclude(status=DriveThroughQueue.Status.COLLECTED)
+            .exclude(order__status__in=TERMINAL_STATUSES)
             .select_related('order', 'order__user')
             .prefetch_related('order__items')
             .order_by('queue_position')
@@ -237,13 +240,45 @@ class OwnerDriveThroughQueueActionView(APIView):
                 sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
             return success_response(DriveThroughQueueOrderSerializer(order).data)
 
-        err = validate_takeaway_status_transition(order.status, new_status)
-        if err:
-            return error_response(err, status=status.HTTP_400_BAD_REQUEST)
+        if not validate_takeaway_status_transition(order.status, new_status):
+            return error_response(
+                f"Cannot move order from '{order.status}' to '{new_status}'.",
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         old_status = order.status
         order.status = new_status
-        order.save(update_fields=['status', 'updated_at'])
+        update_fields = ['status', 'updated_at']
+
+        if action == 'accept':
+            settings_obj = get_drive_through_settings(branch)
+            raw_prep = request.data.get('prep_minutes')
+            if raw_prep is None or raw_prep == '':
+                return error_response(
+                    'prep_minutes is required when accepting an order.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                prep_minutes = int(raw_prep)
+            except (TypeError, ValueError):
+                return error_response(
+                    'prep_minutes must be a valid integer.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if prep_minutes < 1:
+                return error_response(
+                    'prep_minutes must be at least 1.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            ready_at = timezone.now() + timedelta(minutes=prep_minutes)
+            order.estimated_ready_at = ready_at
+            update_fields.append('estimated_ready_at')
+            entry = getattr(order, 'queue_entry', None)
+            if entry:
+                entry.estimated_ready_at = ready_at
+                entry.save(update_fields=['estimated_ready_at', 'updated_at'])
+
+        order.save(update_fields=update_fields)
         log_order_status_change(order, old_status, new_status, changed_by=request.user)
 
         if queue_status:

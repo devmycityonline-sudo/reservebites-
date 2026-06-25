@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import PanelLayout, { type PanelNotification } from '@/components/panel/PanelLayout';
 import { useAuth } from '@/context/AuthContext';
+import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { fetchPendingRestaurants, getNotifications } from '@/services/ownerRegisterService';
 
 type AdminPanelLayoutProps = {
@@ -12,6 +13,7 @@ type AdminPanelLayoutProps = {
 const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const { permissions, isSuperAdmin } = useAdminPermissions();
   const [notifications, setNotifications] = useState<PanelNotification[]>([]);
 
   const loadNotifications = useCallback(async () => {
@@ -77,8 +79,9 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       role="admin"
       brand="ReserveBites Admin"
       profileName={profileName}
-      notificationItems={user?.role === 'super_admin' ? notifications : []}
-      isSuperAdmin={user?.role === 'super_admin'}
+      notificationItems={isSuperAdmin ? notifications : []}
+      isSuperAdmin={isSuperAdmin}
+      adminPermissions={permissions}
       onLogout={handleLogout}
     >
       {children}

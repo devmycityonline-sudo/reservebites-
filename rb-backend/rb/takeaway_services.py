@@ -12,6 +12,18 @@ from rb.order_models import Order, OrderItem, OrderNumberSequence, OrderStatusLo
 
 SPECIAL_INSTRUCTIONS_MAX_LENGTH = 500
 
+
+def allocate_dine_in_token_number(branch: Branch) -> int:
+    """Daily dine-in token for a branch (kiosk + QR app orders share one sequence)."""
+    today = timezone.now().date()
+    count = Order.objects.filter(
+        branch=branch,
+        service_type=Order.ServiceType.DINE_IN,
+        created_at__date=today,
+    ).count()
+    return (count % 99) + 1
+
+
 TAKEAWAY_STATUS_FLOW = {
     Order.Status.PENDING: {
         Order.Status.ACCEPTED,
@@ -69,6 +81,20 @@ def sanitize_special_instructions(value: str) -> str:
     return cleaned[:SPECIAL_INSTRUCTIONS_MAX_LENGTH]
 
 
+def _max_existing_takeaway_sequence(branch: Branch, year: int) -> int:
+    """Highest TKW-{year}-##### suffix already stored for this branch."""
+    prefix = f'TKW-{year}-'
+    max_seq = 0
+    for order_number in Order.objects.filter(
+        branch=branch,
+        order_number__startswith=prefix,
+    ).values_list('order_number', flat=True):
+        suffix = order_number.rsplit('-', 1)[-1]
+        if suffix.isdigit():
+            max_seq = max(max_seq, int(suffix))
+    return max_seq
+
+
 def generate_takeaway_order_number(branch: Branch) -> str:
     """Atomically allocate the next takeaway order number for a branch/year."""
     year = timezone.now().year
@@ -82,18 +108,29 @@ def generate_takeaway_order_number(branch: Branch) -> str:
                     )
                 except OrderNumberSequence.DoesNotExist:
                     try:
+                        bootstrap = _max_existing_takeaway_sequence(branch, year)
                         OrderNumberSequence.objects.create(
-                            branch=branch, year=year, last_sequence=0
+                            branch=branch, year=year, last_sequence=bootstrap
                         )
                     except IntegrityError:
-                        raise
+                        pass
                     seq = (
                         OrderNumberSequence.objects.select_for_update()
                         .get(branch=branch, year=year)
                     )
-                seq.last_sequence += 1
-                seq.save(update_fields=['last_sequence'])
-                return f'TKW-{year}-{seq.last_sequence:05d}'
+
+                synced = _max_existing_takeaway_sequence(branch, year)
+                if synced > seq.last_sequence:
+                    seq.last_sequence = synced
+
+                for _ in range(100):
+                    seq.last_sequence += 1
+                    candidate = f'TKW-{year}-{seq.last_sequence:05d}'
+                    if not Order.objects.filter(order_number=candidate).exists():
+                        seq.save(update_fields=['last_sequence'])
+                        return candidate
+
+                raise RuntimeError('Unable to allocate unique order number')
         except (IntegrityError, OperationalError):
             if attempt == 11:
                 raise

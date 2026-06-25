@@ -82,10 +82,9 @@ def _link_delivery_agent_user(agent: DeliveryAgent) -> User:
         if DeliveryAgent.objects.filter(user=existing).exclude(pk=agent.pk).exists():
             raise ValidationError({'email': 'This email is already linked to another delivery partner account.'})
         user = existing
-        user.is_active = True
         user.full_name = agent.name
         user.phone = agent.phone
-        user.save(update_fields=['is_active', 'full_name', 'phone'])
+        user.save(update_fields=['full_name', 'phone'])
     else:
         user = User.objects.create_user(
             username=email,
@@ -501,9 +500,22 @@ class DeliveryAgentSendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate_email(self, value):
+        from rb.auth_constants import ACCOUNT_NOT_FOUND_MESSAGE, ACCOUNT_SUSPENDED_MESSAGE
+
         email = value.strip().lower()
-        if not DeliveryAgent.objects.filter(email__iexact=email).exists():
-            raise serializers.ValidationError('No delivery agent found with this email. Please register first.')
+        try:
+            agent = DeliveryAgent.objects.select_related('user').get(email__iexact=email)
+        except DeliveryAgent.DoesNotExist:
+            raise serializers.ValidationError(ACCOUNT_NOT_FOUND_MESSAGE)
+
+        user = agent.user
+        if user is None:
+            user = User.objects.filter(
+                Q(email__iexact=email) | Q(username__iexact=email),
+                role=User.Role.DELIVERY_AGENT,
+            ).first()
+        if user and not user.is_active:
+            raise serializers.ValidationError(ACCOUNT_SUSPENDED_MESSAGE)
         return email
 
     def create(self, validated_data):
@@ -542,11 +554,13 @@ class DeliveryAgentVerifyOTPSerializer(serializers.Serializer):
         return value.strip().lower()
 
     def validate(self, attrs):
+        from rb.auth_constants import ACCOUNT_NOT_FOUND_MESSAGE
+
         email = attrs['email']
         try:
             agent = DeliveryAgent.objects.get(email__iexact=email)
         except DeliveryAgent.DoesNotExist:
-            raise ValidationError({'email': 'No delivery agent found with this email.'})
+            raise ValidationError({'email': ACCOUNT_NOT_FOUND_MESSAGE})
 
         if not agent.otp or not agent.otp_expiry:
             raise ValidationError({'otp': 'No OTP requested. Please send OTP first.'})
@@ -562,8 +576,6 @@ class DeliveryAgentVerifyOTPSerializer(serializers.Serializer):
         agent = validated_data['agent']
 
         user = _link_delivery_agent_user(agent)
-        user.is_active = True
-        user.save(update_fields=['is_active'])
 
         agent.otp = None
         agent.otp_expiry = None

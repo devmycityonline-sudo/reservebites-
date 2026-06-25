@@ -6,6 +6,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import api from '@/lib/axios';
 
+import { clearActiveRestaurantAndBranch } from '@/services/restaurantService';
+
 import {
 
   clearAuth,
@@ -232,6 +234,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // ignore
 
     } finally {
+
+      if (role === 'restaurant_owner') {
+        clearActiveRestaurantAndBranch();
+      }
 
       clearAuth(role);
 

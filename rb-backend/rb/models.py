@@ -17,6 +17,7 @@ class Permission(models.Model):
     name = models.CharField(max_length=100)
     codename = models.CharField(max_length=100, unique=True)
     description = models.TextField(null=True, blank=True)
+    applicable_panels = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -293,6 +294,7 @@ class Branch(models.Model):
     # TODO: replace with full operating-hours logic for takeaway availability
     accepts_takeaway = models.BooleanField(default=True)
     kiosk_upi_vpa = models.CharField(max_length=100, blank=True, default='')
+    walkin_qr_token = models.UUIDField(default=uuid.uuid4, unique=True, db_index=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -300,6 +302,11 @@ class Branch(models.Model):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.walkin_qr_token:
+            self.walkin_qr_token = uuid.uuid4()
+        super().save(*args, **kwargs)
 
 
 class Kiosk(models.Model):
@@ -459,6 +466,67 @@ class Table(models.Model):
     def save(self, *args, **kwargs):
         if not self.qr_token:
             self.qr_token = uuid.uuid4()
+        super().save(*args, **kwargs)
+
+
+class WalkInQueue(models.Model):
+    class Status(models.TextChoices):
+        WAITING = 'waiting', 'Waiting'
+        CALLED = 'called', 'Called'
+        SEATED = 'seated', 'Seated'
+        CANCELLED = 'cancelled', 'Cancelled'
+        NO_SHOW = 'no_show', 'No Show'
+
+    branch = models.ForeignKey(
+        Branch, on_delete=models.CASCADE, related_name='walkin_queue'
+    )
+    guest_name = models.CharField(max_length=100)
+    guest_phone = models.CharField(max_length=20, blank=True, default='')
+    party_size = models.PositiveIntegerField()
+    queue_position = models.PositiveIntegerField()
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.WAITING,
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True, db_index=True, editable=False)
+    notes = models.TextField(blank=True, default='')
+    assigned_table = models.ForeignKey(
+        Table,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='walkin_assignments',
+    )
+    estimated_wait = models.PositiveIntegerField(null=True, blank=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+    called_at = models.DateTimeField(null=True, blank=True)
+    seated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'walkin_queue'
+        ordering = ['queue_position', 'joined_at']
+        indexes = [
+            models.Index(fields=['branch', 'status', 'queue_position']),
+        ]
+
+    def __str__(self):
+        return f'#{self.queue_position} {self.guest_name} ({self.status})'
+
+    def save(self, *args, **kwargs):
+        if not self.pk:
+            from django.db.models import Max
+
+            last = (
+                WalkInQueue.objects.filter(
+                    branch=self.branch,
+                    status=self.Status.WAITING,
+                ).aggregate(Max('queue_position'))['queue_position__max']
+                or 0
+            )
+            self.queue_position = last + 1
+        if not self.token:
+            self.token = uuid.uuid4()
         super().save(*args, **kwargs)
 
 
@@ -859,3 +927,10 @@ from rb.delivery_earnings_models import (  # noqa: E402, F401
     SpecialBonus,
 )
 from rb.offer_models import Offer, OfferRedemption  # noqa: E402, F401
+from rb.platform_models import (  # noqa: E402, F401
+    PlatformBanner,
+    PlatformOffer,
+    PlatformSettings,
+    SupportTicket,
+    TicketMessage,
+)

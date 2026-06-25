@@ -50,6 +50,11 @@ export function setActiveRestaurantAndBranch(restaurantId: number, branchId: num
   localStorage.setItem('rb_owner_active_branch_id', String(branchId));
 }
 
+export function clearActiveRestaurantAndBranch() {
+  localStorage.removeItem('rb_owner_active_restaurant_id');
+  localStorage.removeItem('rb_owner_active_branch_id');
+}
+
 export const getMyRestaurants = () =>
   api.get<ApiEnvelope<RestaurantListItem[]>>('/api/restaurants/my/').then(unwrapList);
 

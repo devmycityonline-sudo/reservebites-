@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { KeyRound, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   ApiRequestError,
   formatDate,
@@ -16,33 +26,39 @@ type PermissionForm = {
   codename: string;
   description: string;
   codenameEdited: boolean;
+  applicablePanels: string[];
 };
+
+const PANEL_OPTIONS = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'restaurant', label: 'Restaurant' },
+  { value: 'delivery', label: 'Delivery' },
+  { value: 'customer', label: 'Customer' },
+];
 
 const emptyForm = (): PermissionForm => ({
   name: '',
   codename: '',
   description: '',
   codenameEdited: false,
+  applicablePanels: ['admin'],
 });
 
 const AdminPermissions = () => {
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<PermissionForm>(emptyForm());
   const [saving, setSaving] = useState(false);
 
   const fetchPermissions = useCallback(async () => {
     setLoading(true);
-    setError('');
     try {
       const data = await permissionsApi.list();
       setPermissions(data);
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Failed to load permissions';
-      setError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -50,13 +66,17 @@ const AdminPermissions = () => {
   }, []);
 
   useEffect(() => {
-    fetchPermissions();
+    void fetchPermissions();
   }, [fetchPermissions]);
 
-  const openCreate = () => {
+  const resetForm = () => {
     setEditingId(null);
     setForm(emptyForm());
-    setModalOpen(true);
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setDialogOpen(true);
   };
 
   const openEdit = async (id: number) => {
@@ -68,8 +88,11 @@ const AdminPermissions = () => {
         codename: permission.codename,
         description: permission.description || '',
         codenameEdited: true,
+        applicablePanels: permission.applicable_panels?.length
+          ? permission.applicable_panels
+          : ['admin'],
       });
-      setModalOpen(true);
+      setDialogOpen(true);
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Failed to load permission';
       toast.error(message);
@@ -94,6 +117,10 @@ const AdminPermissions = () => {
       toast.error('Codename is required');
       return;
     }
+    if (form.applicablePanels.length === 0) {
+      toast.error('Select at least one panel this permission applies to');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -101,17 +128,19 @@ const AdminPermissions = () => {
         name: form.name.trim(),
         codename: form.codename.trim(),
         description: form.description.trim() || undefined,
+        applicable_panels: form.applicablePanels,
       };
 
       if (editingId) {
         await permissionsApi.update(editingId, payload);
-        toast.success('Permission updated successfully');
+        toast.success('Permission updated');
       } else {
         await permissionsApi.create(payload);
-        toast.success('Permission created successfully');
+        toast.success('Permission created');
       }
 
-      setModalOpen(false);
+      setDialogOpen(false);
+      resetForm();
       await fetchPermissions();
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Failed to save permission';
@@ -126,7 +155,7 @@ const AdminPermissions = () => {
 
     try {
       await permissionsApi.delete(id);
-      toast.success('Permission deleted successfully');
+      toast.success('Permission deleted');
       await fetchPermissions();
     } catch (err) {
       const message = err instanceof ApiRequestError ? err.message : 'Failed to delete permission';
@@ -134,145 +163,184 @@ const AdminPermissions = () => {
     }
   };
 
+  const togglePanel = (panel: string) => {
+    setForm((prev) => ({
+      ...prev,
+      applicablePanels: prev.applicablePanels.includes(panel)
+        ? prev.applicablePanels.filter((p) => p !== panel)
+        : [...prev.applicablePanels, panel],
+    }));
+  };
+
+  const formatPanels = (panels: string[] | undefined) =>
+    panels?.length ? panels.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(', ') : 'Admin';
+
   return (
     <AdminPanelLayout>
-      <div className="bg-white p-4">
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-lg font-semibold text-gray-900">Permissions</h1>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-          >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Permissions</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Define granular permissions and assign them to roles.
+            </p>
+          </div>
+          <Button onClick={openCreate} className="gap-2">
+            <Plus className="h-4 w-4" />
             Add Permission
-          </button>
+          </Button>
         </div>
 
-        {loading && <p className="py-8 text-center text-sm text-gray-500">Loading permissions...</p>}
-
-        {!loading && error && (
-          <p className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
-        )}
-
-        {!loading && !error && permissions.length === 0 && (
-          <p className="py-8 text-center text-sm text-gray-500">No permissions found. Click &quot;Add Permission&quot; to create one.</p>
-        )}
-
-        {!loading && permissions.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-gray-200 text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-left">
-                  <th className="border border-gray-200 px-3 py-2 font-medium">#</th>
-                  <th className="border border-gray-200 px-3 py-2 font-medium">Name</th>
-                  <th className="border border-gray-200 px-3 py-2 font-medium">Codename</th>
-                  <th className="border border-gray-200 px-3 py-2 font-medium">Description</th>
-                  <th className="border border-gray-200 px-3 py-2 font-medium">Created At</th>
-                  <th className="border border-gray-200 px-3 py-2 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {permissions.map((permission, index) => (
-                  <tr key={permission.id} className="hover:bg-gray-50">
-                    <td className="border border-gray-200 px-3 py-2">{index + 1}</td>
-                    <td className="border border-gray-200 px-3 py-2">{permission.name}</td>
-                    <td className="border border-gray-200 px-3 py-2">{permission.codename}</td>
-                    <td className="border border-gray-200 px-3 py-2">{permission.description || '—'}</td>
-                    <td className="border border-gray-200 px-3 py-2">{formatDate(permission.created_at)}</td>
-                    <td className="border border-gray-200 px-3 py-2">
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          title="Edit"
-                          onClick={() => openEdit(permission.id)}
-                          className="rounded border border-blue-200 p-1 text-blue-600 hover:bg-blue-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete"
-                          onClick={() => handleDelete(permission.id, permission.name)}
-                          className="rounded border border-red-200 p-1 text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+        <div className="overflow-hidden rounded-xl border bg-white shadow-sm">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Loading permissions...
+            </div>
+          ) : permissions.length === 0 ? (
+            <div className="py-16 text-center text-sm text-muted-foreground">
+              No permissions yet. Click &quot;Add Permission&quot; to create one.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">#</th>
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Codename</th>
+                    <th className="px-4 py-3 font-medium">Panels</th>
+                    <th className="px-4 py-3 font-medium">Description</th>
+                    <th className="px-4 py-3 font-medium">Created</th>
+                    <th className="px-4 py-3 font-medium text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody className="divide-y">
+                  {permissions.map((permission, index) => (
+                    <tr key={permission.id} className="hover:bg-gray-50/80">
+                      <td className="px-4 py-3 text-muted-foreground">{index + 1}</td>
+                      <td className="px-4 py-3 font-medium text-gray-900">
+                        <span className="inline-flex items-center gap-2">
+                          <KeyRound className="h-4 w-4 text-primary" />
+                          {permission.name}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-600">{permission.codename}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {formatPanels(permission.applicable_panels)}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{permission.description || '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatDate(permission.created_at)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => openEdit(permission.id)} title="Edit">
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => handleDelete(permission.id, permission.name)}
+                            title="Delete"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md border border-gray-200 bg-white p-6 shadow-sm">
-            <h2 className="mb-4 text-base font-semibold text-gray-900">
-              {editingId ? 'Edit Permission' : 'Add Permission'}
-            </h2>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingId ? 'Edit Permission' : 'Add Permission'}</DialogTitle>
+          </DialogHeader>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm text-gray-700">Name</label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-gray-400 focus:outline-none"
-                  required
-                />
-              </div>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="perm-name">Name</Label>
+              <Input
+                id="perm-name"
+                value={form.name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                required
+              />
+            </div>
 
-              <div>
-                <label className="mb-1 block text-sm text-gray-700">Codename</label>
-                <input
-                  type="text"
-                  value={form.codename}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      codename: e.target.value,
-                      codenameEdited: true,
-                    }))
-                  }
-                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-gray-400 focus:outline-none"
-                  required
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="perm-codename">Codename</Label>
+              <Input
+                id="perm-codename"
+                value={form.codename}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    codename: e.target.value,
+                    codenameEdited: true,
+                  }))
+                }
+                required
+              />
+              <p className="text-xs text-muted-foreground">Unique identifier, e.g. users.manage</p>
+            </div>
 
-              <div>
-                <label className="mb-1 block text-sm text-gray-700">Description</label>
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                  rows={3}
-                  className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-gray-400 focus:outline-none"
-                />
+            <div className="space-y-2">
+              <Label>Applicable panels *</Label>
+              <p className="text-xs text-muted-foreground">
+                Which role types can be assigned this permission?
+              </p>
+              <div className="flex flex-wrap gap-3 rounded-md border p-3">
+                {PANEL_OPTIONS.map((opt) => (
+                  <label key={opt.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.applicablePanels.includes(opt.value)}
+                      onChange={() => togglePanel(opt.value)}
+                      className="rounded border-gray-300"
+                    />
+                    {opt.label}
+                  </label>
+                ))}
               </div>
+            </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded border border-gray-800 bg-gray-900 px-3 py-1.5 text-sm text-white hover:bg-gray-800 disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : editingId ? 'Update' : 'Create'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <div className="space-y-2">
+              <Label htmlFor="perm-description">Description</Label>
+              <textarea
+                id="perm-description"
+                value={form.description}
+                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                rows={3}
+                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : editingId ? (
+                  'Update'
+                ) : (
+                  'Create'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </AdminPanelLayout>
   );
 };

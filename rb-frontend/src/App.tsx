@@ -7,7 +7,10 @@ import { AuthProvider } from "@/context/AuthContext";
 import { AuthModalProvider } from "@/context/AuthModalContext";
 import { LocationProvider } from "@/components/location/LocationContext";
 import { CartProvider } from "@/components/cart/CartContext";
+import { ActiveOrderProvider } from "@/context/ActiveOrderContext";
 import AdminRequireAuth from "@/components/auth/AdminRequireAuth";
+import AdminRequirePermission from "@/components/auth/AdminRequirePermission";
+import AdminRequireSuperAdmin from "@/components/auth/AdminRequireSuperAdmin";
 import DeliveryRequireAuth from "@/components/auth/DeliveryRequireAuth";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
@@ -49,6 +52,7 @@ import RestaurantStaffMenuManagement from "./pages/restaurant-staff/RestaurantSt
 import RestaurantStaffTables from "./pages/restaurant-staff/RestaurantStaffTables";
 import RestaurantStaffReservations from "./pages/restaurant-staff/RestaurantStaffReservations";
 import RestaurantStaffTakeaway from "./pages/restaurant-staff/RestaurantStaffTakeaway";
+import StaffWalkInQueue from "./pages/restaurant-staff/StaffWalkInQueue";
 import StaffLogin from "./pages/staff/StaffLogin";
 import StaffLoginInvalid from "./pages/staff/StaffLoginInvalid";
 import StaffRequireAuth from "./components/guards/StaffRequireAuth";
@@ -57,15 +61,20 @@ import { StaffPermissionProvider } from "./contexts/StaffPermissionContext";
 // Restaurant owner panel
 import OwnerDashboard from "./pages/restaurant-panel/OwnerDashboard";
 import OwnerLiveOrders from "./pages/restaurant-panel/OwnerLiveOrders";
+import OwnerAllOrders from "./pages/restaurant-panel/OwnerAllOrders";
 import OwnerMenuManagement from "./pages/restaurant-panel/OwnerMenuManagement";
 import OwnerTables from "./pages/restaurant-panel/OwnerTables";
 import OwnerReservations from "./pages/restaurant-panel/OwnerReservations";
 import OwnerPickup from "./pages/restaurant-panel/OwnerPickup";
 import OwnerDriveThroughSettings from "./pages/restaurant-panel/OwnerDriveThroughSettings";
 import OwnerDriveThroughQueue from "./pages/restaurant-panel/OwnerDriveThroughQueue";
+import OwnerWalkInQueue from "./pages/restaurant-panel/OwnerWalkInQueue";
 import OwnerAnalytics from "./pages/restaurant-panel/OwnerAnalytics";
 import OwnerReviews from "./pages/restaurant-panel/OwnerReviews";
 import OwnerOffers from "./pages/restaurant-panel/OwnerOffers";
+import OwnerOfferForm from "./pages/restaurant-panel/OwnerOfferForm";
+import OwnerDeals from "./pages/restaurant-panel/OwnerDeals";
+import OwnerDealForm from "./pages/restaurant-panel/OwnerDealForm";
 import OwnerSettings from "./pages/restaurant-panel/OwnerSettings";
 import OwnerStaffManagement from "./pages/restaurant-panel/OwnerStaffManagement";
 import OwnerRestaurantsManagement from "./pages/restaurant-panel/OwnerRestaurantsManagement";
@@ -89,14 +98,11 @@ import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
 import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
-import AdminAddRestaurant from "./pages/admin/AdminAddRestaurant";
 import AdminAddOfferBanner from "./pages/admin/AdminAddOfferBanner";
 import AdminAddDeliveryAgent from "./pages/admin/AdminAddDeliveryAgent";
 import AdminRoles from "./pages/admin/AdminRoles";
 import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
 import AdminCategories from "@/pages/admin/AdminCategories";
-import AdminCatalogRestaurants from "@/pages/admin/AdminCatalogRestaurants";
-import AdminFoodItems from "@/pages/admin/AdminFoodItems";
 import AdminPermissions from "./pages/admin/AdminPermissions";
 import AdminLogin from "./pages/admin/AdminLogin";
 import RestaurantHome from "./pages/restaurant/RestaurantHome";
@@ -114,6 +120,9 @@ import POS from "./pages/pos/POS";
 import KioskApp from "./pages/kiosk/Kiosk";
 import KioskSetup from "./pages/kiosk/KioskSetup";
 import GoogleCallback from "./pages/auth/GoogleCallback";
+import TableOrderPage from "./pages/table/TableOrderPage";
+import WalkInJoinPage from "./pages/walkin/WalkInJoinPage";
+import WalkInStatusPage from "./pages/walkin/WalkInStatusPage";
 
 const queryClient = new QueryClient();
 
@@ -128,6 +137,7 @@ const App = () => {
           <AuthModalProvider>
           <LocationProvider>
           <CartProvider>
+          <ActiveOrderProvider>
             <Routes>
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/signup" element={<Navigate to="/" replace />} />
@@ -187,6 +197,9 @@ const App = () => {
               <Route path="/category/:slug" element={<CategoryPage />} />
               <Route path="/checkout" element={<Checkout />} />
               <Route path="/pickup-tracking/:id" element={<PickupTracking />} />
+              <Route path="/table/:token" element={<TableOrderPage />} />
+              <Route path="/walkin/:branchToken" element={<WalkInJoinPage />} />
+              <Route path="/walkin/status/:token" element={<WalkInStatusPage />} />
 
               {/* Delivery Agent Panel */}
               <Route path="/delivery-agent/home" element={<DeliveryRequireAuth><DeliveryAgentHome /></DeliveryRequireAuth>} />
@@ -211,6 +224,7 @@ const App = () => {
                 <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
                 <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
                 <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
+                <Route path="/restaurant-staff/walkin" element={<StaffWalkInQueue />} />
                 <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
                 <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
               </Route>
@@ -226,9 +240,11 @@ const App = () => {
               <Route path="/restaurant-panel/restaurants/add" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/branches" element={<OwnerRestaurantsManagement />} />
               <Route path="/restaurant-panel/restaurants/branches/add" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
               <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
               <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
               <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
+              <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
               <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
               <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
               <Route path="/restaurant-panel/drive-through/settings" element={<OwnerDriveThroughSettings />} />
@@ -236,11 +252,15 @@ const App = () => {
               <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
               <Route path="/restaurant-panel/reviews" element={<OwnerReviews />} />
               <Route path="/restaurant-panel/offers" element={<OwnerOffers />} />
+              <Route path="/restaurant-panel/offers/new" element={<OwnerOfferForm />} />
+              <Route path="/restaurant-panel/offers/:id/edit" element={<OwnerOfferForm />} />
+              <Route path="/restaurant-panel/deals" element={<OwnerDeals />} />
+              <Route path="/restaurant-panel/deals/new" element={<OwnerDealForm />} />
+              <Route path="/restaurant-panel/deals/:id/edit" element={<OwnerDealForm />} />
               <Route path="/restaurant-panel/staff" element={<OwnerStaffManagement />} />
               <Route path="/restaurant-panel/settings" element={<OwnerSettings />} />
               <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
               <Route path="/restaurant-panel/menu/add-category" element={<Navigate to="/restaurant-panel/menu" replace />} />
-              <Route path="/restaurant-panel/offers/add" element={<Navigate to="/restaurant-panel/offers" replace />} />
               <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
               <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
               <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
@@ -255,7 +275,14 @@ const App = () => {
 
               {/* Admin */}
               <Route element={<AdminRequireAuth />}>
-                <Route path="/admin" element={<AdminDashboard />} />
+                <Route element={<AdminRequireSuperAdmin />}>
+                  <Route path="/admin" element={<AdminDashboard />} />
+                  <Route path="/admin/settings" element={<AdminSettings />} />
+                  <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
+                  <Route path="/admin/categories" element={<AdminCategories />} />
+                  <Route path="/admin/roles" element={<AdminRoles />} />
+                  <Route path="/admin/permissions" element={<AdminPermissions />} />
+                </Route>
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/restaurants" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/pending" element={<AdminRestaurants />} />
@@ -263,21 +290,22 @@ const App = () => {
                 <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
                 <Route path="/admin/orders" element={<AdminOrders />} />
                 <Route path="/admin/bookings" element={<AdminBookings />} />
-                <Route path="/admin/financials" element={<AdminFinancials />} />
-                <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
+                <Route element={<AdminRequirePermission permission="financials.view" />}>
+                  <Route path="/admin/financials" element={<AdminFinancials />} />
+                  <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
+                </Route>
                 <Route path="/admin/agents" element={<AdminAgents />} />
                 <Route path="/admin/agents/:id" element={<AdminDeliveryAgentDetail />} />
-                <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
-                <Route path="/admin/roles" element={<AdminRoles />} />
-                <Route path="/admin/permissions" element={<AdminPermissions />} />
-                <Route path="/admin/marketing" element={<AdminMarketing />} />
-                <Route path="/admin/analytics" element={<AdminAnalytics />} />
-                <Route path="/admin/support" element={<AdminSupport />} />
-                <Route path="/admin/settings" element={<AdminSettings />} />
-                <Route path="/admin/restaurants/catalog" element={<AdminCatalogRestaurants />} />
-                <Route path="/admin/categories" element={<AdminCategories />} />
-                <Route path="/admin/food-items" element={<AdminFoodItems />} />
-                <Route path="/admin/marketing/add" element={<AdminAddOfferBanner />} />
+                <Route element={<AdminRequirePermission permission="marketing.manage" />}>
+                  <Route path="/admin/marketing" element={<AdminMarketing />} />
+                  <Route path="/admin/marketing/add" element={<AdminAddOfferBanner />} />
+                </Route>
+                <Route element={<AdminRequirePermission permission="analytics.view" />}>
+                  <Route path="/admin/analytics" element={<AdminAnalytics />} />
+                </Route>
+                <Route element={<AdminRequirePermission permission="support.manage" />}>
+                  <Route path="/admin/support" element={<AdminSupport />} />
+                </Route>
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>
               <Route path="/pos" element={<POS />} />
@@ -286,6 +314,7 @@ const App = () => {
 
               <Route path="*" element={<NotFound />} />
             </Routes>
+          </ActiveOrderProvider>
           </CartProvider>
           </LocationProvider>
           </AuthModalProvider>

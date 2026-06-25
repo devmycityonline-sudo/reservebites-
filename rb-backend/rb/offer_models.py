@@ -78,3 +78,51 @@ class OfferRedemption(models.Model):
 
     class Meta:
         db_table = 'offer_redemptions'
+
+
+class RestaurantDeal(models.Model):
+    class DiscountType(models.TextChoices):
+        PERCENTAGE = 'PERCENTAGE', 'Percentage'
+        FLAT = 'FLAT', 'Flat Amount'
+
+    class ApplicableService(models.TextChoices):
+        ALL = 'all', 'All'
+        DELIVERY = 'delivery', 'Delivery'
+        TAKEAWAY = 'takeaway', 'Takeaway'
+        DINE_IN = 'dine_in', 'Dine-in'
+        DRIVE_THROUGH = 'drive_through', 'Drive-through'
+
+    restaurant = models.ForeignKey(
+        'rb.Restaurant',
+        on_delete=models.CASCADE,
+        related_name='deals',
+    )
+    title = models.CharField(max_length=200)
+    badge_text = models.CharField(max_length=20)
+    description = models.TextField(blank=True, default='')
+    discount_type = models.CharField(
+        max_length=20,
+        choices=DiscountType.choices,
+        default=DiscountType.PERCENTAGE,
+    )
+    discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    max_discount_cap = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    min_order_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    applicable_service = models.CharField(
+        max_length=20,
+        choices=ApplicableService.choices,
+        default=ApplicableService.ALL,
+    )
+    valid_from = models.DateField()
+    valid_till = models.DateField()
+    is_active = models.BooleanField(default=True)
+    is_featured = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'restaurant_deals'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.badge_text} — {self.title}'

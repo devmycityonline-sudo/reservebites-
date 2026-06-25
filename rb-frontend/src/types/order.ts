@@ -29,6 +29,7 @@ export interface TakeawayOrderItem {
   menu_item: number | null;
   variant: number | null;
   menu_item_name: string;
+  menu_item_image?: string | null;
   variant_name: string;
   quantity: number;
   unit_price: string;
@@ -76,12 +77,10 @@ export interface TakeawayOrder {
   version: number;
   customer_name: string;
   customer_phone: string | null;
-<<<<<<< HEAD
   order_source?: 'app' | 'kiosk' | 'pos' | 'staff';
   token_number?: number | null;
   table_number?: string;
   kiosk_name?: string | null;
-=======
   customer_vehicle_type?: string;
   customer_vehicle_number?: string;
   customer_vehicle_color?: string;
@@ -90,7 +89,6 @@ export interface TakeawayOrder {
   queue_status?: string;
   arrived?: boolean;
   arrived_at?: string | null;
->>>>>>> e56fea3a16836a469464ce43b7c38c27ac296e38
   items: TakeawayOrderItem[];
   status_logs?: OrderStatusLog[];
   created_at: string;
@@ -124,6 +122,7 @@ export interface CreateTakeawayOrderPayload {
   idempotency_key: string;
   scheduled_pickup_time?: string | null;
   payment_method?: PaymentMethod;
+  offer_code?: string;
 }
 
 export interface TakeawayOrderListResponse {
@@ -156,6 +155,7 @@ export interface TakeawayOrderListFilters {
 export interface UpdateTakeawayStatusPayload {
   status: TakeawayOrderStatus;
   version: number;
+  prep_minutes?: number;
   cancelled_reason?: string;
   rejection_reason?: string;
 }

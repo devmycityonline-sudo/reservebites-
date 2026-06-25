@@ -10,6 +10,16 @@ import type {
   UpdateTakeawayStatusPayload,
 } from '@/types/order';
 
+export interface ActiveOrder {
+  order_number: string;
+  status: string;
+  restaurant_name: string;
+  service_type: 'delivery' | 'dine_in' | 'takeaway' | 'drive_through';
+  estimated_minutes: number | null;
+}
+
+export type ActiveOrderResponse = ActiveOrder | Record<string, never>;
+
 type ApiEnvelope<T> = {
   success: boolean;
   data: T;
@@ -124,7 +134,7 @@ export const ordersApi = {
   placeOrder: (payload: CreateTakeawayOrderPayload) =>
     request(api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/takeaway/', payload)),
 
-  myOrders: (filters?: { order_type?: string; status?: string; page?: number }) =>
+  myOrders: (filters?: { order_type?: string; status?: string; page?: number; page_size?: number }) =>
     request(
       api.get<ApiEnvelope<TakeawayOrderListResponse>>('/api/orders/my/', { params: filters }),
     ),
@@ -141,4 +151,7 @@ export const ordersApi = {
 
   trackOrder: (orderNumber: string) =>
     request(api.get<ApiEnvelope<OrderTrackData>>(`/api/orders/track/${orderNumber}/`)),
+
+  getActiveOrder: () =>
+    api.get<ActiveOrderResponse>('/api/orders/active/').then((res) => res.data),
 };

@@ -1,0 +1,684 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { motion } from "framer-motion";
+import {
+  CheckCircle2,
+  Flame,
+  Loader2,
+  Minus,
+  Plus,
+  QrCode,
+  RefreshCw,
+  UtensilsCrossed,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import { useCartContext } from "@/components/cart/CartContext";
+import { useAuth } from "@/context/AuthContext";
+import { useActiveOrder } from "@/context/ActiveOrderContext";
+import { TableProvider, useTableContext } from "@/context/TableContext";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import type { AddToCartDisplayMeta } from "@/lib/guestCart";
+import { orderApi, restaurantApi } from "@/services/customerApi";
+import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail } from "@/types/customer";
+
+const MENU_IMAGE_FALLBACKS = [
+  "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&q=80&auto=format&fit=crop",
+  "https://images.unsplash.com/photo-1559847844-5315695dadae?w=800&q=80&auto=format&fit=crop",
+];
+
+function itemNeedsCustomization(item: APIMenuItem) {
+  return item.variants.length > 0 || item.addon_groups.some((group) => group.options.length > 0);
+}
+
+function getDisplayPrice(item: APIMenuItem) {
+  if (item.variants.length > 0) {
+    const prices = item.variants.map((variant) => parseFloat(variant.price));
+    const minPrice = Math.min(...prices);
+    return `From ₹${Number.isFinite(minPrice) ? minPrice : item.discounted_price || item.base_price}`;
+  }
+  return `₹${item.discounted_price || item.base_price}`;
+}
+
+function getMenuImage(imageUrl: string | undefined, index: number) {
+  if (imageUrl && imageUrl.trim()) return imageUrl;
+  return MENU_IMAGE_FALLBACKS[index % MENU_IMAGE_FALLBACKS.length];
+}
+
+function cartUnitPrice(item: APIMenuItem, variantId: number | null, addonIds: number[]): string {
+  const variant = item.variants.find((v) => v.id === variantId);
+  let base = parseFloat(variant?.price ?? item.discounted_price ?? item.base_price) || 0;
+  for (const group of item.addon_groups) {
+    for (const opt of group.options) {
+      if (addonIds.includes(opt.id)) base += parseFloat(opt.price) || 0;
+    }
+  }
+  return base.toFixed(2);
+}
+
+const TableOrderPage = () => {
+  const { token } = useParams<{ token: string }>();
+
+  if (!token) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-orange-50/40 p-6">
+        <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+          <p className="text-lg font-semibold text-slate-900">Invalid QR link</p>
+          <p className="mt-2 text-sm text-slate-500">This table link is missing a token. Please ask staff for help.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <TableProvider token={token}>
+      <TableOrderContent />
+    </TableProvider>
+  );
+};
+
+function TableOrderContent() {
+  const tableCtx = useTableContext();
+  const { isAuthenticated } = useAuth();
+  const { refreshActiveOrder } = useActiveOrder();
+  const {
+    items,
+    addItem,
+    updateQuantity,
+    clearCart,
+    setMode,
+    refreshCart,
+    cart,
+    getOrderTotals,
+    loading: cartLoading,
+  } = useCartContext();
+
+  const [restaurant, setRestaurant] = useState<RestaurantDetail | null>(null);
+  const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<string>("");
+  const [cartOpen, setCartOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
+  const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+
+  const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const menuTopRef = useRef<HTMLDivElement | null>(null);
+  const observerEnabled = useRef(false);
+
+  const branchId = tableCtx.branchId;
+  const restaurantSlug = tableCtx.restaurantSlug;
+
+  useEffect(() => {
+    setMode("dine_in");
+  }, [setMode]);
+
+  const loadMenu = useCallback(async () => {
+    if (!restaurantSlug || !branchId) return;
+    setMenuLoading(true);
+    setMenuError(null);
+    try {
+      const [detailRes, menuRes] = await Promise.all([
+        restaurantApi.detail(restaurantSlug),
+        restaurantApi.branchMenu(restaurantSlug, branchId),
+      ]);
+      setRestaurant(detailRes.data);
+      setMenuCategories(menuRes.data);
+      if (menuRes.data.length > 0) {
+        setActiveCategory(String(menuRes.data[0].id));
+      }
+    } catch (err) {
+      setMenuError(err instanceof Error ? err.message : "Failed to load menu");
+    } finally {
+      setMenuLoading(false);
+    }
+  }, [restaurantSlug, branchId]);
+
+  useEffect(() => {
+    if (tableCtx.loading || tableCtx.error || tableCtx.tableStatus === "inactive") return;
+    if (!restaurantSlug || !branchId) return;
+    void loadMenu();
+  }, [
+    tableCtx.loading,
+    tableCtx.error,
+    tableCtx.tableStatus,
+    restaurantSlug,
+    branchId,
+    loadMenu,
+  ]);
+
+  const branchCartItems = useMemo(() => {
+    if (!branchId) return [];
+    return cart?.branch === branchId ? items : [];
+  }, [items, cart?.branch, branchId]);
+
+  const quantityByItem = useMemo(() => {
+    const map: Record<number, number> = {};
+    branchCartItems.forEach((line) => {
+      map[line.menu_item] = (map[line.menu_item] ?? 0) + line.quantity;
+    });
+    return map;
+  }, [branchCartItems]);
+
+  const { subtotal, taxAmount, total } = getOrderTotals();
+  const displayTotal = branchCartItems.length > 0 ? total : 0;
+  const displayItemCount = branchCartItems.reduce((sum, line) => sum + line.quantity, 0);
+
+  useEffect(() => {
+    if (menuCategories.length === 0) return;
+    const sections = menuCategories
+      .map((cat) => categorySectionRefs.current[String(cat.id)])
+      .filter(Boolean) as HTMLElement[];
+
+    if (sections.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!observerEnabled.current) return;
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target) {
+          const id = visible[0].target.getAttribute("data-category-id");
+          if (id) setActiveCategory(id);
+        }
+      },
+      { rootMargin: "-120px 0px -55% 0px", threshold: [0.1, 0.25, 0.5] },
+    );
+
+    sections.forEach((el) => observer.observe(el));
+    const timer = window.setTimeout(() => {
+      observerEnabled.current = true;
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      observerEnabled.current = false;
+    };
+  }, [menuCategories]);
+
+  const buildCartMeta = (item: APIMenuItem, payload: AddToCartPayload): AddToCartDisplayMeta => {
+    const addonLabels: string[] = [];
+    for (const group of item.addon_groups) {
+      for (const opt of group.options) {
+        if ((payload.selected_addons ?? []).includes(opt.id)) addonLabels.push(opt.name);
+      }
+    }
+    const variant = item.variants.find((v) => v.id === payload.variant_id);
+    return {
+      menu_item_name: item.name,
+      menu_item_image: item.image,
+      variant_name: variant?.name ?? null,
+      unit_price: cartUnitPrice(item, payload.variant_id ?? null, payload.selected_addons ?? []),
+      addon_labels: addonLabels,
+      restaurant: {
+        id: restaurant?.id ?? 0,
+        name: tableCtx.restaurantName,
+        slug: tableCtx.restaurantSlug,
+        logo: restaurant?.logo ?? null,
+      },
+    };
+  };
+
+  const addToCart = async (payload: AddToCartPayload, item: APIMenuItem, itemName?: string) => {
+    try {
+      await addItem(payload, buildCartMeta(item, payload));
+      toast.success(itemName ? `${itemName} added` : "Added to cart");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add item");
+    }
+  };
+
+  const openCustomizeOrAdd = (item: APIMenuItem) => {
+    if (!branchId) return;
+    if (itemNeedsCustomization(item)) {
+      setCustomizeItem(item);
+      return;
+    }
+    void addToCart(
+      {
+        branch_id: branchId,
+        menu_item_id: item.id,
+        variant_id: null,
+        quantity: 1,
+        selected_addons: [],
+        special_instructions: "",
+        service_type: "dine_in",
+      },
+      item,
+      item.name,
+    );
+  };
+
+  const scrollToCategory = (categoryId: string) => {
+    observerEnabled.current = false;
+    setActiveCategory(categoryId);
+    categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => {
+      observerEnabled.current = true;
+    }, 600);
+  };
+
+  const placeOrder = async () => {
+    if (branchCartItems.length === 0) {
+      toast.error("Your cart is empty");
+      return;
+    }
+
+    try {
+      setPlacingOrder(true);
+      const res = await orderApi.place({
+        service_type: "dine_in",
+        payment_method: "cash",
+        table_number: String(tableCtx.tableNumber),
+        number_of_guests: tableCtx.guestCount,
+      });
+      await clearCart();
+      refreshActiveOrder();
+      setPlacedOrderNumber(res.data.order_number);
+      setCartOpen(false);
+      toast.success("Order placed!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to place order");
+    } finally {
+      setPlacingOrder(false);
+    }
+  };
+
+  const handlePlaceOrderClick = () => {
+    if (branchCartItems.length === 0) {
+      toast.error("Add items to your cart first");
+      return;
+    }
+    if (!isAuthenticated) {
+      setLoginOpen(true);
+      return;
+    }
+    void placeOrder();
+  };
+
+  const handleAuthenticated = async () => {
+    await refreshCart();
+    setMode("dine_in");
+    await placeOrder();
+  };
+
+  const handleOrderMore = () => {
+    setPlacedOrderNumber(null);
+    setMode("dine_in");
+    menuTopRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  if (tableCtx.loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-orange-50 to-white px-6">
+        <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500 text-white shadow-lg">
+          <UtensilsCrossed className="h-7 w-7" />
+        </div>
+        <p className="text-lg font-bold text-slate-900">ReserveBites</p>
+        <div className="mt-6 flex items-center gap-2 text-sm text-slate-600">
+          <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+          Loading your table…
+        </div>
+      </div>
+    );
+  }
+
+  if (tableCtx.error === "not_found") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-orange-50/40 p-6">
+        <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+          <QrCode className="mx-auto h-10 w-10 text-slate-400" />
+          <p className="mt-4 text-lg font-semibold text-slate-900">QR code not recognised</p>
+          <p className="mt-2 text-sm text-slate-500">Please ask staff for help or scan the QR code on your table again.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (tableCtx.error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-orange-50/40 p-6">
+        <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+          <p className="text-lg font-semibold text-slate-900">Something went wrong</p>
+          <p className="mt-2 text-sm text-slate-500">{tableCtx.error}</p>
+          <Button className="mt-5 rounded-xl" onClick={tableCtx.retry}>
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (tableCtx.tableStatus === "inactive") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-orange-50/40 p-6">
+        <div className="max-w-md rounded-2xl border bg-white p-8 text-center shadow-sm">
+          <p className="text-lg font-semibold text-slate-900">This table is not available</p>
+          <p className="mt-2 text-sm text-slate-500">
+            Table {tableCtx.tableNumber} is currently inactive. Please ask staff to activate it or seat you at another
+            table.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (placedOrderNumber) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-emerald-50 to-white px-6 text-center">
+        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
+          <CheckCircle2 className="mx-auto h-20 w-20 text-emerald-500" />
+        </motion.div>
+        <h1 className="mt-6 text-2xl font-bold text-slate-900">Order placed! 🎉</h1>
+        <p className="mt-2 text-sm text-slate-600">Your order is being prepared. We&apos;ll notify you when it&apos;s ready.</p>
+        <div className="mt-6 rounded-2xl border border-emerald-200 bg-white px-8 py-5 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Order number</p>
+          <p className="mt-1 text-3xl font-bold text-emerald-700">#{placedOrderNumber}</p>
+          <p className="mt-2 text-sm text-slate-500">{tableCtx.tableName}</p>
+        </div>
+        <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+          <Button asChild className="h-11 rounded-xl bg-orange-500 hover:bg-orange-600">
+            <Link to={`/order-tracking/${placedOrderNumber}`}>Track order</Link>
+          </Button>
+          <Button variant="outline" className="h-11 rounded-xl" onClick={handleOrderMore}>
+            Order more
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const menuReady = !menuLoading && !menuError;
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-28">
+      <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-500 text-white">
+              <UtensilsCrossed className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900">{tableCtx.restaurantName}</p>
+              <p className="truncate text-xs text-slate-500">{tableCtx.branchName}</p>
+            </div>
+          </div>
+          <Badge className="shrink-0 rounded-full border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50">
+            Table {tableCtx.tableNumber}
+            {tableCtx.floorName ? ` · ${tableCtx.floorName}` : ""}
+          </Badge>
+        </div>
+
+        {menuReady && menuCategories.length > 0 ? (
+          <div className="border-t border-slate-100">
+            <div className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2 scrollbar-hide">
+              {menuCategories.map((cat) => {
+                const id = String(cat.id);
+                const active = activeCategory === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => scrollToCategory(id)}
+                    className={cn(
+                      "shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
+                      active
+                        ? "bg-amber-500 text-white shadow-sm"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-amber-200",
+                    )}
+                  >
+                    {cat.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </header>
+
+      <main ref={menuTopRef} className="mx-auto max-w-3xl px-4 py-5">
+        {(menuLoading || tableCtx.loading) && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-sm text-slate-600">
+              <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+              Loading menu for {tableCtx.tableName}…
+            </div>
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-28 w-full rounded-2xl" />
+            ))}
+          </div>
+        )}
+
+        {menuError ? (
+          <div className="rounded-2xl border bg-white p-6 text-center">
+            <p className="font-semibold text-slate-900">Could not load menu</p>
+            <p className="mt-1 text-sm text-slate-500">{menuError}</p>
+            <Button variant="outline" className="mt-4 rounded-xl" onClick={() => void loadMenu()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+
+        {menuReady ? (
+          <div className="space-y-8">
+            {menuCategories.map((category, catIndex) => (
+              <section
+                key={category.id}
+                data-category-id={String(category.id)}
+                ref={(el) => {
+                  categorySectionRefs.current[String(category.id)] = el;
+                }}
+                className="scroll-mt-36 space-y-4"
+              >
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">{category.name}</h2>
+                  <p className="text-xs text-slate-500">{category.items.length} items</p>
+                </div>
+                <div className="space-y-4">
+                  {category.items.map((item, index) => {
+                    const qty = quantityByItem[item.id] || 0;
+                    return (
+                      <motion.div
+                        key={item.id}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: Math.min(catIndex * 0.05 + index * 0.02, 0.3) }}
+                        className="flex items-start gap-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex items-center gap-2">
+                            <span
+                              className={cn(
+                                "inline-flex h-3 w-3 rounded-sm border",
+                                item.food_type === "veg" || item.food_type === "jain" || item.food_type === "vegan"
+                                  ? "border-green-600 bg-green-50"
+                                  : "border-red-600 bg-red-50",
+                              )}
+                            />
+                            {item.is_featured ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-orange-600">
+                                <Flame className="h-3 w-3" /> Bestseller
+                              </span>
+                            ) : null}
+                          </div>
+                          <h3 className="font-bold text-slate-900">{item.name}</h3>
+                          {item.description ? (
+                            <p className="mt-1 line-clamp-2 text-sm text-slate-500">{item.description}</p>
+                          ) : null}
+                          <p className="mt-2 text-base font-bold text-orange-600">{getDisplayPrice(item)}</p>
+                        </div>
+                        <div className="relative w-24 shrink-0">
+                          <img
+                            src={getMenuImage(item.image, index)}
+                            alt={item.name}
+                            className="h-20 w-24 rounded-xl object-cover"
+                          />
+                          {qty > 0 ? (
+                            <div className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-white px-2 py-1 shadow">
+                              <button type="button" aria-label="Decrease" onClick={() => {
+                                const line = branchCartItems.find((l) => l.menu_item === item.id);
+                                if (line) void updateQuantity(line.id, line.quantity - 1);
+                              }}>
+                                <Minus className="h-3 w-3 text-orange-600" />
+                              </button>
+                              <span className="min-w-[1rem] text-center text-xs font-bold text-orange-600">{qty}</span>
+                              <button type="button" aria-label="Increase" onClick={() => openCustomizeOrAdd(item)}>
+                                <Plus className="h-3 w-3 text-orange-600" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openCustomizeOrAdd(item)}
+                              className="absolute -bottom-2 -right-1 flex h-8 items-center rounded-full bg-orange-500 px-3 text-xs font-semibold text-white shadow-md"
+                            >
+                              + Add
+                            </button>
+                          )}
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : null}
+      </main>
+
+      {displayItemCount > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            className="mx-auto flex w-full max-w-3xl items-center justify-between rounded-2xl bg-orange-500 px-5 py-3.5 text-left text-white shadow-lg"
+          >
+            <span className="text-sm font-semibold">
+              {displayItemCount} item{displayItemCount === 1 ? "" : "s"} · ₹{displayTotal.toFixed(0)}
+            </span>
+            <span className="text-sm font-bold">View order →</span>
+          </button>
+        </div>
+      ) : null}
+
+      <Sheet open={cartOpen} onOpenChange={setCartOpen}>
+        <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl">
+          <SheetHeader>
+            <SheetTitle>Your order · {tableCtx.tableName}</SheetTitle>
+          </SheetHeader>
+
+          <div className="mt-4 space-y-3">
+            {branchCartItems.map((line) => (
+              <div key={line.id} className="flex items-start justify-between gap-3 rounded-xl border bg-slate-50 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900">{line.menu_item_name}</p>
+                  {line.variant_name ? <p className="text-xs text-slate-500">{line.variant_name}</p> : null}
+                  <p className="mt-1 text-sm font-medium text-orange-600">₹{line.item_total}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="rounded-full border p-1"
+                    onClick={() => void updateQuantity(line.id, line.quantity - 1)}
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-5 text-center text-sm font-bold">{line.quantity}</span>
+                  <button
+                    type="button"
+                    className="rounded-full border p-1"
+                    onClick={() => void updateQuantity(line.id, line.quantity + 1)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 space-y-2 rounded-xl border bg-white p-4 text-sm">
+            <div className="flex justify-between">
+              <span className="text-slate-600">Subtotal</span>
+              <span className="font-medium">₹{subtotal.toFixed(2)}</span>
+            </div>
+            {taxAmount > 0 ? (
+              <div className="flex justify-between">
+                <span className="text-slate-600">Taxes</span>
+                <span className="font-medium">₹{taxAmount.toFixed(2)}</span>
+              </div>
+            ) : null}
+            <div className="flex justify-between border-t pt-2 text-base font-bold">
+              <span>Total</span>
+              <span className="text-orange-600">₹{total.toFixed(2)}</span>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            <Label htmlFor="guest-count" className="text-xs text-slate-600">
+              Number of guests
+            </Label>
+            <Input
+              id="guest-count"
+              type="number"
+              min={1}
+              max={tableCtx.capacity ?? 20}
+              value={tableCtx.guestCount}
+              onChange={(e) => tableCtx.setGuestCount(Math.max(1, Number(e.target.value) || 1))}
+              className="h-10 rounded-xl"
+            />
+          </div>
+
+          <Button
+            className="mt-5 h-12 w-full rounded-xl bg-orange-500 text-base font-semibold hover:bg-orange-600"
+            disabled={placingOrder || cartLoading || branchCartItems.length === 0}
+            onClick={handlePlaceOrderClick}
+          >
+            {placingOrder ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Placing order…
+              </>
+            ) : (
+              "Place order"
+            )}
+          </Button>
+        </SheetContent>
+      </Sheet>
+
+      <MenuItemCustomizeSheet
+        item={customizeItem}
+        open={customizeItem != null}
+        onOpenChange={(open) => !open && setCustomizeItem(null)}
+        branchId={branchId}
+        serviceType="dine_in"
+        onConfirm={async (payload) => {
+          if (!customizeItem) return;
+          await addToCart(payload, customizeItem, customizeItem.name);
+          setCustomizeItem(null);
+        }}
+      />
+
+      <ProceedToPayLoginSheet
+        open={loginOpen}
+        onOpenChange={setLoginOpen}
+        onAuthenticated={() => void handleAuthenticated()}
+      />
+    </div>
+  );
+}
+
+export default TableOrderPage;

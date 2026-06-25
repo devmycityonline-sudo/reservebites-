@@ -96,6 +96,8 @@ export type Branch = {
   is_primary: boolean;
   is_active: boolean;
   kiosk_upi_vpa?: string;
+  walkin_qr_token?: string;
+  walkin_url?: string;
   created_at: string;
 };
 

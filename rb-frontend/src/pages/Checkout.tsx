@@ -16,6 +16,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import AddressPickerModal from "@/components/checkout/AddressPickerModal";
 import { useCartContext } from "@/components/cart/CartContext";
+import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ import type { PlaceOrderPayload } from "@/types/customer";
 import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
 import { cn } from "@/lib/utils";
+import { getTableSession } from "@/context/TableContext";
 import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddress";
 
 const paymentModes = [
@@ -48,6 +50,7 @@ const Checkout = () => {
     appliedOffer,
     getOrderTotals,
   } = useCartContext();
+  const { refreshActiveOrder } = useActiveOrder();
 
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [addressesLoading, setAddressesLoading] = useState(false);
@@ -144,9 +147,11 @@ const Checkout = () => {
             quantity: cartItem.quantity,
           })),
           idempotency_key: getIdempotencyKey(),
+          offer_code: appliedOffer?.code,
         });
         idempotencyKeyRef.current = null;
         await clearCart();
+        refreshActiveOrder();
         toast.success("Takeaway order placed!");
         navigate(`/order-tracking/${order.order_number}`);
         return;
@@ -159,9 +164,19 @@ const Checkout = () => {
         delivery_instructions: deliveryInstructions,
         offer_code: appliedOffer?.code,
       };
+
+      if (mode === "dine_in") {
+        const { tableNumber, guestCount } = getTableSession();
+        if (tableNumber) {
+          payload.table_number = tableNumber;
+          payload.number_of_guests = guestCount;
+        }
+      }
+
       const res = await orderApi.place(payload);
       if (addressId) setLastUsedAddressId(addressId);
       await clearCart();
+      refreshActiveOrder();
       toast.success("Order placed successfully!");
       navigate(`/order-tracking/${res.data.order_number}`);
     } catch (err) {

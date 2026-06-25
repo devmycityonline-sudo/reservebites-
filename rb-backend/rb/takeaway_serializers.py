@@ -7,6 +7,7 @@ from rest_framework import serializers
 from menu.models import MenuItem
 from rb.models import Branch
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
+from rb.offer_services import record_offer_redemption, resolve_offer_for_order
 from rb.takeaway_services import (
     compute_takeaway_line_item,
     compute_takeaway_totals,
@@ -47,6 +48,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
     client_total = serializers.DecimalField(
         max_digits=10, decimal_places=2, required=False, write_only=True
     )
+    offer_code = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate_items(self, value):
         if not value:
@@ -122,6 +124,30 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         attrs['special_instructions'] = sanitize_special_instructions(
             attrs.get('special_instructions', '')
         )
+
+        subtotal, _, _ = compute_takeaway_totals(line_items)
+        offer_code = (attrs.get('offer_code') or '').strip()
+        attrs['offer'] = None
+        attrs['offer_discount'] = Decimal('0')
+        attrs['offer_free_delivery'] = False
+
+        if offer_code:
+            try:
+                offer, discount, free_delivery = resolve_offer_for_order(
+                    offer_code,
+                    user=user,
+                    restaurant_id=branch.restaurant_id,
+                    subtotal=subtotal,
+                    delivery_fee=Decimal('0'),
+                    line_items=line_items,
+                    service_type='takeaway',
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({'offer_code': str(exc)}) from exc
+            attrs['offer'] = offer
+            attrs['offer_discount'] = discount
+            attrs['offer_free_delivery'] = free_delivery
+
         return attrs
 
     def create(self, validated_data):
@@ -133,6 +159,11 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         settings_obj = validated_data['settings']
         line_items = validated_data['line_items']
         subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        total_amount = subtotal + tax_amount - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+        offer = validated_data.get('offer')
         scheduled = validated_data.get('scheduled_pickup_time')
         initial_status = (
             Order.Status.ACCEPTED if settings_obj.auto_accept else Order.Status.PENDING
@@ -153,6 +184,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 status=initial_status,
                 subtotal=subtotal,
                 tax_amount=tax_amount,
+                discount_amount=discount_amount,
                 total_amount=total_amount,
                 special_instructions=validated_data['special_instructions'],
                 idempotency_key=validated_data['idempotency_key'],
@@ -178,11 +210,15 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_takeaway_order_notifications(order)
 
+            if offer:
+                record_offer_redemption(offer, user, order)
+
         return order
 
 
 class TakeawayOrderItemSerializer(serializers.ModelSerializer):
     selected_addons = serializers.SerializerMethodField()
+    menu_item_image = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -191,6 +227,7 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'menu_item',
             'variant',
             'menu_item_name',
+            'menu_item_image',
             'variant_name',
             'quantity',
             'unit_price',
@@ -199,6 +236,11 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'item_total',
             'special_instructions',
         ]
+
+    def get_menu_item_image(self, obj):
+        if obj.menu_item_id and getattr(obj, 'menu_item', None):
+            return obj.menu_item.image or ''
+        return ''
 
     def get_selected_addons(self, obj):
         return obj.addons_snapshot or []
@@ -350,11 +392,17 @@ class TakeawayOrderStatusSerializer(serializers.Serializer):
         ]
     )
     version = serializers.IntegerField(min_value=0)
+    prep_minutes = serializers.IntegerField(required=False, min_value=1)
     cancelled_reason = serializers.CharField(required=False, allow_blank=True, default='')
     rejection_reason = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate(self, attrs):
         new_status = attrs['status']
+        if new_status in (Order.Status.ACCEPTED, Order.Status.CONFIRMED):
+            if attrs.get('prep_minutes') is None:
+                raise serializers.ValidationError(
+                    {'prep_minutes': 'Prep time (minutes) is required when accepting an order.'}
+                )
         if new_status == Order.Status.CANCELLED and not attrs.get('cancelled_reason', '').strip():
             raise serializers.ValidationError({'cancelled_reason': 'Cancellation reason is required.'})
         if new_status == Order.Status.REJECTED and not attrs.get('rejection_reason', '').strip():

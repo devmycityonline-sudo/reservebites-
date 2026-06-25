@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from rb.api_base import PublicAuthAPIView
+from rb.auth_constants import require_portal_user_for_login
 from rb.auth_utils import (
     _format_branch_address,
     authenticate_staff_for_login,
@@ -71,11 +72,10 @@ class SendOTPView(PublicAuthAPIView):
         email = (request.data.get('email') or '').strip()
         if not email:
             return Response({'detail': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not User.objects.filter(email__iexact=email).exists():
-            return Response(
-                {'detail': 'This email is not registered.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        try:
+            require_portal_user_for_login(email, User.Role.CUSTOMER)
+        except ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         serializer = SendOTPSerializer(
             data=request.data,
             context={
@@ -110,6 +110,8 @@ class VerifyOTPView(PublicAuthAPIView):
             return Response(serializer.save())
         except ValidationError as exc:
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
 class GoogleAuthView(PublicAuthAPIView):
@@ -121,6 +123,8 @@ class GoogleAuthView(PublicAuthAPIView):
             return Response(serializer.save())
         except ValidationError as exc:
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
 class StaffLoginView(PublicAuthAPIView):
@@ -265,7 +269,10 @@ class AdminLoginView(PublicAuthAPIView):
         serializer = AdminVerifyOTPSerializer(data={'email': email, 'otp': otp})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        return Response(serializer.save())
+        try:
+            return Response(serializer.save())
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
 class AdminSendOTPView(PublicAuthAPIView):
@@ -466,9 +473,14 @@ class BranchListView(APIView):
 
 
 class PermissionListCreateView(generics.ListCreateAPIView):
-    permission_classes = [IsAuthenticated]
-    queryset = Permission.objects.all()
+    permission_classes = [IsSuperAdmin]
     serializer_class = PermissionSerializer
+
+    def get_queryset(self):
+        from rb.access_control import permissions_queryset_for_panel
+
+        panel = (self.request.query_params.get('panel') or '').strip().lower()
+        return permissions_queryset_for_panel(panel)
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -484,7 +496,7 @@ class PermissionListCreateView(generics.ListCreateAPIView):
 
 
 class PermissionDetailView(generics.RetrieveUpdateDestroyAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperAdmin]
     queryset = Permission.objects.all()
     serializer_class = PermissionSerializer
 
@@ -504,12 +516,17 @@ class PermissionDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        if instance.role_set.exists():
+            return error_response(
+                'Cannot delete permission assigned to one or more roles.',
+                status.HTTP_400_BAD_REQUEST,
+            )
         self.perform_destroy(instance)
         return success_response({'message': 'Permission deleted successfully.'})
 
 
 class RoleListCreateView(generics.ListCreateAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperAdmin]
     queryset = Role.objects.prefetch_related('permissions')
     serializer_class = RoleSerializer
 
@@ -527,7 +544,7 @@ class RoleListCreateView(generics.ListCreateAPIView):
 
 
 class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperAdmin]
     queryset = Role.objects.prefetch_related('permissions')
     serializer_class = RoleSerializer
 
@@ -547,12 +564,18 @@ class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        user_count = User.objects.filter(role=instance.slug).count()
+        if user_count > 0:
+            return error_response(
+                f'Cannot delete role assigned to {user_count} user(s).',
+                status.HTTP_400_BAD_REQUEST,
+            )
         self.perform_destroy(instance)
         return success_response({'message': 'Role deleted successfully.'})
 
 
 class RoleAssignPermissionsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperAdmin]
 
     def post(self, request, pk):
         try:
@@ -565,7 +588,13 @@ class RoleAssignPermissionsView(APIView):
             return error_response('permission_ids is required.', status.HTTP_400_BAD_REQUEST)
 
         permissions = Permission.objects.filter(id__in=permission_ids)
+        try:
+            from rb.access_control import validate_role_permissions
+            validate_role_permissions(role.panel, list(permissions))
+        except ValidationError as exc:
+            return error_response(exc.detail, status.HTTP_400_BAD_REQUEST)
         role.permissions.set(permissions)
+        role = Role.objects.prefetch_related('permissions').get(pk=pk)
         return success_response(RoleSerializer(role).data)
 
 

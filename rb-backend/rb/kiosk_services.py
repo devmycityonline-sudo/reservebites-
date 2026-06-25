@@ -8,6 +8,7 @@ from django.utils import timezone
 from rb.models import Branch, Kiosk, KioskPaymentSession, Notification, RestaurantStaff
 from rb.order_models import Order, OrderItem, OrderStatusLog
 from rb.takeaway_services import (
+    allocate_dine_in_token_number,
     compute_takeaway_line_item,
     compute_takeaway_totals,
     create_takeaway_order_notifications,
@@ -43,13 +44,7 @@ def get_or_create_kiosk_guest_user(branch: Branch):
 
 
 def allocate_kiosk_token_number(branch: Branch) -> int:
-    today = timezone.now().date()
-    count = Order.objects.filter(
-        branch=branch,
-        order_source=Order.OrderSource.KIOSK,
-        created_at__date=today,
-    ).count()
-    return (count % 99) + 1
+    return allocate_dine_in_token_number(branch)
 
 
 def assign_kiosk_table_label() -> str:

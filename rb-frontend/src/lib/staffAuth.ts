@@ -165,6 +165,7 @@ export const PANEL_MODULE_TO_PERMISSION: Record<string, keyof StaffPermissions> 
   live_orders: 'kds',
   menu_management: 'menu',
   table_management: 'tables',
+  walkin_queue: 'tables',
   reservations: 'reservations',
   takeaway_drive: 'takeaway',
 };

@@ -14,8 +14,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { parseCartSubtotal } from "@/lib/takeawayBillSummary";
 import { useCartContext } from "@/components/cart/CartContext";
+import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
-import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import { useAuthModal } from "@/context/AuthModalContext";
 import { profileApi } from "@/lib/profileApi";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import { TakeawayOrderError } from "@/services/ordersApi";
@@ -34,7 +35,7 @@ const VEHICLE_TYPES = [
   { value: "bike", label: "Bike", icon: "🏍️" },
 ];
 
-const VEHICLE_COLORS = ["White", "Black", "Silver", "Red", "Blue", "Other"];
+const VEHICLE_COLORS = ["White", "Black", "Silver", "Grey", "Red", "Blue", "Green", "Yellow", "Orange", "Brown", "Other"];
 
 const typeMeta = (type: string) =>
   VEHICLE_TYPES.find((row) => row.value === type.toLowerCase()) ?? VEHICLE_TYPES[1];
@@ -42,18 +43,24 @@ const typeMeta = (type: string) =>
 const RestaurantDriveThrough = () => {
   const navigate = useNavigate();
   const { id: restaurantSlug } = useParams<{ id: string }>();
-  const { cart, items, restaurantName, loading: cartLoading, clearCart } = useCartContext();
+  const { cart, items, restaurantName, loading: cartLoading, clearCart, appliedOffer } = useCartContext();
+  const { refreshActiveOrder } = useActiveOrder();
   const { isAuthenticated } = useAuth();
+  const { openLogin } = useAuthModal();
 
   const [selectedPickup, setSelectedPickup] = useState<PickupSlotSelection | null>(null);
+  const [customPickupMinutes, setCustomPickupMinutes] = useState("");
+  const [showCustomPickup, setShowCustomPickup] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | "new" | null>(null);
   const [showAddVehicle, setShowAddVehicle] = useState(false);
   const [newVehicleType, setNewVehicleType] = useState("sedan");
+  const [showCustomVehicleType, setShowCustomVehicleType] = useState(false);
+  const [customVehicleType, setCustomVehicleType] = useState("");
   const [newVehicleNumber, setNewVehicleNumber] = useState("");
   const [newVehicleColor, setNewVehicleColor] = useState("White");
+  const [newVehicleColorCustom, setNewVehicleColorCustom] = useState("");
   const [newVehicleNickname, setNewVehicleNickname] = useState("");
   const [saveToProfile, setSaveToProfile] = useState(true);
-  const [loginSheetOpen, setLoginSheetOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const redirectedRef = useRef(false);
@@ -86,10 +93,10 @@ const RestaurantDriveThrough = () => {
   }, [optionsQuery.data]);
 
   useEffect(() => {
-    if (!selectedPickup && pickupOptions.length > 0) {
+    if (!selectedPickup && !showCustomPickup && pickupOptions.length > 0) {
       setSelectedPickup(pickupOptions[0]);
     }
-  }, [pickupOptions, selectedPickup]);
+  }, [pickupOptions, selectedPickup, showCustomPickup]);
 
   const itemSubtotal = useMemo(() => parseCartSubtotal(cart?.subtotal), [cart?.subtotal]);
   const laneFee = parseFee(optionsQuery.data?.lane_fee);
@@ -160,9 +167,11 @@ const RestaurantDriveThrough = () => {
       throw new Error("Vehicle number is required");
     }
     return {
-      vehicle_type: newVehicleType,
+      vehicle_type: showCustomVehicleType
+        ? customVehicleType.trim() || "other"
+        : newVehicleType,
       vehicle_number: newVehicleNumber.trim().toUpperCase(),
-      vehicle_color: newVehicleColor,
+      vehicle_color: newVehicleColor === "Other" ? newVehicleColorCustom.trim() || "Other" : newVehicleColor,
       vehicle_nickname: newVehicleNickname.trim(),
       save_to_profile: saveToProfile,
     };
@@ -197,16 +206,18 @@ const RestaurantDriveThrough = () => {
         pickup_minutes: selectedPickup.minutes,
         ...vehiclePayload,
         idempotency_key: getIdempotencyKey(),
+        offer_code: appliedOffer?.code,
       });
       idempotencyKeyRef.current = null;
       await clearCart();
+      refreshActiveOrder();
       const readyAt = order.estimated_ready_at
         ? format(new Date(order.estimated_ready_at), "h:mm a")
         : estimatedReadyLabel;
       toast.success(
         readyAt
-          ? `Order placed! Your order will be ready at ${readyAt}`
-          : "Drive-through order placed successfully!",
+          ? `Order placed! Restaurant will confirm your pickup by ${readyAt}`
+          : "Drive-through order placed! Restaurant will confirm your pickup time.",
       );
       navigate(`/pickup-tracking/${order.order_number}`);
     } catch (err) {
@@ -233,16 +244,24 @@ const RestaurantDriveThrough = () => {
       toast.error("Add items before proceeding");
       return;
     }
-    if (isAuthenticated && savedVehicles.length > 0 && selectedVehicleId === null && !showAddVehicle) {
-      toast.error("Select a vehicle");
-      return;
-    }
-    if ((!isAuthenticated || showAddVehicle || selectedVehicleId === "new" || savedVehicles.length === 0) && !newVehicleNumber.trim()) {
-      toast.error("Vehicle number is required");
+    if (showCustomPickup && (!customPickupMinutes || parseInt(customPickupMinutes, 10) < 5)) {
+      toast.error("Enter a valid pickup time (minimum 5 minutes)");
       return;
     }
     if (!isAuthenticated) {
-      setLoginSheetOpen(true);
+      openLogin(() => void handleProceedToPay());
+      return;
+    }
+    if (savedVehicles.length > 0 && selectedVehicleId === null && !showAddVehicle) {
+      toast.error("Select a vehicle");
+      return;
+    }
+    if ((showAddVehicle || selectedVehicleId === "new" || savedVehicles.length === 0) && !newVehicleNumber.trim()) {
+      toast.error("Vehicle number is required");
+      return;
+    }
+    if (showCustomVehicleType && !customVehicleType.trim()) {
+      toast.error("Please enter your vehicle type");
       return;
     }
     void finalizePayment();
@@ -344,10 +363,14 @@ const RestaurantDriveThrough = () => {
                     <button
                       key={`${option.slot}-${option.label}`}
                       type="button"
-                      onClick={() => setSelectedPickup(option)}
+                      onClick={() => {
+                        setShowCustomPickup(false);
+                        setCustomPickupMinutes("");
+                        setSelectedPickup(option);
+                      }}
                       className={cn(
                         "rounded-xl border px-4 py-2 text-sm font-semibold whitespace-nowrap",
-                        selectedPickup?.slot === option.slot
+                        !showCustomPickup && selectedPickup?.slot === option.slot
                           ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
                           : "border-gray-200 bg-white text-gray-700",
                       )}
@@ -355,12 +378,51 @@ const RestaurantDriveThrough = () => {
                       {option.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCustomPickup(true);
+                      setSelectedPickup(null);
+                    }}
+                    className={cn(
+                      "rounded-xl border px-4 py-2 text-sm font-semibold whitespace-nowrap",
+                      showCustomPickup
+                        ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
+                        : "border-gray-200 bg-white text-gray-700",
+                    )}
+                  >
+                    Custom
+                  </button>
                 </div>
-                {estimatedReadyLabel ? (
-                  <p className="mt-3 text-sm text-gray-600">
-                    Your order will be ready at <strong>{estimatedReadyLabel}</strong>
-                  </p>
+                {showCustomPickup ? (
+                  <div className="mt-3 flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={5}
+                      max={120}
+                      className="w-32"
+                      placeholder="e.g. 45"
+                      value={customPickupMinutes}
+                      onChange={(e) => {
+                        setCustomPickupMinutes(e.target.value);
+                        const mins = parseInt(e.target.value, 10);
+                        if (!isNaN(mins) && mins >= 5) {
+                          setSelectedPickup({
+                            slot: "custom",
+                            label: `${mins} min`,
+                            minutes: mins,
+                          });
+                        } else {
+                          setSelectedPickup(null);
+                        }
+                      }}
+                    />
+                    <span className="text-sm text-gray-500">minutes</span>
+                  </div>
                 ) : null}
+                <p className="mt-2 text-xs italic text-muted-foreground">
+                  ⏱ This is your requested pickup window. The restaurant will confirm the exact time after your order is placed.
+                </p>
                 {preparationNote ? (
                   <p className="mt-2 text-xs text-muted-foreground">{preparationNote}</p>
                 ) : null}
@@ -393,10 +455,14 @@ const RestaurantDriveThrough = () => {
                     <button
                       key={type.value}
                       type="button"
-                      onClick={() => setNewVehicleType(type.value)}
+                      onClick={() => {
+                        setShowCustomVehicleType(false);
+                        setCustomVehicleType("");
+                        setNewVehicleType(type.value);
+                      }}
                       className={cn(
                         "rounded-xl border px-3 py-2 text-sm font-semibold",
-                        newVehicleType === type.value
+                        !showCustomVehicleType && newVehicleType === type.value
                           ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
                           : "border-gray-200 bg-white text-gray-700",
                       )}
@@ -405,6 +471,31 @@ const RestaurantDriveThrough = () => {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCustomVehicleType(true);
+                    setNewVehicleType("other");
+                  }}
+                  className={cn(
+                    "rounded-xl border px-3 py-2 text-sm font-semibold",
+                    showCustomVehicleType
+                      ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
+                      : "border-gray-200 bg-white text-gray-700",
+                  )}
+                >
+                  🚛 Other
+                </button>
+                {showCustomVehicleType ? (
+                  <div className="mt-2">
+                    <Input
+                      className="mt-1"
+                      value={customVehicleType}
+                      onChange={(e) => setCustomVehicleType(e.target.value)}
+                      placeholder="e.g. Tempo, Tractor, Auto Rickshaw..."
+                    />
+                  </div>
+                ) : null}
                 <div>
                   <Label>Vehicle number</Label>
                   <Input
@@ -421,7 +512,10 @@ const RestaurantDriveThrough = () => {
                       <button
                         key={color}
                         type="button"
-                        onClick={() => setNewVehicleColor(color)}
+                        onClick={() => {
+                          setNewVehicleColor(color);
+                          if (color !== "Other") setNewVehicleColorCustom("");
+                        }}
                         className={cn(
                           "rounded-full border px-3 py-1 text-xs font-medium",
                           newVehicleColor === color
@@ -433,6 +527,14 @@ const RestaurantDriveThrough = () => {
                       </button>
                     ))}
                   </div>
+                  {newVehicleColor === "Other" ? (
+                    <Input
+                      className="mt-2"
+                      value={newVehicleColorCustom}
+                      onChange={(e) => setNewVehicleColorCustom(e.target.value)}
+                      placeholder="Enter your vehicle color (e.g. Maroon, Beige...)"
+                    />
+                  ) : null}
                 </div>
                 <div>
                   <Label>Nickname (optional)</Label>
@@ -496,7 +598,7 @@ const RestaurantDriveThrough = () => {
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
             <div>
               <p className="text-xs text-gray-500">
-                Pickup: {selectedPickup?.label ?? "—"} | {selectedVehicleSummary}
+                Requested pickup: {selectedPickup?.label ?? "—"} · {selectedVehicleSummary}
               </p>
               <p className="text-lg font-bold text-gray-900">INR {bill.total.toFixed(2)}</p>
             </div>
@@ -509,12 +611,6 @@ const RestaurantDriveThrough = () => {
             </Button>
           </div>
         </div>
-
-        <ProceedToPayLoginSheet
-          open={loginSheetOpen}
-          onOpenChange={setLoginSheetOpen}
-          onAuthenticated={() => void finalizePayment()}
-        />
       </div>
     </AppLayout>
   );

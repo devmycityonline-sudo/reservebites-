@@ -1,3 +1,6 @@
+from rest_framework.exceptions import PermissionDenied
+
+from rb.auth_constants import ACCOUNT_SUSPENDED_MESSAGE, assert_user_account_active
 from rb.models import Branch, Restaurant, RestaurantStaff, User
 from rb.order_models import DeliveryAgent
 
@@ -142,6 +145,13 @@ def build_auth_user_response(user):
 
     elif user.role == User.Role.SUPER_ADMIN:
         data['redirect_to'] = '/admin'
+        from rb.platform_utils import get_user_admin_permissions_payload
+        data.update(get_user_admin_permissions_payload(user))
+
+    elif user.role == User.Role.AREA_ADMIN:
+        data['redirect_to'] = '/admin'
+        from rb.platform_utils import get_user_admin_permissions_payload
+        data.update(get_user_admin_permissions_payload(user))
 
     return data
 
@@ -191,7 +201,7 @@ def authenticate_staff_for_login(username, password, restaurant_slug=None, branc
         raise StaffLoginError(STAFF_INVALID_CREDENTIALS_MSG, 401)
 
     if not user.is_active:
-        raise StaffLoginError(STAFF_DEACTIVATED_MSG, 403)
+        raise StaffLoginError(ACCOUNT_SUSPENDED_MESSAGE, 403)
 
     staff = (
         RestaurantStaff.objects.filter(user=user)
@@ -226,6 +236,8 @@ def authenticate_staff_for_login(username, password, restaurant_slug=None, branc
 
 def build_staff_login_payload(user, staff=None, login_branch=None):
     from rest_framework_simplejwt.tokens import RefreshToken
+
+    assert_user_account_active(user)
 
     if staff is None:
         staff = (

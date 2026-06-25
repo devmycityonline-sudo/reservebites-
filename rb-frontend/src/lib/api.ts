@@ -88,6 +88,7 @@ export type Permission = {
   name: string;
   codename: string;
   description: string | null;
+  applicable_panels: string[];
   created_at: string;
 };
 
@@ -103,11 +104,12 @@ export type Role = {
 };
 
 export const permissionsApi = {
-  list: () => requestList<Permission>('/api/permissions/'),
+  list: (panel?: string) =>
+    requestList<Permission>(panel ? `/api/permissions/?panel=${encodeURIComponent(panel)}` : '/api/permissions/'),
   get: (id: number) => request<Permission>(`/api/permissions/${id}/`),
-  create: (body: { name: string; codename: string; description?: string }) =>
+  create: (body: { name: string; codename: string; description?: string; applicable_panels?: string[] }) =>
     request<Permission>('/api/permissions/', { method: 'POST', body: JSON.stringify(body) }),
-  update: (id: number, body: { name: string; codename: string; description?: string }) =>
+  update: (id: number, body: { name: string; codename: string; description?: string; applicable_panels?: string[] }) =>
     request<Permission>(`/api/permissions/${id}/`, { method: 'PUT', body: JSON.stringify(body) }),
   delete: (id: number) =>
     request<{ message: string }>(`/api/permissions/${id}/`, { method: 'DELETE' }),

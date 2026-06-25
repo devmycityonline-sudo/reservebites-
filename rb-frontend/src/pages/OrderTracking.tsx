@@ -2,10 +2,22 @@ import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Bike,
+  Car,
+  Check,
+  Loader2,
+  MapPin,
+  Phone,
+  Truck,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import DeliveryTipPrompt from "@/components/delivery/DeliveryTipPrompt";
+import AppLayout from "@/components/layout/AppLayout";
+import PageContainer from "@/components/layout/PageContainer";
 import {
   canCustomerCancel,
   deliveryTimelineSteps,
@@ -28,6 +40,26 @@ const formatTs = (iso: string | null) => {
   } catch {
     return null;
   }
+};
+
+const statusHeadline = (status: string) => {
+  if (status === "pending") return "Waiting for restaurant confirmation";
+  if (status === "accepted" || status === "confirmed") return "Restaurant confirmed your order";
+  if (status === "preparing") return "Your food is being prepared";
+  if (status === "ready" || status === "ready_for_pickup") return "Order is ready for pickup";
+  if (status === "picked_up") return "Delivery partner picked up your order";
+  if (status === "out_for_delivery") return "Your order is on the way";
+  if (status === "delivered" || status === "completed") return "Order delivered — enjoy your meal!";
+  if (status === "cancelled") return "This order was cancelled";
+  if (status === "rejected") return "This order was rejected";
+  return "Tracking your order";
+};
+
+const vehicleIcon = (vehicle?: string) => {
+  const v = (vehicle || "").toLowerCase();
+  if (v.includes("bike") || v.includes("bicycle") || v.includes("scooter")) return Bike;
+  if (v.includes("car")) return Car;
+  return Truck;
 };
 
 const OrderTracking = () => {
@@ -66,9 +98,11 @@ const OrderTracking = () => {
   if (isLoading) {
     return (
       <AppLayout>
-        <div className="flex min-h-[40vh] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageContainer>
+          <div className="flex min-h-[50vh] items-center justify-center">
+            <Loader2 className="h-9 w-9 animate-spin text-muted-foreground" />
+          </div>
+        </PageContainer>
       </AppLayout>
     );
   }
@@ -76,193 +110,361 @@ const OrderTracking = () => {
   if (isError || !order) {
     return (
       <AppLayout>
-        <div className="container max-w-lg py-10 text-center">
-          <p className="text-muted-foreground">Could not load order {orderNumber}.</p>
-          <Link to="/orders" className="mt-4 inline-block">
-            <Button variant="outline">Back to orders</Button>
-          </Link>
-        </div>
+        <PageContainer>
+          <div className="mx-auto max-w-lg rounded-2xl border border-dashed border-gray-200 bg-white px-6 py-16 text-center">
+            <p className="text-lg font-semibold text-gray-900">Order not found</p>
+            <p className="mt-1 text-sm text-gray-500">
+              We couldn&apos;t load order {orderNumber}.
+            </p>
+            <Link to="/orders" className="mt-5 inline-block">
+              <Button variant="outline" className="rounded-xl">
+                Back to orders
+              </Button>
+            </Link>
+          </div>
+        </PageContainer>
       </AppLayout>
     );
   }
 
   const status = getOrderStatusDisplay(order.status);
+  const isTerminal = ["cancelled", "rejected", "delivered", "completed"].includes(order.status);
+  const VehicleIcon = vehicleIcon(order.delivery_agent_vehicle);
 
   return (
     <AppLayout>
-      <div className="container max-w-lg py-4 pb-8">
+      <PageContainer className="pb-10">
+        {/* Header */}
         <div className="mb-6 flex items-center gap-3">
           <Link to="/orders">
-            <Button variant="ghost" size="icon">
+            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl hover:bg-gray-100">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="font-heading text-xl font-bold">Order #{order.order_number}</h1>
-            <p className="text-sm text-muted-foreground">{order.restaurant_name}</p>
+            <h1 className="font-heading text-2xl font-bold text-gray-900">Track order</h1>
+            <p className="text-sm text-gray-500">#{order.order_number}</p>
           </div>
-          <Badge className={cn("border shrink-0", status.className)}>{status.label}</Badge>
         </div>
 
-        {order.status === "cancelled" ? (
-          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-            This order was cancelled.
-            {order.cancelled_reason ? ` Reason: ${order.cancelled_reason}` : ""}
+        {/* Hero card */}
+        <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+          <div className="flex items-center gap-4 p-5">
+            {order.restaurant_logo ? (
+              <img
+                src={order.restaurant_logo}
+                alt=""
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                🍽️
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="font-heading text-lg font-bold text-gray-900">
+                  {order.restaurant_name}
+                </h2>
+                <Badge
+                  className={cn(
+                    "shrink-0 rounded-full border px-3 py-0.5 text-[11px] font-semibold",
+                    status.className,
+                  )}
+                >
+                  {status.label}
+                </Badge>
+              </div>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Placed {formatTs(order.created_at) ?? "—"}
+              </p>
+              <p className="mt-1 text-base font-bold text-gray-900">
+                ₹{parseFloat(order.total_amount).toFixed(0)}
+              </p>
+            </div>
           </div>
-        ) : null}
+
+          {isDelivery && !isTerminal ? (
+            <div className="border-t border-gray-100 bg-gradient-to-r from-orange-50/80 to-white px-5 py-4">
+              <p className="font-heading text-base font-semibold text-gray-900">
+                {statusHeadline(order.status)}
+              </p>
+              {order.estimated_delivery_minutes && order.status === "out_for_delivery" ? (
+                <p className="mt-0.5 text-sm text-gray-500">
+                  Estimated arrival in ~{order.estimated_delivery_minutes} min
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {order.status === "cancelled" ? (
+            <div className="border-t border-red-100 bg-red-50 px-5 py-4 text-sm text-red-800">
+              This order was cancelled.
+              {order.cancelled_reason ? ` Reason: ${order.cancelled_reason}` : ""}
+            </div>
+          ) : null}
+        </div>
 
         {isDelivery ? (
-          <>
-            <div className="mb-5 rounded-2xl border bg-card p-4">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-base font-semibold">Delivery status</h2>
-                <Badge variant="secondary" className="animate-pulse">Live</Badge>
-              </div>
-              <div className="space-y-4">
-                {deliveryTimelineSteps.map((step, index) => {
-                  const isDone = index < activeStep;
-                  const isActive =
-                    index === activeStep && !["cancelled", "rejected"].includes(order.status);
-                  const ts = timestampForStep(step.keys, order.status_logs);
-                  return (
-                    <div key={step.label} className="flex items-start gap-3">
-                      <div
-                        className={cn(
-                          "mt-1 h-3 w-3 rounded-full border-2",
-                          isDone
-                            ? "border-[#f05a28] bg-[#f05a28]"
-                            : isActive
-                              ? "border-[#f05a28] bg-[#f05a28]/30 animate-pulse"
-                              : "border-muted-foreground/30",
-                        )}
-                      />
-                      <div>
-                        <p className={cn("text-sm font-medium", isActive && "text-[#f05a28]")}>
-                          {step.label}
-                        </p>
-                        {ts ? (
-                          <p className="text-xs text-muted-foreground">{formatTs(ts)}</p>
-                        ) : isActive ? (
-                          <p className="text-xs text-muted-foreground">In progress</p>
-                        ) : null}
+          <div className="grid gap-6 lg:grid-cols-5">
+            {/* Main column */}
+            <div className="space-y-5 lg:col-span-3">
+              {/* Timeline */}
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div className="mb-5 flex items-center justify-between">
+                  <h3 className="font-heading text-base font-bold text-gray-900">
+                    Delivery status
+                  </h3>
+                  {!isTerminal ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                      Live
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="space-y-0">
+                  {deliveryTimelineSteps.map((step, index) => {
+                    const isDone = index < activeStep;
+                    const isActive =
+                      index === activeStep &&
+                      !["cancelled", "rejected"].includes(order.status);
+                    const isLast = index === deliveryTimelineSteps.length - 1;
+                    const ts = timestampForStep(step.keys, order.status_logs);
+
+                    return (
+                      <div key={step.label} className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div
+                            className={cn(
+                              "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+                              isDone
+                                ? "border-[#f05a28] bg-[#f05a28] text-white"
+                                : isActive
+                                  ? "border-[#f05a28] bg-orange-50"
+                                  : "border-gray-200 bg-white",
+                            )}
+                          >
+                            {isDone ? (
+                              <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                            ) : isActive ? (
+                              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#f05a28]" />
+                            ) : (
+                              <span className="h-2 w-2 rounded-full bg-gray-200" />
+                            )}
+                          </div>
+                          {!isLast ? (
+                            <div
+                              className={cn(
+                                "my-1 w-0.5 flex-1 min-h-[28px]",
+                                isDone ? "bg-[#f05a28]" : "bg-gray-200",
+                              )}
+                            />
+                          ) : null}
+                        </div>
+
+                        <div className={cn("pb-6", isLast && "pb-0")}>
+                          <p
+                            className={cn(
+                              "text-sm font-semibold",
+                              isDone || isActive ? "text-gray-900" : "text-gray-400",
+                              isActive && "text-[#f05a28]",
+                            )}
+                          >
+                            {step.label}
+                          </p>
+                          {ts ? (
+                            <p className="mt-0.5 text-xs text-gray-400">{formatTs(ts)}</p>
+                          ) : isActive ? (
+                            <p className="mt-0.5 text-xs font-medium text-[#f05a28]">
+                              In progress
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {order.delivery_agent_name ? (
-              <section className="mb-4 rounded-2xl border border-purple-100 bg-purple-50/50 p-4">
-                <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-purple-800">
-                  <Truck className="h-4 w-4" />
-                  Your delivery partner
-                </h2>
-                <p className="font-medium">{order.delivery_agent_name}</p>
-                {order.delivery_agent_phone ? (
-                  <a
-                    href={`tel:${order.delivery_agent_phone}`}
-                    className="mt-1 flex items-center gap-1 text-sm text-purple-700"
-                  >
-                    <Phone className="h-3.5 w-3.5" />
-                    {order.delivery_agent_phone}
-                  </a>
-                ) : null}
-                {order.delivery_agent_vehicle ? (
-                  <p className="mt-1 text-xs text-muted-foreground">{order.delivery_agent_vehicle}</p>
-                ) : null}
-              </section>
-            ) : null}
-
-            {order.status === "out_for_delivery" ? (
-              <section className="mb-4 overflow-hidden rounded-2xl border bg-card">
-                <div className="flex h-44 items-center justify-center bg-gradient-to-br from-orange-50 to-slate-100">
-                  <div className="text-center">
-                    <MapPin className="mx-auto mb-2 h-8 w-8 text-[#f05a28]" />
-                    <p className="text-sm font-medium">Live tracking map</p>
-                    <p className="text-xs text-muted-foreground">Your order is on the way</p>
-                  </div>
+                    );
+                  })}
                 </div>
               </section>
-            ) : null}
 
-            {isDelivery && (order.status === "delivered" || order.status === "completed") ? (
-              <DeliveryTipPrompt
-                orderNumber={order.order_number}
-                agentName={order.delivery_agent_name}
-              />
-            ) : null}
+              {/* Map placeholder */}
+              {order.status === "out_for_delivery" ? (
+                <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+                  <div className="relative flex h-52 items-center justify-center bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100">
+                    <div
+                      className="absolute inset-0 opacity-[0.35]"
+                      style={{
+                        backgroundImage:
+                          "radial-gradient(circle at 1px 1px, #d1d5db 1px, transparent 0)",
+                        backgroundSize: "24px 24px",
+                      }}
+                    />
+                    <div className="relative text-center">
+                      <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-md ring-1 ring-black/5">
+                        <MapPin className="h-7 w-7 text-[#f05a28]" />
+                      </div>
+                      <p className="font-heading text-base font-bold text-gray-900">
+                        On the way to you
+                      </p>
+                      <p className="mt-0.5 text-sm text-gray-500">
+                        Live map tracking coming soon
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
 
-            {order.delivery_address_text ? (
-              <section className="mb-4 rounded-2xl border bg-card p-4 text-sm">
-                <p className="font-semibold flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-[#f05a28]" />
-                  Delivering to
+              {/* Delivery partner */}
+              {order.delivery_agent_name ? (
+                <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <h3 className="mb-4 font-heading text-base font-bold text-gray-900">
+                    Delivery partner
+                  </h3>
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-orange-50">
+                      <VehicleIcon className="h-6 w-6 text-[#f05a28]" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-gray-900">{order.delivery_agent_name}</p>
+                      {order.delivery_agent_vehicle ? (
+                        <p className="mt-0.5 text-sm capitalize text-gray-500">
+                          {order.delivery_agent_vehicle}
+                        </p>
+                      ) : null}
+                    </div>
+                    {order.delivery_agent_phone ? (
+                      <a href={`tel:${order.delivery_agent_phone}`}>
+                        <Button
+                          size="sm"
+                          className="h-10 rounded-xl bg-[#f05a28] px-4 text-white hover:bg-[#d94f21]"
+                        >
+                          <Phone className="mr-1.5 h-4 w-4" />
+                          Call
+                        </Button>
+                      </a>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Address */}
+              {order.delivery_address_text ? (
+                <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <h3 className="mb-2 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+                    <MapPin className="h-4 w-4 text-[#f05a28]" />
+                    Delivering to
+                  </h3>
+                  <p className="text-sm leading-relaxed text-gray-600">
+                    {order.delivery_address_text}
+                  </p>
+                  {order.delivery_instructions ? (
+                    <p className="mt-2 rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-500">
+                      Note: {order.delivery_instructions}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {isDelivery && (order.status === "delivered" || order.status === "completed") ? (
+                <DeliveryTipPrompt
+                  orderNumber={order.order_number}
+                  agentName={order.delivery_agent_name}
+                />
+              ) : null}
+            </div>
+
+            {/* Sidebar */}
+            <div className="space-y-5 lg:col-span-2">
+              <OrderSummary order={order} />
+
+              {canCustomerCancel(order.status) ? (
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-xl border-red-200 text-red-500 hover:bg-red-50"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => void cancelMutation.mutateAsync()}
+                >
+                  {cancelMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <X className="mr-2 h-4 w-4" />
+                  )}
+                  Cancel order
+                </Button>
+              ) : !canCustomerCancel(order.status) && order.status !== "cancelled" ? (
+                <p className="rounded-xl bg-gray-50 px-4 py-3 text-center text-xs text-gray-500">
+                  Cannot cancel — restaurant has already accepted this order.
                 </p>
-                <p className="mt-1 text-muted-foreground">{order.delivery_address_text}</p>
-              </section>
-            ) : null}
-          </>
+              ) : null}
+            </div>
+          </div>
         ) : (
-          <div className="mb-5 rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
-            Pickup tracking for this order type is on the pickup page.
+          <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-6 py-12 text-center">
+            <p className="text-base font-semibold text-gray-900">Pickup order</p>
+            <p className="mt-1 text-sm text-gray-500">
+              Track pickup and drive-through orders on the dedicated tracking page.
+            </p>
+            <Button asChild className="mt-5 rounded-xl bg-[#f05a28] hover:bg-[#d94f21]">
+              <Link to={`/pickup-tracking/${order.order_number}`}>Go to pickup tracking</Link>
+            </Button>
           </div>
         )}
-
-        {canCustomerCancel(order.status) ? (
-          <Button
-            variant="outline"
-            className="mb-4 w-full border-destructive/30 text-destructive"
-            disabled={cancelMutation.isPending}
-            onClick={() => void cancelMutation.mutateAsync()}
-          >
-            {cancelMutation.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <X className="mr-2 h-4 w-4" />
-            )}
-            Cancel order
-          </Button>
-        ) : !canCustomerCancel(order.status) && order.status !== "cancelled" ? (
-          <p className="mb-4 text-xs text-muted-foreground">
-            Cannot cancel — restaurant has already accepted this order.
-          </p>
-        ) : null}
-
-        <OrderSummary order={order} />
-      </div>
+      </PageContainer>
     </AppLayout>
   );
 };
 
 const OrderSummary = ({ order }: { order: OrderAPI }) => (
-  <div className="rounded-2xl border bg-card p-4">
-    <h3 className="mb-3 font-heading text-sm font-semibold">Order summary</h3>
-    <div className="space-y-2 text-sm">
+  <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
+    <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Order summary</h3>
+    <div className="space-y-3">
       {order.items.map((item) => (
-        <div key={item.id} className="flex justify-between">
-          <span className="text-muted-foreground">
-            {item.quantity}× {item.menu_item_name}
+        <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
+          <span className="text-gray-600">
+            <span className="font-semibold text-gray-900">{item.quantity}×</span>{" "}
+            {item.menu_item_name}
+            {item.variant_name ? (
+              <span className="text-gray-400"> ({item.variant_name})</span>
+            ) : null}
           </span>
-          <span>₹{item.item_total}</span>
+          <span className="shrink-0 font-medium text-gray-900">₹{item.item_total}</span>
         </div>
       ))}
-      <Separator />
-      <div className="flex justify-between">
-        <span className="text-muted-foreground">Subtotal</span>
+    </div>
+    <Separator className="my-4" />
+    <div className="space-y-2 text-sm">
+      <div className="flex justify-between text-gray-500">
+        <span>Subtotal</span>
         <span>₹{order.subtotal}</span>
       </div>
       {parseFloat(order.delivery_fee) > 0 ? (
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">Delivery</span>
+        <div className="flex justify-between text-gray-500">
+          <span>Delivery fee</span>
           <span>₹{order.delivery_fee}</span>
         </div>
       ) : null}
-      <div className="flex justify-between border-t pt-2 font-bold">
-        <span>Total</span>
-        <span>₹{order.total_amount}</span>
-      </div>
+      {parseFloat(order.tax_amount) > 0 ? (
+        <div className="flex justify-between text-gray-500">
+          <span>Taxes</span>
+          <span>₹{order.tax_amount}</span>
+        </div>
+      ) : null}
+      {parseFloat(order.discount_amount) > 0 ? (
+        <div className="flex justify-between text-emerald-600">
+          <span>Discount</span>
+          <span>−₹{order.discount_amount}</span>
+        </div>
+      ) : null}
     </div>
+    <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-4">
+      <span className="font-heading text-base font-bold text-gray-900">Total paid</span>
+      <span className="font-heading text-lg font-bold text-gray-900">
+        ₹{parseFloat(order.total_amount).toFixed(0)}
+      </span>
+    </div>
+    <p className="mt-2 text-xs capitalize text-gray-400">
+      {order.payment_method} · {order.payment_status}
+    </p>
   </div>
 );
 

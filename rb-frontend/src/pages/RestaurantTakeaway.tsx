@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { computeTakeawayBillSummary, parseCartSubtotal } from "@/lib/takeawayBillSummary";
 import { useCartContext } from "@/components/cart/CartContext";
+import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
@@ -19,7 +20,8 @@ const pickupOptions = ["ASAP", "15 min", "20 min", "30 min", "40 min"];
 const RestaurantTakeaway = () => {
   const navigate = useNavigate();
   const { id: restaurantSlug } = useParams<{ id: string }>();
-  const { cart, items, restaurantName, loading, clearCart } = useCartContext();
+  const { cart, items, restaurantName, loading, clearCart, appliedOffer } = useCartContext();
+  const { refreshActiveOrder } = useActiveOrder();
   const { isAuthenticated } = useAuth();
 
   const [selectedPickup, setSelectedPickup] = useState("ASAP");
@@ -83,9 +85,11 @@ const RestaurantTakeaway = () => {
         })),
         special_instructions: buildSpecialInstructions(),
         idempotency_key: getIdempotencyKey(),
+        offer_code: appliedOffer?.code,
       });
       idempotencyKeyRef.current = null;
       await clearCart();
+      refreshActiveOrder();
       toast.success("Takeaway order placed successfully!");
       navigate(`/order-tracking/${order.order_number}`);
     } catch (err) {

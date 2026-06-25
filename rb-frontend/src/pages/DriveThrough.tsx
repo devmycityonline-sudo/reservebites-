@@ -4,9 +4,17 @@ import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
+import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import {
+  buildRestaurantOfferMap,
+  buildRestaurantOfferCodeMap,
+  restaurantIdsWithOffers,
+  useMarketplaceOffers,
+} from "@/hooks/useMarketplaceOffers";
 import { applyBasicRestaurantFilter, type BasicFilterId } from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 
 const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
   { id: "all", label: "All" },
@@ -20,13 +28,38 @@ const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.Compon
 
 const DriveThrough = () => {
   const navigate = useNavigate();
-  const { restaurants, loading } = useServiceRestaurants("drive_through");
+  const { location } = useLocation2();
+  const city = location?.city;
+  const { restaurants, loading } = useServiceRestaurants("drive_through", city);
+  const { offers: marketplaceOffers } = useMarketplaceOffers("drive_through", city);
   const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
 
+  const offers = useMemo(() => {
+    const restaurantIds = new Set(restaurants.map((r) => r.id));
+    return marketplaceOffers.filter((offer) => restaurantIds.has(offer.restaurantId));
+  }, [marketplaceOffers, restaurants]);
+
+  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
+  const offerMap = useMemo(() => buildRestaurantOfferMap(offers), [offers]);
+  const offerCodeMap = useMemo(() => buildRestaurantOfferCodeMap(offers), [offers]);
+
   const filteredRestaurants = useMemo(
-    () => applyBasicRestaurantFilter(restaurants, activeFilter),
-    [activeFilter, restaurants],
+    () =>
+      applyBasicRestaurantFilter(restaurants, activeFilter, {
+        restaurantIdsWithOffers: offerIds,
+      }),
+    [activeFilter, restaurants, offerIds],
   );
+
+  const openRestaurant = (restaurant: RestaurantCardType) => {
+    const offerCode = offerCodeMap.get(restaurant.id);
+    navigate(
+      getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
+        mode: "drive-through",
+        offer: offerCode,
+      }),
+    );
+  };
 
   return (
     <AppLayout>
@@ -83,18 +116,20 @@ const DriveThrough = () => {
               <button
                 key={getRestaurantCardKey(restaurant)}
                 type="button"
-                onClick={() =>
-                  navigate(`${getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}&mode=drive-through`)
-                }
+                onClick={() => openRestaurant(restaurant)}
                 className="text-left [&>a]:pointer-events-none"
               >
-                <RestaurantCard restaurant={restaurant} />
+                <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />
               </button>
             ))}
           </div>
         ) : (
           <div className="mt-8 rounded-2xl border bg-card p-10 text-center">
-            <p className="text-muted-foreground">No drive-through restaurants available for this filter.</p>
+            <p className="text-muted-foreground">
+              {activeFilter === "offers"
+                ? "No restaurants with active offers right now."
+                : "No drive-through restaurants available for this filter."}
+            </p>
           </div>
         )}
       </div>

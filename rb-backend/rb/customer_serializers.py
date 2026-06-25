@@ -697,6 +697,14 @@ class PlaceOrderSerializer(serializers.Serializer):
 
         offer = validated_data.get('offer')
 
+        from rb.takeaway_services import allocate_dine_in_token_number, log_order_status_change
+
+        token_number = (
+            allocate_dine_in_token_number(cart.branch)
+            if service_type == 'dine_in'
+            else None
+        )
+
         with transaction.atomic():
             order = Order.objects.create(
                 user=user,
@@ -714,6 +722,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 table_number=validated_data.get('table_number', ''),
                 number_of_guests=validated_data.get('number_of_guests'),
                 special_instructions=validated_data.get('special_instructions', ''),
+                token_number=token_number,
             )
             for item_data in order_items_data:
                 OrderItem.objects.create(order=order, **item_data)
@@ -731,8 +740,6 @@ class PlaceOrderSerializer(serializers.Serializer):
             cart.items.all().delete()
             cart.branch = None
             cart.save(update_fields=['branch', 'updated_at'])
-
-        from rb.takeaway_services import log_order_status_change
 
         log_order_status_change(order, '', Order.Status.PENDING, changed_by=user)
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   GripVertical,
   Layers,
@@ -18,6 +19,8 @@ import { toast } from "sonner";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import TableShapeSelect from "@/components/panel/TableShapeSelect";
+import { TableQRModal } from "@/components/tables/TableQRModal";
+import { WalkInEntranceQR } from "@/components/walkin/WalkInEntranceQR";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +51,6 @@ import {
   createTable,
   deleteTable,
   getTableFieldError,
-  getTableQr,
   listTables,
   mergeTables,
   splitTable,
@@ -71,6 +73,7 @@ import {
 } from "@/constants/tableManagement";
 import { useBranchContext, useRole } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
+import { getBranches } from "@/services/restaurantService";
 
 const POLL_INTERVAL_MS = 30_000;
 const ALL_FLOORS = "all" as const;
@@ -155,6 +158,17 @@ const OwnerTables = () => {
   const { isStaff } = useRole();
   const { restaurantId, branchId } = useBranchContext();
 
+  const branchQuery = useQuery({
+    queryKey: ["owner-branches", restaurantId],
+    queryFn: () => getBranches(restaurantId!),
+    enabled: Boolean(restaurantId),
+  });
+
+  const activeBranch = useMemo(
+    () => branchQuery.data?.find((branch) => branch.id === branchId) ?? null,
+    [branchQuery.data, branchId],
+  );
+
   const [floors, setFloors] = useState<Floor[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,7 +179,8 @@ const OwnerTables = () => {
   const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
   const [primaryMergeId, setPrimaryMergeId] = useState<number | null>(null);
   const [partySizeFilter, setPartySizeFilter] = useState("");
-  const [qrInfo, setQrInfo] = useState<string | null>(null);
+  const [qrTable, setQrTable] = useState<Table | null>(null);
+  const [downloadingAllQrs, setDownloadingAllQrs] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -602,13 +617,25 @@ const OwnerTables = () => {
     }
   };
 
-  const loadQr = async (table: Table) => {
-    if (!restaurantId || !branchId) return;
+  const handleDownloadAll = async () => {
+    if (tables.length === 0) return;
+    setDownloadingAllQrs(true);
     try {
-      const info = await getTableQr(restaurantId, branchId, table.id);
-      setQrInfo(info.qr_url);
-    } catch (err) {
-      toast.error(err instanceof TablesApiError ? err.message : "Failed to load QR");
+      const QRCode = await import("qrcode");
+      for (const table of tables) {
+        const url = table.qr_url || `${window.location.origin}/menu?tableId=${table.id}`;
+        const dataUrl = await QRCode.toDataURL(url, { width: 260, margin: 2 });
+        const a = document.createElement("a");
+        a.download = `table-${table.table_number}-qr.png`;
+        a.href = dataUrl;
+        a.click();
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      toast.success(`Downloaded ${tables.length} QR codes`);
+    } catch {
+      toast.error("Failed to download QR codes");
+    } finally {
+      setDownloadingAllQrs(false);
     }
   };
 
@@ -625,6 +652,9 @@ const OwnerTables = () => {
   return (
     <OwnerPanelLayout>
       <motion.div className="space-y-6" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+        {activeBranch?.walkin_url ? (
+          <WalkInEntranceQR walkinUrl={activeBranch.walkin_url} branchName={activeBranch.name} />
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-800">Table Management</h1>
           <div className="flex flex-wrap items-center gap-2">
@@ -665,6 +695,15 @@ const OwnerTables = () => {
             >
               <Link2 className="mr-1 h-4 w-4" />
               {mergeMode ? "Cancel merge mode" : "Merge tables"}
+            </Button>
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={tables.length === 0 || downloadingAllQrs}
+              onClick={() => void handleDownloadAll()}
+            >
+              <QrCode className="mr-1 h-4 w-4" />
+              {downloadingAllQrs ? "Downloading…" : "Download all QRs"}
             </Button>
             <Button variant="outline" className="rounded-xl" onClick={() => setFloorDialogOpen(true)}>
               <Plus className="mr-1 h-4 w-4" />
@@ -842,29 +881,31 @@ const OwnerTables = () => {
                   const groupMin = table.merged_group_min_capacity;
                   const groupMax = table.merged_group_capacity;
                   return (
-                    <button
+                    <div
                       key={table.id}
-                      type="button"
-                      draggable
-                      onDragStart={(e) => onDragStart(e, table.id)}
-                      onClick={() => {
-                        if (mergeMode) {
-                          toggleMergeSelection(table);
-                          return;
-                        }
-                        setSelectedId(table.id);
-                        setQrInfo(null);
-                      }}
-                      className={cn(
-                        "absolute z-10 border px-3 py-2 text-left text-xs font-semibold shadow-sm transition-all hover:scale-[1.03] hover:shadow-md",
-                        SHAPE_CLASS[table.shape],
-                        merged ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
-                        selected && "ring-2 ring-orange-400",
-                        merged && "ring-2 ring-violet-500 ring-offset-1",
-                        mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600 ring-offset-2",
-                      )}
+                      className="absolute z-10"
                       style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
                     >
+                      <button
+                        type="button"
+                        draggable
+                        onDragStart={(e) => onDragStart(e, table.id)}
+                        onClick={() => {
+                          if (mergeMode) {
+                            toggleMergeSelection(table);
+                            return;
+                          }
+                          setSelectedId(table.id);
+                        }}
+                        className={cn(
+                          "border px-3 py-2 text-left text-xs font-semibold shadow-sm transition-all hover:scale-[1.03] hover:shadow-md",
+                          SHAPE_CLASS[table.shape],
+                          merged ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
+                          selected && "ring-2 ring-orange-400",
+                          merged && "ring-2 ring-violet-500 ring-offset-1",
+                          mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600 ring-offset-2",
+                        )}
+                      >
                       <div className="flex items-start justify-between gap-1">
                         <span>{table.table_number}</span>
                         {merged ? (
@@ -891,7 +932,18 @@ const OwnerTables = () => {
                           Primary
                         </div>
                       ) : null}
-                    </button>
+                      </button>
+                      {!mergeMode ? (
+                        <button
+                          type="button"
+                          onClick={() => setQrTable(table)}
+                          title="Show QR code"
+                          className="absolute -right-1.5 -top-1.5 z-20 rounded-full border border-slate-200 bg-white p-1 text-slate-600 shadow-sm hover:bg-orange-50 hover:text-orange-600"
+                        >
+                          <QrCode className="h-3 w-3" />
+                        </button>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>
@@ -983,9 +1035,14 @@ const OwnerTables = () => {
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" className="rounded-lg" onClick={() => void loadQr(selectedTable)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="rounded-lg"
+                      onClick={() => setQrTable(selectedTable)}
+                    >
                       <QrCode className="mr-1 h-3.5 w-3.5" />
-                      QR link
+                      QR code
                     </Button>
                     {!selectedTable.merge_group_id ? (
                       <Button size="sm" variant="outline" className="rounded-lg text-red-600" disabled={saving} onClick={() => void handleDeleteTable(selectedTable)}>
@@ -994,9 +1051,6 @@ const OwnerTables = () => {
                       </Button>
                     ) : null}
                   </div>
-                  {qrInfo ? (
-                    <p className="break-all rounded-lg bg-slate-50 p-2 text-xs text-slate-700">{qrInfo}</p>
-                  ) : null}
                 </div>
               ) : (
                 <p className="text-sm text-slate-500">Select a table from the floor map.</p>
@@ -1134,6 +1188,10 @@ const OwnerTables = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {qrTable ? (
+        <TableQRModal table={qrTable} open onClose={() => setQrTable(null)} />
+      ) : null}
     </OwnerPanelLayout>
   );
 };

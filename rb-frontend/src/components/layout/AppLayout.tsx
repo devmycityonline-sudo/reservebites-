@@ -1,15 +1,34 @@
-import Header from "./Header";
-import BottomNav from "./BottomNav";
-import SiteFooter from "./SiteFooter";
+import { useLocation } from 'react-router-dom';
+
+import { useActiveOrder } from '@/context/ActiveOrderContext';
+import { cn } from '@/lib/utils';
+
+import BottomNav from './BottomNav';
+import Header from './Header';
+import LiveOrderBar from './LiveOrderBar';
+import SiteFooter from './SiteFooter';
 
 const AppLayout = ({ children }: { children: React.ReactNode }) => {
+  const { activeOrder } = useActiveOrder();
+  const { pathname } = useLocation();
+
+  const onTrackingPage =
+    pathname.startsWith('/order-tracking/') || pathname.startsWith('/pickup-tracking/');
+  const showLiveBar = Boolean(activeOrder) && !onTrackingPage;
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
-      <main className="flex-1 pt-16 pb-20 md:pb-0">
+      <main
+        className={cn(
+          'flex-1 md:pb-0',
+          showLiveBar ? 'pb-32' : 'pb-20',
+        )}
+      >
         {children}
       </main>
       <SiteFooter />
+      <LiveOrderBar />
       <BottomNav />
     </div>
   );

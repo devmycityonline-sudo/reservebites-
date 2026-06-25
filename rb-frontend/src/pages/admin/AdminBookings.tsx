@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import AdminLayout from '@/components/layout/AdminLayout';
+import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
 import { useAdminReservations } from '@/hooks/useReservations';
 import { Input } from '@/components/ui/input';
 import {
@@ -31,7 +31,7 @@ const AdminBookings = () => {
   const totalPages = data?.total_pages ?? 1;
 
   return (
-    <AdminLayout>
+    <AdminPanelLayout>
       <div className="space-y-6">
         <h1 className="font-heading text-2xl font-bold">Platform Reservations</h1>
 
@@ -153,7 +153,7 @@ const AdminBookings = () => {
           </div>
         )}
       </div>
-    </AdminLayout>
+    </AdminPanelLayout>
   );
 };
 

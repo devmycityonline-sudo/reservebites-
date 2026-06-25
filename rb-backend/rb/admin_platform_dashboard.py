@@ -1,0 +1,205 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Q, Sum
+from django.db.models.functions import ExtractHour, TruncDate
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from rb.admin_platform_views import COMPLETED_STATUSES, _parse_date_range, _ui_order_status
+from rb.admin_permissions import HasAdminPermission
+from rb.models import Restaurant
+from rb.order_models import Order, OrderItem
+from rb.permissions import IsSuperAdmin
+from rb.platform_models import PlatformSettings
+from rb.platform_serializers import PlatformSettingsSerializer
+from rb.platform_utils import get_user_admin_permissions_payload
+
+User = get_user_model()
+
+
+class AdminDashboardView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        today = timezone.localdate()
+        thirty_days_ago = today - timedelta(days=29)
+
+        kpis = {
+            'total_restaurants': Restaurant.objects.filter(
+                approval_status=Restaurant.ApprovalStatus.APPROVED,
+            ).count(),
+            'total_users': User.objects.filter(role=User.Role.CUSTOMER).count(),
+            'orders_today': Order.objects.filter(created_at__date=today).count(),
+            'revenue_today': str(
+                Order.objects.filter(
+                    created_at__date=today,
+                    status__in=COMPLETED_STATUSES,
+                ).aggregate(total=Sum('total_amount'))['total']
+                or Decimal('0')
+            ),
+        }
+
+        daily = (
+            Order.objects.filter(
+                status__in=COMPLETED_STATUSES,
+                created_at__date__gte=thirty_days_ago,
+                created_at__date__lte=today,
+            )
+            .annotate(day=TruncDate('created_at'))
+            .values('day')
+            .annotate(revenue=Sum('total_amount'))
+            .order_by('day')
+        )
+        revenue_by_day = {row['day']: row['revenue'] for row in daily}
+        revenue_trend = []
+        cursor = thirty_days_ago
+        while cursor <= today:
+            revenue_trend.append({
+                'date': cursor.isoformat(),
+                'revenue': str(revenue_by_day.get(cursor, Decimal('0'))),
+            })
+            cursor += timedelta(days=1)
+
+        top_restaurants = (
+            Order.objects.filter(status__in=COMPLETED_STATUSES)
+            .values('restaurant__name')
+            .annotate(
+                orders=Count('id'),
+                revenue=Sum('total_amount'),
+            )
+            .order_by('-revenue')[:5]
+        )
+        top = [
+            {
+                'name': row['restaurant__name'],
+                'orders': row['orders'],
+                'revenue': str(row['revenue'] or Decimal('0')),
+            }
+            for row in top_restaurants
+        ]
+
+        recent = (
+            Order.objects.select_related('restaurant', 'branch')
+            .order_by('-created_at')[:10]
+        )
+        recent_orders = [
+            {
+                'order_number': o.order_number,
+                'restaurant': o.restaurant.name,
+                'amount': str(o.total_amount),
+                'status': _ui_order_status(o.status),
+            }
+            for o in recent
+        ]
+
+        return Response({
+            'kpis': kpis,
+            'revenue_trend': revenue_trend,
+            'top_restaurants': top,
+            'recent_orders': recent_orders,
+        })
+
+
+class AdminAnalyticsView(APIView):
+    permission_classes = [HasAdminPermission('analytics.view')]
+
+    def get(self, request):
+        start, end = _parse_date_range(request)
+        completed = Q(
+            status__in=COMPLETED_STATUSES,
+            created_at__date__gte=start,
+            created_at__date__lte=end,
+        )
+
+        city_counts = {}
+        for order in Order.objects.filter(completed).select_related('restaurant', 'branch'):
+            city = (order.branch.city if order.branch_id else '') or order.restaurant.city or 'Unknown'
+            city_counts[city] = city_counts.get(city, 0) + 1
+        city_wise_orders = [
+            {'city': city, 'orders': count}
+            for city, count in sorted(city_counts.items(), key=lambda x: -x[1])[:20]
+        ]
+
+        category_counts = (
+            OrderItem.objects.filter(
+                order__status__in=COMPLETED_STATUSES,
+                order__created_at__date__gte=start,
+                order__created_at__date__lte=end,
+                menu_item__isnull=False,
+            )
+            .values('menu_item__category__name')
+            .annotate(orders=Sum('quantity'))
+            .order_by('-orders')[:15]
+        )
+        category_popularity = [
+            {
+                'category': row['menu_item__category__name'] or 'Uncategorized',
+                'orders': int(row['orders'] or 0),
+            }
+            for row in category_counts
+        ]
+
+        user_growth_qs = (
+            User.objects.filter(
+                role=User.Role.CUSTOMER,
+                created_at__date__gte=start,
+                created_at__date__lte=end,
+            )
+            .annotate(day=TruncDate('created_at'))
+            .values('day')
+            .annotate(new_users=Count('id'))
+            .order_by('day')
+        )
+        user_growth = [
+            {'date': row['day'].isoformat(), 'new_users': row['new_users']}
+            for row in user_growth_qs
+        ]
+
+        peak_qs = (
+            Order.objects.filter(completed)
+            .annotate(hour=ExtractHour('created_at'))
+            .values('hour')
+            .annotate(orders=Count('id'))
+            .order_by('hour')
+        )
+        peak_map = {int(row['hour']): row['orders'] for row in peak_qs}
+        peak_hours = [
+            {'hour': h, 'orders': peak_map.get(h, 0)}
+            for h in range(24)
+        ]
+
+        return Response({
+            'city_wise_orders': city_wise_orders,
+            'category_popularity': category_popularity,
+            'user_growth': user_growth,
+            'peak_hours': peak_hours,
+        })
+
+
+class AdminSettingsView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        settings = PlatformSettings.get_solo()
+        return Response(PlatformSettingsSerializer(settings).data)
+
+    def patch(self, request):
+        settings = PlatformSettings.get_solo()
+        serializer = PlatformSettingsSerializer(settings, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return Response(serializer.data)
+
+
+class AdminPermissionsMeView(APIView):
+    """Return current admin user's permission codenames."""
+
+    def get(self, request):
+        if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response(get_user_admin_permissions_payload(request.user))

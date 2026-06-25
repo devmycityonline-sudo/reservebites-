@@ -291,6 +291,8 @@ class PublicTableSerializer(serializers.ModelSerializer):
     floor_name = serializers.CharField(source='floor.name', read_only=True, default=None)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
+    branch_id = serializers.IntegerField(source='branch.id', read_only=True)
+    restaurant_slug = serializers.CharField(source='branch.restaurant.slug', read_only=True)
 
     class Meta:
         model = Table
@@ -304,6 +306,8 @@ class PublicTableSerializer(serializers.ModelSerializer):
             'floor_name',
             'branch_name',
             'restaurant_name',
+            'branch_id',
+            'restaurant_slug',
         )
 
 

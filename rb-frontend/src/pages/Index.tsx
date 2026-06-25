@@ -2,18 +2,30 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
-import HeroBanner from "@/components/home/HeroBanner";
+import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
 import TrendingRestaurants from "@/components/home/TrendingRestaurants";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
 import { restaurantApi } from "@/services/customerApi";
+import { offerApi } from "@/services/offerService";
+import { platformApi, type PlatformOfferPublic } from "@/services/platformService";
+import { buildRestaurantOfferMap } from "@/hooks/useMarketplaceOffers";
 import { categoryToSlug } from "@/lib/categorySlug";
-import { getRestaurantCardKey } from "@/lib/restaurantBranch";
+import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
+import type { MarketplaceOffer } from "@/types/offer";
 
 const CATEGORY_PLACEHOLDER =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80&auto=format&fit=crop";
+
+const formatPlatformValidUntil = (value: string | null) => {
+  if (!value) return "Limited time";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Limited time";
+  return `Valid till ${date.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
+};
 
 const Index = () => {
   const navigate = useNavigate();
@@ -21,6 +33,10 @@ const Index = () => {
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [discoverRestaurants, setDiscoverRestaurants] = useState<RestaurantCardType[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
+  const [topOffers, setTopOffers] = useState<MarketplaceOffer[]>([]);
+  const [topOffersLoading, setTopOffersLoading] = useState(true);
+  const [platformOffers, setPlatformOffers] = useState<PlatformOfferPublic[]>([]);
+  const [platformOffersLoading, setPlatformOffersLoading] = useState(true);
 
   useEffect(() => {
     categoryApi
@@ -38,6 +54,24 @@ const Index = () => {
       .finally(() => setRestaurantsLoading(false));
   }, []);
 
+  useEffect(() => {
+    offerApi
+      .listMarketplace("delivery")
+      .then((res) => setTopOffers(res.data.slice(0, 8)))
+      .catch(() => setTopOffers([]))
+      .finally(() => setTopOffersLoading(false));
+  }, []);
+
+  useEffect(() => {
+    platformApi
+      .offers()
+      .then((res) => setPlatformOffers(res.data.results ?? []))
+      .catch(() => setPlatformOffers([]))
+      .finally(() => setPlatformOffersLoading(false));
+  }, []);
+
+  const offerMap = useMemo(() => buildRestaurantOfferMap(topOffers), [topOffers]);
+
   const infiniteCategories = useMemo(() => {
     if (!categories.length) return [];
     return [...categories, ...categories, ...categories];
@@ -47,13 +81,103 @@ const Index = () => {
     navigate(`/category/${categoryToSlug(categoryName)}`);
   };
 
+  const handleTopOfferClick = (deal: MarketplaceOffer) => {
+    const branchId = deal.branchId ?? discoverRestaurants.find((r) => r.id === deal.restaurantId)?.branch_id;
+    if (!branchId) return;
+    navigate(
+      getRestaurantDetailPath(deal.restaurantSlug, branchId, {
+        mode: "delivery",
+        offer: deal.code,
+      }),
+    );
+  };
+
   return (
     <AppLayout>
       <div className="container max-w-7xl pb-10">
-        <HeroBanner />
+        <PlatformHeroCarousel />
         <div className="mt-5 px-4">
           <ServiceCards />
         </div>
+
+        {!platformOffersLoading && platformOffers.length > 0 ? (
+          <section className="px-4 mt-8">
+            <h2 className="text-xl font-bold text-gray-900">Platform Deals</h2>
+            <p className="text-xs text-gray-500 mt-1">Exclusive savings across ReserveBites</p>
+            <div className="mt-4 overflow-x-auto scrollbar-hide">
+              <div className="flex gap-3 w-max pb-1">
+                {platformOffers.map((deal) => (
+                  <div
+                    key={deal.id}
+                    className="w-56 shrink-0 rounded-xl p-4 text-white shadow-md"
+                    style={{
+                      background: "linear-gradient(135deg, #ff7a18 0%, #e8471a 55%, #c73e17 100%)",
+                    }}
+                  >
+                    <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold">
+                      {Number(deal.discount_percent)}% OFF
+                    </span>
+                    <p className="mt-3 text-base font-bold leading-tight">{deal.title}</p>
+                    {deal.description ? (
+                      <p className="mt-1 text-xs text-white/85 line-clamp-2">{deal.description}</p>
+                    ) : null}
+                    <p className="mt-3 text-[11px] text-white/90">
+                      {Number(deal.min_order) > 0 ? `Min order ₹${Number(deal.min_order).toFixed(0)}` : "No min order"}
+                    </p>
+                    <p className="text-[11px] text-white/75">{formatPlatformValidUntil(deal.valid_until)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : platformOffersLoading ? (
+          <section className="px-4 mt-8">
+            <div className="h-6 w-40 rounded bg-muted animate-pulse mb-4" />
+            <div className="flex gap-3 overflow-hidden">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-36 w-56 shrink-0 rounded-xl bg-muted animate-pulse" />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section className="px-4 mt-8">
+          <h2 className="text-xl font-bold text-gray-900">Top Offers Near You</h2>
+          <p className="text-xs text-gray-500 mt-1">Restaurant deals for delivery</p>
+          {topOffersLoading ? (
+            <div className="mt-4 flex gap-3 overflow-hidden">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-36 w-40 shrink-0 rounded-lg bg-muted animate-pulse" />
+              ))}
+            </div>
+          ) : topOffers.length > 0 ? (
+            <div className="mt-4 overflow-x-auto scrollbar-hide">
+              <div className="flex gap-3 w-max pb-1">
+                {topOffers.map((deal) => (
+                  <button
+                    key={deal.id}
+                    type="button"
+                    onClick={() => handleTopOfferClick(deal)}
+                    className="flex-shrink-0 w-40 bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-shadow text-left"
+                  >
+                    <img
+                      src={deal.imageUrl || getRestaurantCoverImage(null)}
+                      alt={deal.restaurantName}
+                      className="w-full h-24 object-cover"
+                    />
+                    <div className="p-2">
+                      <p className="text-xs font-semibold text-gray-900 truncate">{deal.restaurantName}</p>
+                      <p className="text-[11px] text-gray-500 truncate">{deal.title}</p>
+                      <p className="text-sm font-bold text-[#f05a28]">{deal.discountLabel}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-muted-foreground">No active offers in your area right now.</p>
+          )}
+        </section>
 
         <section className="bg-[#FDF8F5] px-0 py-7 mt-8">
           <div className="px-4">
@@ -140,7 +264,11 @@ const Index = () => {
           ) : (
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {discoverRestaurants.map((restaurant) => (
-                <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
+                <RestaurantCard
+                  key={getRestaurantCardKey(restaurant)}
+                  restaurant={restaurant}
+                  offerLabel={offerMap.get(restaurant.id)}
+                />
               ))}
             </div>
           )}

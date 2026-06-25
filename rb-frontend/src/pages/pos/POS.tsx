@@ -376,33 +376,40 @@ const POS: React.FC = () => {
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#F8FAFC] text-slate-800">
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="text-2xl font-black tracking-tight text-[#F97316]">ReserveBites</div>
-            <div className="h-6 w-px bg-slate-200" />
+        <div className="flex h-14 items-center justify-between bg-slate-900 px-4 shadow-lg">
+          <div className="flex items-center gap-3">
+            <div className="text-xl font-black tracking-tight text-orange-400">ReserveBites</div>
+            <div className="h-5 w-px bg-slate-700" />
             <div>
-              <div className="text-sm font-semibold text-slate-800">Spice Garden <span className="text-slate-400">›</span> MG Road</div>
-              <div className="text-xs text-slate-500">Restaurant POS</div>
+              <div className="text-sm font-semibold text-white">Spice Garden <span className="text-slate-500">›</span> MG Road</div>
+              <div className="text-[11px] text-slate-400">Restaurant POS</div>
             </div>
           </div>
 
-          <div className="text-center">
-            <div className="text-sm font-medium text-[#F97316]">{clock}</div>
-            <div className="text-xs text-slate-500">Live till the last bill</div>
+          <div className="flex items-center gap-3">
+            <div className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300">
+              Active Orders: <span className="text-white">{activeOrders.length}</span>
+            </div>
+            <div className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300">
+              In Cart: <span className="text-white">{cart.length}</span>
+            </div>
+            <div className="rounded-full bg-orange-500 px-3 py-1 font-mono text-xs font-bold text-white tabular-nums">
+              {clock}
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-3 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-100 text-sm font-bold text-orange-600">RB</div>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 rounded-2xl bg-slate-800 px-2.5 py-1">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500/20 text-xs font-bold text-orange-400">RB</div>
               <div className="text-sm">
-                <div className="font-semibold">Cashier Rahul</div>
-                <div className="text-xs text-slate-500">Front desk</div>
+                <div className="font-semibold text-white">Cashier Rahul</div>
+                <div className="text-[11px] text-slate-400">Front desk</div>
               </div>
             </div>
             <button
               type="button"
               title="Exit POS"
-              className="rounded-xl border border-red-400 px-4 py-2 text-sm font-semibold text-red-600 transition duration-150 hover:bg-red-600 hover:text-white"
+              className="rounded-2xl border border-red-500/60 px-3 py-1.5 text-sm font-semibold text-red-400 transition duration-150 hover:bg-red-600 hover:text-white"
               onClick={() => toast.message("Hook this to your role-based exit flow")}
             >
               Exit POS
@@ -411,11 +418,9 @@ const POS: React.FC = () => {
         </div>
 
         <div className="grid flex-1 min-h-0 grid-cols-[minmax(320px,30%)_minmax(420px,45%)_minmax(360px,25%)] overflow-hidden">
-          <section className="relative flex min-h-0 h-full flex-col border-r border-slate-200 bg-white/70">
-            <div className="pointer-events-none absolute -left-8 top-14 h-24 w-24 rounded-full bg-orange-100/60 blur-3xl" />
-            <div className="pointer-events-none absolute right-6 top-32 h-20 w-20 rounded-full bg-amber-100/60 blur-3xl" />
-            <div className="border-b border-slate-100 px-5 py-5">
-              <div className="grid grid-cols-3 rounded-2xl bg-slate-100 p-1">
+          <section className="flex min-h-0 h-full flex-col border-r border-slate-200 bg-slate-50">
+            <div className="border-b border-slate-200 px-3 py-3">
+              <div className="grid grid-cols-3 rounded-2xl bg-slate-200/80 p-1">
                 {orderTypes.map((tab) => {
                   const active = orderType === tab.id;
                   return (
@@ -423,7 +428,7 @@ const POS: React.FC = () => {
                       key={tab.id}
                       type="button"
                       title={tab.hint}
-                      className={`rounded-xl px-3 py-2 text-left text-sm font-semibold transition duration-150 ${active ? "bg-white text-[#F97316] shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                      className={`rounded-2xl px-2 py-1.5 text-left text-sm font-semibold transition duration-150 ${active ? "bg-white text-[#F97316] shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
                       onClick={() => {
                         setOrderType(tab.id);
                         if (tab.id !== "dine") setSelectedTableId(null);
@@ -437,25 +442,39 @@ const POS: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-scroll px-5 py-5 pos-scrollbar [scrollbar-gutter:stable]">
+            <div className="flex-1 min-h-0 overflow-y-scroll px-3 py-3 pos-scrollbar [scrollbar-gutter:stable]">
               {orderType === "dine" ? (
                 <>
-                  <div className="mb-4 flex items-center justify-between">
+                  <div className="mb-3 flex items-center justify-between">
                     <div>
-                      <div className="text-lg font-bold text-slate-900">Floor Plan</div>
-                      <div className="text-sm text-slate-500">Tap a live table to load or continue service</div>
+                      <div className="text-base font-bold text-slate-900">Floor Plan</div>
+                      <div className="text-xs text-slate-500">Tap a live table to load or continue service</div>
                     </div>
                     <button
                       type="button"
                       title="Auto-pick first free table"
-                      className="rounded-xl bg-[#F97316] px-4 py-2 text-sm font-semibold text-white transition duration-150 hover:scale-[1.02] hover:bg-[#ea6b0f]"
+                      className="rounded-2xl bg-[#F97316] px-3 py-1.5 text-sm font-semibold text-white transition duration-150 hover:scale-[1.02] hover:bg-[#ea6b0f]"
                       onClick={startNewOrder}
                     >
                       Start New Order
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600">
+                    {([
+                      ["free", "bg-emerald-500", "Free"],
+                      ["occupied", "bg-orange-500", "Occupied"],
+                      ["reserved", "bg-blue-500", "Reserved"],
+                      ["inactive", "bg-slate-400", "Inactive"],
+                    ] as const).map(([, dotClass, label]) => (
+                      <span key={label} className="inline-flex items-center gap-1.5">
+                        <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
                     {tables.map((table) => {
                       const active = selectedTableId === table.id;
                       const colors: Record<TableStatus, string> = {
@@ -464,24 +483,31 @@ const POS: React.FC = () => {
                         reserved: "border-blue-200 bg-blue-50 text-blue-700",
                         inactive: "border-slate-200 bg-slate-100 text-slate-400 opacity-60 cursor-not-allowed",
                       };
+                      const dotColors: Record<TableStatus, string> = {
+                        free: "bg-emerald-500",
+                        occupied: "bg-orange-500",
+                        reserved: "bg-blue-500",
+                        inactive: "bg-slate-400",
+                      };
 
                       return (
                         <button
                           key={table.id}
                           type="button"
                           title={`${table.label} • ${table.section}`}
-                          className={`rounded-2xl border p-3 text-left transition duration-150 ${colors[table.status]} ${active ? "ring-2 ring-[#F97316] bg-orange-50 scale-[1.03]" : ""}`}
+                          className={`relative rounded-2xl border p-2.5 text-left transition duration-150 ${colors[table.status]} ${active ? "ring-2 ring-[#F97316] bg-orange-50 scale-[1.03]" : ""}`}
                           onClick={() => selectTable(table)}
                           disabled={table.status === "inactive"}
                         >
-                          <div className="flex items-center justify-between">
+                          <span className={`absolute right-2 top-2 h-2 w-2 rounded-full ${dotColors[table.status]}`} />
+                          <div className="flex items-center justify-between pr-3">
                             <div>
-                              <div className="text-base font-extrabold">{table.label}</div>
-                              <div className="text-xs font-medium uppercase tracking-wide">{table.section}</div>
+                              <div className="text-sm font-extrabold">{table.label}</div>
+                              <div className="text-[10px] font-medium uppercase tracking-wide">{table.section}</div>
                             </div>
-                            <div className="rounded-full bg-white/70 px-2 py-1 text-xs font-semibold">{table.capacity} seats</div>
+                            <div className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold">{table.capacity}</div>
                           </div>
-                          <div className="mt-3 flex items-center justify-between text-xs font-semibold uppercase tracking-wide">
+                          <div className="mt-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide">
                             <span>{table.status}</span>
                             <span>#{table.id}</span>
                           </div>
@@ -490,30 +516,37 @@ const POS: React.FC = () => {
                     })}
                   </div>
 
-                  <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-3">
                     <div className="mb-2 flex items-center justify-between">
-                      <div className="font-semibold text-slate-800">Active Orders</div>
-                      <div className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-600">{activeOrders.length}</div>
+                      <div className="text-sm font-semibold text-slate-800">Active Orders</div>
+                      <div className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-600">{activeOrders.length}</div>
                     </div>
                     <div className="space-y-2">
                       {activeOrders.map((order) => {
                         const minutes = order.elapsed;
                         const urgency = minutes < 15 ? "text-emerald-600" : minutes < 30 ? "text-orange-600" : "text-red-600";
+                        const barColor = minutes < 15 ? "bg-emerald-500" : minutes < 30 ? "bg-orange-500" : "bg-red-500";
+                        const barWidth = `${Math.min((minutes / 30) * 100, 100)}%`;
                         return (
                           <button
                             key={order.id}
                             type="button"
                             title="Load active order"
-                            className="flex w-full items-center justify-between rounded-2xl border border-slate-200 bg-white px-3 py-3 text-left transition duration-150 hover:-translate-y-0.5 hover:bg-orange-50"
+                            className="flex w-full flex-col rounded-2xl border border-slate-200 bg-white px-3 py-2 text-left transition duration-150 hover:-translate-y-0.5 hover:bg-orange-50"
                             onClick={() => loadActiveOrder(order)}
                           >
-                            <div>
-                              <div className="text-sm font-bold text-slate-900">{order.title}</div>
-                              <div className="text-xs text-slate-500">{order.customerLabel} • {order.itemCount} items</div>
+                            <div className="flex w-full items-center justify-between">
+                              <div>
+                                <div className="text-sm font-bold text-slate-900">{order.title}</div>
+                                <div className="text-xs text-slate-500">{order.customerLabel} • {order.itemCount} items</div>
+                              </div>
+                              <div className={`text-right text-xs font-bold ${urgency}`}>
+                                <div>{minutes} min</div>
+                                <div>{formatCurrency(order.total)}</div>
+                              </div>
                             </div>
-                            <div className={`text-right text-xs font-bold ${urgency}`}>
-                              <div>{minutes} min</div>
-                              <div>{formatCurrency(order.total)}</div>
+                            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: barWidth }} />
                             </div>
                           </button>
                         );
@@ -522,48 +555,48 @@ const POS: React.FC = () => {
                   </div>
                 </>
               ) : (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="mb-4 grid grid-cols-3 gap-2 rounded-2xl bg-white p-2 shadow-sm">
-                    <div className="rounded-xl bg-orange-50 p-3 text-center">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3">
+                  <div className="mb-3 grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 p-2">
+                    <div className="rounded-2xl bg-orange-50 p-2 text-center">
                       <div className="text-[10px] font-bold uppercase text-orange-500">Queue</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">12</div>
+                      <div className="mt-0.5 text-lg font-black text-slate-900">12</div>
                     </div>
-                    <div className="rounded-xl bg-amber-50 p-3 text-center">
+                    <div className="rounded-2xl bg-amber-50 p-2 text-center">
                       <div className="text-[10px] font-bold uppercase text-amber-600">Ready</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">8</div>
+                      <div className="mt-0.5 text-lg font-black text-slate-900">8</div>
                     </div>
-                    <div className="rounded-xl bg-slate-100 p-3 text-center">
+                    <div className="rounded-2xl bg-slate-100 p-2 text-center">
                       <div className="text-[10px] font-bold uppercase text-slate-500">Lane</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">4</div>
+                      <div className="mt-0.5 text-lg font-black text-slate-900">4</div>
                     </div>
                   </div>
-                  <div className="mb-3 text-lg font-bold text-slate-900">
+                  <div className="mb-2 text-base font-bold text-slate-900">
                     {orderType === "takeaway" ? "Takeaway token" : "Drive-through token"}
                   </div>
                   {orderType === "takeaway" ? (
                     <>
-                      <label className="mb-3 block text-sm font-medium text-slate-600">Customer name</label>
+                      <label className="mb-2 block text-sm font-medium text-slate-600">Customer name</label>
                       <input
                         value={takeawayName}
                         onChange={(event) => setTakeawayName(event.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none transition duration-150 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
+                        className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 outline-none transition duration-150 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
                         placeholder="Enter customer name"
                       />
                     </>
                   ) : (
                     <>
-                      <label className="mb-3 block text-sm font-medium text-slate-600">Token number</label>
+                      <label className="mb-2 block text-sm font-medium text-slate-600">Token number</label>
                       <input
                         value={driveToken}
                         onChange={(event) => setDriveToken(event.target.value)}
-                        className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-4 text-3xl font-black tracking-tight outline-none transition duration-150 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
+                        className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-3 text-3xl font-black tracking-tight outline-none transition duration-150 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
                         placeholder="12"
                       />
                     </>
                   )}
                   <button
                     type="button"
-                    className="mt-4 w-full rounded-xl bg-[#F97316] px-4 py-3 text-sm font-bold text-white transition duration-150 hover:scale-[1.02] hover:bg-[#ea6b0f]"
+                    className="mt-3 w-full rounded-2xl bg-[#F97316] px-3 py-2.5 text-sm font-bold text-white transition duration-150 hover:scale-[1.02] hover:bg-[#ea6b0f]"
                     onClick={() => toast.success("Order token started")}
                   >
                     Start Order
@@ -573,24 +606,22 @@ const POS: React.FC = () => {
             </div>
           </section>
 
-          <section className="relative flex min-h-0 h-full flex-col border-r border-slate-200 bg-[#F8FAFC]">
-            <div className="pointer-events-none absolute right-6 top-10 h-36 w-36 rounded-full bg-orange-100/50 blur-3xl" />
-            <div className="pointer-events-none absolute left-8 bottom-10 h-28 w-28 rounded-full bg-amber-100/60 blur-3xl" />
-            <div className="border-b border-slate-200 bg-white px-5 py-5 shadow-sm">
+          <section className="flex min-h-0 h-full flex-col border-r border-slate-200 bg-white">
+            <div className="border-b border-slate-200 bg-white px-3 py-3">
               <div className="relative">
                 <input
                   ref={searchRef}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search menu items..."
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 pr-20 text-sm outline-none transition duration-150 focus:border-[#F97316] focus:bg-white focus:ring-2 focus:ring-orange-100"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 pr-16 text-sm outline-none transition duration-150 focus:border-[#F97316] focus:bg-white focus:ring-2 focus:ring-orange-100"
                   title="Press / to focus search"
                 />
                 {search ? (
                   <button
                     type="button"
                     title="Clear search"
-                    className="absolute right-2 top-2 rounded-xl px-3 py-2 text-sm font-semibold text-slate-500 transition hover:bg-slate-100"
+                    className="absolute right-2 top-1.5 rounded-2xl px-2 py-1 text-sm font-semibold text-slate-500 transition hover:bg-slate-100"
                     onClick={() => setSearch("")}
                   >
                     ×
@@ -598,22 +629,28 @@ const POS: React.FC = () => {
                 ) : null}
               </div>
 
-              <div className="mt-4 overflow-x-auto pb-1 pos-scrollbar">
+              <div className="mt-3 overflow-x-auto pb-1 pos-scrollbar">
                 <div className="flex min-w-max gap-2">
                   {categories.map((item) => {
                     const active = category === item;
+                    const catCount = menuSeed.filter(
+                      (m) => (item === "All" || m.category === item) && m.available,
+                    ).length;
                     return (
                       <button
                         key={item}
                         type="button"
                         title={`Filter by ${item}`}
-                        className={`rounded-full border px-4 py-2 text-sm font-semibold transition duration-150 ${active ? "border-[#F97316] bg-[#F97316] text-white" : "border-slate-200 bg-white text-slate-600 hover:border-[#F97316] hover:text-[#F97316]"}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition duration-150 ${active ? "border-[#F97316] bg-[#F97316] text-white" : "border-slate-200 bg-white text-slate-600 hover:border-[#F97316] hover:text-[#F97316]"}`}
                         onClick={() => {
                           if (active) return;
                           setCategory(item);
                         }}
                       >
                         {item}
+                        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"}`}>
+                          {catCount}
+                        </span>
                       </button>
                     );
                   })}
@@ -621,45 +658,49 @@ const POS: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-scroll px-5 py-5 pos-scrollbar [scrollbar-gutter:stable]">
-              <div className="mb-4 grid grid-cols-3 gap-3 rounded-2xl border border-orange-100 bg-white p-3 shadow-sm">
-                <div className="rounded-2xl bg-orange-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-orange-500">Live menu</div>
-                  <div className="mt-1 text-lg font-black text-slate-900">{filteredMenu.length}</div>
-                </div>
-                <div className="rounded-2xl bg-slate-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Selected</div>
-                  <div className="mt-1 truncate text-lg font-black text-slate-900">{category}</div>
-                </div>
-                <div className="rounded-2xl bg-amber-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-amber-600">In cart</div>
-                  <div className="mt-1 text-lg font-black text-slate-900">{cart.length}</div>
-                </div>
+            <div className="flex-1 min-h-0 overflow-y-scroll px-3 py-3 pos-scrollbar [scrollbar-gutter:stable]">
+              <div className="mb-3 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+                <span><span className="text-slate-900">{filteredMenu.length}</span> items</span>
+                <span className="text-slate-300">|</span>
+                <span><span className="text-slate-900">{category}</span></span>
+                <span className="text-slate-300">|</span>
+                <span><span className="text-orange-600">{cart.length}</span> in cart</span>
               </div>
-              <div className="grid grid-cols-2 gap-5">
+              <div className="grid grid-cols-2 gap-3">
                 {filteredMenu.map((item, index) => {
                   const cartCount = cart.find((line) => line.id === item.id)?.qty ?? 0;
                   const isUnavailable = !item.available;
+                  const vegBorder =
+                    item.vegType === "veg"
+                      ? "border-l-emerald-500"
+                      : item.vegType === "vegan"
+                        ? "border-l-amber-500"
+                        : "border-l-red-500";
                   return (
                     <article
                       key={item.id}
-                      className="group rounded-2xl bg-white p-3 shadow-sm transition duration-150 hover:-translate-y-1 hover:shadow-md"
+                      className={`group relative overflow-hidden rounded-2xl border border-slate-200 border-l-4 bg-white p-2 shadow-sm transition duration-150 hover:-translate-y-0.5 hover:shadow-md ${vegBorder}`}
                       style={{ transitionDelay: `${Math.min(index * 18, 180)}ms` }}
                       title={isUnavailable ? "Unavailable" : "Tap to add"}
                     >
+                      {isUnavailable ? (
+                        <div className="pointer-events-none absolute left-0 right-0 top-3 z-10 mx-auto w-fit -rotate-12 rounded-2xl bg-red-600 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-md">
+                          Sold Out
+                        </div>
+                      ) : null}
                       <button
                         type="button"
                         className="block w-full text-left"
                         onClick={() => addItem(item)}
                         disabled={isUnavailable}
                       >
-                        <div className={`flex h-28 items-center justify-between rounded-2xl bg-gradient-to-br p-3 ${item.accent} ${isUnavailable ? "grayscale opacity-60" : ""}`}>
-                          <div className="flex flex-col gap-2">
-                            <div className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-700 shadow-sm">
-                              <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${item.vegType === "veg" ? "border-emerald-500 bg-emerald-500" : item.vegType === "vegan" ? "border-amber-500 bg-amber-500" : "border-red-500 bg-red-500"}`} />
+                        <div className={`flex h-24 items-center justify-between rounded-2xl bg-gradient-to-br p-2 ${item.accent} ${isUnavailable ? "grayscale opacity-50" : ""}`}>
+                          <div className="flex flex-col gap-1">
+                            <div className="inline-flex items-center gap-1 rounded-full bg-white/90 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700 shadow-sm">
+                              <span className={`inline-block h-2 w-2 rounded-sm border ${item.vegType === "veg" ? "border-emerald-500 bg-emerald-500" : item.vegType === "vegan" ? "border-amber-500 bg-amber-500" : "border-red-500 bg-red-500"}`} />
                               {item.vegType}
                             </div>
-                            <div className="rounded-2xl bg-white/75 px-3 py-2 text-xs font-black uppercase tracking-[0.2em] text-slate-700 shadow-sm">Chef plate</div>
+                            <div className="rounded-2xl bg-white/75 px-2 py-1 text-[10px] font-black uppercase tracking-[0.15em] text-slate-700 shadow-sm">Chef plate</div>
                           </div>
                           <img
                             src={item.image}
@@ -667,29 +708,27 @@ const POS: React.FC = () => {
                             onError={(event) => {
                               event.currentTarget.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop&auto=format";
                             }}
-                            className="h-20 w-24 rounded-2xl object-cover shadow-md ring-1 ring-white/60"
+                            className="h-16 w-20 rounded-2xl object-cover shadow-md ring-1 ring-white/60"
                             loading="lazy"
                           />
                           <div className="text-right">
-                            <div className="text-xs font-semibold text-slate-500">Prep</div>
-                            <div className="text-lg font-black text-slate-800">{item.prepTime}</div>
+                            <div className="text-[10px] font-semibold text-slate-500">Prep</div>
+                            <div className="text-sm font-black text-slate-800">{item.prepTime}</div>
                           </div>
                         </div>
 
-                        <div className="mt-3 flex items-start justify-between gap-3">
+                        <div className="mt-2 flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="truncate text-base font-bold text-slate-900">{highlight(item.name, search)}</div>
-                            <div className="mt-1 line-clamp-2 text-sm leading-5 text-slate-500">{highlight(item.description, search)}</div>
+                            <div className="truncate text-sm font-bold text-slate-900">{highlight(item.name, search)}</div>
+                            <div className="mt-0.5 line-clamp-2 text-xs leading-4 text-slate-500">{highlight(item.description, search)}</div>
                           </div>
-                          <div className="text-right">
-                            <div className="text-lg font-black text-[#F97316]">{formatCurrency(item.price)}</div>
-                            {isUnavailable ? (
-                              <div className="mt-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">Unavailable</div>
-                            ) : cartCount > 0 ? (
-                              <div className="mt-2 rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-700">In cart ×{cartCount}</div>
-                            ) : (
-                              <div className="mt-2 rounded-full bg-[#F97316] px-3 py-1 text-xs font-bold text-white">Add</div>
-                            )}
+                          <div className="shrink-0 text-right">
+                            <div className="text-base font-black text-[#F97316]">{formatCurrency(item.price)}</div>
+                            {!isUnavailable && cartCount > 0 ? (
+                              <div className="mt-1 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">×{cartCount}</div>
+                            ) : !isUnavailable ? (
+                              <div className="mt-1 rounded-full bg-[#F97316] px-2 py-0.5 text-[10px] font-bold text-white">Add</div>
+                            ) : null}
                           </div>
                         </div>
                       </button>
@@ -700,19 +739,17 @@ const POS: React.FC = () => {
             </div>
           </section>
 
-          <section className="relative flex min-h-0 h-full flex-col bg-white">
-            <div className="pointer-events-none absolute left-4 top-16 h-28 w-28 rounded-full bg-orange-100/60 blur-3xl" />
-            <div className="pointer-events-none absolute right-8 bottom-16 h-32 w-32 rounded-full bg-slate-100 blur-3xl" />
-            <div className="border-b border-slate-200 px-5 py-5">
-              <div className="flex items-start justify-between gap-3">
+          <section className="flex min-h-0 h-full flex-col border-l-4 border-l-orange-500 bg-white">
+            <div className="border-b border-slate-200 px-3 py-3">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Live order</div>
-                  <div className="mt-1 text-xl font-black text-slate-900">{selectedOrderLabel}</div>
+                  <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Live order</div>
+                  <div className="mt-0.5 text-lg font-black text-slate-900">{selectedOrderLabel}</div>
                 </div>
                 <button
                   type="button"
                   title="Clear order with confirmation"
-                  className={`rounded-xl border px-4 py-2 text-sm font-semibold transition duration-150 ${confirmClear ? "border-red-500 bg-red-50 text-red-600" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  className={`rounded-2xl border px-3 py-1.5 text-sm font-semibold transition duration-150 ${confirmClear ? "border-red-500 bg-red-50 text-red-600" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
                   onClick={clearOrder}
                 >
                   {confirmClear ? "Tap again to clear" : "Clear"}
@@ -720,59 +757,67 @@ const POS: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-scroll px-5 py-5 pos-scrollbar [scrollbar-gutter:stable]">
+            <div className="flex-1 min-h-0 overflow-y-scroll px-3 py-3 pos-scrollbar [scrollbar-gutter:stable]">
               {cart.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-3xl">🧾</div>
-                  <div className="mt-4 text-lg font-bold text-slate-900">No items yet</div>
-                  <div className="mt-1 text-sm text-slate-500">Select a table and add items to begin billing.</div>
+                <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+                  <div className="text-6xl">🍽️</div>
+                  <div className="mt-3 text-xl font-black text-slate-900">Cart is empty</div>
+                  <div className="mt-1 text-sm text-slate-500">Tap menu items to start building an order</div>
+                  <div className="mt-2 text-xs text-slate-400">Select a table first for dine-in orders</div>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {cart.map((item) => (
-                    <article key={item.id} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition duration-150 hover:shadow-md">
-                      <div className="flex items-start gap-3">
+                <div className="space-y-2">
+                  {cart.map((item) => {
+                    const vegBorder =
+                      item.vegType === "veg"
+                        ? "border-l-emerald-500"
+                        : item.vegType === "vegan"
+                          ? "border-l-amber-500"
+                          : "border-l-red-500";
+                    return (
+                    <article key={item.id} className={`rounded-2xl border border-slate-200 border-l-4 bg-white p-2 shadow-sm transition duration-150 hover:shadow-md ${vegBorder}`}>
+                      <div className="flex items-start gap-2">
                         <img
                           src={item.image}
                           alt={item.name}
                           onError={(event) => {
                             event.currentTarget.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop&auto=format";
                           }}
-                          className="h-12 w-12 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200"
+                          className="h-10 w-10 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200"
                           loading="lazy"
                         />
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="truncate font-bold text-slate-900">{item.name}</div>
-                              <div className="text-xs text-slate-500">{formatCurrency(item.price)} each</div>
+                              <div className="truncate text-sm font-bold text-slate-900">{item.name}</div>
+                              <div className="text-[11px] text-slate-500">{formatCurrency(item.price)} each</div>
                             </div>
                             <button
                               type="button"
                               title="Remove item"
-                              className="rounded-full px-2 py-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                              className="rounded-full px-1.5 py-0.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
                               onClick={() => removeItem(item.id)}
                             >
                               ×
                             </button>
                           </div>
 
-                          <div className="mt-2 flex items-center justify-between gap-3">
-                            <div className="inline-flex items-center overflow-hidden rounded-xl border border-slate-200">
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            <div className="inline-flex items-center overflow-hidden rounded-2xl border border-slate-200">
                               <button
                                 type="button"
                                 title="Decrease quantity"
-                                className="px-3 py-1.5 text-sm font-bold text-[#F97316] transition hover:bg-orange-50"
+                                className="px-2.5 py-1 text-sm font-bold text-[#F97316] transition hover:bg-orange-50"
                                 onClick={() => setQuantity(item.id, item.qty - 1)}
                               >
                                 −
                               </button>
-                              <div className="min-w-9 px-3 py-1.5 text-center text-sm font-black text-slate-900">{item.qty}</div>
+                              <div className="min-w-8 px-2 py-1 text-center text-sm font-black text-slate-900">{item.qty}</div>
                               <button
                                 type="button"
                                 title="Increase quantity"
-                                className="px-3 py-1.5 text-sm font-bold text-[#F97316] transition hover:bg-orange-50"
+                                className="px-2.5 py-1 text-sm font-bold text-[#F97316] transition hover:bg-orange-50"
                                 onClick={() => setQuantity(item.id, item.qty + 1)}
                               >
                                 +
@@ -786,116 +831,118 @@ const POS: React.FC = () => {
                             onChange={(event) => setCart((current) => current.map((line) => (line.id === item.id ? { ...line, notes: event.target.value } : line)))}
                             placeholder="Add note for kitchen..."
                             rows={2}
-                            className="mt-2 w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none transition focus:border-[#F97316] focus:bg-white"
+                            className="mt-1.5 w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs outline-none transition focus:border-[#F97316] focus:bg-white"
                             title="Kitchen note"
                           />
                         </div>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
-              <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <label className="mb-2 block text-sm font-semibold text-slate-700">Order notes / allergies</label>
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">Order notes / allergies</label>
                 <textarea
                   value={orderNotes}
                   onChange={(event) => setOrderNotes(event.target.value)}
                   placeholder="Add special instructions, allergies, or spice adjustments..."
-                  rows={3}
-                  className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
+                  rows={2}
+                  className="w-full resize-none rounded-2xl border border-slate-200 bg-white px-2 py-1.5 text-sm outline-none transition focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
                 />
               </div>
 
-              <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50 p-3">
                 <div className="flex items-center justify-between text-sm text-slate-600">
                   <span>Subtotal</span>
                   <span>{formatCurrency(subtotal)}</span>
                 </div>
-                <div className="mt-2 flex items-center justify-between text-sm text-slate-600">
+                <div className="mt-1 flex items-center justify-between text-sm text-slate-600">
                   <span>GST 5%</span>
                   <span>{formatCurrency(gst)}</span>
                 </div>
-                <div className="my-3 border-t border-slate-200" />
+                <div className="my-2 border-t border-dashed border-orange-200" />
                 <div className="flex items-end justify-between">
                   <div>
-                    <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Grand Total</div>
-                    <div className="text-3xl font-black text-[#F97316]">{formatCurrency(animatedGrandTotal)}</div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-orange-600/70">Grand Total</div>
+                    <div className="text-4xl font-black text-[#F97316]">{formatCurrency(animatedGrandTotal)}</div>
                   </div>
-                  <div className="rounded-2xl bg-orange-50 px-3 py-2 text-right text-xs font-semibold text-orange-600">
+                  <div className="rounded-2xl bg-white/80 px-2 py-1 text-right text-[11px] font-semibold text-orange-700">
                     {cart.length} item{cart.length === 1 ? "" : "s"}
                   </div>
                 </div>
               </div>
 
-              <div className="mt-6 grid grid-cols-3 gap-3">
+              <div className="mt-4 grid grid-cols-3 gap-2">
                 {([
-                  ["cash", "Cash"],
-                  ["card", "Card / UPI"],
-                  ["split", "Split Bill"],
-                ] as const).map(([id, label]) => {
+                  ["cash", "💵", "Cash"],
+                  ["card", "💳", "Card / UPI"],
+                  ["split", "👥", "Split"],
+                ] as const).map(([id, emoji, label]) => {
                   const active = paymentMethod === id;
                   return (
                     <button
                       key={id}
                       type="button"
                       title={`Select ${label}`}
-                      className={`rounded-xl border px-3 py-2 text-sm font-semibold transition duration-150 ${active ? "border-[#F97316] bg-[#F97316] text-white" : "border-slate-200 bg-white text-[#F97316] hover:bg-orange-50"}`}
+                      className={`flex flex-col items-center justify-center rounded-2xl border py-3 text-sm font-semibold transition duration-150 ${active ? "border-[#F97316] bg-[#F97316] text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-orange-50 hover:text-[#F97316]"}`}
                       onClick={() => setPaymentMethod(id)}
                     >
-                      {label}
+                      <span className="text-2xl leading-none">{emoji}</span>
+                      <span className="mt-1 text-[11px]">{label}</span>
                     </button>
                   );
                 })}
               </div>
 
               {paymentMethod === "cash" ? (
-                <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">Amount received</label>
+                <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
+                  <label className="mb-1.5 block text-sm font-semibold text-slate-700">Amount received</label>
                   <input
                     ref={cashRef}
                     value={cashReceived}
                     onChange={(event) => setCashReceived(event.target.value)}
                     placeholder="₹0"
                     inputMode="numeric"
-                    className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-2xl font-black outline-none transition focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
+                    className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-2xl font-black outline-none transition focus:border-[#F97316] focus:ring-2 focus:ring-orange-100"
                     title="Cash amount received"
                   />
-                  <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${shortBy > 0 ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"}`}>
+                  <div className={`mt-2 rounded-2xl px-2 py-1.5 text-sm font-semibold ${shortBy > 0 ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-600"}`}>
                     {shortBy > 0 ? `Need ${formatCurrency(shortBy)} more` : `Return ${formatCurrency(change)}`}
                   </div>
                 </div>
               ) : null}
 
               {paymentMethod === "card" ? (
-                <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="rounded-2xl bg-gradient-to-br from-orange-50 to-white p-4">
-                    <div className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Terminal</div>
-                    <div className="mt-1 text-lg font-black text-slate-900">Swipe, insert, or scan UPI</div>
-                    <div className="mt-2 text-sm text-slate-500">Amount: {formatCurrency(grandTotal)}</div>
+                <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
+                  <div className="rounded-2xl bg-gradient-to-br from-orange-50 to-white p-3">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">Terminal</div>
+                    <div className="mt-0.5 text-base font-black text-slate-900">Swipe, insert, or scan UPI</div>
+                    <div className="mt-1 text-sm text-slate-500">Amount: {formatCurrency(grandTotal)}</div>
                   </div>
                 </div>
               ) : null}
 
               {paymentMethod === "split" ? (
-                <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
                   <div className="flex items-center justify-between">
                     <div className="text-sm font-semibold text-slate-700">Split into</div>
-                    <div className="inline-flex overflow-hidden rounded-xl border border-slate-200">
-                      <button type="button" className="px-3 py-1.5 text-sm font-bold text-[#F97316]" onClick={() => setSplitPeople((value) => Math.max(2, value - 1))}>−</button>
-                      <div className="min-w-10 px-3 py-1.5 text-center text-sm font-black">{splitPeople}</div>
-                      <button type="button" className="px-3 py-1.5 text-sm font-bold text-[#F97316]" onClick={() => setSplitPeople((value) => Math.min(8, value + 1))}>+</button>
+                    <div className="inline-flex overflow-hidden rounded-2xl border border-slate-200">
+                      <button type="button" className="px-2.5 py-1 text-sm font-bold text-[#F97316]" onClick={() => setSplitPeople((value) => Math.max(2, value - 1))}>−</button>
+                      <div className="min-w-8 px-2 py-1 text-center text-sm font-black">{splitPeople}</div>
+                      <button type="button" className="px-2.5 py-1 text-sm font-bold text-[#F97316]" onClick={() => setSplitPeople((value) => Math.min(8, value + 1))}>+</button>
                     </div>
                   </div>
 
-                  <label className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-700">
+                  <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
                     <input type="checkbox" checked={splitCustom} onChange={(event) => setSplitCustom(event.target.checked)} />
                     Custom split amounts
                   </label>
 
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-2 space-y-2">
                     {Array.from({ length: splitPeople }, (_, index) => (
-                      <div key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div key={index} className="rounded-2xl border border-slate-200 bg-slate-50 p-2">
                         <div className="flex items-center justify-between text-sm font-semibold text-slate-700">
                           <span>Person {index + 1}</span>
                           <span>{formatCurrency(splitCustom ? splitAmounts[index] ?? 0 : Math.round(grandTotal / splitPeople))}</span>
@@ -904,7 +951,7 @@ const POS: React.FC = () => {
                           <input
                             value={splitAmounts[index] ?? 0}
                             onChange={(event) => applySplitAmount(index, Number(event.target.value || 0))}
-                            className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-[#F97316]"
+                            className="mt-1.5 w-full rounded-2xl border border-slate-200 px-2 py-1.5 outline-none focus:border-[#F97316]"
                             inputMode="numeric"
                           />
                         ) : null}
@@ -913,11 +960,11 @@ const POS: React.FC = () => {
                   </div>
 
                   {splitCustom ? (
-                    <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold ${splitRemaining === 0 ? "bg-emerald-50 text-emerald-600" : "bg-red-50 text-red-600"}`}>
+                    <div className={`mt-2 rounded-2xl px-2 py-1.5 text-sm font-semibold ${splitRemaining === 0 ? "bg-emerald-50 text-emerald-600" : "bg-red-50 text-red-600"}`}>
                       {splitRemaining === 0 ? "Amounts balanced" : `Remaining mismatch: ${formatCurrency(Math.abs(splitRemaining))}`}
                     </div>
                   ) : (
-                    <div className="mt-3 rounded-xl bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-700">
+                    <div className="mt-2 rounded-2xl bg-orange-50 px-2 py-1.5 text-sm font-semibold text-orange-700">
                       Equal split: {formatCurrency(Math.round(grandTotal / splitPeople))} per person
                     </div>
                   )}
@@ -925,17 +972,19 @@ const POS: React.FC = () => {
               ) : null}
             </div>
 
-            <div className="border-t border-slate-200 bg-white p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.04)]">
+            <div className="border-t border-slate-200 bg-white p-3 shadow-[0_-8px_24px_rgba(15,23,42,0.06)]">
               <button
                 type="button"
-                className={`flex w-full items-center justify-center rounded-2xl px-4 py-4 text-base font-black text-white transition duration-150 ${canConfirm ? "bg-[#F97316] hover:scale-[1.02] hover:bg-[#ea6b0f]" : "cursor-not-allowed bg-slate-300"}`}
+                className={`flex w-full items-center justify-center rounded-2xl px-3 py-3.5 text-sm font-black text-white transition duration-150 ${canConfirm ? "bg-[#F97316] hover:scale-[1.01] hover:bg-[#ea6b0f]" : "cursor-not-allowed bg-slate-300"}`}
                 disabled={!canConfirm}
                 onClick={confirmPayment}
                 title="Confirm and print bill"
               >
-                {processing ? "Processing..." : "Confirm & Print Bill"}
+                {processing
+                  ? "Processing..."
+                  : `Confirm & Print · ${cart.length} item${cart.length === 1 ? "" : "s"} · ${formatCurrency(grandTotal)}`}
               </button>
-              <div className="mt-2 text-center text-xs text-slate-500">Press P to jump to payment. Press / to search.</div>
+              <div className="mt-1.5 text-center text-[10px] text-slate-500">Press P to jump to payment. Press / to search.</div>
             </div>
           </section>
         </div>
@@ -944,95 +993,96 @@ const POS: React.FC = () => {
       <button
         type="button"
         title="Keyboard shortcuts"
-        className="fixed bottom-4 left-4 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-white text-lg font-black text-[#F97316] shadow-lg ring-1 ring-slate-200 transition hover:scale-105"
+        className="fixed bottom-4 left-4 z-40 flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900 text-base font-black text-orange-400 shadow-lg ring-1 ring-slate-700 transition hover:scale-105 hover:bg-slate-800"
         onClick={() => setShowShortcuts(true)}
       >
         ?
       </button>
 
       {showShortcuts ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-start bg-slate-900/30 p-4" onClick={() => setShowShortcuts(false)}>
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="fixed inset-0 z-50 bg-slate-900/40" onClick={() => setShowShortcuts(false)}>
+          <div
+            className="absolute bottom-4 left-4 w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-lg font-black text-slate-900">Keyboard shortcuts</div>
-                <div className="text-sm text-slate-500">Fast POS actions</div>
+                <div className="text-base font-black text-white">Keyboard shortcuts</div>
+                <div className="text-xs text-slate-400">Fast POS actions</div>
               </div>
-              <button type="button" className="rounded-full px-3 py-2 text-slate-500 hover:bg-slate-100" onClick={() => setShowShortcuts(false)}>×</button>
+              <button type="button" className="rounded-2xl px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white" onClick={() => setShowShortcuts(false)}>×</button>
             </div>
-            <div className="mt-4 space-y-2 text-sm">
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2"><span>/</span><span className="text-slate-500">Focus search</span></div>
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2"><span>1 / 2 / 3</span><span className="text-slate-500">Switch order type</span></div>
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2"><span>P</span><span className="text-slate-500">Focus payment</span></div>
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2"><span>C</span><span className="text-slate-500">Focus cash input</span></div>
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2"><span>Esc</span><span className="text-slate-500">Close overlays</span></div>
+            <div className="mt-3 space-y-1.5 font-mono text-xs">
+              <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-3 py-2"><span className="font-bold text-orange-400">/</span><span className="text-slate-400">Focus search</span></div>
+              <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-3 py-2"><span className="font-bold text-orange-400">1 / 2 / 3</span><span className="text-slate-400">Switch order type</span></div>
+              <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-3 py-2"><span className="font-bold text-orange-400">P</span><span className="text-slate-400">Focus payment</span></div>
+              <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-3 py-2"><span className="font-bold text-orange-400">C</span><span className="text-slate-400">Focus cash input</span></div>
+              <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-3 py-2"><span className="font-bold text-orange-400">Esc</span><span className="text-slate-400">Close overlays</span></div>
             </div>
           </div>
         </div>
       ) : null}
 
       {successOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/95">
-          <div className="text-center">
-            <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-orange-50 text-5xl text-[#F97316] shadow-lg ring-8 ring-orange-100">✓</div>
-            <div className="mt-6 text-3xl font-black text-slate-900">Payment Successful!</div>
-            <div className="mt-2 text-sm text-slate-500">{selectedOrderLabel} • {formatCurrency(grandTotal)} received</div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90">
+          <div className="relative text-center">
+            <div className="absolute inset-0 mx-auto flex h-28 w-28 items-center justify-center">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/30" />
+            </div>
+            <div className="relative mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-orange-500 text-5xl text-white shadow-lg ring-4 ring-orange-300/50">✓</div>
+            <div className="mt-5 text-3xl font-black text-white">Payment Successful!</div>
+            <div className="mt-2 text-sm text-slate-300">{selectedOrderLabel} • {formatCurrency(grandTotal)} received</div>
           </div>
         </div>
       ) : null}
 
       {receiptOpen ? (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/30 p-4" onClick={() => setReceiptOpen(false)}>
-          <div className="w-full max-w-2xl rounded-t-[2rem] bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div>
-                <div className="text-lg font-black text-[#F97316]">ReserveBites</div>
-                <div className="text-sm text-slate-500">Spice Garden • MG Road</div>
-              </div>
-              <div className="text-right text-sm text-slate-500">
-                <div className="font-semibold text-slate-900">Order #RB-3045</div>
-                <div>{clock}</div>
-              </div>
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/50 p-4" onClick={() => setReceiptOpen(false)}>
+          <div className="w-full max-w-md rounded-t-2xl bg-[#faf8f5] font-mono shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <div className="border-b border-dashed border-slate-300 px-4 py-4 text-center">
+              <div className="text-sm font-black tracking-widest text-slate-900">SPICE GARDEN</div>
+              <div className="text-[10px] text-slate-500">MG Road • ReserveBites POS</div>
+              <div className="mt-2 text-[10px] text-slate-500">Order #RB-3045</div>
+              <div className="text-[10px] text-slate-500">{clock}</div>
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto px-5 py-4">
-              <div className="space-y-2">
+            <div className="max-h-[55vh] overflow-y-auto px-4 py-3">
+              <div className="space-y-1.5 text-xs">
                 {cart.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between text-sm">
-                    <div>
-                      <div className="font-semibold text-slate-900">{item.name}</div>
-                      <div className="text-slate-500">Qty {item.qty}</div>
+                  <div key={item.id} className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-slate-900">{item.name}</div>
+                      <div className="text-slate-500">{item.qty} x {formatCurrency(item.price)}</div>
                     </div>
-                    <div className="font-semibold text-slate-700">{formatCurrency(item.qty * item.price)}</div>
+                    <div className="shrink-0 font-semibold text-slate-800">{formatCurrency(item.qty * item.price)}</div>
                   </div>
                 ))}
               </div>
 
-              <div className="my-4 border-t border-slate-200" />
+              <div className="my-3 border-t border-dashed border-slate-300" />
 
-              <div className="space-y-2 text-sm text-slate-600">
+              <div className="space-y-1 text-xs text-slate-700">
                 <div className="flex items-center justify-between"><span>Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
                 <div className="flex items-center justify-between"><span>GST</span><span>{formatCurrency(gst)}</span></div>
-                <div className="flex items-center justify-between text-base font-black text-[#F97316]"><span>Grand Total</span><span>{formatCurrency(grandTotal)}</span></div>
+                <div className="flex items-center justify-between text-sm font-black text-slate-900"><span>TOTAL</span><span>{formatCurrency(grandTotal)}</span></div>
               </div>
 
-              <div className="my-4 border-t border-slate-200" />
+              <div className="my-3 border-t border-dashed border-slate-300" />
 
-              <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-                <div className="font-semibold text-slate-900">Payment method</div>
-                <div className="mt-1 capitalize">{paymentMethod === "card" ? "Card / UPI" : paymentMethod}</div>
-                {paymentMethod === "cash" ? <div className="mt-2">Received {formatCurrency(Number(cashReceived || 0))} • Change {formatCurrency(change)}</div> : null}
-                {orderNotes ? <div className="mt-2 italic text-slate-500">{orderNotes}</div> : null}
+              <div className="text-xs text-slate-600">
+                <div className="font-semibold text-slate-800">Payment: {paymentMethod === "card" ? "Card / UPI" : paymentMethod}</div>
+                {paymentMethod === "cash" ? <div className="mt-1">Rcvd {formatCurrency(Number(cashReceived || 0))} • Chg {formatCurrency(change)}</div> : null}
+                {orderNotes ? <div className="mt-1 text-slate-500">{orderNotes}</div> : null}
               </div>
 
-              <div className="mt-4 text-center text-sm italic text-[#F97316]">Thank you for dining with us!</div>
+              <div className="mt-4 text-center text-xs italic text-slate-600">Thank you for dining with us!</div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 border-t border-slate-200 px-5 py-4">
-              <button type="button" className="rounded-2xl border border-[#F97316] px-4 py-3 font-semibold text-[#F97316] transition hover:bg-orange-50" onClick={() => window.print()}>
+            <div className="grid grid-cols-2 gap-2 border-t border-dashed border-slate-300 px-4 py-3">
+              <button type="button" className="rounded-2xl border border-slate-400 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100" onClick={() => window.print()}>
                 Print Receipt
               </button>
-              <button type="button" className="rounded-2xl bg-[#F97316] px-4 py-3 font-black text-white transition hover:bg-[#ea6b0f]" onClick={resetForNewOrder}>
+              <button type="button" className="rounded-2xl bg-slate-900 px-3 py-2.5 text-xs font-black text-white transition hover:bg-slate-800" onClick={resetForNewOrder}>
                 New Order
               </button>
             </div>

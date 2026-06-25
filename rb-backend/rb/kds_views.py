@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -12,8 +14,6 @@ from rb.takeaway_serializers import TakeawayOrderSerializer, TakeawayOrderStatus
 from rb.takeaway_services import (
     QUEUE_STATUSES,
     TERMINAL_STATUSES,
-    default_estimated_ready_at,
-    get_takeaway_settings,
     log_order_status_change,
     normalize_staff_target_status,
     notify_order_ready_to_customer,
@@ -27,7 +27,6 @@ def _kds_orders_for_branch(branch):
         Order.objects.filter(
             branch=branch,
             service_type=Order.ServiceType.DINE_IN,
-            order_source=Order.OrderSource.KIOSK,
         )
         .select_related('user', 'restaurant', 'branch', 'kiosk')
         .prefetch_related('items', 'status_logs')
@@ -39,7 +38,6 @@ def _get_kds_order_for_branch(branch, pk):
         pk=pk,
         branch=branch,
         service_type=Order.ServiceType.DINE_IN,
-        order_source=Order.OrderSource.KIOSK,
     ).first()
     if order is None:
         return None, error_response('Order not found.', status=status.HTTP_404_NOT_FOUND)
@@ -115,7 +113,6 @@ class KdsOrderStatusView(APIView):
                 pk=pk,
                 branch=branch,
                 service_type=Order.ServiceType.DINE_IN,
-                order_source=Order.OrderSource.KIOSK,
             )
             .select_related('user', 'restaurant', 'branch', 'kiosk')
             .first()
@@ -150,8 +147,8 @@ class KdsOrderStatusView(APIView):
         update_fields = ['status', 'version', 'updated_at']
 
         if new_status in (Order.Status.ACCEPTED, Order.Status.CONFIRMED):
-            settings_obj = get_takeaway_settings(branch)
-            order.estimated_ready_at = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
+            prep_minutes = serializer.validated_data['prep_minutes']
+            order.estimated_ready_at = timezone.now() + timedelta(minutes=prep_minutes)
             update_fields.append('estimated_ready_at')
 
         if new_status == Order.Status.REJECTED:

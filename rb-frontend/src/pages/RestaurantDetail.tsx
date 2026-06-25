@@ -100,7 +100,7 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart } = useCartContext();
+  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode } = useCartContext();
 
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -118,6 +118,13 @@ const RestaurantDetail = () => {
       : "delivery";
   const offersSectionTitle = `Offers for ${offerServiceTypeLabel(currentMode)}`;
   const offerServiceType = toApiServiceType(currentMode);
+
+  useEffect(() => {
+    if (currentMode === "dine-in") setMode("dine_in");
+    else if (currentMode === "takeaway") setMode("takeaway");
+    else if (currentMode === "drive-through") setMode("drive_through");
+    else setMode("delivery");
+  }, [currentMode, setMode]);
 
   useEffect(() => {
     if (!slug) {

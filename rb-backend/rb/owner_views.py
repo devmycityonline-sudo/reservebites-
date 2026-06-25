@@ -2,7 +2,7 @@ import logging
 
 from django.contrib.auth import get_user_model
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -16,6 +16,8 @@ from rb.serializers import (
     SendOTPSerializer,
     build_owner_token_response,
 )
+
+from rb.utils import error_response
 
 User = get_user_model()
 
@@ -148,6 +150,15 @@ def build_owner_registration_detail(restaurant, request=None):
 
 class OwnerSendOTPView(PublicAuthAPIView):
     def post(self, request):
+        email = (request.data.get('email') or '').strip()
+        if email:
+            try:
+                from rb.auth_constants import check_existing_user_login_allowed
+                from rb.models import User
+
+                check_existing_user_login_allowed(email, User.Role.RESTAURANT_OWNER)
+            except ValidationError as exc:
+                return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         serializer = SendOTPSerializer(
             data=request.data,
             context={'portal_role': User.Role.RESTAURANT_OWNER},
@@ -182,6 +193,8 @@ class OwnerVerifyOTPView(PublicAuthAPIView):
             return Response(serializer.save())
         except ValidationError as exc:
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        except PermissionDenied as exc:
+            return error_response(exc.detail, status.HTTP_403_FORBIDDEN)
 
 
 class OwnerResumeSessionView(PublicAuthAPIView):

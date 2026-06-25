@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -6,7 +9,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.email_service import send_branded_email
-from rb.models import Branch, Restaurant
+from rb.models import Branch, Restaurant, RestaurantStaff
+from rb.order_models import Order
 from rb.owner_views import restaurant_cover_url
 from rb.area_admin_utils import get_area_admin_for_restaurant
 from rb.permissions import IsAdminOrAreaAdmin, get_restaurant_queryset_for_admin
@@ -197,3 +201,315 @@ class AdminApplicationDetailView(APIView):
 
         from rb.owner_views import build_owner_registration_detail
         return Response(build_owner_registration_detail(restaurant, request))
+
+
+def _ui_status(restaurant):
+    if restaurant.approval_status == Restaurant.ApprovalStatus.PENDING:
+        return 'pending'
+    if restaurant.approval_status == Restaurant.ApprovalStatus.REJECTED:
+        return 'rejected'
+    if not restaurant.is_active:
+        return 'suspended'
+    return 'active'
+
+
+def _restaurant_list_queryset(user):
+    today = timezone.localdate()
+    terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
+    today_orders = Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal)
+    return (
+        get_restaurant_queryset_for_admin(user)
+        .select_related('owner', 'assigned_area_admin', 'assigned_area_admin__user')
+        .annotate(
+            branch_count=Count('branches', distinct=True),
+            orders_today=Count('orders', filter=today_orders, distinct=True),
+            revenue_today=Sum('orders__total_amount', filter=today_orders),
+        )
+    )
+
+
+def _serialize_restaurant_list_item(request, restaurant):
+    revenue = restaurant.revenue_today or Decimal('0')
+    return {
+        'id': restaurant.id,
+        'name': restaurant.name,
+        'owner_name': restaurant.owner.full_name,
+        'owner_email': restaurant.owner.email,
+        'city': restaurant.city or '',
+        'status': _ui_status(restaurant),
+        'approval_status': restaurant.approval_status,
+        'is_active': restaurant.is_active,
+        'branch_count': restaurant.branch_count,
+        'orders_today': restaurant.orders_today,
+        'revenue_today': str(revenue),
+        'cover_image_url': restaurant_cover_url(request, restaurant),
+        'submitted_at': restaurant.submitted_at,
+        'approved_at': restaurant.approved_at,
+        'created_at': restaurant.created_at,
+        'assigned_area_admin': _resolve_area_admin(restaurant),
+    }
+
+
+class AdminRestaurantListView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request):
+        qs = _restaurant_list_queryset(request.user)
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(owner__full_name__icontains=search)
+                | Q(owner__email__icontains=search)
+            )
+
+        status_filter = (request.query_params.get('status') or 'all').strip().lower()
+        if status_filter == 'active':
+            qs = qs.filter(
+                approval_status=Restaurant.ApprovalStatus.APPROVED,
+                is_active=True,
+            )
+        elif status_filter == 'pending':
+            qs = qs.filter(approval_status=Restaurant.ApprovalStatus.PENDING)
+        elif status_filter == 'suspended':
+            qs = qs.filter(
+                approval_status=Restaurant.ApprovalStatus.APPROVED,
+                is_active=False,
+            )
+        elif status_filter == 'rejected':
+            qs = qs.filter(approval_status=Restaurant.ApprovalStatus.REJECTED)
+
+        city = (request.query_params.get('city') or '').strip()
+        if city and city.lower() != 'all':
+            qs = qs.filter(city__iexact=city)
+
+        sort = (request.query_params.get('sort') or 'name').strip().lower()
+        if sort == 'orders':
+            qs = qs.order_by('-orders_today', 'name')
+        elif sort == 'revenue':
+            qs = qs.order_by('-revenue_today', 'name')
+        else:
+            qs = qs.order_by('name')
+
+        data = [_serialize_restaurant_list_item(request, r) for r in qs]
+        cities = sorted(
+            {
+                c
+                for c in get_restaurant_queryset_for_admin(request.user)
+                .exclude(city='')
+                .values_list('city', flat=True)
+                .distinct()
+            }
+        )
+        return Response({'results': data, 'cities': cities})
+
+
+class AdminRestaurantManageDetailView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request, pk):
+        today = timezone.localdate()
+        terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
+        today_orders = Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal)
+
+        restaurant = (
+            _restaurant_list_queryset(request.user)
+            .filter(pk=pk)
+            .prefetch_related('branches')
+            .first()
+        )
+        if not restaurant:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        branches = [
+            {
+                'id': branch.id,
+                'branch_code': branch.branch_code,
+                'name': branch.name,
+                'address': branch.address or branch.address_line1,
+                'city': branch.city,
+                'phone': branch.phone,
+                'is_active': branch.is_active,
+                'is_primary': branch.is_primary,
+                'orders_today': branch.orders.filter(
+                    created_at__date=today,
+                ).exclude(status__in=terminal).count(),
+            }
+            for branch in restaurant.branches.all().order_by('-is_primary', 'name')
+        ]
+
+        recent_orders = (
+            Order.objects.filter(restaurant=restaurant)
+            .order_by('-created_at')[:10]
+            .values('id', 'order_number', 'service_type', 'status', 'total_amount', 'created_at')
+        )
+
+        staff = (
+            RestaurantStaff.objects.filter(restaurant=restaurant, is_active=True)
+            .select_related('user', 'branch')
+            .order_by('joined_at')[:20]
+        )
+        staff_rows = [
+            {
+                'id': row.id,
+                'full_name': row.user.full_name,
+                'email': row.user.email,
+                'role': row.role,
+                'branch_name': row.branch.name if row.branch else None,
+            }
+            for row in staff
+        ]
+
+        menu_preview = []
+        try:
+            from menu.models import MenuItem
+
+            branch_ids = restaurant.branches.values_list('id', flat=True)
+            menu_preview = list(
+                MenuItem.objects.filter(
+                    branch_id__in=branch_ids,
+                    is_available=True,
+                    is_active=True,
+                )
+                .order_by('name')
+                .values_list('name', flat=True)[:12]
+            )
+        except Exception:
+            pass
+
+        payload = _serialize_restaurant_list_item(request, restaurant)
+        payload.update(
+            {
+                'description': restaurant.description,
+                'phone': restaurant.owner.phone or '',
+                'fssai_number': restaurant.fssai_number,
+                'service_types': restaurant.service_types,
+                'cuisine_types': restaurant.cuisine_types,
+                'rejection_reason': restaurant.rejection_reason,
+                'branches': branches,
+                'recent_orders': [
+                    {
+                        'id': row['id'],
+                        'order_number': row['order_number'],
+                        'service_type': row['service_type'],
+                        'status': row['status'],
+                        'total_amount': str(row['total_amount']),
+                        'created_at': row['created_at'],
+                    }
+                    for row in recent_orders
+                ],
+                'staff': staff_rows,
+                'staff_count': len(staff_rows),
+                'menu_preview': menu_preview,
+                'orders_today': restaurant.orders_today,
+                'revenue_today': str(restaurant.revenue_today or Decimal('0')),
+            }
+        )
+        return Response(payload)
+
+
+class AdminSuspendRestaurantView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def post(self, request, pk):
+        restaurant = (
+            get_restaurant_queryset_for_admin(request.user)
+            .filter(pk=pk, approval_status=Restaurant.ApprovalStatus.APPROVED)
+            .first()
+        )
+        if not restaurant:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        restaurant.is_active = False
+        restaurant.save(update_fields=['is_active'])
+        restaurant.branches.update(is_active=False)
+        return Response({'status': 'suspended'})
+
+
+class AdminActivateRestaurantView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def post(self, request, pk):
+        restaurant = (
+            get_restaurant_queryset_for_admin(request.user)
+            .filter(pk=pk, approval_status=Restaurant.ApprovalStatus.APPROVED)
+            .first()
+        )
+        if not restaurant:
+            return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        restaurant.is_active = True
+        restaurant.save(update_fields=['is_active'])
+        restaurant.branches.update(is_active=True)
+        return Response({'status': 'activated'})
+
+
+class AdminBranchListView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request):
+        today = timezone.localdate()
+        terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
+
+        restaurant_ids = get_restaurant_queryset_for_admin(request.user).values_list('id', flat=True)
+        branches = (
+            Branch.objects.filter(restaurant_id__in=restaurant_ids)
+            .select_related('restaurant', 'restaurant__owner')
+            .annotate(
+                orders_today=Count(
+                    'orders',
+                    filter=Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal),
+                    distinct=True,
+                ),
+            )
+            .order_by('-orders_today', 'restaurant__name', 'name')
+        )
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            branches = branches.filter(
+                Q(name__icontains=search)
+                | Q(restaurant__name__icontains=search)
+                | Q(city__icontains=search)
+                | Q(address__icontains=search)
+            )
+
+        city = (request.query_params.get('city') or '').strip()
+        if city and city.lower() != 'all':
+            branches = branches.filter(city__iexact=city)
+
+        status_filter = (request.query_params.get('status') or 'all').strip().lower()
+        if status_filter == 'active':
+            branches = branches.filter(is_active=True)
+        elif status_filter == 'inactive':
+            branches = branches.filter(is_active=False)
+
+        data = [
+            {
+                'id': branch.id,
+                'branch_code': branch.branch_code,
+                'name': branch.name,
+                'restaurant_id': branch.restaurant_id,
+                'restaurant_name': branch.restaurant.name,
+                'owner_name': branch.restaurant.owner.full_name,
+                'address': branch.address or branch.address_line1,
+                'city': branch.city or branch.restaurant.city,
+                'phone': branch.phone,
+                'is_active': branch.is_active,
+                'is_primary': branch.is_primary,
+                'orders_today': branch.orders_today,
+                'status': 'active' if branch.is_active else 'inactive',
+            }
+            for branch in branches
+        ]
+        cities = sorted(
+            {
+                c
+                for c in Branch.objects.filter(restaurant_id__in=restaurant_ids)
+                .exclude(city='')
+                .values_list('city', flat=True)
+                .distinct()
+            }
+        )
+        return Response({'results': data, 'cities': cities})
