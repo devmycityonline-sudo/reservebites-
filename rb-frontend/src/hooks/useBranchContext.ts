@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { getUser } from '@/lib/auth';
+import { useAuth } from '@/context/AuthContext';
 import { getActiveBranchId, getActiveRestaurantId } from '@/services/restaurantService';
 import {
   getStaffBranchId,
@@ -9,9 +9,21 @@ import {
 } from '@/lib/staffAuth';
 
 const STAFF_ROLES = new Set(['restaurant_staff', 'kitchen_staff']);
+export const BRANCH_CONTEXT_CHANGED_EVENT = 'rb-branch-context-changed';
 
 export function useBranchContext() {
-  const user = getUser();
+  const { user } = useAuth();
+  const [contextVersion, setContextVersion] = useState(0);
+
+  useEffect(() => {
+    const onContextChanged = () => setContextVersion((value) => value + 1);
+    window.addEventListener(BRANCH_CONTEXT_CHANGED_EVENT, onContextChanged);
+    window.addEventListener('storage', onContextChanged);
+    return () => {
+      window.removeEventListener(BRANCH_CONTEXT_CHANGED_EVENT, onContextChanged);
+      window.removeEventListener('storage', onContextChanged);
+    };
+  }, []);
 
   return useMemo(() => {
     if (isStaffAuthenticated()) {
@@ -60,11 +72,11 @@ export function useBranchContext() {
       isStaff: false,
       user,
     };
-  }, [user]);
+  }, [user, contextVersion]);
 }
 
 export function useRole() {
-  const user = getUser();
+  const { user } = useAuth();
   return useMemo(
     () => ({
       role: user?.role ?? null,

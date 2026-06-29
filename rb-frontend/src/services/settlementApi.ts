@@ -72,17 +72,21 @@ const unwrap = <T,>(res: { data: ApiEnvelope<T> }): T => {
   return res.data.data;
 };
 
-export const getOwnerSettlements = (restaurantId: number) =>
+export const getOwnerSettlements = (restaurantId: number, branchId: number) =>
   axios
     .get<ApiEnvelope<OwnerSettlementsResponse>>('/api/owner/settlements/', {
-      params: { restaurant_id: restaurantId },
+      params: { restaurant_id: restaurantId, branch_id: branchId },
     })
     .then(unwrap);
 
-export const getOwnerSettlementDetail = (settlementId: number, restaurantId: number) =>
+export const getOwnerSettlementDetail = (
+  settlementId: number,
+  restaurantId: number,
+  branchId: number,
+) =>
   axios
     .get<ApiEnvelope<Settlement>>(`/api/owner/settlements/${settlementId}/`, {
-      params: { restaurant_id: restaurantId },
+      params: { restaurant_id: restaurantId, branch_id: branchId },
     })
     .then(unwrap);
 
@@ -96,15 +100,15 @@ export const getOwnerPayoutBank = (restaurantId: number) =>
 export const saveOwnerPayoutBank = (payload: PayoutBankPayload) =>
   axios.post<ApiEnvelope<PayoutBankDetail>>('/api/owner/payout-bank/', payload).then(unwrap);
 
-export const downloadOwnerSettlementsCsv = async (restaurantId: number) => {
+export const downloadOwnerSettlementsCsv = async (restaurantId: number, branchId: number) => {
   const response = await axios.get(`/api/restaurants/my/${restaurantId}/settlements/`, {
-    params: { export: 'csv' },
+    params: { export: 'csv', branch_id: branchId },
     responseType: 'blob',
   });
   const url = window.URL.createObjectURL(response.data);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `settlements-${restaurantId}.csv`;
+  link.download = `settlements-${restaurantId}-branch-${branchId}.csv`;
   link.click();
   window.URL.revokeObjectURL(url);
 };

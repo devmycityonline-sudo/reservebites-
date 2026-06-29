@@ -8,7 +8,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from rb.models import Restaurant
+from rb.models import Branch, Restaurant
 from rb.order_models import Order
 from rb.settlement_models import PayoutBankDetail, RestaurantSettlement, SettlementOrderLink, week_bounds_for
 
@@ -64,12 +64,20 @@ def snapshot_bank_details(restaurant: Restaurant) -> dict:
     }
 
 
-def qualifying_orders_for_week(restaurant: Restaurant, week_start: date, week_end: date):
-    """Orders completed within the week window."""
+def qualifying_orders_for_week(
+    restaurant: Restaurant,
+    week_start: date,
+    week_end: date,
+    *,
+    branch: Branch | None = None,
+):
+    """Orders completed within the week window, optionally scoped to one branch."""
     qs = Order.objects.filter(
         restaurant=restaurant,
         status__in=COMPLETED_STATUSES,
     ).select_related('branch')
+    if branch is not None:
+        qs = qs.filter(branch=branch)
 
     order_ids = []
     for order in qs.iterator():
@@ -83,14 +91,20 @@ def qualifying_orders_for_week(restaurant: Restaurant, week_start: date, week_en
 
 
 @transaction.atomic
-def generate_settlement_for_restaurant(
+def generate_settlement_for_branch(
     restaurant: Restaurant,
+    branch: Branch,
     week_start: date,
     week_end: date,
     *,
     refresh_pending: bool = True,
 ) -> RestaurantSettlement:
-    orders_qs = qualifying_orders_for_week(restaurant, week_start, week_end)
+    orders_qs = qualifying_orders_for_week(
+        restaurant,
+        week_start,
+        week_end,
+        branch=branch,
+    )
     order_count = orders_qs.count()
     gross = _quantize_money(
         sum((order.total_amount for order in orders_qs), Decimal('0')),
@@ -102,6 +116,7 @@ def generate_settlement_for_restaurant(
 
     settlement, created = RestaurantSettlement.objects.get_or_create(
         restaurant=restaurant,
+        branch=branch,
         week_start=week_start,
         week_end=week_end,
         defaults={
@@ -152,17 +167,25 @@ def generate_weekly_settlements_for_all(week_start: date | None = None) -> list[
     restaurants = Restaurant.objects.filter(
         is_active=True,
         approval_status='approved',
-    )
+    ).prefetch_related('branches')
     results = []
     for restaurant in restaurants:
-        results.append(
-            generate_settlement_for_restaurant(restaurant, week_start, week_end),
-        )
+        branches = restaurant.branches.filter(is_active=True)
+        if not branches.exists():
+            continue
+        for branch in branches:
+            results.append(
+                generate_settlement_for_branch(restaurant, branch, week_start, week_end),
+            )
     return results
 
 
-def sync_restaurant_settlements(restaurant, weeks_back: int = 8):
-    """Backfill recent weeks — used by owner list view."""
+def sync_branch_settlements(
+    restaurant: Restaurant,
+    branch: Branch,
+    weeks_back: int = 8,
+) -> list[RestaurantSettlement]:
+    """Backfill recent weeks for a single branch — used by owner list view."""
     today = timezone.localdate()
     current_start, _ = week_bounds_for(today)
     settlements = []
@@ -170,6 +193,15 @@ def sync_restaurant_settlements(restaurant, weeks_back: int = 8):
         week_start = current_start - timedelta(weeks=offset)
         week_end = week_start + timedelta(days=6)
         settlements.append(
-            generate_settlement_for_restaurant(restaurant, week_start, week_end),
+            generate_settlement_for_branch(restaurant, branch, week_start, week_end),
         )
+    return settlements
+
+
+def sync_restaurant_settlements(restaurant, weeks_back: int = 8):
+    """Backfill recent weeks for all active branches on a restaurant."""
+    branches = restaurant.branches.filter(is_active=True)
+    settlements = []
+    for branch in branches:
+        settlements.extend(sync_branch_settlements(restaurant, branch, weeks_back=weeks_back))
     return settlements

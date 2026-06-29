@@ -9,7 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rb.models import Branch, Restaurant, User
 from rb.order_models import Order
 from rb.settlement_models import RestaurantSettlement
-from rb.services.settlement_service import sync_restaurant_settlements
+from rb.services.settlement_service import sync_branch_settlements
 
 UserModel = get_user_model()
 
@@ -76,7 +76,10 @@ class RestaurantSettlementTests(APITestCase):
         self.admin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {admin_token.access_token}')
 
     def test_owner_can_list_settlements(self):
-        response = self.owner_client.get(self.owner_url)
+        response = self.owner_client.get(
+            self.owner_url,
+            {'branch_id': self.branch.id},
+        )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['success'])
         self.assertGreaterEqual(len(response.data['data']['results']), 1)
@@ -87,13 +90,40 @@ class RestaurantSettlementTests(APITestCase):
     def test_owner_api_settlements_list(self):
         response = self.owner_client.get(
             '/api/owner/settlements/',
-            {'restaurant_id': self.restaurant.id},
+            {'restaurant_id': self.restaurant.id, 'branch_id': self.branch.id},
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['success'])
 
+    def test_branch_settlements_are_isolated(self):
+        other_branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Second',
+            branch_code='settlement-second',
+            address_line1='Road 2',
+            city='Ahmedabad',
+            state='Gujarat',
+            pincode='380002',
+            is_active=True,
+        )
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        sync_branch_settlements(self.restaurant, other_branch, weeks_back=1)
+
+        main_response = self.owner_client.get(
+            '/api/owner/settlements/',
+            {'restaurant_id': self.restaurant.id, 'branch_id': self.branch.id},
+        )
+        other_response = self.owner_client.get(
+            '/api/owner/settlements/',
+            {'restaurant_id': self.restaurant.id, 'branch_id': other_branch.id},
+        )
+        self.assertEqual(main_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(other_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(main_response.data['data']['current_week']['total_orders'], 1)
+        self.assertEqual(other_response.data['data']['current_week']['total_orders'], 0)
+
     def test_admin_mark_settlement_paid_via_new_api(self):
-        sync_restaurant_settlements(self.restaurant, weeks_back=1)
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
         settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
         response = self.admin_client.post(
             f'/api/admin/settlements/{settlement.id}/mark-paid/',

@@ -1,11 +1,13 @@
 import { ChevronDown, Loader2, Store } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 
 import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
+import { BRANCH_CONTEXT_CHANGED_EVENT } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
 import {
   getActiveBranchId,
@@ -20,6 +22,7 @@ type RestaurantWithBranches = RestaurantListItem & { branches: Branch[] };
 
 const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -93,7 +96,9 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
     setActiveBranch(branch);
     setActiveRestaurantAndBranch(restaurant.id, branch.id);
     setOpen(false);
-    window.location.reload();
+    void queryClient.invalidateQueries({ queryKey: ["owner-settlements"] });
+    void queryClient.removeQueries({ queryKey: ["owner-settlement-detail"] });
+    window.dispatchEvent(new Event(BRANCH_CONTEXT_CHANGED_EVENT));
   };
 
   const profileName = useMemo(

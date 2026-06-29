@@ -46,18 +46,21 @@ const formatWeek = (start: string, end: string) => {
 const SettlementRow = ({
   row,
   restaurantId,
+  branchId,
   expanded,
   onToggle,
 }: {
   row: Settlement;
   restaurantId: number;
+  branchId: number;
   expanded: boolean;
   onToggle: () => void;
 }) => {
   const detailQuery = useQuery({
-    queryKey: ["owner-settlement-detail", row.id, restaurantId],
-    queryFn: () => getOwnerSettlementDetail(row.id, restaurantId),
+    queryKey: ["owner-settlement-detail", row.id, restaurantId, branchId],
+    queryFn: () => getOwnerSettlementDetail(row.id, restaurantId, branchId),
     enabled: expanded,
+    staleTime: 0,
   });
 
   return (
@@ -126,7 +129,7 @@ const SettlementRow = ({
 };
 
 const OwnerSettlements = () => {
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
   const queryClient = useQueryClient();
   const [exporting, setExporting] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
@@ -141,10 +144,18 @@ const OwnerSettlements = () => {
   });
 
   const settlementsQuery = useQuery({
-    queryKey: ["owner-settlements", restaurantId],
-    queryFn: () => getOwnerSettlements(restaurantId!),
-    enabled: Boolean(restaurantId),
+    queryKey: ["owner-settlements", restaurantId, branchId],
+    queryFn: () => getOwnerSettlements(restaurantId!, branchId!),
+    enabled: Boolean(restaurantId && branchId),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
+
+  const isSettlementsLoading = settlementsQuery.isPending || settlementsQuery.isFetching;
+
+  useEffect(() => {
+    setExpandedId(null);
+  }, [restaurantId, branchId]);
 
   const payoutBankQuery = useQuery({
     queryKey: ["owner-payout-bank", restaurantId],
@@ -180,11 +191,11 @@ const OwnerSettlements = () => {
 
   const openBankModal = () => setBankOpen(true);
 
-  if (!restaurantId) {
+  if (!restaurantId || !branchId) {
     return (
       <OwnerPanelLayout>
         <div className="rounded-2xl border border-amber-100 bg-amber-50 p-6 text-sm text-amber-800">
-          Select a restaurant to view settlements.
+          Select a restaurant branch to view settlements.
         </div>
       </OwnerPanelLayout>
     );
@@ -214,7 +225,7 @@ const OwnerSettlements = () => {
               onClick={async () => {
                 setExporting(true);
                 try {
-                  await downloadOwnerSettlementsCsv(restaurantId);
+                  await downloadOwnerSettlementsCsv(restaurantId, branchId);
                 } finally {
                   setExporting(false);
                 }
@@ -226,7 +237,7 @@ const OwnerSettlements = () => {
           </div>
         </div>
 
-        {settlementsQuery.isLoading ? (
+        {isSettlementsLoading ? (
           <div className="flex min-h-[30vh] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
           </div>
@@ -292,6 +303,7 @@ const OwnerSettlements = () => {
                           key={row.id}
                           row={row}
                           restaurantId={restaurantId}
+                          branchId={branchId}
                           expanded={expandedId === row.id}
                           onToggle={() => setExpandedId((id) => (id === row.id ? null : row.id))}
                         />
