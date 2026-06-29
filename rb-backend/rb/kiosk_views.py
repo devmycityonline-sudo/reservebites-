@@ -148,19 +148,14 @@ class KioskMenuView(APIView):
     permission_classes = [IsKioskDevice]
 
     def get(self, request):
-        from menu.models import MenuCategory
-        from rb.customer_serializers import PublicMenuCategorySerializer
+        from rb.customer_serializers import (
+            PublicMenuCategorySerializer,
+            get_public_menu_categories_for_branch,
+        )
 
         kiosk = request.auth
         branch = kiosk.branch
-        categories = MenuCategory.objects.filter(
-            branch=branch,
-            is_active=True,
-            is_disabled_by_admin=False,
-        ).prefetch_related(
-            'items__variants',
-            'items__addon_groups__options',
-        )
+        categories = get_public_menu_categories_for_branch(branch)
         serializer = PublicMenuCategorySerializer(categories, many=True)
         return success_list_response(serializer.data)
 

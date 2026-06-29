@@ -235,6 +235,8 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'addons_total',
             'item_total',
             'special_instructions',
+            'kitchen_status',
+            'item_status',
         ]
 
     def get_menu_item_image(self, obj):
@@ -316,6 +318,7 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'order_source',
             'token_number',
             'table_number',
+            'number_of_guests',
             'kiosk_name',
             'delivery_agent_name',
             'delivery_agent_phone',
@@ -329,6 +332,7 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'platform_fee',
             'queue_position',
             'arrived',
+            'is_split',
             'items',
             'status_logs',
             'created_at',

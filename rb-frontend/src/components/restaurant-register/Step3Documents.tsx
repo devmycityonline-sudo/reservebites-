@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 
 import DocumentsChecklist from '@/components/restaurant-register/DocumentsChecklist';
 import DocumentUploadCard from '@/components/restaurant-register/DocumentUploadCard';
+import FormField from '@/components/restaurant-register/FormField';
 import FormSectionCard from '@/components/restaurant-register/FormSectionCard';
+import type { RegisterFieldErrors } from '@/lib/registerValidation';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
 
 type Props = {
@@ -11,6 +13,7 @@ type Props = {
   docCompletion: Record<string, boolean>;
   onChange: (patch: Partial<PartnerRegisterForm>) => void;
   onFiles: (patch: Partial<PartnerRegisterFiles>) => void;
+  fieldErrors: RegisterFieldErrors;
   previewUrls?: {
     fssaiDocument: string | null;
     panDocument: string | null;
@@ -27,12 +30,16 @@ const BUSINESS_TYPES = [
   { value: 'llp', label: 'LLP' },
 ] as const;
 
+const inputClass =
+  'w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15';
+
 const Step3Documents = ({
   form,
   files,
   docCompletion,
   onChange,
   onFiles,
+  fieldErrors,
   previewUrls = null,
   onClearPreviewUrl,
 }: Props) => {
@@ -58,6 +65,7 @@ const Step3Documents = ({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.ifscCode]);
 
   return (
@@ -65,29 +73,39 @@ const Step3Documents = ({
       <div className="mb-5 lg:hidden">
         <DocumentsChecklist completed={docCompletion} />
       </div>
+
       <FormSectionCard icon="📄" title="FSSAI License" desc="Food Safety and Standards Authority of India">
         <div className="grid gap-4 sm:grid-cols-2">
-          <input
-            value={form.fssaiNumber}
-            onChange={(e) => onChange({ fssaiNumber: e.target.value.replace(/\D/g, '').slice(0, 14) })}
-            placeholder="FSSAI License Number*"
-            className="border-0 border-b border-gray-200 py-2 outline-none focus:border-primary"
-          />
-          <input
-            type="date"
-            value={form.fssaiExpiry}
-            onChange={(e) => onChange({ fssaiExpiry: e.target.value })}
-            className="border-0 border-b border-gray-200 py-2"
-          />
+          <FormField label="FSSAI license number" htmlFor="fssaiNumber" error={fieldErrors.fssaiNumber} required>
+            <input
+              id="fssaiNumber"
+              value={form.fssaiNumber}
+              onChange={(e) => onChange({ fssaiNumber: e.target.value.replace(/\D/g, '').slice(0, 14) })}
+              placeholder="Enter 14-digit FSSAI number"
+              className={inputClass}
+            />
+          </FormField>
+          <FormField label="FSSAI expiry date" htmlFor="fssaiExpiry" error={fieldErrors.fssaiExpiry} required>
+            <input
+              id="fssaiExpiry"
+              type="date"
+              value={form.fssaiExpiry}
+              onChange={(e) => onChange({ fssaiExpiry: e.target.value })}
+              placeholder="Select expiry date"
+              className={inputClass}
+            />
+          </FormField>
         </div>
-        <div className="mt-4">
-          <DocumentUploadCard
-            title="Upload FSSAI License Document*"
-            file={files.fssaiDocument}
-            previewUrl={previewUrls?.fssaiDocument}
-            onClearPreview={() => onClearPreviewUrl?.('fssaiDocument')}
-            onFile={(f) => onFiles({ fssaiDocument: f })}
-          />
+        <div className="mt-4" data-field="fssaiDocument">
+          <FormField label="FSSAI document" error={fieldErrors.fssaiDocument} required>
+            <DocumentUploadCard
+              title="Upload FSSAI License Document"
+              file={files.fssaiDocument}
+              previewUrl={previewUrls?.fssaiDocument}
+              onClearPreview={() => onClearPreviewUrl?.('fssaiDocument')}
+              onFile={(f) => onFiles({ fssaiDocument: f })}
+            />
+          </FormField>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           Don&apos;t have FSSAI?{' '}
@@ -99,27 +117,35 @@ const Step3Documents = ({
 
       <FormSectionCard icon="🪪" title="PAN Card">
         <div className="grid gap-4 sm:grid-cols-2">
-          <input
-            value={form.panNumber}
-            onChange={(e) => onChange({ panNumber: e.target.value.toUpperCase().slice(0, 10) })}
-            placeholder="PAN Number*"
-            className="border-0 border-b border-gray-200 py-2 uppercase outline-none focus:border-primary"
-          />
-          <input
-            value={form.ownerNameOnPan}
-            onChange={(e) => onChange({ ownerNameOnPan: e.target.value })}
-            placeholder="Owner name as on PAN*"
-            className="border-0 border-b border-gray-200 py-2 outline-none focus:border-primary"
-          />
+          <FormField label="PAN number" htmlFor="panNumber" error={fieldErrors.panNumber} required>
+            <input
+              id="panNumber"
+              value={form.panNumber}
+              onChange={(e) => onChange({ panNumber: e.target.value.toUpperCase().slice(0, 10) })}
+              placeholder="e.g. ABCDE1234F"
+              className={`${inputClass} uppercase`}
+            />
+          </FormField>
+          <FormField label="Owner name as on PAN" htmlFor="ownerNameOnPan" error={fieldErrors.ownerNameOnPan} required>
+            <input
+              id="ownerNameOnPan"
+              value={form.ownerNameOnPan}
+              onChange={(e) => onChange({ ownerNameOnPan: e.target.value })}
+              placeholder="Enter name exactly as on PAN card"
+              className={inputClass}
+            />
+          </FormField>
         </div>
-        <div className="mt-4">
-          <DocumentUploadCard
-            title="Upload PAN Card*"
-            file={files.panDocument}
-            previewUrl={previewUrls?.panDocument}
-            onClearPreview={() => onClearPreviewUrl?.('panDocument')}
-            onFile={(f) => onFiles({ panDocument: f })}
-          />
+        <div className="mt-4" data-field="panDocument">
+          <FormField label="PAN card document" error={fieldErrors.panDocument} required>
+            <DocumentUploadCard
+              title="Upload PAN Card"
+              file={files.panDocument}
+              previewUrl={previewUrls?.panDocument}
+              onClearPreview={() => onClearPreviewUrl?.('panDocument')}
+              onFile={(f) => onFiles({ panDocument: f })}
+            />
+          </FormField>
         </div>
       </FormSectionCard>
 
@@ -127,108 +153,144 @@ const Step3Documents = ({
         <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           🔒 Used only for weekly payouts. Encrypted and secure.
         </div>
-        <input
-          value={form.accountHolderName}
-          onChange={(e) => onChange({ accountHolderName: e.target.value })}
-          placeholder="Account Holder Name*"
-          className="mb-4 w-full border-0 border-b border-gray-200 py-2 outline-none focus:border-primary"
-        />
+        <FormField
+          label="Account holder name"
+          htmlFor="accountHolderName"
+          error={fieldErrors.accountHolderName}
+          required
+          className="mb-4"
+        >
+          <input
+            id="accountHolderName"
+            value={form.accountHolderName}
+            onChange={(e) => onChange({ accountHolderName: e.target.value })}
+            placeholder="Enter name as per bank records"
+            className={inputClass}
+          />
+        </FormField>
         <div className="grid gap-4 sm:grid-cols-2">
-          <input
-            value={form.accountNumber}
-            onChange={(e) => onChange({ accountNumber: e.target.value.replace(/\D/g, '') })}
-            placeholder="Account Number*"
-            className="border-0 border-b border-gray-200 py-2 outline-none focus:border-primary"
-          />
-          <input
-            value={form.confirmAccountNumber}
-            onChange={(e) => onChange({ confirmAccountNumber: e.target.value.replace(/\D/g, '') })}
-            placeholder="Confirm Account Number*"
-            className="border-0 border-b border-gray-200 py-2 outline-none focus:border-primary"
-          />
-        </div>
-        <input
-          value={form.ifscCode}
-          onChange={(e) => onChange({ ifscCode: e.target.value.toUpperCase().slice(0, 11) })}
-          placeholder="IFSC Code*"
-          className="mt-4 w-full border-0 border-b border-gray-200 py-2 uppercase outline-none focus:border-primary"
-        />
-        {ifscInfo ? <p className="mt-1 text-sm text-green-600">{ifscInfo}</p> : null}
-        <div className="mt-4 flex gap-4 text-sm">
-          <label className="flex items-center gap-2">
+          <FormField label="Account number" htmlFor="accountNumber" error={fieldErrors.accountNumber} required>
             <input
-              type="radio"
-              checked={form.accountType === 'current'}
-              onChange={() => onChange({ accountType: 'current' })}
+              id="accountNumber"
+              value={form.accountNumber}
+              onChange={(e) => onChange({ accountNumber: e.target.value.replace(/\D/g, '') })}
+              placeholder="Enter bank account number"
+              className={inputClass}
             />
-            Current
-          </label>
-          <label className="flex items-center gap-2">
+          </FormField>
+          <FormField
+            label="Confirm account number"
+            htmlFor="confirmAccountNumber"
+            error={fieldErrors.confirmAccountNumber}
+            required
+          >
             <input
-              type="radio"
-              checked={form.accountType === 'savings'}
-              onChange={() => onChange({ accountType: 'savings' })}
+              id="confirmAccountNumber"
+              value={form.confirmAccountNumber}
+              onChange={(e) => onChange({ confirmAccountNumber: e.target.value.replace(/\D/g, '') })}
+              placeholder="Re-enter account number"
+              className={inputClass}
             />
-            Savings
-          </label>
+          </FormField>
         </div>
-        <div className="mt-4">
-          <DocumentUploadCard
-            title="Upload Cancelled Cheque*"
-            file={files.cancelledCheque}
-            previewUrl={previewUrls?.cancelledCheque}
-            onClearPreview={() => onClearPreviewUrl?.('cancelledCheque')}
-            onFile={(f) => onFiles({ cancelledCheque: f })}
+        <FormField label="IFSC code" htmlFor="ifscCode" error={fieldErrors.ifscCode} required className="mt-4">
+          <input
+            id="ifscCode"
+            value={form.ifscCode}
+            onChange={(e) => onChange({ ifscCode: e.target.value.toUpperCase().slice(0, 11) })}
+            placeholder="e.g. HDFC0001234"
+            className={`${inputClass} uppercase`}
           />
-          <p className="mt-1 text-xs text-muted-foreground">Upload scanned copy of a cancelled cheque</p>
+          {ifscInfo ? <p className="mt-1 text-sm text-green-600">{ifscInfo}</p> : null}
+        </FormField>
+        <FormField label="Account type" error={fieldErrors.accountType} required className="mt-4">
+          <div data-field="accountType" className="flex gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                checked={form.accountType === 'current'}
+                onChange={() => onChange({ accountType: 'current' })}
+              />
+              Current
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                checked={form.accountType === 'savings'}
+                onChange={() => onChange({ accountType: 'savings' })}
+              />
+              Savings
+            </label>
+          </div>
+        </FormField>
+        <div className="mt-4" data-field="cancelledCheque">
+          <FormField label="Cancelled cheque" error={fieldErrors.cancelledCheque} required>
+            <DocumentUploadCard
+              title="Upload Cancelled Cheque"
+              file={files.cancelledCheque}
+              previewUrl={previewUrls?.cancelledCheque}
+              onClearPreview={() => onClearPreviewUrl?.('cancelledCheque')}
+              onFile={(f) => onFiles({ cancelledCheque: f })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">Upload scanned copy of a cancelled cheque</p>
+          </FormField>
         </div>
       </FormSectionCard>
 
-      <FormSectionCard icon="🧾" title="GST Details (Optional)">
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={form.showGst}
-            onChange={(e) => onChange({ showGst: e.target.checked })}
-          />
-          I have a GST number
-        </label>
+      <FormSectionCard icon="🧾" title="GST Details" desc="Optional — add if your business is GST registered">
+        <FormField label="GST registration">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.showGst}
+              onChange={(e) => onChange({ showGst: e.target.checked })}
+            />
+            I have a GST number
+          </label>
+        </FormField>
         {form.showGst ? (
           <div className="mt-4 space-y-4">
-            <input
-              value={form.gstNumber}
-              onChange={(e) => onChange({ gstNumber: e.target.value.toUpperCase().slice(0, 15) })}
-              placeholder="GST Number"
-              className="w-full border-0 border-b border-gray-200 py-2 uppercase outline-none focus:border-primary"
-            />
-            <DocumentUploadCard
-              title="Upload GST Certificate"
-              file={files.gstDocument}
-              previewUrl={previewUrls?.gstDocument}
-              onClearPreview={() => onClearPreviewUrl?.('gstDocument')}
-              onFile={(f) => onFiles({ gstDocument: f })}
-            />
+            <FormField label="GST number" htmlFor="gstNumber">
+              <input
+                id="gstNumber"
+                value={form.gstNumber}
+                onChange={(e) => onChange({ gstNumber: e.target.value.toUpperCase().slice(0, 15) })}
+                placeholder="Enter 15-character GSTIN"
+                className={`${inputClass} uppercase`}
+              />
+            </FormField>
+            <FormField label="GST certificate">
+              <DocumentUploadCard
+                title="Upload GST Certificate"
+                file={files.gstDocument}
+                previewUrl={previewUrls?.gstDocument}
+                onClearPreview={() => onClearPreviewUrl?.('gstDocument')}
+                onFile={(f) => onFiles({ gstDocument: f })}
+              />
+            </FormField>
           </div>
         ) : null}
       </FormSectionCard>
 
-      <FormSectionCard icon="🏢" title="Business Type">
-        <div className="flex flex-wrap gap-2">
-          {BUSINESS_TYPES.map((bt) => (
-            <button
-              key={bt.value}
-              type="button"
-              onClick={() => onChange({ businessType: bt.value })}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 ${
-                form.businessType === bt.value
-                  ? 'scale-105 bg-primary text-white shadow-md shadow-primary/20'
-                  : 'border border-gray-200 bg-white text-foreground hover:border-primary hover:bg-orange-50'
-              }`}
-            >
-              {bt.label}
-            </button>
-          ))}
-        </div>
+      <FormSectionCard icon="🏢" title="Business type">
+        <FormField label="Business type" error={fieldErrors.businessType} required>
+          <div data-field="businessType" className="flex flex-wrap gap-2">
+            {BUSINESS_TYPES.map((bt) => (
+              <button
+                key={bt.value}
+                type="button"
+                onClick={() => onChange({ businessType: bt.value })}
+                className={`rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 ${
+                  form.businessType === bt.value
+                    ? 'scale-105 bg-primary text-white shadow-md shadow-primary/20'
+                    : 'border border-gray-200 bg-white text-foreground hover:border-primary hover:bg-orange-50'
+                }`}
+              >
+                {bt.label}
+              </button>
+            ))}
+          </div>
+        </FormField>
       </FormSectionCard>
     </div>
   );

@@ -14,27 +14,18 @@ import type { ReactNode } from 'react';
 
 import { DAYS, SERVICE_TYPE_OPTIONS } from '@/types/restaurantRegister';
 import type { OwnerRegistrationDetail } from '@/services/ownerRegisterService';
+import {
+  isImageUrl,
+  resolveDocumentMedia,
+  type DocumentMediaEntry,
+  type DocumentMediaValue,
+} from '@/utils/documentMedia';
 
 const labelService = (v: string) =>
   SERVICE_TYPE_OPTIONS.find((s) => s.value === v)?.label ?? v.replace(/_/g, ' ');
 
 const formatLabel = (v: string) =>
   v ? v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '—';
-
-const isImageUrl = (url?: string | null): url is string => {
-  if (!url) return false;
-  const path = url.split('?')[0].toLowerCase();
-  return path.startsWith('data:image') || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(path);
-};
-
-const fileNameFromUrl = (url: string) => {
-  try {
-    const part = url.split('?')[0].split('/').pop() || 'document';
-    return decodeURIComponent(part);
-  } catch {
-    return 'document';
-  }
-};
 
 const Row = ({ label, value, icon: Icon }: { label: string; value: ReactNode; icon?: typeof Store }) => (
   <div className="grid gap-1 border-b border-orange-50/80 py-3 last:border-0 sm:grid-cols-[10rem_1fr] sm:gap-4">
@@ -109,22 +100,33 @@ const ImageGrid = ({ urls, label }: { urls: string[]; label: string }) => {
   );
 };
 
-const DocLinkRow = ({ label, url }: { label: string; url: string }) => (
-  <a
-    href={url}
-    target="_blank"
-    rel="noreferrer"
-    className="group flex items-center justify-between gap-3 rounded-xl border border-orange-100 bg-white px-4 py-3 shadow-sm transition hover:border-primary/30 hover:bg-orange-50/40"
-  >
-    <div className="min-w-0">
-      <p className="text-sm font-medium text-foreground">{label}</p>
-      <p className="truncate text-xs text-muted-foreground">{fileNameFromUrl(url)}</p>
-    </div>
-    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-      Open
-      <ExternalLink className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-    </span>
-  </a>
+const DocLinkRow = ({ label, doc }: { label: string; doc: DocumentMediaEntry }) => (
+  <div className="overflow-hidden rounded-xl border border-orange-100 bg-white shadow-sm">
+    <a
+      href={doc.url}
+      target="_blank"
+      rel="noreferrer"
+      className="group flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-orange-50/40"
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">{label}</p>
+        <p className="truncate text-xs text-muted-foreground">{doc.filename}</p>
+      </div>
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
+        {doc.is_image ? 'View image' : 'Open file'}
+        <ExternalLink className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+      </span>
+    </a>
+    {doc.is_image ? (
+      <a href={doc.url} target="_blank" rel="noreferrer" className="block border-t border-orange-50 bg-orange-50/20 p-3">
+        <img
+          src={doc.url}
+          alt={doc.filename}
+          className="mx-auto max-h-48 rounded-lg border border-orange-100 object-contain"
+        />
+      </a>
+    ) : null}
+  </div>
 );
 
 const HoursTable = ({
@@ -188,12 +190,18 @@ const ApplicationReadOnlyPanel = ({
   const coverImage = [data.cover_image_url, ...displayRestaurantImages, ...foodImages, ...menuImages].find(isImageUrl);
   const hasAnyPhotos = displayRestaurantImages.length + foodImages.length + menuImages.length > 0;
 
-  const uploadedDocuments = [
-    { label: 'FSSAI certificate', url: docMedia?.fssai },
-    { label: 'PAN card', url: docMedia?.pan },
-    { label: 'GST certificate', url: docMedia?.gst },
-    { label: 'Cancelled cheque', url: docMedia?.cancelled_cheque },
-  ].filter((doc): doc is { label: string; url: string } => Boolean(doc.url));
+  const uploadedDocuments: Array<{ label: string; doc: DocumentMediaEntry }> = [];
+  (
+    [
+      { label: 'FSSAI certificate', value: docMedia?.fssai as DocumentMediaValue },
+      { label: 'PAN card', value: docMedia?.pan as DocumentMediaValue },
+      { label: 'GST certificate', value: docMedia?.gst as DocumentMediaValue },
+      { label: 'Cancelled cheque', value: docMedia?.cancelled_cheque as DocumentMediaValue },
+    ] as const
+  ).forEach((item) => {
+    const resolved = resolveDocumentMedia(item.value);
+    if (resolved) uploadedDocuments.push({ label: item.label, doc: resolved });
+  });
 
   const statusStyles: Record<string, string> = {
     pending: 'bg-amber-100 text-amber-900 ring-amber-200',
@@ -337,8 +345,8 @@ const ApplicationReadOnlyPanel = ({
         {uploadedDocuments.length ? (
           <div className="mt-2 space-y-2 border-t border-orange-50 pt-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Uploaded documents</p>
-            {uploadedDocuments.map((doc) => (
-              <DocLinkRow key={doc.label} label={doc.label} url={doc.url} />
+            {uploadedDocuments.map((item) => (
+              <DocLinkRow key={item.label} label={item.label} doc={item.doc} />
             ))}
           </div>
         ) : null}

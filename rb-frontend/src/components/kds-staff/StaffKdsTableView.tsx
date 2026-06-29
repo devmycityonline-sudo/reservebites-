@@ -1,25 +1,20 @@
-import { formatDistanceToNow } from "date-fns";
 import { Loader2 } from "lucide-react";
 
-import { getEstimatedReadyLabel } from "@/components/live-orders/liveOrderKdsUtils";
-import PrepTimeInput from "@/components/orders/PrepTimeInput";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { TakeawayOrder } from "@/types/order";
+import type { KitchenItemStatus } from "@/types/order";
 
 import {
-  columnKeyForStatus,
-  formatItemsSummary,
-  formatStaffCurrency,
-  getStaffActionLabel,
-  getStatusBadge,
-  getOrderTypeTag,
-  getOrderTypeTagClass,
+  buildKdsTableGroups,
+  dishMatchesTableFilter,
   getTableBadgeLabel,
-  getTokenOrOrderLabel,
-  matchesStaffTableFilter,
+  KITCHEN_STATUS_BADGE,
+  KITCHEN_STATUS_LABEL,
+  kitchenActionLabel,
+  nextKitchenStatus,
   staffKdsColumns,
+  type ClubbedKdsDish,
   type StaffKdsTableFilter,
 } from "./staffKdsUtils";
 
@@ -37,29 +32,30 @@ const FILTER_ACTIVE: Record<StaffKdsTableFilter, string> = {
 };
 
 type StaffKdsTableViewProps = {
-  orders: TakeawayOrder[];
+  orders: import("@/types/order").TakeawayOrder[];
   statusFilter: StaffKdsTableFilter;
   onStatusFilterChange: (filter: StaffKdsTableFilter) => void;
-  busyOrderId: number | null;
-  defaultPrepMinutes: number;
-  prepByOrder: Record<number, number>;
-  onPrepChange: (orderId: number, minutes: number) => void;
-  onAdvance: (order: TakeawayOrder) => void;
-  onSelectOrder: (order: TakeawayOrder) => void;
+  busyItemKey: string | null;
+  onItemStatusAdvance: (dish: ClubbedKdsDish, tableNumber: string) => void;
 };
 
 const StaffKdsTableView = ({
   orders,
   statusFilter,
   onStatusFilterChange,
-  busyOrderId,
-  defaultPrepMinutes,
-  prepByOrder,
-  onPrepChange,
-  onAdvance,
-  onSelectOrder,
+  busyItemKey,
+  onItemStatusAdvance,
 }: StaffKdsTableViewProps) => {
-  const filtered = orders.filter((order) => matchesStaffTableFilter(order, statusFilter));
+  const tableGroups = buildKdsTableGroups(orders);
+
+  const visibleGroups = tableGroups
+    .map((group) => ({
+      ...group,
+      dishes: group.dishes.filter((dish) =>
+        dishMatchesTableFilter(dish, group.orders, statusFilter),
+      ),
+    }))
+    .filter((group) => group.dishes.length > 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
@@ -85,138 +81,91 @@ const StaffKdsTableView = ({
         })}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full table-fixed text-sm">
-          <thead className="sticky top-0 z-10 bg-slate-50">
-            <tr className="border-b border-slate-200">
-              {["Token/Order #", "Table", "Time", "Prep", "Items", "Total", "Status", "Action"].map(
-                (col) => (
-                  <th
-                    key={col}
-                    className={cn(
-                      "px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500",
-                      col === "Total" && "text-right",
-                      col === "Action" && "w-[110px]",
-                      col === "Token/Order #" && "w-[120px]",
-                      col === "Table" && "w-[72px]",
-                      col === "Time" && "w-[90px]",
-                      col === "Status" && "w-[100px]",
-                    )}
-                  >
-                    {col}
-                  </th>
-                ),
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-sm text-slate-500">
-                  No orders match this filter
-                </td>
-              </tr>
-            ) : (
-              filtered.map((order, rowIndex) => {
-                const colKey = columnKeyForStatus(order.status);
-                const statusBadge = getStatusBadge(colKey);
-                const actionLabel = getStaffActionLabel(order);
-                const column = staffKdsColumns.find((c) => c.key === colKey);
-                const tableLabel = getTableBadgeLabel(order.table_number);
-                const isBusy = busyOrderId === order.id;
-                const hasAction = Boolean(column?.nextStatus);
-                const isPending = order.status === "pending";
-                const readyLabel = getEstimatedReadyLabel(order);
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto rounded-xl border border-slate-200 bg-white p-3">
+        {visibleGroups.length === 0 ? (
+          <p className="py-12 text-center text-sm text-slate-500">No dishes match this filter</p>
+        ) : (
+          visibleGroups.map((group) => (
+            <section
+              key={group.tableNumber || "__no_table__"}
+              className="overflow-hidden rounded-xl border border-slate-200"
+            >
+              <header className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
+                <p className="text-sm font-bold text-slate-900">
+                  {group.displayLabel ?? getTableBadgeLabel(group.tableNumber) ?? "Table"}
+                </p>
+                <span className="text-xs text-slate-500">
+                  {group.orders.length} order{group.orders.length !== 1 ? "s" : ""}
+                </span>
+              </header>
 
-                return (
-                  <tr
-                    key={order.id}
-                    className={cn(
-                      "h-12 border-b border-slate-100 transition-colors hover:bg-orange-50/20",
-                      rowIndex % 2 === 0 ? "bg-white" : "bg-slate-50/80",
-                    )}
-                  >
-                    <td className="px-3">
-                      <button
-                        type="button"
-                        onClick={() => onSelectOrder(order)}
-                        className="font-mono text-sm font-bold text-slate-900 hover:text-orange-600"
-                      >
-                        {getTokenOrOrderLabel(order)}
-                      </button>
-                      <Badge
-                        variant="outline"
-                        className={cn("mt-1 text-[10px] font-medium", getOrderTypeTagClass(order))}
-                      >
-                        {getOrderTypeTag(order)}
-                      </Badge>
-                    </td>
-                    <td className="px-3">
-                      {tableLabel ? (
-                        <Badge
-                          variant="outline"
-                          className="border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600"
-                        >
-                          {tableLabel}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 text-xs text-slate-500">
-                      {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
-                    </td>
-                    <td className="px-3 text-xs">
-                      {readyLabel ? (
-                        <span className="font-medium text-[#f05a28]">{readyLabel}</span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="truncate px-3 text-xs text-slate-600">
-                      {formatItemsSummary(order)}
-                    </td>
-                    <td className="px-3 text-right font-bold tabular-nums text-slate-900">
-                      {formatStaffCurrency(order.total_amount)}
-                    </td>
-                    <td className="px-3">
-                      <Badge className={cn("border-0 text-[10px] font-semibold", statusBadge.className)}>
-                        {statusBadge.label}
-                      </Badge>
-                    </td>
-                    <td className="px-2">
-                      {hasAction ? (
-                        <div className="space-y-1.5">
-                          {isPending ? (
-                            <PrepTimeInput
-                              minutes={prepByOrder[order.id] ?? defaultPrepMinutes}
-                              onChange={(mins) => onPrepChange(order.id, mins)}
-                            />
-                          ) : null}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                            disabled={isBusy}
-                            onClick={() => onAdvance(order)}
-                          >
-                            {isBusy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              actionLabel
-                            )}
-                          </Button>
-                        </div>
-                      ) : (
-                        <span className="block px-2 text-center text-xs text-slate-400">—</span>
-                      )}
-                    </td>
+              <table className="w-full text-sm">
+                <thead className="bg-white">
+                  <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-2 text-left font-semibold">Dish</th>
+                    <th className="w-16 px-3 py-2 text-center font-semibold">Qty</th>
+                    <th className="w-28 px-3 py-2 text-left font-semibold">Status</th>
+                    <th className="w-32 px-3 py-2 text-left font-semibold">Action</th>
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                </thead>
+                <tbody>
+                  {group.dishes.map((dish) => {
+                    const nextStatus = nextKitchenStatus(dish.kitchenStatus);
+                    const isBusy = busyItemKey === `${group.tableNumber}:${dish.key}`;
+                    const hasAction = nextStatus !== null;
+
+                    return (
+                      <tr key={dish.key} className="border-b border-slate-50 last:border-0">
+                        <td className="px-3 py-2.5">
+                          <p className="font-semibold text-slate-900">{dish.name}</p>
+                          {dish.specialInstructions.length > 0 ? (
+                            <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
+                              {dish.specialInstructions.map((note) => (
+                                <li key={note}>• {note}</li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-bold tabular-nums text-slate-900">
+                          {dish.quantity}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge
+                            className={cn(
+                              "border-0 text-[10px] font-semibold",
+                              KITCHEN_STATUS_BADGE[dish.kitchenStatus as KitchenItemStatus],
+                            )}
+                          >
+                            {KITCHEN_STATUS_LABEL[dish.kitchenStatus as KitchenItemStatus]}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {hasAction ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                              disabled={isBusy}
+                              onClick={() => onItemStatusAdvance(dish, group.tableNumber)}
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                kitchenActionLabel(dish.kitchenStatus)
+                              )}
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </section>
+          ))
+        )}
       </div>
     </div>
   );

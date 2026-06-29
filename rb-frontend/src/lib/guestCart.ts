@@ -1,7 +1,8 @@
 import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
 
 const GUEST_CART_KEY = 'rb_guest_cart';
-const DELIVERY_FEE = 40;
+// Fallback until guest cart resolves branch-specific fee from API
+const DEFAULT_DELIVERY_FEE = 40;
 const GST_RATE = 0.05;
 
 export type GuestCartLine = {
@@ -54,7 +55,7 @@ function lineTotal(line: GuestCartLine) {
 
 function computeTotals(items: GuestCartLine[], serviceType: AddToCartPayload['service_type']) {
   const subtotal = items.reduce((sum, line) => sum + parseFloat(lineTotal(line)), 0);
-  const deliveryFee = serviceType === 'delivery' ? DELIVERY_FEE : 0;
+  const deliveryFee = serviceType === 'delivery' ? DEFAULT_DELIVERY_FEE : 0;
   const taxAmount = subtotal * GST_RATE;
   const total = subtotal + deliveryFee + taxAmount;
   return {

@@ -1,20 +1,65 @@
 import { useEffect, useState } from 'react';
+import { Bookmark, Loader2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 
 import OtpGate from '@/components/restaurant-register/OtpGate';
 import RegistrationLayout from '@/components/restaurant-register/RegistrationLayout';
 import ServiceSelectionModal from '@/components/restaurant-register/ServiceSelectionModal';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
+import {
+  deleteOwnerDraft,
+  getApplicationDetailById,
+  getOwnerDraftById,
+  getOwnerDrafts,
+  type OwnerDraft,
+  type OwnerRegistrationDetail,
+} from '@/services/ownerRegisterService';
 import type { OwnerVerifyResponse } from '@/types/restaurantRegister';
+import { normalizeFlexibleOperatingHours } from '@/types/restaurantRegister';
 import { emptyPartnerForm, type PartnerRegisterForm } from '@/types/partnerRegisterForm';
+import { documentMediaUrl } from '@/utils/documentMedia';
 import { clearStoredPartnerApplication } from '@/utils/partnerApplicationStorage';
 import {
   clearVerifiedPartnerEmail,
   saveVerifiedPartnerEmail,
 } from '@/utils/partnerDraftStorage';
-import { getApplicationDetailById, getDrafts } from '@/services/ownerRegisterService';
 
-const mapDetailToForm = (detail: any): PartnerRegisterForm => {
+type DraftPayload = {
+  form?: PartnerRegisterForm;
+  step?: number;
+  completed?: number[];
+  serviceTypes?: string[];
+  savedImages?: unknown;
+};
+
+const normalizeMediaUrl = (url: string) => url.split('?')[0];
+
+/** Cover is stored as the first restaurant gallery image; split for Step 2 fields. */
+const splitCoverFromRestaurantMedia = (
+  coverUrl: string | null | undefined,
+  restaurantUrls: string[],
+) => {
+  const cover = coverUrl || null;
+  if (!cover || !restaurantUrls.length) {
+    return { coverUrl: cover, restaurantUrls };
+  }
+  const restaurantOnly =
+    normalizeMediaUrl(restaurantUrls[0]) === normalizeMediaUrl(cover)
+      ? restaurantUrls.slice(1)
+      : restaurantUrls;
+  return { coverUrl: cover, restaurantUrls: restaurantOnly };
+};
+
+const mapDetailToForm = (detail: OwnerRegistrationDetail): PartnerRegisterForm => {
   const empty = emptyPartnerForm(detail.email);
   return {
     ...empty,
@@ -36,9 +81,11 @@ const mapDetailToForm = (detail: any): PartnerRegisterForm => {
     serviceTypes: detail.service_types || [],
     seatingType: detail.seating_type || '',
     deliveryType: detail.delivery_type || '',
-    operatingHours: detail.operating_hours || empty.operating_hours,
-    deliveryHours: detail.operating_hours || empty.deliveryHours,
-    diningHours: detail.operating_hours || empty.diningHours,
+    operatingHours: detail.operating_hours || empty.operatingHours,
+    deliveryHours: normalizeFlexibleOperatingHours(detail.delivery_hours || detail.operating_hours),
+    diningHours: normalizeFlexibleOperatingHours(detail.dining_hours || detail.operating_hours),
+    primaryCuisine: detail.cuisine_types?.[0] ?? '',
+    foodCoverImageIndex: 0,
     fssaiNumber: detail.fssai_number || '',
     fssaiExpiry: detail.fssai_expiry || '',
     panNumber: detail.pan_number || '',
@@ -57,8 +104,38 @@ const mapDetailToForm = (detail: any): PartnerRegisterForm => {
   };
 };
 
+const asDraftPayload = (data: Record<string, unknown> | undefined): DraftPayload | null => {
+  if (!data || typeof data !== 'object') return null;
+  return data as DraftPayload;
+};
+
+const applyDraftToState = (
+  draft: OwnerDraft,
+  email: string,
+  setters: {
+    setFormSeed: (form: PartnerRegisterForm) => void;
+    setResumeStep: (step: number) => void;
+    setResumeCompleted: (completed: number[]) => void;
+    setServicesChosen: (chosen: boolean) => void;
+    setDraftIdState: (id: number) => void;
+    setSavedImagesSeed: (images: unknown) => void;
+  },
+) => {
+  const payload = asDraftPayload(draft.data);
+  if (!payload?.form) return;
+
+  setters.setFormSeed({ ...payload.form, email, otpVerified: true });
+  setters.setResumeStep(payload.step ?? draft.current_step ?? 1);
+  setters.setResumeCompleted(payload.completed ?? draft.completed_steps ?? []);
+  if (payload.serviceTypes?.length) {
+    setters.setServicesChosen(true);
+  }
+  setters.setDraftIdState(draft.id);
+  setters.setSavedImagesSeed(payload.savedImages ?? null);
+};
+
 const RestaurantRegister = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { login, user, isAuthenticated, isLoading: authLoading } = useAuth();
   const resumeEmail = searchParams.get('resume');
   const draftIdParam = searchParams.get('draft_id');
@@ -72,13 +149,54 @@ const RestaurantRegister = () => {
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [draftIdState, setDraftIdState] = useState<number | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
-  const [savedImagesSeed, setSavedImagesSeed] = useState<any>(null);
-  const [previewUrls, setPreviewUrls] = useState<any>(null);
+  const [savedImagesSeed, setSavedImagesSeed] = useState<unknown>(null);
+  const [previewUrls, setPreviewUrls] = useState<{
+    restaurantImages: string[];
+    foodImages: string[];
+    deliveryMenuImages: string[];
+    profileImage: string | null;
+    fssaiDocument: string | null;
+    panDocument: string | null;
+    gstDocument: string | null;
+    cancelledCheque: string | null;
+  } | null>(null);
+
+  const [skipDraftBanner, setSkipDraftBanner] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<OwnerDraft | null>(null);
+  const [checkingDraft, setCheckingDraft] = useState(false);
+  const [draftCheckComplete, setDraftCheckComplete] = useState(false);
+  const [startingFresh, setStartingFresh] = useState(false);
+  const [showStartFreshConfirm, setShowStartFreshConfirm] = useState(false);
+
+  const draftSetters = {
+    setFormSeed,
+    setResumeStep,
+    setResumeCompleted,
+    setServicesChosen,
+    setDraftIdState,
+    setSavedImagesSeed,
+  };
 
   const completeSession = async (email: string) => {
     saveVerifiedPartnerEmail(email);
     setFormSeed(emptyPartnerForm(email));
     setVerified(true);
+  };
+
+  const loadDraftById = async (id: string, email: string): Promise<boolean> => {
+    try {
+      const { data: draft } = await getOwnerDraftById(Number(id));
+      const payload = asDraftPayload(draft.data);
+      if (!payload?.form) return false;
+      applyDraftToState(draft, email, draftSetters);
+      setVerified(true);
+      setSkipDraftBanner(true);
+      setDraftCheckComplete(true);
+      return true;
+    } catch (err) {
+      console.error('Failed to load draft:', err);
+      return false;
+    }
   };
 
   useEffect(() => {
@@ -87,31 +205,35 @@ const RestaurantRegister = () => {
     const bootstrap = async () => {
       try {
         if (isAuthenticated && user?.email) {
-          // If resubmit param is present
           if (resubmitParam) {
             const { data } = await getApplicationDetailById(Number(resubmitParam));
             if (data) {
               setFormSeed(mapDetailToForm(data));
               if (data.media) {
+                const { coverUrl, restaurantUrls } = splitCoverFromRestaurantMedia(
+                  data.cover_image_url,
+                  data.media.restaurant || [],
+                );
                 setSavedImagesSeed({
-                  restaurantImages: data.media.restaurant || [],
+                  restaurantImages: restaurantUrls,
                   foodImages: data.media.food || [],
                   deliveryMenuImages: data.media.menu || [],
                   diningMenuImages: [],
-                  profileImage: null,
-                  fssaiDocument: data.media.documents?.fssai || null,
-                  panDocument: data.media.documents?.pan || null,
-                  gstDocument: data.media.documents?.gst || null,
-                  cancelledCheque: data.media.documents?.cancelled_cheque || null,
+                  profileImage: coverUrl,
+                  fssaiDocument: documentMediaUrl(data.media.documents?.fssai),
+                  panDocument: documentMediaUrl(data.media.documents?.pan),
+                  gstDocument: documentMediaUrl(data.media.documents?.gst),
+                  cancelledCheque: documentMediaUrl(data.media.documents?.cancelled_cheque),
                 });
                 setPreviewUrls({
-                  restaurantImages: data.media.restaurant || [],
+                  restaurantImages: restaurantUrls,
                   foodImages: data.media.food || [],
                   deliveryMenuImages: data.media.menu || [],
-                  fssaiDocument: data.media.documents?.fssai || null,
-                  panDocument: data.media.documents?.pan || null,
-                  gstDocument: data.media.documents?.gst || null,
-                  cancelledCheque: data.media.documents?.cancelled_cheque || null,
+                  profileImage: coverUrl,
+                  fssaiDocument: documentMediaUrl(data.media.documents?.fssai),
+                  panDocument: documentMediaUrl(data.media.documents?.pan),
+                  gstDocument: documentMediaUrl(data.media.documents?.gst),
+                  cancelledCheque: documentMediaUrl(data.media.documents?.cancelled_cheque),
                 });
               }
               setRejectionReason(data.rejection_reason || 'Not specified');
@@ -119,28 +241,17 @@ const RestaurantRegister = () => {
               setResumeCompleted([]);
               setServicesChosen(true);
               setVerified(true);
+              setSkipDraftBanner(true);
+              setDraftCheckComplete(true);
               setCheckingStatus(false);
               return;
             }
           }
 
-          // If draft_id param is present
           if (draftIdParam) {
-            const { data: drafts } = await getDrafts();
-            const draft = drafts.find((d) => String(d.id) === draftIdParam);
-            if (draft && draft.data) {
-              setFormSeed({ ...draft.data.form, email: user.email, otpVerified: true });
-              setResumeStep(draft.data.step || 1);
-              setResumeCompleted(draft.data.completed || []);
-              if (draft.data.serviceTypes?.length) {
-                setServicesChosen(true);
-              }
-              setDraftIdState(draft.id);
-              setSavedImagesSeed(draft.data.savedImages || null);
-              setVerified(true);
-              setCheckingStatus(false);
-              return;
-            }
+            const loaded = await loadDraftById(draftIdParam, user.email);
+            setCheckingStatus(false);
+            if (loaded) return;
           }
 
           saveVerifiedPartnerEmail(user.email);
@@ -150,27 +261,31 @@ const RestaurantRegister = () => {
           return;
         }
 
-        // Check if legacy resumeEmail is present (localstorage draft)
+        if (draftIdParam) {
+          setCheckingStatus(false);
+          return;
+        }
+
         if (resumeEmail) {
-          // Keep legacy localstorage check as fallback
           const raw = localStorage.getItem(`rb_partner_draft_${resumeEmail.trim().toLowerCase()}`);
           if (raw) {
-            const draft = JSON.parse(raw);
-            if (draft) {
+            const draft = JSON.parse(raw) as DraftPayload & { form?: PartnerRegisterForm };
+            if (draft?.form) {
               setFormSeed({ ...draft.form, email: resumeEmail, otpVerified: true });
-              setResumeStep(draft.step);
-              setResumeCompleted(draft.completed);
+              setResumeStep(draft.step ?? 1);
+              setResumeCompleted(draft.completed ?? []);
               if (draft.serviceTypes?.length) {
                 setServicesChosen(true);
               }
               setVerified(true);
+              setSkipDraftBanner(true);
+              setDraftCheckComplete(true);
               setCheckingStatus(false);
               return;
             }
           }
         }
 
-        // Clear stale session
         clearVerifiedPartnerEmail();
         clearStoredPartnerApplication();
         setCheckingStatus(false);
@@ -180,19 +295,84 @@ const RestaurantRegister = () => {
       }
     };
 
-    bootstrap();
+    void bootstrap();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, isAuthenticated, user?.email, resumeEmail, draftIdParam, resubmitParam]);
 
-  const handleVerified = (data: OwnerVerifyResponse, email: string) => {
+  useEffect(() => {
+    if (!verified || servicesChosen || skipDraftBanner || draftCheckComplete || checkingStatus) {
+      return;
+    }
+
+    const checkForDraft = async () => {
+      setCheckingDraft(true);
+      try {
+        const { data: drafts } = await getOwnerDrafts();
+        if (drafts.length > 0) {
+          setPendingDraft(drafts[0]);
+        }
+      } catch {
+        // silently proceed to service selection
+      } finally {
+        setCheckingDraft(false);
+        setDraftCheckComplete(true);
+      }
+    };
+
+    void checkForDraft();
+  }, [verified, servicesChosen, skipDraftBanner, draftCheckComplete, checkingStatus]);
+
+  const handleVerified = async (data: OwnerVerifyResponse, email: string) => {
     login(data.access, data.refresh, data.user);
     saveVerifiedPartnerEmail(email);
+    if (draftIdParam) {
+      const loaded = await loadDraftById(draftIdParam, email);
+      if (loaded) {
+        setCheckingStatus(false);
+        return;
+      }
+    }
     void completeSession(email);
   };
 
   const handleServicesContinue = (serviceTypes: string[]) => {
     setFormSeed((prev) => ({ ...prev, serviceTypes }));
     setServicesChosen(true);
+  };
+
+  const handleContinueDraft = async () => {
+    if (!pendingDraft || !user?.email) return;
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('draft_id', String(pendingDraft.id));
+    setSearchParams(nextParams, { replace: true });
+
+    try {
+      const { data: draft } = await getOwnerDraftById(pendingDraft.id);
+      applyDraftToState(draft, user.email, draftSetters);
+      setPendingDraft(null);
+      setVerified(true);
+      setSkipDraftBanner(true);
+      setDraftCheckComplete(true);
+    } catch {
+      setPendingDraft(null);
+    }
+  };
+
+  const handleStartFresh = async () => {
+    if (!pendingDraft) return;
+    setStartingFresh(true);
+    try {
+      await deleteOwnerDraft(pendingDraft.id);
+      setShowStartFreshConfirm(false);
+      setPendingDraft(null);
+    } catch {
+      // proceed even if delete fails
+      setShowStartFreshConfirm(false);
+      setPendingDraft(null);
+    } finally {
+      setStartingFresh(false);
+    }
   };
 
   if (checkingStatus) {
@@ -205,6 +385,100 @@ const RestaurantRegister = () => {
 
   if (!verified) {
     return <OtpGate onVerified={handleVerified} />;
+  }
+
+  if (checkingDraft || (!draftCheckComplete && !skipDraftBanner)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8f6f4]">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin text-primary" />
+          Checking for saved progress…
+        </div>
+      </div>
+    );
+  }
+
+  if (pendingDraft && !servicesChosen) {
+    const restaurantLabel = pendingDraft.restaurant_name?.trim() || 'Untitled Restaurant';
+    const lastSaved = pendingDraft.updated_at
+      ? new Date(pendingDraft.updated_at).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })
+      : null;
+
+    return (
+      <div className="restaurant-partner-auth flex min-h-screen items-center justify-center bg-gradient-to-b from-orange-50/50 to-[#f8f6f4] px-4 py-10">
+        <div className="w-full max-w-lg rounded-xl border border-orange-100 bg-white p-6 shadow-lg border-l-4 border-l-orange-500 sm:p-8">
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+            <Bookmark className="h-5 w-5" />
+          </div>
+          <h2 className="text-xl font-bold text-gray-900">Resume your registration</h2>
+          <p className="mt-2 text-sm text-gray-600">
+            You left off at Step {pendingDraft.current_step} of 3 —{' '}
+            <span className="font-medium text-gray-800">{restaurantLabel}</span>
+          </p>
+          {lastSaved ? (
+            <p className="mt-1 text-xs text-gray-500">Last saved {lastSaved}</p>
+          ) : null}
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <Button
+              className="flex-1 bg-primary text-white hover:bg-primary/90"
+              onClick={handleContinueDraft}
+            >
+              Continue where I left off
+            </Button>
+            <Button
+              variant="outline"
+              className="flex-1 border-orange-200 hover:bg-orange-50"
+              disabled={startingFresh}
+              onClick={() => setShowStartFreshConfirm(true)}
+            >
+              Start fresh
+            </Button>
+          </div>
+        </div>
+
+        <Dialog
+          open={showStartFreshConfirm}
+          onOpenChange={(open) => !open && !startingFresh && setShowStartFreshConfirm(false)}
+        >
+          <DialogContent className="max-w-md rounded-2xl">
+            <DialogHeader>
+              <DialogTitle>Start fresh?</DialogTitle>
+              <DialogDescription>
+                This will delete your saved draft for{' '}
+                <strong>{restaurantLabel}</strong> and begin a new registration. This cannot be
+                undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                disabled={startingFresh}
+                onClick={() => setShowStartFreshConfirm(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="bg-red-600 text-white hover:bg-red-700"
+                disabled={startingFresh}
+                onClick={() => void handleStartFresh()}
+              >
+                {startingFresh ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Deleting…
+                  </>
+                ) : (
+                  'Delete draft & start fresh'
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
   }
 
   if (!servicesChosen) {

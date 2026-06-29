@@ -62,3 +62,49 @@ export function getTakeawayQueueAction(
   if (!column?.nextStatus || !column.actionLabel) return null;
   return { nextStatus: column.nextStatus, actionLabel: column.actionLabel };
 }
+
+export type TakeawayOrderSourceBadge = {
+  label: string;
+  className: string;
+};
+
+export function getTakeawayOrderSourceBadge(order: {
+  order_source?: string;
+  token_number?: number | null;
+}): TakeawayOrderSourceBadge | null {
+  const source = order.order_source ?? 'app';
+  if (source === 'pos') {
+    return {
+      label: order.token_number ? `POS #${order.token_number}` : 'POS',
+      className: 'bg-blue-50 text-blue-700',
+    };
+  }
+  if (source === 'kiosk') {
+    return {
+      label: order.token_number ? `Kiosk #${order.token_number}` : 'Kiosk',
+      className: 'bg-violet-50 text-violet-700',
+    };
+  }
+  if (source === 'app' || source === 'staff') {
+    return {
+      label: order.token_number ? `Online #${order.token_number}` : 'Online',
+      className: 'bg-emerald-50 text-emerald-700',
+    };
+  }
+  return null;
+}
+
+export function getTakeawayCustomerLabel(order: {
+  order_source?: string;
+  customer_name?: string;
+  kiosk_name?: string | null;
+}): string {
+  const name = (order.customer_name ?? '').trim();
+  if (order.order_source === 'kiosk') {
+    return order.kiosk_name || 'Kiosk Guest';
+  }
+  if (order.order_source === 'pos' || !name) {
+    return 'Walk-in';
+  }
+  return name;
+}

@@ -1,0 +1,34 @@
+import type { TakeawayOrderStatus } from '@/types/order';
+
+export const AMENDABLE_ORDER_STATUSES: TakeawayOrderStatus[] = [
+  'pending',
+  'accepted',
+  'confirmed',
+  'preparing',
+  'ready',
+  'ready_for_pickup',
+];
+
+export function isOrderAmendable(status: string | undefined): boolean {
+  if (!status) return false;
+  return AMENDABLE_ORDER_STATUSES.includes(status as TakeawayOrderStatus);
+}
+
+export type AmendKotItems = {
+  added: AmendKotLine[];
+  removed: AmendKotLine[];
+};
+
+export type AmendKotLine = {
+  menu_item_name: string;
+  variant_name?: string;
+  quantity: number;
+  selected_addons?: { name: string; price?: string }[];
+};
+
+export type StagedAmendRemove = {
+  order_item_id: number;
+  quantity: number;
+  name: string;
+  maxQuantity: number;
+};

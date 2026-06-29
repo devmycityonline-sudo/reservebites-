@@ -153,6 +153,7 @@ class Order(models.Model):
     customer_vehicle_color = models.CharField(max_length=30, blank=True, default='')
     customer_vehicle_nickname = models.CharField(max_length=50, blank=True, default='')
     platform_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    is_split = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -174,6 +175,16 @@ class Order(models.Model):
 
 
 class OrderItem(models.Model):
+    class KitchenStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PREPARING = 'preparing', 'Preparing'
+        READY = 'ready', 'Ready'
+        SERVED = 'served', 'Served'
+
+    class ItemStatus(models.TextChoices):
+        ACTIVE = 'active', 'Active'
+        CANCELLED = 'cancelled', 'Cancelled'
+
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
     menu_item = models.ForeignKey('menu.MenuItem', on_delete=models.SET_NULL, null=True)
     variant = models.ForeignKey(
@@ -187,12 +198,186 @@ class OrderItem(models.Model):
     addons_total = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     item_total = models.DecimalField(max_digits=10, decimal_places=2)
     special_instructions = models.TextField(blank=True, default='')
+    kitchen_status = models.CharField(
+        max_length=20,
+        choices=KitchenStatus.choices,
+        default=KitchenStatus.PENDING,
+    )
+    item_status = models.CharField(
+        max_length=20,
+        choices=ItemStatus.choices,
+        default=ItemStatus.ACTIVE,
+    )
+    removed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'order_items'
 
     def __str__(self):
         return f'{self.menu_item_name} x{self.quantity}'
+
+
+class Bill(models.Model):
+    class Status(models.TextChoices):
+        UNPAID = 'unpaid', 'Unpaid'
+        PAID = 'paid', 'Paid'
+        CANCELLED = 'cancelled', 'Cancelled'
+        VOIDED = 'voided', 'Voided'
+
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='bill')
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    service_charge_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    gst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'bills'
+
+    def __str__(self):
+        return f'Bill(order={self.order_id}, total={self.total})'
+
+
+class BillPayment(models.Model):
+    class Method(models.TextChoices):
+        CASH = 'cash', 'Cash'
+        CARD = 'card', 'Card'
+        UPI = 'upi', 'UPI'
+        WALLET = 'wallet', 'Wallet'
+
+    bill = models.ForeignKey(Bill, on_delete=models.CASCADE, related_name='payments')
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='bill_payments')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    method = models.CharField(max_length=30, choices=Method.choices)
+    reference_number = models.CharField(max_length=100, blank=True, default='')
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    recorded_by = models.ForeignKey(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='recorded_bill_payments',
+    )
+
+    class Meta:
+        db_table = 'bill_payments'
+        ordering = ['recorded_at']
+
+    def __str__(self):
+        return f'BillPayment(bill={self.bill_id}, {self.method}={self.amount})'
+
+
+    def __str__(self):
+        return f'BillPayment(bill={self.bill_id}, {self.method}={self.amount})'
+
+
+class OrderAmendment(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='amendments')
+    amend_number = models.PositiveIntegerField(default=1)
+    added_items = models.JSONField(default=list)
+    removed_items = models.JSONField(default=list)
+    note = models.CharField(max_length=255, blank=True, default='')
+    amended_by = models.ForeignKey(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='order_amendments',
+    )
+    amended_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'order_amendments'
+        ordering = ['amended_at']
+
+    def __str__(self):
+        return f'Amendment #{self.amend_number} order={self.order_id}'
+
+
+class OrderItemAmendment(models.Model):
+    order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name='amendment_logs')
+    order_amendment = models.ForeignKey(
+        OrderAmendment,
+        on_delete=models.CASCADE,
+        related_name='item_reductions',
+    )
+    quantity_removed = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'order_item_amendments'
+
+
+class SplitBill(models.Model):
+    class Status(models.TextChoices):
+        UNPAID = 'unpaid', 'Unpaid'
+        PAID = 'paid', 'Paid'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    parent_order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='split_bills')
+    split_index = models.PositiveIntegerField()
+    label = models.CharField(max_length=50, blank=True, default='')
+    item_allocations = models.JSONField(default=list)
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    gst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'split_bills'
+        ordering = ['split_index']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['parent_order', 'split_index'],
+                name='unique_split_index_per_order',
+            ),
+        ]
+
+    def __str__(self):
+        return f'SplitBill(order={self.parent_order_id}, #{self.split_index})'
+
+
+class SplitBillPayment(models.Model):
+    class Method(models.TextChoices):
+        CASH = 'cash', 'Cash'
+        CARD = 'card', 'Card'
+        UPI = 'upi', 'UPI'
+        WALLET = 'wallet', 'Wallet'
+
+    split_bill = models.ForeignKey(SplitBill, on_delete=models.CASCADE, related_name='payments')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    method = models.CharField(max_length=30, choices=Method.choices)
+    reference_number = models.CharField(max_length=100, blank=True, default='')
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    recorded_by = models.ForeignKey(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='recorded_split_bill_payments',
+    )
+
+    class Meta:
+        db_table = 'split_bill_payments'
+        ordering = ['recorded_at']
+
+    def __str__(self):
+        return f'SplitBillPayment(split={self.split_bill_id}, {self.method}={self.amount})'
 
 
 class OrderStatusLog(models.Model):

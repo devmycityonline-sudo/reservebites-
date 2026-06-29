@@ -65,10 +65,10 @@ def assert_user_matches_portal(user, portal_role):
         raise ValidationError({'email': email_registered_message(user, portal_role)})
 
 
-def validate_email_registered_for_portal(email, portal_role):
+def validate_email_registered_for_portal(email, portal_role, not_found_message=None):
     from rb.auth_constants import require_portal_user_for_login
 
-    require_portal_user_for_login(email, portal_role)
+    require_portal_user_for_login(email, portal_role, not_found_message=not_found_message)
     return normalize_email(email)
 
 

@@ -20,7 +20,7 @@ from rb.auth_utils import (
     StaffLoginError,
     user_can_access_restaurant,
 )
-from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, Notification, Permission, Restaurant, Role
+from rb.models import AreaAdmin, Branch, CustomerAddress, CustomerProfile, Notification, Permission, Restaurant, RestaurantDraft, Role
 from rb.permissions import IsSuperAdmin
 from rb.serializers import (
     BranchSerializer,
@@ -657,22 +657,21 @@ class OwnerApplicationsListView(APIView):
             for r in applications
         ]
 
-        drafts_data = []
-        try:
-            from rb.models import RestaurantDraft
-
-            drafts = RestaurantDraft.objects.filter(owner=request.user).order_by('-updated_at')
-            drafts_data = [
-                {
-                    'id': d.id,
-                    'restaurant_name': d.restaurant_name,
-                    'approval_status': 'draft',
-                    'updated_at': d.updated_at,
-                }
-                for d in drafts
-            ]
-        except Exception:
-            pass
+        drafts = (
+            RestaurantDraft.objects.filter(owner=request.user)
+            .defer('data')
+            .order_by('-updated_at')
+        )
+        drafts_data = [
+            {
+                'id': d.id,
+                'restaurant_name': d.restaurant_name,
+                'approval_status': 'draft',
+                'current_step': d.current_step,
+                'updated_at': d.updated_at,
+            }
+            for d in drafts
+        ]
 
         return Response({'applications': apps_data, 'drafts': drafts_data})
 

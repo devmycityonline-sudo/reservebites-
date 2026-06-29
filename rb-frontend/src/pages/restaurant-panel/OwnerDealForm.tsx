@@ -6,12 +6,12 @@ import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { Button } from "@/components/ui/button";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { dealApi } from "@/services/dealService";
-import { getActiveRestaurantId } from "@/services/restaurantService";
 import {
   DEAL_SERVICE_OPTIONS,
   type DealDiscountType,
@@ -42,7 +42,7 @@ const OwnerDealForm = () => {
   const { id } = useParams<{ id: string }>();
   const editingId = id ? Number(id) : null;
   const isEdit = Boolean(editingId && Number.isFinite(editingId));
-  const restaurantId = getActiveRestaurantId();
+  const { restaurantId } = useBranchContext();
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);

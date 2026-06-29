@@ -33,6 +33,8 @@ from rb.admin_restaurant_views import (
     AdminApproveRestaurantView,
     AdminApplicationDetailView,
     AdminBranchListView,
+    AdminIncompleteDraftsView,
+    AdminIncompleteDraftDetailView,
     AdminPendingRestaurantsView,
     AdminRejectRestaurantView,
     AdminRestaurantListView,
@@ -89,6 +91,24 @@ from rb.drive_through_views import (
     PublicDriveThroughOptionsView,
     PublicDriveThroughQueueStatusView,
 )
+from rb.bill_payment_views import BillPaymentDetailView, BillPaymentsView
+from rb.branch_settings_views import BranchSettingsView
+from rb.order_amend_views import (
+    OrderSplitBillsView,
+    PosOrderAmendView,
+    SplitBillPaymentDetailView,
+    SplitBillPaymentsView,
+)
+from rb.pos_views import (
+    OrderGenerateBillView,
+    PosDriveThroughQueueView,
+    PosDriveThroughSearchView,
+    PosOrderCancelView,
+    PosOrderCreateView,
+    PosOrderPayView,
+    PosOrderStatusView,
+    PosOrderUpdateView,
+)
 from rb.takeaway_views import (
     CreateTakeawayOrderView,
     CustomerMyOrderCancelView,
@@ -121,6 +141,7 @@ from rb.customer_views import (
     PublicRestaurantListView,
 )
 from rb.owner_views import (
+    MediaProxyView,
     OwnerApplicationViewByTokenView,
     OwnerRecoverApplicationViewTokenView,
     OwnerRegisterView,
@@ -179,7 +200,7 @@ from rb.kiosk_payment_views import (
     KioskPaymentInitiateView,
     RazorpayWebhookView,
 )
-from rb.kds_views import KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
+from rb.kds_views import KdsItemStatusView, KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
 from rb.walkin_views import (
     BranchWalkInAvailableTablesView,
     BranchWalkInQueueView,
@@ -294,6 +315,7 @@ from rb.delivery_views import (
 )
 
 urlpatterns = [
+    path('media-proxy/', MediaProxyView.as_view()),
     path('auth/customer/register/', CustomerRegisterView.as_view()),
     path('auth/customer/send-otp/', SendOTPView.as_view()),
     path('auth/customer/verify-otp/', VerifyOTPView.as_view()),
@@ -323,6 +345,8 @@ urlpatterns = [
     path('owner/application-view/<uuid:token>/', OwnerApplicationViewByTokenView.as_view()),
 
     path('admin/restaurants/pending/', AdminPendingRestaurantsView.as_view()),
+    path('admin/restaurants/incomplete-drafts/', AdminIncompleteDraftsView.as_view()),
+    path('admin/restaurants/incomplete-drafts/<int:pk>/', AdminIncompleteDraftDetailView.as_view()),
     path('admin/restaurants/<int:pk>/detail/', AdminApplicationDetailView.as_view()),
     path('admin/restaurants/<int:pk>/approve/', AdminApproveRestaurantView.as_view()),
     path('admin/restaurants/<int:pk>/reject/', AdminRejectRestaurantView.as_view()),
@@ -546,6 +570,10 @@ urlpatterns = [
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/status/',
         KdsOrderStatusView.as_view(),
     ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/items/<int:item_id>/status/',
+        KdsItemStatusView.as_view(),
+    ),
 
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/walkin/',
@@ -619,6 +647,10 @@ urlpatterns = [
         TakeawaySettingsView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/settings/',
+        BranchSettingsView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/drive-through/settings/',
         DriveThroughSettingsView.as_view(),
     ),
@@ -653,6 +685,14 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/staff-orders/',
         BranchStaffOrdersListView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/pos/drive-through/queue/',
+        PosDriveThroughQueueView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/pos/drive-through/search/',
+        PosDriveThroughSearchView.as_view(),
     ),
 
     path(
@@ -734,6 +774,18 @@ urlpatterns = [
 
     # Customer: Orders
     path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
+    path('orders/pos/', PosOrderCreateView.as_view()),
+    path('orders/pos/<int:pk>/pay/', PosOrderPayView.as_view()),
+    path('orders/<int:pk>/cancel/', PosOrderCancelView.as_view()),
+    path('orders/<int:pk>/amend/', PosOrderAmendView.as_view()),
+    path('orders/<int:pk>/split-bills/', OrderSplitBillsView.as_view()),
+    path('orders/<int:pk>/status/', PosOrderStatusView.as_view()),
+    path('orders/<int:pk>/bill/', OrderGenerateBillView.as_view()),
+    path('bills/<int:pk>/payments/', BillPaymentsView.as_view()),
+    path('bills/<int:pk>/payments/<int:payment_id>/', BillPaymentDetailView.as_view()),
+    path('split-bills/<int:pk>/payments/', SplitBillPaymentsView.as_view()),
+    path('split-bills/<int:pk>/payments/<int:payment_id>/', SplitBillPaymentDetailView.as_view()),
+    path('orders/<int:pk>/', PosOrderUpdateView.as_view()),
     path('orders/drive-through/', CreateDriveThroughOrderView.as_view()),
     path('orders/<str:order_number>/im-here/', CustomerImHereView.as_view()),
     path('orders/my/', CustomerMyOrdersView.as_view()),

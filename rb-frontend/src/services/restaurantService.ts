@@ -57,6 +57,8 @@ export function syncOwnerSessionFromAuthUser(user: {
   branches?: { id: number }[];
 }) {
   if (user.role !== 'restaurant_owner' || !user.restaurant?.id) return;
+  // Keep the owner's selected restaurant when they manage multiple outlets.
+  if (getActiveRestaurantId()) return;
   const branchId = user.branch?.id ?? (user.branches?.length === 1 ? user.branches[0].id : null);
   if (branchId) {
     setActiveRestaurantAndBranch(user.restaurant.id, branchId);

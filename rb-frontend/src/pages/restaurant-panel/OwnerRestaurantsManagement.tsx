@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
   Crown,
@@ -11,14 +11,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 
-import CuisineChips from "@/components/restaurant-auth/CuisineChips";
-import ServiceCard from "@/components/restaurant-auth/ServiceCard";
 import OperatingHoursGrid from "@/components/restaurant-register/OperatingHoursGrid";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
-import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,42 +35,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { INDIAN_STATES } from "@/constants/indianStates";
-import { cn } from "@/lib/utils";
 import {
   createBranch,
   deleteBranch,
   getBranches,
-  getMyRestaurant,
   getMyRestaurants,
-  getRestaurantStats,
   setPrimaryBranch,
   toggleBranchActive,
   updateBranch,
-  updateRestaurant,
-  uploadRestaurantImage,
 } from "@/services/restaurantService";
-import type { Branch, BranchWrite, Restaurant, RestaurantListItem, RestaurantStats } from "@/types/restaurant";
+import type { Branch, BranchWrite } from "@/types/restaurant";
 import { defaultOperatingHours, normalizeOperatingHours, toBackendOperatingHours, type OperatingHours } from "@/types/restaurantRegister";
-
-const SERVICE_OPTIONS = [
-  { value: "dine_in", label: "Dine In", description: "Guests dine at your place" },
-  { value: "takeaway", label: "Takeaway", description: "Customers pick up their order" },
-  { value: "drive_through", label: "Drive Thru", description: "Order from their car" },
-  { value: "delivery", label: "Delivery", description: "We deliver to their doorstep" },
-];
-
-const PLACEHOLDER_LOGO =
-  "https://images.unsplash.com/photo-1547592180-85f173990554?w=300&q=80&auto=format&fit=crop";
-const PLACEHOLDER_BANNER =
-  "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=900&q=80&auto=format&fit=crop";
-
-const approvalBadgeClass: Record<string, string> = {
-  approved: "bg-green-100 text-green-700",
-  pending: "bg-amber-100 text-amber-700",
-  rejected: "bg-red-100 text-red-700",
-};
 
 const emptyBranchForm = (): BranchWrite & { operating_hours: OperatingHours } => ({
   name: "",
@@ -90,156 +63,45 @@ const emptyBranchForm = (): BranchWrite & { operating_hours: OperatingHours } =>
 });
 
 const OwnerRestaurantsManagement = () => {
-  const { pathname } = useLocation();
   const { restaurantId: routeRestaurantId } = useParams<{ restaurantId?: string }>();
-  const allBranchesView = pathname.endsWith("/restaurants/branches");
-  const branchesOnly = Boolean(routeRestaurantId) || allBranchesView;
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [restaurants, setRestaurants] = useState<RestaurantListItem[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [detail, setDetail] = useState<Restaurant | null>(null);
-  const [stats, setStats] = useState<RestaurantStats | null>(null);
+  const [restaurantId, setRestaurantId] = useState<number | null>(null);
+  const [restaurantName, setRestaurantName] = useState("");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchModalOpen, setBranchModalOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [branchForm, setBranchForm] = useState(emptyBranchForm());
   const [branchSaving, setBranchSaving] = useState(false);
-  const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [bannerFile, setBannerFile] = useState<File | null>(null);
 
-  const [editForm, setEditForm] = useState({
-    description: "",
-    logo: "",
-    banner: "",
-    cuisine_types: [] as string[],
-    service_types: [] as string[],
-    avg_cost_for_two: "",
-    price_range: "",
-    operating_hours: defaultOperatingHours(),
-    google_maps_link: "",
-  });
-
-  const loadRestaurantDetail = useCallback(async (id: number) => {
-    const [restaurant, restaurantStats, restaurantBranches] = await Promise.all([
-      getMyRestaurant(id),
-      getRestaurantStats(id),
-      getBranches(id),
-    ]);
-    setDetail(restaurant);
-    setStats(restaurantStats);
+  const loadBranches = useCallback(async (id: number) => {
+    const restaurantBranches = await getBranches(id);
     setBranches(restaurantBranches);
-    setEditForm({
-      description: restaurant.description || "",
-      logo: restaurant.logo || "",
-      banner: restaurant.banner || "",
-      cuisine_types: restaurant.cuisine_types || [],
-      service_types: restaurant.service_types || [],
-      avg_cost_for_two: restaurant.avg_cost_for_two ? String(restaurant.avg_cost_for_two) : "",
-      price_range: restaurant.price_range || "",
-      operating_hours: normalizeOperatingHours(restaurant.operating_hours),
-      google_maps_link: restaurant.google_maps_link || "",
-    });
-  }, []);
-
-  const loadList = useCallback(async () => {
-    const list = await getMyRestaurants();
-    setRestaurants(list);
-    return list;
+    setRestaurantId(id);
   }, []);
 
   useEffect(() => {
     const run = async () => {
       try {
         setLoading(true);
-        const list = await loadList();
+        const list = await getMyRestaurants();
         if (!list.length) {
-          toast.info("No restaurants found");
+          toast.info("No restaurant found");
           return;
         }
 
-        const initialId = routeRestaurantId
-          ? Number(routeRestaurantId)
-          : list[0]?.id;
-        if (initialId && list.some((r) => r.id === initialId)) {
-          setSelectedId(initialId);
-          await loadRestaurantDetail(initialId);
-        } else if (allBranchesView && list[0]) {
-          setSelectedId(list[0].id);
-          await loadRestaurantDetail(list[0].id);
-        }
+        const initialId = routeRestaurantId ? Number(routeRestaurantId) : list[0].id;
+        const restaurant = list.find((r) => r.id === initialId) ?? list[0];
+        setRestaurantName(restaurant.name);
+        await loadBranches(restaurant.id);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed to load restaurants");
+        toast.error(err instanceof Error ? err.message : "Failed to load branches");
       } finally {
         setLoading(false);
       }
     };
     void run();
-  }, [loadList, loadRestaurantDetail, routeRestaurantId, allBranchesView]);
-
-  const selectRestaurant = async (id: number) => {
-    setSelectedId(id);
-    try {
-      await loadRestaurantDetail(id);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load restaurant");
-    }
-  };
-
-  const handleSaveRestaurant = async () => {
-    if (!selectedId) return;
-    if (editForm.service_types.length === 0) {
-      toast.error("Select at least one service type");
-      return;
-    }
-    setSaving(true);
-    try {
-      let logo = editForm.logo;
-      let banner = editForm.banner;
-      if (logoFile) {
-        const uploaded = await uploadRestaurantImage(selectedId, logoFile, 'logo');
-        logo = uploaded.url;
-      }
-      if (bannerFile) {
-        const uploaded = await uploadRestaurantImage(selectedId, bannerFile, 'banner');
-        banner = uploaded.url;
-      }
-      const updated = await updateRestaurant(selectedId, {
-        description: editForm.description,
-        logo: logo || null,
-        banner: banner || null,
-        cuisine_types: editForm.cuisine_types,
-        service_types: editForm.service_types,
-        avg_cost_for_two: editForm.avg_cost_for_two ? Number(editForm.avg_cost_for_two) : null,
-        price_range: editForm.price_range,
-        operating_hours: toBackendOperatingHours(editForm.operating_hours),
-        google_maps_link: editForm.google_maps_link,
-      });
-      setDetail(updated);
-      setLogoFile(null);
-      setBannerFile(null);
-      setRestaurants((prev) =>
-        prev.map((r) =>
-          r.id === updated.id
-            ? {
-                ...r,
-                description: updated.description,
-                logo: updated.logo,
-                banner: updated.banner,
-                cuisine_types: updated.cuisine_types,
-                service_types: updated.service_types,
-              }
-            : r,
-        ),
-      );
-      toast.success("Restaurant updated");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update restaurant");
-    } finally {
-      setSaving(false);
-    }
-  };
+  }, [loadBranches, routeRestaurantId]);
 
   const openBranchModal = (branch?: Branch) => {
     if (branch) {
@@ -265,7 +127,7 @@ const OwnerRestaurantsManagement = () => {
   };
 
   const handleSaveBranch = async () => {
-    if (!selectedId) return;
+    if (!restaurantId) return;
     if (!branchForm.name?.trim()) {
       toast.error("Branch name is required");
       return;
@@ -277,16 +139,16 @@ const OwnerRestaurantsManagement = () => {
         operating_hours: toBackendOperatingHours(branchForm.operating_hours),
       };
       if (editingBranch) {
-        const updated = await updateBranch(selectedId, editingBranch.id, payload);
+        const updated = await updateBranch(restaurantId, editingBranch.id, payload);
         setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
         toast.success("Branch updated");
       } else {
-        const created = await createBranch(selectedId, payload);
+        const created = await createBranch(restaurantId, payload);
         setBranches((prev) => [...prev, created]);
         toast.success("Branch created");
       }
       setBranchModalOpen(false);
-      await loadList();
+      await loadBranches(restaurantId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save branch");
     } finally {
@@ -295,9 +157,9 @@ const OwnerRestaurantsManagement = () => {
   };
 
   const handleToggleActive = async (branch: Branch) => {
-    if (!selectedId) return;
+    if (!restaurantId) return;
     try {
-      const updated = await toggleBranchActive(selectedId, branch.id);
+      const updated = await toggleBranchActive(restaurantId, branch.id);
       setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       toast.success(updated.is_active ? "Branch activated" : "Branch deactivated");
     } catch (err) {
@@ -306,9 +168,9 @@ const OwnerRestaurantsManagement = () => {
   };
 
   const handleSetPrimary = async (branch: Branch) => {
-    if (!selectedId || branch.is_primary) return;
+    if (!restaurantId || branch.is_primary) return;
     try {
-      const updated = await setPrimaryBranch(selectedId, branch.id);
+      const updated = await setPrimaryBranch(restaurantId, branch.id);
       setBranches((prev) =>
         prev.map((b) => ({ ...b, is_primary: b.id === updated.id })),
       );
@@ -319,34 +181,17 @@ const OwnerRestaurantsManagement = () => {
   };
 
   const handleDeleteBranch = async (branch: Branch) => {
-    if (!selectedId || branch.is_primary) return;
+    if (!restaurantId || branch.is_primary) return;
     if (!window.confirm(`Delete branch "${branch.name}"?`)) return;
     try {
-      await deleteBranch(selectedId, branch.id);
+      await deleteBranch(restaurantId, branch.id);
       setBranches((prev) => prev.filter((b) => b.id !== branch.id));
       toast.success("Branch deleted");
-      await loadList();
+      await loadBranches(restaurantId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete branch");
     }
   };
-
-  const toggleService = (value: string) => {
-    setEditForm((prev) => {
-      const exists = prev.service_types.includes(value);
-      return {
-        ...prev,
-        service_types: exists
-          ? prev.service_types.filter((s) => s !== value)
-          : [...prev.service_types, value],
-      };
-    });
-  };
-
-  const selectedRestaurant = useMemo(
-    () => restaurants.find((r) => r.id === selectedId) ?? null,
-    [restaurants, selectedId],
-  );
 
   if (loading) {
     return (
@@ -369,16 +214,15 @@ const OwnerRestaurantsManagement = () => {
         <div className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-orange-100 bg-white p-5 shadow-sm">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-orange-600">
-              <Building2 className="h-3.5 w-3.5" /> Restaurant Hub
+              <Building2 className="h-3.5 w-3.5" /> Branch Hub
             </p>
-            <h1 className="mt-2 text-2xl font-bold text-slate-800">
-              {branchesOnly ? "Branch Management" : "Restaurant Management"}
-            </h1>
+            <h1 className="mt-2 text-2xl font-bold text-slate-800">Branch Management</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Manage your restaurant profiles and branches from one place.
+              {restaurantName ? `${restaurantName} · ` : ""}
+              Add and manage your outlet locations.
             </p>
           </div>
-          {branchesOnly && selectedId ? (
+          {restaurantId ? (
             <Button
               className="rounded-xl bg-orange-500 hover:bg-orange-600"
               onClick={() => openBranchModal()}
@@ -388,284 +232,19 @@ const OwnerRestaurantsManagement = () => {
           ) : null}
         </div>
 
-        {!branchesOnly ? (
-          <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-            <div className="space-y-3">
-              {restaurants.map((restaurant) => {
-                const isSelected = restaurant.id === selectedId;
-                return (
-                  <button
-                    key={restaurant.id}
-                    type="button"
-                    onClick={() => void selectRestaurant(restaurant.id)}
-                    className={cn(
-                      "w-full rounded-2xl border bg-white p-4 text-left shadow-sm transition-all",
-                      isSelected
-                        ? "border-orange-400 shadow-md shadow-orange-100"
-                        : "border-slate-100 hover:border-orange-200",
-                    )}
-                  >
-                    <div className="flex gap-3">
-                      <img
-                        src={restaurant.logo || PLACEHOLDER_LOGO}
-                        alt={restaurant.name}
-                        className="h-14 w-14 rounded-xl object-cover"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="truncate font-bold text-slate-800">{restaurant.name}</p>
-                          <Badge
-                            className={cn(
-                              "shrink-0 capitalize",
-                              approvalBadgeClass[restaurant.approval_status] || "bg-slate-100",
-                            )}
-                          >
-                            {restaurant.approval_status}
-                          </Badge>
-                        </div>
-                        <p className="mt-1 truncate text-xs text-slate-500">
-                          {(restaurant.cuisine_types || []).join(", ") || "No cuisine set"}
-                        </p>
-                        <p className="mt-2 text-xs text-slate-400">
-                          {restaurant.city || "—"} · {restaurant.branch_count} branch
-                          {restaurant.branch_count === 1 ? "" : "es"}
-                        </p>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {detail && selectedRestaurant ? (
-              <div className="space-y-6 rounded-3xl bg-white p-5 shadow-sm">
-                <img
-                  src={detail.banner || detail.logo || PLACEHOLDER_BANNER}
-                  alt={detail.name}
-                  className="h-48 w-full rounded-2xl object-cover"
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-2xl font-bold text-slate-800">{detail.name}</h2>
-                    <p className="text-sm text-slate-500">
-                      {detail.city}, {detail.state}
-                    </p>
-                  </div>
-                  <Badge className={cn("capitalize", approvalBadgeClass[detail.approval_status])}>
-                    {detail.approval_status}
-                  </Badge>
-                </div>
-
-                {stats ? (
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {[
-                      { label: "Branches", value: stats.branch_count },
-                      { label: "Staff", value: stats.staff_count },
-                      { label: "Menu Items", value: stats.menu_item_count },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="rounded-xl border border-slate-100 bg-orange-50/40 p-4"
-                      >
-                        <p className="text-xs font-semibold uppercase text-slate-400">{item.label}</p>
-                        <p className="mt-1 text-xl font-bold text-slate-800">{item.value}</p>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="space-y-4 rounded-2xl border border-slate-100 p-4">
-                    <h3 className="font-semibold text-slate-800">Editable profile</h3>
-                    <div className="space-y-3">
-                      <div>
-                        <Label>Description</Label>
-                        <Textarea
-                          value={editForm.description}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, description: e.target.value }))
-                          }
-                          rows={3}
-                        />
-                      </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <UploadDropzone
-                          label="Logo"
-                          value={logoFile}
-                          existingUrl={editForm.logo}
-                          onChange={setLogoFile}
-                        />
-                        <UploadDropzone
-                          label="Banner"
-                          value={bannerFile}
-                          existingUrl={editForm.banner}
-                          onChange={setBannerFile}
-                        />
-                      </div>
-                      <div>
-                        <Label>Avg cost for two (₹)</Label>
-                        <Input
-                          type="number"
-                          value={editForm.avg_cost_for_two}
-                          onChange={(e) =>
-                            setEditForm((p) => ({ ...p, avg_cost_for_two: e.target.value }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <Label>Price range</Label>
-                        <Select
-                          value={editForm.price_range || "none"}
-                          onValueChange={(v) =>
-                            setEditForm((p) => ({
-                              ...p,
-                              price_range: v === "none" ? "" : v,
-                            }))
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select range" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">Not set</SelectItem>
-                            <SelectItem value="budget">Budget</SelectItem>
-                            <SelectItem value="mid">Mid-range</SelectItem>
-                            <SelectItem value="premium">Premium</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div>
-                        <Label className="mb-2 block">Cuisine types</Label>
-                        <CuisineChips
-                          value={editForm.cuisine_types}
-                          onChange={(cuisine_types) =>
-                            setEditForm((p) => ({ ...p, cuisine_types }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <Label className="mb-2 block">Services</Label>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {SERVICE_OPTIONS.map((service) => (
-                            <ServiceCard
-                              key={service.value}
-                              value={service.value}
-                              label={service.label}
-                              description={service.description}
-                              selected={editForm.service_types.includes(service.value)}
-                              onToggle={() => toggleService(service.value)}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <Label className="mb-2 block">Operating hours</Label>
-                        <OperatingHoursGrid
-                          value={editForm.operating_hours}
-                          onChange={(operating_hours) =>
-                            setEditForm((p) => ({ ...p, operating_hours }))
-                          }
-                        />
-                      </div>
-                      <Button
-                        className="rounded-xl bg-orange-500 hover:bg-orange-600"
-                        disabled={saving}
-                        onClick={() => void handleSaveRestaurant()}
-                      >
-                        {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                        Save changes
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4 rounded-2xl border border-slate-100 p-4">
-                    <h3 className="font-semibold text-slate-800">Compliance (read-only)</h3>
-                    <dl className="space-y-2 text-sm">
-                      <div className="flex justify-between gap-4">
-                        <dt className="text-slate-500">FSSAI</dt>
-                        <dd className="font-medium text-slate-800">{detail.fssai_number || "—"}</dd>
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <dt className="text-slate-500">GST</dt>
-                        <dd className="font-medium text-slate-800">{detail.gst_number || "—"}</dd>
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <dt className="text-slate-500">PAN</dt>
-                        <dd className="font-medium text-slate-800">{detail.pan_number || "—"}</dd>
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <dt className="text-slate-500">Approved at</dt>
-                        <dd className="font-medium text-slate-800">
-                          {detail.approved_at
-                            ? new Date(detail.approved_at).toLocaleDateString()
-                            : "—"}
-                        </dd>
-                      </div>
-                      {detail.rejection_reason ? (
-                        <div>
-                          <dt className="text-slate-500">Rejection reason</dt>
-                          <dd className="mt-1 text-red-600">{detail.rejection_reason}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-
-                    <div className="border-t border-slate-100 pt-4">
-                      <div className="mb-3 flex items-center justify-between">
-                        <h3 className="font-semibold text-slate-800">Branches</h3>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="rounded-lg"
-                          onClick={() => openBranchModal()}
-                        >
-                          <Plus className="mr-1 h-3.5 w-3.5" /> Add
-                        </Button>
-                      </div>
-                      <BranchTable
-                        branches={branches}
-                        onEdit={openBranchModal}
-                        onToggle={handleToggleActive}
-                        onSetPrimary={handleSetPrimary}
-                        onDelete={handleDeleteBranch}
-                      />
-                      <Button
-                        variant="link"
-                        className="mt-2 px-0 text-orange-600"
-                        asChild
-                      >
-                        <Link to={`/restaurant-panel/restaurants/${selectedId}/branches`}>
-                          Manage all branches →
-                        </Link>
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
+        <div className="rounded-3xl bg-white p-5 shadow-sm">
+          <div className="mb-4">
+            <h2 className="text-lg font-bold text-slate-800">Your branches</h2>
+            <p className="text-sm text-slate-500">{branches.length} branches</p>
           </div>
-        ) : (
-          <div className="rounded-3xl bg-white p-5 shadow-sm">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">
-                  {selectedRestaurant?.name ?? "Branches"}
-                </h2>
-                <p className="text-sm text-slate-500">{branches.length} branches</p>
-              </div>
-              <Button variant="outline" className="rounded-xl" asChild>
-                <Link to="/restaurant-panel/restaurants">← Back to restaurants</Link>
-              </Button>
-            </div>
-            <BranchTable
-              branches={branches}
-              onEdit={openBranchModal}
-              onToggle={handleToggleActive}
-              onSetPrimary={handleSetPrimary}
-              onDelete={handleDeleteBranch}
-            />
-          </div>
-        )}
+          <BranchTable
+            branches={branches}
+            onEdit={openBranchModal}
+            onToggle={handleToggleActive}
+            onSetPrimary={handleSetPrimary}
+            onDelete={handleDeleteBranch}
+          />
+        </div>
       </motion.div>
 
       <Dialog open={branchModalOpen} onOpenChange={setBranchModalOpen}>

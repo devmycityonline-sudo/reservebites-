@@ -1,5 +1,11 @@
-import type { OperatingHours } from '@/types/restaurantRegister';
-import { defaultOperatingHours } from '@/types/restaurantRegister';
+import type { FlexibleOperatingHours } from '@/types/restaurantRegister';
+import {
+  collapseFlexibleToLegacyHours,
+  DAYS,
+  defaultFlexibleOperatingHours,
+  defaultOperatingHours,
+  type DayKey,
+} from '@/types/restaurantRegister';
 import type { BusinessType, RegisterFiles, RegisterFormState } from '@/types/restaurantRegisterForm';
 
 export type PartnerRegisterFiles = RegisterFiles & {
@@ -23,11 +29,34 @@ export type PartnerRegisterForm = RegisterFormState & {
   contactPhone: string;
   menuUploadMethod: 'images' | 'spreadsheet';
   sameMenuDiningDelivery: boolean;
-  deliveryHours: OperatingHours;
-  diningHours: OperatingHours;
+  deliveryHours: FlexibleOperatingHours;
+  diningHours: FlexibleOperatingHours;
   diningSameAsDelivery: boolean;
+  deliveryLinkedToDining: Partial<Record<DayKey, boolean>>;
+  primaryCuisine: string;
+  foodCoverImageIndex: number;
   referred: boolean | null;
   phoneVerified: boolean;
+};
+
+/** Delivery days follow dine-in only when explicitly linked. */
+export const isDeliveryDayLinkedToDining = (
+  linkedDays: Partial<Record<DayKey, boolean>> | undefined,
+  day: DayKey,
+): boolean => linkedDays?.[day] === true;
+
+export const resolveEffectiveDeliveryHours = (
+  delivery: FlexibleOperatingHours,
+  dining: FlexibleOperatingHours,
+  linkedDays: Partial<Record<DayKey, boolean>> | undefined,
+): FlexibleOperatingHours => {
+  const next = { ...delivery };
+  DAYS.forEach(({ key }) => {
+    if (isDeliveryDayLinkedToDining(linkedDays, key)) {
+      next[key] = JSON.parse(JSON.stringify(dining[key])) as FlexibleOperatingHours[DayKey];
+    }
+  });
+  return next;
 };
 
 export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
@@ -79,14 +108,43 @@ export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
   contactPhone: '',
   menuUploadMethod: 'images',
   sameMenuDiningDelivery: true,
-  deliveryHours: defaultOperatingHours(),
-  diningHours: defaultOperatingHours(),
-  diningSameAsDelivery: true,
+  deliveryHours: defaultFlexibleOperatingHours(),
+  diningHours: defaultFlexibleOperatingHours(),
+  diningSameAsDelivery: false,
+  deliveryLinkedToDining: {},
+  primaryCuisine: '',
+  foodCoverImageIndex: 0,
   referred: null,
   phoneVerified: false,
 });
 
-export const buildOperatingHours = (form: PartnerRegisterForm): OperatingHours => ({ ...form.deliveryHours });
+export const buildOperatingHours = (form: PartnerRegisterForm): OperatingHours => {
+  const hasDelivery = form.serviceTypes.includes('delivery');
+  const hasDineIn = form.serviceTypes.includes('dine_in');
+
+  if (hasDelivery) {
+    const delivery = hasDineIn
+      ? resolveEffectiveDeliveryHours(
+          form.deliveryHours,
+          form.diningHours,
+          form.deliveryLinkedToDining,
+        )
+      : form.deliveryHours;
+    return collapseFlexibleToLegacyHours(delivery);
+  }
+  if (hasDineIn) {
+    return collapseFlexibleToLegacyHours(form.diningHours);
+  }
+  return collapseFlexibleToLegacyHours(form.deliveryHours);
+};
+
+export const buildCuisineTypesForSubmit = (form: PartnerRegisterForm): string[] => {
+  const cuisines = [...form.cuisineTypes];
+  if (form.primaryCuisine && cuisines.includes(form.primaryCuisine)) {
+    return [form.primaryCuisine, ...cuisines.filter((c) => c !== form.primaryCuisine)];
+  }
+  return cuisines;
+};
 
 export const buildPartnerAddressLine1 = (form: PartnerRegisterForm): string => {
   const structured = [form.shopNo, form.floor].filter(Boolean).join(', ').trim();
@@ -99,6 +157,7 @@ export const partnerFormToRegister = (form: PartnerRegisterForm): RegisterFormSt
   const addressLine1 = buildPartnerAddressLine1(form);
   return {
     ...form,
+    cuisineTypes: buildCuisineTypesForSubmit(form),
     mapsLink: `https://www.google.com/maps?q=${form.latitude},${form.longitude}`,
     addressLine1,
     addressLine2: form.landmark || form.addressLine2,

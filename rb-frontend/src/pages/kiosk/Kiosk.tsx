@@ -244,9 +244,12 @@ export default function KioskApp() {
           throw new Error("Failed to load menu");
         }
         const mapped = mapPublicMenuToKiosk(menuRes.data.data ?? []);
+        const visibleCategories = mapped.categories.filter((category) =>
+          mapped.items.some((item) => item.category === category),
+        );
         setMenuItems(mapped.items);
-        setCategories(mapped.categories.length > 1 ? mapped.categories : ["All"]);
-        setSelectedCategory(mapped.categories[0] ?? "All");
+        setCategories(visibleCategories.length > 0 ? visibleCategories : ['All']);
+        setSelectedCategory(visibleCategories[0] ?? 'All');
       } catch {
         setMenuError("Unable to load menu. Please ask staff to check the kiosk setup.");
       } finally {

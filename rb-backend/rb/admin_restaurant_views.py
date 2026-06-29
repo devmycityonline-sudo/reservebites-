@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.email_service import send_branded_email
-from rb.models import Branch, Restaurant, RestaurantStaff
+from rb.models import Branch, Restaurant, RestaurantDraft, RestaurantStaff
 from rb.order_models import Order
 from rb.owner_views import restaurant_cover_url
 from rb.area_admin_utils import get_area_admin_for_restaurant
@@ -70,6 +70,56 @@ class AdminPendingRestaurantsView(APIView):
             for restaurant in restaurants
         ]
         return Response(data)
+
+
+class AdminIncompleteDraftsView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request):
+        drafts = (
+            RestaurantDraft.objects.select_related('owner')
+            .defer('data')
+            .order_by('-updated_at')
+        )
+        result = []
+        for d in drafts:
+            result.append({
+                'id': d.id,
+                'owner_name': d.owner.full_name,
+                'owner_email': d.owner.email,
+                'owner_phone': getattr(d.owner, 'phone', '') or '',
+                'restaurant_name': d.restaurant_name or 'Untitled',
+                'current_step': d.current_step,
+                'total_steps': 3,
+                'progress_percent': round((d.current_step / 3) * 100),
+                'started_at': d.created_at.isoformat(),
+                'last_updated': d.updated_at.isoformat(),
+            })
+        return Response({'success': True, 'data': result, 'message': ''})
+
+
+class AdminIncompleteDraftDetailView(APIView):
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request, pk):
+        try:
+            d = RestaurantDraft.objects.select_related('owner').get(pk=pk)
+        except RestaurantDraft.DoesNotExist:
+            return Response({'detail': 'Draft not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({
+            'id': d.id,
+            'owner_name': d.owner.full_name,
+            'owner_email': d.owner.email,
+            'owner_phone': getattr(d.owner, 'phone', '') or '',
+            'restaurant_name': d.restaurant_name or 'Untitled',
+            'current_step': d.current_step,
+            'total_steps': 3,
+            'progress_percent': round((d.current_step / 3) * 100),
+            'started_at': d.created_at.isoformat(),
+            'last_updated': d.updated_at.isoformat(),
+            'data': d.data,
+        })
 
 
 class AdminApproveRestaurantView(APIView):

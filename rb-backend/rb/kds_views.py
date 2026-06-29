@@ -1,14 +1,15 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from rb.order_models import Order
+from rb.models import Notification
+from rb.order_models import Order, OrderItem
 from rb.restaurant_permissions import IsBranchStaffOrOwnerForKds, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer, TakeawayOrderStatusSerializer
 from rb.takeaway_services import (
@@ -20,6 +21,63 @@ from rb.takeaway_services import (
     validate_takeaway_status_transition,
 )
 from rb.utils import error_response, success_response, validation_error_response
+
+
+class KdsItemStatusSerializer(serializers.Serializer):
+    kitchen_status = serializers.ChoiceField(
+        choices=[
+            OrderItem.KitchenStatus.PREPARING,
+            OrderItem.KitchenStatus.READY,
+            OrderItem.KitchenStatus.SERVED,
+        ],
+    )
+    table_number = serializers.CharField(max_length=50)
+
+
+def _matching_kds_items_for_table(*, branch, anchor: OrderItem, table_number: str):
+    qs = OrderItem.objects.filter(
+        menu_item_id=anchor.menu_item_id,
+        order__table_number=table_number,
+        order__branch=branch,
+        order__service_type=Order.ServiceType.DINE_IN,
+    ).exclude(order__status__in=TERMINAL_STATUSES)
+
+    if anchor.variant_id:
+        qs = qs.filter(variant_id=anchor.variant_id)
+    else:
+        qs = qs.filter(variant__isnull=True)
+
+    return qs.select_related('order', 'order__user')
+
+
+def _notify_kds_item_status(*, items, item_name: str, kitchen_status: str):
+    if kitchen_status not in (
+        OrderItem.KitchenStatus.PREPARING,
+        OrderItem.KitchenStatus.READY,
+    ):
+        return
+
+    if kitchen_status == OrderItem.KitchenStatus.PREPARING:
+        title = 'Being Prepared'
+        message = f'Your {item_name} is being prepared 👨‍🍳'
+    else:
+        title = 'Ready to Serve!'
+        message = f'Your {item_name} is ready 🍽️'
+
+    notified_user_ids = set()
+    for item in items:
+        order = item.order
+        user_id = order.user_id
+        if not user_id or user_id in notified_user_ids:
+            continue
+        notified_user_ids.add(user_id)
+        Notification.objects.create(
+            user_id=user_id,
+            type=Notification.NotificationType.NEW_ORDER,
+            title=title,
+            message=message,
+            redirect_url=f'/pickup-tracking/{order.order_number}',
+        )
 
 
 def _kds_orders_for_branch(branch):
@@ -181,4 +239,66 @@ class KdsOrderStatusView(APIView):
         return success_response(
             TakeawayOrderSerializer(order).data,
             message='Order status updated',
+        )
+
+
+class KdsItemStatusView(APIView):
+    """PATCH /api/restaurants/my/<rid>/branches/<bid>/kds/items/<item_id>/status/"""
+
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForKds]
+
+    @transaction.atomic
+    def patch(self, request, restaurant_id, branch_id, item_id):
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+
+        serializer = KdsItemStatusSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        anchor = (
+            OrderItem.objects.select_related('order')
+            .filter(
+                pk=item_id,
+                order__branch=branch,
+                order__service_type=Order.ServiceType.DINE_IN,
+            )
+            .exclude(order__status__in=TERMINAL_STATUSES)
+            .first()
+        )
+        if anchor is None:
+            return error_response('Order item not found.', status=status.HTTP_404_NOT_FOUND)
+
+        table_number = serializer.validated_data['table_number'].strip()
+        new_status = serializer.validated_data['kitchen_status']
+
+        matching_items = list(
+            _matching_kds_items_for_table(
+                branch=branch,
+                anchor=anchor,
+                table_number=table_number,
+            )
+        )
+        if not matching_items:
+            return error_response('No matching items found for this table.', status=status.HTTP_404_NOT_FOUND)
+
+        matching_ids = [item.pk for item in matching_items]
+        updated_count = OrderItem.objects.filter(pk__in=matching_ids).update(
+            kitchen_status=new_status,
+        )
+
+        _notify_kds_item_status(
+            items=matching_items,
+            item_name=anchor.menu_item_name,
+            kitchen_status=new_status,
+        )
+
+        return success_response(
+            {
+                'updated_count': updated_count,
+                'kitchen_status': new_status,
+                'menu_item_id': anchor.menu_item_id,
+                'variant_id': anchor.variant_id,
+                'table_number': table_number,
+            },
+            message='Item kitchen status updated',
         )

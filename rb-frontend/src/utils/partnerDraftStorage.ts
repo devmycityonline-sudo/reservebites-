@@ -4,16 +4,18 @@ const draftKey = (email: string) => `rb_partner_draft_${email.trim().toLowerCase
 const ACTIVE_EMAIL_KEY = 'rb_partner_draft_active_email';
 const VERIFIED_EMAIL_KEY = 'rb_partner_verified_email';
 
+export type DraftDocumentStored = string | { data: string; name: string } | null;
+
 export type PartnerDraftImages = {
   restaurantImages: string[];
   foodImages: string[];
   deliveryMenuImages: string[];
   diningMenuImages: string[];
   profileImage: string | null;
-  fssaiDocument: string | null;
-  panDocument: string | null;
-  gstDocument: string | null;
-  cancelledCheque: string | null;
+  fssaiDocument: DraftDocumentStored;
+  panDocument: DraftDocumentStored;
+  gstDocument: DraftDocumentStored;
+  cancelledCheque: DraftDocumentStored;
 };
 
 export type PartnerRegistrationDraft = {

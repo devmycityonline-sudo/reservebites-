@@ -28,6 +28,8 @@ import { cn } from "@/lib/utils";
 import { takeawayApi } from "@/services/takeawayApi";
 import {
   getTakeawayQueueAction,
+  getTakeawayCustomerLabel,
+  getTakeawayOrderSourceBadge,
   TAKEAWAY_QUEUE_COLUMNS,
   takeawayColumnKeyForStatus,
   type TakeawayQueueColumn,
@@ -62,7 +64,8 @@ const isOverdue = (order: TakeawayOrder) =>
   order.estimated_ready_at ? isPast(new Date(order.estimated_ready_at)) : false;
 
 const printKitchenTicket = (order: TakeawayOrder) => {
-  printOrderReceipt(order, { subtitle: order.order_source === "kiosk" ? "Kiosk order" : "Takeaway" });
+  const badge = getTakeawayOrderSourceBadge(order);
+  printOrderReceipt(order, { subtitle: badge?.label ?? "Takeaway" });
 };
 
 const KdsColumn = ({
@@ -112,6 +115,8 @@ const OrderCard = ({
   busy: boolean;
 }) => {
   const overdue = isOverdue(order);
+  const sourceBadge = getTakeawayOrderSourceBadge(order);
+  const customerLabel = getTakeawayCustomerLabel(order);
 
   return (
     <motion.article
@@ -124,9 +129,14 @@ const OrderCard = ({
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="text-sm font-semibold text-slate-900">{order.order_number}</p>
-            {order.order_source === "kiosk" ? (
-              <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">
-                Kiosk{order.token_number ? ` #${order.token_number}` : ""}
+            {sourceBadge ? (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                  sourceBadge.className,
+                )}
+              >
+                {sourceBadge.label}
               </span>
             ) : null}
           </div>
@@ -140,10 +150,10 @@ const OrderCard = ({
       <div className="mt-2 space-y-1 text-xs text-slate-600">
         <span className="inline-flex items-center gap-1">
           <UserRound className="h-3.5 w-3.5 text-orange-500" />
-          {order.order_source === "kiosk"
-            ? order.kiosk_name || "Kiosk Guest"
-            : order.customer_name}
-          {order.order_source !== "kiosk" && order.customer_phone ? ` • ${order.customer_phone}` : ""}
+          {customerLabel}
+          {order.order_source !== "kiosk" && order.order_source !== "pos" && order.customer_phone
+            ? ` • ${order.customer_phone}`
+            : ""}
         </span>
         {order.order_source === "kiosk" && order.service_type === "dine_in" && order.table_number ? (
           <span className="inline-flex items-center gap-1">
@@ -252,7 +262,9 @@ const RestaurantStaffTakeaway = () => {
         const previous = queryClient.getQueryData<TakeawayOrder[]>(queueQueryKey) ?? [];
         const map = new Map(previous.map((order) => [order.id, order]));
         rows.forEach((order) => map.set(order.id, order));
-        return Array.from(map.values()).filter((order) => columnKeyForStatus(order.status) !== null);
+        return Array.from(map.values()).filter(
+          (order) => order.service_type === "takeaway" && columnKeyForStatus(order.status) !== null,
+        );
       }
 
       return rows;
@@ -276,11 +288,13 @@ const RestaurantStaffTakeaway = () => {
   const activeOrders = useMemo(() => {
     const term = debouncedSearch.toLowerCase();
     return queueOrders.filter((order) => {
+      if (order.service_type !== "takeaway") return false;
       if (!columnKeyForStatus(order.status)) return false;
       if (!term) return true;
+      const customerLabel = getTakeawayCustomerLabel(order);
       return (
         order.order_number.toLowerCase().includes(term) ||
-        order.customer_name.toLowerCase().includes(term) ||
+        customerLabel.toLowerCase().includes(term) ||
         (order.customer_phone ?? "").includes(term)
       );
     });

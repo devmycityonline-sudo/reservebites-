@@ -299,6 +299,16 @@ class Branch(models.Model):
     accepts_takeaway = models.BooleanField(default=True)
     kiosk_upi_vpa = models.CharField(max_length=100, blank=True, default='')
     walkin_qr_token = models.UUIDField(default=uuid.uuid4, unique=True, db_index=True, editable=False)
+    pos_service_charge_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    pos_gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=5)
+    pos_gst_mode = models.CharField(
+        max_length=20,
+        choices=[('intra_state', 'Intra State'), ('inter_state', 'Inter State')],
+        default='intra_state',
+    )
+    # delivery fee from branch_settings.delivery_fee (stored on branches table)
+    delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=40)
+    delivery_fee_type = models.CharField(max_length=20, default='flat')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -812,6 +822,8 @@ class RestaurantDraft(models.Model):
     )
     data = models.JSONField(default=dict)
     restaurant_name = models.CharField(max_length=200, blank=True, default='')
+    current_step = models.IntegerField(default=1)
+    completed_steps = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

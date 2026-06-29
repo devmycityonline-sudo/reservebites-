@@ -20,6 +20,7 @@ import {
   updateRestaurantSettings,
   uploadRestaurantSettingsImage,
 } from "@/services/restaurantSettings";
+import { branchSettingsApi } from "@/services/branchSettingsApi";
 
 const DAYS = [
   { key: "monday", label: "Mon" },
@@ -51,6 +52,67 @@ type SettingsForm = Partial<RestaurantSettings> & {
   payout_details?: Partial<PayoutDetails>;
   notification_preferences?: Partial<NotificationPreferences>;
 };
+
+function BranchDeliveryFeeField({
+  restaurantId,
+  branchId,
+}: {
+  restaurantId: number;
+  branchId: number;
+}) {
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery({
+    queryKey: ['branch-settings', restaurantId, branchId],
+    queryFn: () => branchSettingsApi.get(restaurantId, branchId),
+  });
+  const [fee, setFee] = useState('');
+
+  useEffect(() => {
+    if (data?.delivery_fee != null) {
+      setFee(String(data.delivery_fee));
+    }
+  }, [data?.delivery_fee]);
+
+  const saveMutation = useMutation({
+    mutationFn: () => branchSettingsApi.update(restaurantId, branchId, { delivery_fee: fee }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['branch-settings', restaurantId, branchId] });
+      toast.success('Delivery fee saved');
+    },
+    onError: () => toast.error('Failed to save delivery fee'),
+  });
+
+  if (isLoading) {
+    return <Loader2 className="h-5 w-5 animate-spin text-orange-500" />;
+  }
+
+  return (
+    <div className="max-w-xs space-y-2">
+      <Label htmlFor="branch-delivery-fee">Delivery Fee (₹)</Label>
+      <Input
+        id="branch-delivery-fee"
+        type="number"
+        min={0}
+        step={0.5}
+        value={fee}
+        onChange={(e) => setFee(e.target.value)}
+      />
+      <p className="text-xs text-muted-foreground">
+        Applied to all delivery orders for this branch
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        className="rounded-xl"
+        disabled={saveMutation.isPending || fee === ''}
+        onClick={() => saveMutation.mutate()}
+      >
+        {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+        Save delivery fee
+      </Button>
+    </div>
+  );
+}
 
 const OwnerSettings = () => {
   const { restaurantId, branchId } = useBranchContext();
@@ -348,6 +410,16 @@ const OwnerSettings = () => {
             </div>
           </div>
         </section>
+
+        {restaurantId && branchId ? (
+          <section className="rounded-2xl bg-white p-4 shadow-sm">
+            <h2 className="mb-1 text-lg font-bold">Branch Delivery Settings</h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Applied to all delivery orders for the selected branch.
+            </p>
+            <BranchDeliveryFeeField restaurantId={restaurantId} branchId={branchId} />
+          </section>
+        ) : null}
 
         {restaurantId && branchId ? (
           <OwnerKioskSection restaurantId={restaurantId} branchId={branchId} />

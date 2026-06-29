@@ -8,8 +8,8 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import { offerApi } from "@/services/offerService";
-import { getActiveRestaurantId } from "@/services/restaurantService";
 import type { Offer, OfferServiceType } from "@/types/offer";
 import { OFFER_SERVICE_LABEL, OFFER_TYPE_BADGE, OFFER_TYPE_LABEL } from "@/types/offer";
 
@@ -22,7 +22,7 @@ function formatServiceSummary(serviceTypes?: OfferServiceType[]) {
 
 const OwnerOffers = () => {
   const navigate = useNavigate();
-  const restaurantId = getActiveRestaurantId();
+  const { restaurantId } = useBranchContext();
 
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);

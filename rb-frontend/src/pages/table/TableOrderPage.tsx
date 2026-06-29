@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { orderApi, restaurantApi } from "@/services/customerApi";
+import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail } from "@/types/customer";
 
 const MENU_IMAGE_FALLBACKS = [
@@ -134,9 +135,10 @@ function TableOrderContent() {
         restaurantApi.branchMenu(restaurantSlug, branchId),
       ]);
       setRestaurant(detailRes.data);
-      setMenuCategories(menuRes.data);
-      if (menuRes.data.length > 0) {
-        setActiveCategory(String(menuRes.data[0].id));
+      const visibleMenu = filterMenuCategoriesWithItems(menuRes.data);
+      setMenuCategories(visibleMenu);
+      if (visibleMenu.length > 0) {
+        setActiveCategory(String(visibleMenu[0].id));
       }
     } catch (err) {
       setMenuError(err instanceof Error ? err.message : "Failed to load menu");

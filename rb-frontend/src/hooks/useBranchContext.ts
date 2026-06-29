@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
-import { getUser } from '@/lib/auth';
+import { useAuth } from '@/context/AuthContext';
+import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import { getActiveBranchId, getActiveRestaurantId } from '@/services/restaurantService';
 import {
   getStaffBranchId,
@@ -11,10 +12,14 @@ import {
 const STAFF_ROLES = new Set(['restaurant_staff', 'kitchen_staff']);
 
 export function useBranchContext() {
-  const user = getUser();
+  const { user } = useAuth();
+  const ownerPanel = useOwnerPanelContext(true);
 
   return useMemo(() => {
-    if (isStaffAuthenticated()) {
+    const pathname = window.location.pathname;
+    const isOwnerPanel = pathname.startsWith('/restaurant-panel');
+
+    if (!isOwnerPanel && isStaffAuthenticated()) {
       return {
         restaurantId: getStaffRestaurantId(),
         branchId: getStaffBranchId(),
@@ -43,6 +48,16 @@ export function useBranchContext() {
       }
     }
 
+    if (isOwner && ownerPanel) {
+      return {
+        restaurantId: ownerPanel.restaurantId,
+        branchId: ownerPanel.branchId,
+        isOwner: true,
+        isStaff: false,
+        user,
+      };
+    }
+
     if (isOwner) {
       return {
         restaurantId: getActiveRestaurantId(),
@@ -60,11 +75,11 @@ export function useBranchContext() {
       isStaff: false,
       user,
     };
-  }, [user]);
+  }, [user, ownerPanel?.restaurantId, ownerPanel?.branchId]);
 }
 
 export function useRole() {
-  const user = getUser();
+  const { user } = useAuth();
   return useMemo(
     () => ({
       role: user?.role ?? null,
