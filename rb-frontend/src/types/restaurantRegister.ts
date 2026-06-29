@@ -1,5 +1,13 @@
 export type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
+export type TimeSlotKey = 'morning' | 'evening' | 'night';
+
+export type SlotPeriod = {
+  is_open: boolean;
+  open: string;
+  close: string;
+};
+
 export type OperatingHoursDay = {
   is_open: boolean;
   open: string;
@@ -7,6 +15,21 @@ export type OperatingHoursDay = {
 };
 
 export type OperatingHours = Record<DayKey, OperatingHoursDay>;
+
+export type DaySlotHours = {
+  is_open: boolean;
+  slots: Record<TimeSlotKey, SlotPeriod>;
+};
+
+export type SlotOperatingHours = Record<DayKey, DaySlotHours>;
+
+export const TIME_SLOT_LABELS: Record<TimeSlotKey, string> = {
+  morning: 'Morning',
+  evening: 'Evening',
+  night: 'Night',
+};
+
+export const TIME_SLOTS: TimeSlotKey[] = ['morning', 'evening', 'night'];
 
 export type BranchFormData = {
   name: string;
@@ -115,6 +138,196 @@ export const defaultOperatingHours = (): OperatingHours =>
     }),
     {} as OperatingHours,
   );
+
+const defaultSlotPeriod = (open: string, close: string, isOpen = true): SlotPeriod => ({
+  is_open: isOpen,
+  open,
+  close,
+});
+
+export const defaultSlotOperatingHours = (): SlotOperatingHours =>
+  DAYS.reduce(
+    (acc, day) => ({
+      ...acc,
+      [day.key]: {
+        is_open: true,
+        slots: {
+          morning: defaultSlotPeriod('08:00', '12:00'),
+          evening: defaultSlotPeriod('12:00', '17:00'),
+          night: defaultSlotPeriod('17:00', '23:00'),
+        },
+      },
+    }),
+    {} as SlotOperatingHours,
+  );
+
+export function dayHasOpenSlot(day: DaySlotHours): boolean {
+  if (!day.is_open) return false;
+  return Object.values(day.slots).some((slot) => slot.is_open);
+}
+
+export function isSlotOperatingHours(value: unknown): value is SlotOperatingHours {
+  if (!value || typeof value !== 'object') return false;
+  const mon = (value as SlotOperatingHours).mon;
+  return Boolean(mon?.slots?.morning);
+}
+
+export function legacyHoursToSlotHours(legacy: OperatingHours): SlotOperatingHours {
+  return DAYS.reduce((acc, day) => {
+    const d = legacy[day.key] ?? { is_open: true, open: '10:00', close: '22:00' };
+    const base = { is_open: d.is_open, open: d.open, close: d.close };
+    return {
+      ...acc,
+      [day.key]: {
+        is_open: d.is_open,
+        slots: {
+          morning: { ...base },
+          evening: { is_open: false, open: '12:00', close: '17:00' },
+          night: { is_open: false, open: '17:00', close: '23:00' },
+        },
+      },
+    };
+  }, {} as SlotOperatingHours);
+}
+
+export type FlexibleTimeSlot = {
+  id: string;
+  open: string;
+  close: string;
+};
+
+export type DayFlexibleHours = {
+  is_open: boolean;
+  slots: FlexibleTimeSlot[];
+};
+
+export type FlexibleOperatingHours = Record<DayKey, DayFlexibleHours>;
+
+export const MAX_CUISINE_SELECTIONS = 7;
+
+export const IMAGE_UPLOAD_HINT = 'jpeg, png or jpg · max 5MB each';
+
+const newSlotId = () => `slot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+export const defaultFlexibleOperatingHours = (): FlexibleOperatingHours =>
+  DAYS.reduce(
+    (acc, day) => ({
+      ...acc,
+      [day.key]: {
+        is_open: true,
+        slots: [{ id: newSlotId(), open: '10:00', close: '22:00' }],
+      },
+    }),
+    {} as FlexibleOperatingHours,
+  );
+
+export function dayHasOpenFlexibleSlot(day: DayFlexibleHours): boolean {
+  return day.is_open && day.slots.length > 0;
+}
+
+export function isFlexibleOperatingHours(value: unknown): value is FlexibleOperatingHours {
+  if (!value || typeof value !== 'object') return false;
+  const mon = (value as FlexibleOperatingHours).mon;
+  return Boolean(mon && Array.isArray(mon.slots));
+}
+
+export function legacyHoursToFlexible(legacy: OperatingHours): FlexibleOperatingHours {
+  return DAYS.reduce((acc, day) => {
+    const d = legacy[day.key] ?? { is_open: true, open: '10:00', close: '22:00' };
+    return {
+      ...acc,
+      [day.key]: {
+        is_open: d.is_open,
+        slots: d.is_open
+          ? [{ id: newSlotId(), open: d.open, close: d.close }]
+          : [],
+      },
+    };
+  }, {} as FlexibleOperatingHours);
+}
+
+export function slotHoursToFlexible(hours: SlotOperatingHours): FlexibleOperatingHours {
+  return DAYS.reduce((acc, day) => {
+    const d = hours[day.key];
+    const openSlots = Object.values(d.slots).filter((slot) => slot.is_open);
+    return {
+      ...acc,
+      [day.key]: {
+        is_open: d.is_open && openSlots.length > 0,
+        slots: openSlots.map((slot) => ({
+          id: newSlotId(),
+          open: slot.open,
+          close: slot.close,
+        })),
+      },
+    };
+  }, {} as FlexibleOperatingHours);
+}
+
+export function collapseFlexibleToLegacyHours(hours: FlexibleOperatingHours): OperatingHours {
+  return DAYS.reduce((acc, day) => {
+    const dayData = hours[day.key];
+    if (!dayData.is_open || !dayData.slots.length) {
+      return {
+        ...acc,
+        [day.key]: { is_open: false, open: '10:00', close: '22:00' },
+      };
+    }
+    const opens = dayData.slots.map((slot) => slot.open).sort();
+    const closes = dayData.slots.map((slot) => slot.close).sort();
+    return {
+      ...acc,
+      [day.key]: {
+        is_open: true,
+        open: opens[0],
+        close: closes[closes.length - 1],
+      },
+    };
+  }, {} as OperatingHours);
+}
+
+export function normalizeFlexibleOperatingHours(
+  raw?: FlexibleOperatingHours | SlotOperatingHours | OperatingHours | Record<string, unknown> | null,
+): FlexibleOperatingHours {
+  if (isFlexibleOperatingHours(raw)) return raw;
+  if (isSlotOperatingHours(raw)) return slotHoursToFlexible(raw);
+  const legacy = normalizeOperatingHours(raw as OperatingHours | null);
+  return legacyHoursToFlexible(legacy);
+}
+
+export function collapseSlotsToLegacyHours(hours: SlotOperatingHours | FlexibleOperatingHours): OperatingHours {
+  if (isFlexibleOperatingHours(hours)) {
+    return collapseFlexibleToLegacyHours(hours);
+  }
+  return DAYS.reduce((acc, day) => {
+    const dayData = hours[day.key];
+    const openSlots = Object.values(dayData.slots).filter((slot) => slot.is_open);
+    if (!dayData.is_open || openSlots.length === 0) {
+      return {
+        ...acc,
+        [day.key]: { is_open: false, open: '10:00', close: '22:00' },
+      };
+    }
+    const opens = openSlots.map((slot) => slot.open).sort();
+    const closes = openSlots.map((slot) => slot.close).sort();
+    return {
+      ...acc,
+      [day.key]: {
+        is_open: true,
+        open: opens[0],
+        close: closes[closes.length - 1],
+      },
+    };
+  }, {} as OperatingHours);
+}
+
+export function normalizeSlotOperatingHours(
+  raw?: SlotOperatingHours | OperatingHours | Record<string, unknown> | null,
+): SlotOperatingHours {
+  if (isSlotOperatingHours(raw)) return raw;
+  const legacy = normalizeOperatingHours(raw as OperatingHours | null);
+  return legacyHoursToSlotHours(legacy);
+}
 
 const DAY_KEY_ALIASES: Record<string, DayKey> = {
   mon: 'mon',

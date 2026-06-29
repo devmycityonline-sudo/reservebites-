@@ -1,20 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { CheckCircle2, Clock, Loader2, XCircle, Plus, ArrowRight, Trash2, LayoutDashboard, FileText, Sparkles, Eye } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import { useAuth } from '@/context/AuthContext';
-import { getOwnerApplications, deleteDraft } from '@/services/ownerRegisterService';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { getOwnerApplications, deleteDraft, type OwnerDraft } from '@/services/ownerRegisterService';
+import { openOwnerDashboard } from '@/context/OwnerPanelContext';
+
+type ApplicationLocationState = {
+  justSubmitted?: boolean;
+  restaurantName?: string;
+  fullName?: string;
+  email?: string;
+};
 
 const RestaurantApplicationStatus = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const submitToastShown = useRef(false);
   const { user, isAuthenticated, logout } = useAuth();
   const isOwnerSession = isAuthenticated && user?.role === 'restaurant_owner';
 
   const [applications, setApplications] = useState<any[]>([]);
-  const [drafts, setDrafts] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<OwnerDraft[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [discardTarget, setDiscardTarget] = useState<OwnerDraft | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [openingDashboardId, setOpeningDashboardId] = useState<number | null>(null);
 
   const loadApplications = async () => {
     setLoading(true);
@@ -31,18 +54,45 @@ const RestaurantApplicationStatus = () => {
   };
 
   useEffect(() => {
+    const state = location.state as ApplicationLocationState | null;
+    if (submitToastShown.current || !state?.justSubmitted) return;
+    submitToastShown.current = true;
+    const name = state.restaurantName || 'your restaurant';
+    toast.success(`Application submitted for ${name}! We'll review it within 24–48 hours.`);
+    navigate('.', { replace: true, state: null });
+  }, [location.state, navigate]);
+
+  useEffect(() => {
     if (isOwnerSession) {
       void loadApplications();
     }
   }, [isOwnerSession]);
 
-  const handleDiscardDraft = async (id: number) => {
-    if (!window.confirm('Are you sure you want to discard this draft?')) return;
+  const handleDiscardDraft = async () => {
+    if (!discardTarget) return;
+    setDiscarding(true);
+    setError('');
     try {
-      await deleteDraft(id);
+      await deleteDraft(discardTarget.id);
+      setDiscardTarget(null);
       void loadApplications();
     } catch {
       setError('Could not discard draft.');
+    } finally {
+      setDiscarding(false);
+    }
+  };
+
+  const handleOpenDashboard = async (restaurantId: number) => {
+    setOpeningDashboardId(restaurantId);
+    setError('');
+    try {
+      const path = await openOwnerDashboard(restaurantId);
+      window.location.href = path;
+    } catch {
+      setError('Could not open dashboard for this restaurant.');
+    } finally {
+      setOpeningDashboardId(null);
     }
   };
 
@@ -179,7 +229,7 @@ const RestaurantApplicationStatus = () => {
                           {draft.restaurant_name || 'Untitled Restaurant'}
                         </h3>
                         <p className="mt-1 text-xs text-slate-500">
-                          Complete document uploads and details to submit.
+                          Step {draft.current_step ?? 1} of 3 — complete document uploads and details to submit.
                         </p>
                       </div>
 
@@ -193,7 +243,7 @@ const RestaurantApplicationStatus = () => {
                         </Link>
                         <button
                           type="button"
-                          onClick={() => handleDiscardDraft(draft.id)}
+                          onClick={() => setDiscardTarget(draft)}
                           className="rounded-lg p-2 text-slate-400 hover:bg-slate-50 hover:text-red-500 transition-colors"
                           title="Discard Draft"
                         >
@@ -283,13 +333,19 @@ const RestaurantApplicationStatus = () => {
                             </div>
 
                             <div className="mt-6 pt-3 border-t border-slate-50 flex items-center">
-                              <Link
-                                to="/restaurant-panel"
-                                className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-md hover:bg-green-700 transition-colors"
+                              <button
+                                type="button"
+                                disabled={openingDashboardId === app.id}
+                                onClick={() => void handleOpenDashboard(app.id)}
+                                className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white shadow-md hover:bg-green-700 transition-colors disabled:opacity-60"
                               >
-                                <LayoutDashboard className="h-4 w-4" />
+                                {openingDashboardId === app.id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <LayoutDashboard className="h-4 w-4" />
+                                )}
                                 Open Dashboard
-                              </Link>
+                              </button>
                             </div>
                           </div>
                         ))}
@@ -341,6 +397,38 @@ const RestaurantApplicationStatus = () => {
           </div>
         )}
       </div>
+
+      <Dialog open={Boolean(discardTarget)} onOpenChange={(open) => !open && !discarding && setDiscardTarget(null)}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Discard draft?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete your saved progress for{' '}
+              <strong>{discardTarget?.restaurant_name || 'Untitled Restaurant'}</strong>. This action
+              cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={discarding} onClick={() => setDiscardTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-red-600 text-white hover:bg-red-700"
+              disabled={discarding}
+              onClick={() => void handleDiscardDraft()}
+            >
+              {discarding ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Discarding…
+                </>
+              ) : (
+                'Discard draft'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

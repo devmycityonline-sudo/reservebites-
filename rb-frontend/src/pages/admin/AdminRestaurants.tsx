@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, Eye, Loader2, MapPin, ShieldCheck, XCircle } from "lucide-react";
+import { Building2, CheckCircle2, Clock, Eye, Loader2, MapPin, ShieldCheck, XCircle } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
@@ -28,8 +28,11 @@ import {
   approveRestaurant,
   fetchPendingRestaurants,
   getAdminApplicationDetail,
+  getAdminIncompleteDrafts,
   rejectRestaurant,
+  type AdminIncompleteDraft,
 } from "@/services/ownerRegisterService";
+import { formatAdminDate, isStaleDraft } from "@/utils/adminIncompleteDraftUtils";
 import type { PendingRestaurant } from "@/types/restaurantRegister";
 
 type RestaurantStatus = "all" | AdminRestaurantStatus;
@@ -70,6 +73,7 @@ const refreshAdminNotifications = () => {
 const AdminRestaurants = () => {
   const { pathname } = useLocation();
   const isPendingRoute = pathname.includes("pending");
+  const isIncompleteRoute = pathname.includes("incomplete");
   const isBranchesRoute = pathname.includes("branches");
 
   const [restaurants, setRestaurants] = useState<AdminRestaurantListItem[]>([]);
@@ -79,6 +83,9 @@ const AdminRestaurants = () => {
 
   const [pendingRows, setPendingRows] = useState<PendingRestaurant[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
+
+  const [incompleteDrafts, setIncompleteDrafts] = useState<AdminIncompleteDraft[]>([]);
+  const [incompleteLoading, setIncompleteLoading] = useState(false);
 
   const [rejectTarget, setRejectTarget] = useState<PendingRestaurant | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -149,9 +156,25 @@ const AdminRestaurants = () => {
     }
   };
 
+  const loadIncomplete = useCallback(async () => {
+    setIncompleteLoading(true);
+    try {
+      const { data } = await getAdminIncompleteDrafts();
+      setIncompleteDrafts(data.data);
+    } catch {
+      toast.error("Failed to load incomplete registrations.");
+    } finally {
+      setIncompleteLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isPendingRoute) {
       void loadPending();
+      return;
+    }
+    if (isIncompleteRoute) {
+      void loadIncomplete();
       return;
     }
     if (isBranchesRoute) {
@@ -159,7 +182,7 @@ const AdminRestaurants = () => {
       return;
     }
     void loadRestaurants();
-  }, [isBranchesRoute, isPendingRoute, loadBranches, loadRestaurants]);
+  }, [isBranchesRoute, isIncompleteRoute, isPendingRoute, loadBranches, loadIncomplete, loadRestaurants]);
 
   const loadDetail = async (id: number) => {
     setSelectedId(id);
@@ -252,23 +275,60 @@ const AdminRestaurants = () => {
     );
   }, [pendingRows, q]);
 
+  const incompleteFiltered = useMemo(() => {
+    const query = q.toLowerCase();
+    return incompleteDrafts.filter(
+      (row) =>
+        row.owner_name.toLowerCase().includes(query) ||
+        row.owner_email.toLowerCase().includes(query) ||
+        row.restaurant_name.toLowerCase().includes(query),
+    );
+  }, [incompleteDrafts, q]);
+
   const pagedRestaurants = restaurants.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pagedBranches = branches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pagedPending = pendingFiltered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pagedIncomplete = incompleteFiltered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const totalRows = isPendingRoute
     ? pendingFiltered.length
-    : isBranchesRoute
-      ? branches.length
-      : restaurants.length;
+    : isIncompleteRoute
+      ? incompleteFiltered.length
+      : isBranchesRoute
+        ? branches.length
+        : restaurants.length;
   const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
-  const pagedRows = isPendingRoute ? pagedPending : isBranchesRoute ? pagedBranches : pagedRestaurants;
+  const pagedRows = isPendingRoute
+    ? pagedPending
+    : isIncompleteRoute
+      ? pagedIncomplete
+      : isBranchesRoute
+        ? pagedBranches
+        : pagedRestaurants;
 
   const pageTitle = isPendingRoute
     ? "Pending Approvals"
-    : isBranchesRoute
-      ? "All Branches"
-      : "All Restaurants";
+    : isIncompleteRoute
+      ? "Incomplete Registrations"
+      : isBranchesRoute
+        ? "All Branches"
+        : "All Restaurants";
+
+  const restaurantTabs = [
+    { key: "all", label: "All Restaurants", href: "/admin/restaurants", count: null as number | null },
+    {
+      key: "pending",
+      label: "Pending",
+      href: "/admin/restaurants/pending",
+      count: isPendingRoute ? pendingFiltered.length : null,
+    },
+    {
+      key: "incomplete",
+      label: "Incomplete",
+      href: "/admin/restaurants/incomplete",
+      count: isIncompleteRoute ? incompleteFiltered.length : null,
+    },
+  ];
 
   return (
     <AdminPanelLayout>
@@ -279,11 +339,144 @@ const AdminRestaurants = () => {
         transition={{ duration: 0.25 }}
       >
         <div>
-          <h1 className="text-2xl font-bold">Restaurant Management</h1>
+          <h1 className="text-2xl font-bold">{isBranchesRoute ? "Branches" : "Restaurant Management"}</h1>
           <p className="mt-1 text-sm text-gray-500">{pageTitle}</p>
         </div>
 
+        {!isBranchesRoute ? (
+        <div className="flex flex-wrap gap-2">
+          {restaurantTabs.map((tab) => {
+            const active =
+              tab.key === "all"
+                ? !isPendingRoute && !isIncompleteRoute
+                : pathname.includes(tab.key);
+            return (
+              <Link
+                key={tab.key}
+                to={tab.href}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-orange-500 text-white shadow-sm"
+                    : "bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-orange-50 hover:text-orange-700"
+                }`}
+              >
+                {tab.label}
+                {tab.count !== null && tab.count > 0 ? (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      active ? "bg-white/20 text-white" : "bg-orange-100 text-orange-700"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </div>
+        ) : null}
+
         <div className="rounded-2xl bg-white p-4 shadow-sm">
+          {isIncompleteRoute ? (
+            <>
+              <div className="mb-4">
+                <Input
+                  value={q}
+                  onChange={(event) => {
+                    setQ(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search by owner, email, or restaurant name…"
+                  className="max-w-md transition-all duration-300 focus:bg-orange-50 focus:ring-2 focus:ring-orange-200"
+                />
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-gray-500">
+                      <th className="px-3 py-2">Owner</th>
+                      <th className="px-3 py-2">Phone</th>
+                      <th className="px-3 py-2">Restaurant</th>
+                      <th className="px-3 py-2">Progress</th>
+                      <th className="px-3 py-2">Started</th>
+                      <th className="px-3 py-2">Last active</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {incompleteLoading
+                      ? Array.from({ length: 4 }).map((_, idx) => (
+                          <tr key={idx} className="border-b">
+                            <td colSpan={8} className="px-3 py-3">
+                              <div className="orange-skeleton h-10 w-full rounded-lg" />
+                            </td>
+                          </tr>
+                        ))
+                      : pagedIncomplete.map((draft) => {
+                          const isUntitled = draft.restaurant_name === "Untitled";
+                          const stale = isStaleDraft(draft.last_updated);
+                          return (
+                            <tr
+                              key={draft.id}
+                              className="border-b transition-colors hover:bg-orange-50/40"
+                            >
+                              <td className="px-3 py-2">
+                                <p className="font-medium">{draft.owner_name}</p>
+                                <p className="text-xs text-gray-500">{draft.owner_email}</p>
+                              </td>
+                              <td className="px-3 py-2">{draft.owner_phone || "—"}</td>
+                              <td
+                                className={`px-3 py-2 ${isUntitled ? "italic text-gray-400" : "font-medium"}`}
+                              >
+                                {draft.restaurant_name}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="w-32 rounded-full bg-gray-100 h-2">
+                                  <div
+                                    className="h-2 rounded-full bg-orange-500 transition-all"
+                                    style={{ width: `${draft.progress_percent}%` }}
+                                  />
+                                </div>
+                                <span className="mt-1 block text-xs text-gray-500">
+                                  Step {draft.current_step} of {draft.total_steps} · {draft.progress_percent}%
+                                </span>
+                              </td>
+                              <td className="px-3 py-2">{formatAdminDate(draft.started_at)}</td>
+                              <td className={`px-3 py-2 ${stale ? "font-medium text-amber-700" : ""}`}>
+                                {formatAdminDate(draft.last_updated)}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                    stale ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-700"
+                                  }`}
+                                >
+                                  {stale ? "Stale" : "Active"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-orange-200 hover:bg-orange-50"
+                                  asChild
+                                >
+                                  <Link to={`/admin/restaurants/incomplete/${draft.id}`}>
+                                    <Eye className="mr-1 h-3.5 w-3.5" /> View
+                                  </Link>
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+          <>
           <div className="mb-4 grid gap-2 md:grid-cols-4">
             <Input
               value={q}
@@ -295,7 +488,7 @@ const AdminRestaurants = () => {
               className="transition-all duration-300 focus:bg-orange-50 focus:ring-2 focus:ring-orange-200"
             />
 
-            {!isPendingRoute ? (
+            {!isPendingRoute && !isIncompleteRoute ? (
               <select
                 value={status}
                 onChange={(event) => {
@@ -328,7 +521,7 @@ const AdminRestaurants = () => {
               ))}
             </select>
 
-            {!isPendingRoute && !isBranchesRoute ? (
+            {!isPendingRoute && !isIncompleteRoute && !isBranchesRoute ? (
               <select
                 value={sortBy}
                 onChange={(event) => setSortBy(event.target.value as SortBy)}
@@ -578,22 +771,36 @@ const AdminRestaurants = () => {
               </table>
             )}
           </div>
+          </>
+          )}
 
-          {!listLoading && !pendingLoading && totalRows === 0 ? (
+          {isIncompleteRoute && !incompleteLoading && totalRows === 0 ? (
+            <div className="rounded-xl border border-dashed border-orange-200 bg-orange-50/60 p-10 text-center">
+              <Clock className="mx-auto mb-3 h-10 w-10 text-orange-500" />
+              <p className="text-lg font-semibold text-gray-800">No incomplete registrations</p>
+              <p className="mt-1 text-sm text-gray-500">
+                Owners who abandon registration before submitting will appear here.
+              </p>
+            </div>
+          ) : null}
+
+          {!isIncompleteRoute && !listLoading && !pendingLoading && totalRows === 0 ? (
             <div className="rounded-xl border border-dashed border-orange-200 bg-orange-50/60 p-8 text-center">
-              <MapPin className="mx-auto mb-2 h-8 w-8 text-orange-500" />
-              <p className="font-semibold text-gray-800">No results match your filters</p>
-              <p className="text-sm text-gray-500">Try changing status, city, or search text.</p>
-              <Button
-                className="mt-3 bg-orange-500 text-white hover:bg-orange-600"
-                onClick={() => {
-                  setQ("");
-                  setStatus("all");
-                  setCity("all");
-                }}
-              >
-                Reset filters
-              </Button>
+              <>
+                <MapPin className="mx-auto mb-2 h-8 w-8 text-orange-500" />
+                <p className="font-semibold text-gray-800">No results match your filters</p>
+                <p className="text-sm text-gray-500">Try changing status, city, or search text.</p>
+                <Button
+                  className="mt-3 bg-orange-500 text-white hover:bg-orange-600"
+                  onClick={() => {
+                    setQ("");
+                    setStatus("all");
+                    setCity("all");
+                  }}
+                >
+                  Reset filters
+                </Button>
+              </>
             </div>
           ) : null}
 

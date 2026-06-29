@@ -293,6 +293,7 @@ class PublicTableSerializer(serializers.ModelSerializer):
     restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
     branch_id = serializers.IntegerField(source='branch.id', read_only=True)
     restaurant_slug = serializers.CharField(source='branch.restaurant.slug', read_only=True)
+    is_merged = serializers.SerializerMethodField()
 
     class Meta:
         model = Table
@@ -308,7 +309,12 @@ class PublicTableSerializer(serializers.ModelSerializer):
             'restaurant_name',
             'branch_id',
             'restaurant_slug',
+            'is_merged',
+            'is_merge_primary',
         )
+
+    def get_is_merged(self, obj):
+        return obj.merge_group_id is not None
 
 
 class TableAssignWaiterSerializer(serializers.Serializer):

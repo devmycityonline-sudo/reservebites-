@@ -1,0 +1,612 @@
+import { formatDistanceToNow } from 'date-fns';
+import { Car, CreditCard, MapPin, Minus, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
+import { useState } from 'react';
+
+import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
+import PosPaymentSection from '@/components/pos/pro/PosPaymentSection';
+import { usePosSession } from '@/context/PosSessionContext';
+import { isOrderAmendable } from '@/lib/posAmend';
+import {
+  cartLineKey,
+  ORDER_STATUS_CHIP_COLOR,
+  ORDER_STATUS_CHIP_LABEL,
+  orderStatusChip,
+  type PosCartItem,
+} from '@/lib/posMenu';
+import { POS_ORANGE, posActivePill, posPrimaryBtn } from '@/lib/posTheme';
+import { cn } from '@/lib/utils';
+import {
+  POS_ORDER_TYPE_META,
+  POS_PHASE_LABEL,
+  type PosBill,
+  type PosPaymentMethod,
+} from '@/types/pos';
+import type { OrderAmendment } from '@/types/order';
+import type { StagedAmendRemove } from '@/lib/posAmend';
+
+type PosOrderPanelProps = {
+  subtotal: number;
+  tax: number;
+  deliveryFee?: number;
+  grandTotal: number;
+  paymentMethod: PosPaymentMethod;
+  onPaymentMethodChange: (m: PosPaymentMethod) => void;
+  onSendKitchen: () => void;
+  onGenerateBill: () => void;
+  onPay: () => void;
+  onBillFullyPaid?: (bill: PosBill) => void;
+  onPrintReceipt?: () => void;
+  onClose: () => void;
+  onCancel?: () => void;
+  onPrintKot: () => void;
+  onReprintAmendKot?: () => void;
+  showReprintAmendKot?: boolean;
+  onStageRemoveItem?: (orderItemId: number, name: string, maxQuantity: number) => void;
+  onSplitBill?: () => void;
+  amendAdds?: PosCartItem[];
+  amendRemoves?: StagedAmendRemove[];
+  onDiscardAmend?: () => void;
+  onSendAmend?: () => void;
+  isAmending?: boolean;
+  amendments?: OrderAmendment[];
+  onAddItem: (line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => void;
+  onRemoveItem: (line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => void;
+  onEditGuestCount?: () => void;
+  isSubmitting?: boolean;
+  activeBill?: PosBill | null;
+  isGeneratingBill?: boolean;
+};
+
+const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
+const fieldClass =
+  'h-8 w-full rounded-lg border border-orange-100 bg-white px-2.5 text-xs outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/15';
+
+const PAYMENT_METHODS: { id: PosPaymentMethod; label: string }[] = [
+  { id: 'cash', label: 'Cash' },
+  { id: 'card', label: 'Card' },
+  { id: 'upi', label: 'UPI' },
+];
+
+const PosOrderPanel = ({
+  subtotal,
+  tax,
+  deliveryFee = 0,
+  grandTotal,
+  paymentMethod,
+  onPaymentMethodChange,
+  onSendKitchen,
+  onGenerateBill,
+  onPay,
+  onBillFullyPaid,
+  onPrintReceipt,
+  onClose,
+  onCancel,
+  onPrintKot,
+  onReprintAmendKot,
+  showReprintAmendKot,
+  onStageRemoveItem,
+  onSplitBill,
+  amendAdds = [],
+  amendRemoves = [],
+  onDiscardAmend,
+  onSendAmend,
+  isAmending,
+  amendments = [],
+  onAddItem,
+  onRemoveItem,
+  onEditGuestCount,
+  isSubmitting,
+  activeBill,
+  isGeneratingBill,
+}: PosOrderPanelProps) => {
+  const {
+    phase,
+    orderType,
+    selectedTable,
+    guestCount,
+    cart,
+    activeOrder,
+    sessionStartedAt,
+    canSendKitchen,
+    canGenerateBill,
+    canPay,
+    canClose,
+    canAddItems,
+    deliveryCustomer,
+    setDeliveryCustomer,
+    vehicleInfo,
+    setVehicleInfo,
+  } = usePosSession();
+
+  const typeMeta = POS_ORDER_TYPE_META[orderType];
+  const hasSession = phase !== 'idle';
+  const displayGuestCount = activeOrder?.number_of_guests ?? guestCount;
+  const canEditGuestCount =
+    orderType === 'dine_in' &&
+    Boolean(selectedTable) &&
+    phase !== 'paid' &&
+    !activeBill &&
+    activeOrder?.payment_status !== 'paid' &&
+    Boolean(onEditGuestCount);
+
+  const canCancelOrder =
+    Boolean(activeOrder) &&
+    activeOrder?.payment_status !== 'paid' &&
+    activeOrder?.status !== 'cancelled' &&
+    activeOrder?.status !== 'completed' &&
+    phase !== 'paid' &&
+    phase !== 'draft' &&
+    Boolean(onCancel);
+
+  const isAmendMode =
+    phase === 'kitchen' &&
+    Boolean(activeOrder) &&
+    isOrderAmendable(activeOrder?.status) &&
+    activeOrder?.payment_status !== 'paid' &&
+    !activeBill;
+
+  const canSplitBill =
+    orderType === 'dine_in' &&
+    Boolean(activeOrder) &&
+    activeOrder?.payment_status !== 'paid' &&
+    activeOrder?.status !== 'cancelled' &&
+    phase !== 'paid' &&
+    Boolean(onSplitBill);
+
+  const [amendmentsExpanded, setAmendmentsExpanded] = useState(false);
+
+  type DisplayLine = PosCartItem & { lineKey: string; addon_labels?: string[] };
+
+  const displayItems: DisplayLine[] =
+    phase === 'draft'
+      ? cart.map((line) => ({ ...line, lineKey: cartLineKey(line) }))
+      : (activeOrder?.items
+          .filter((item) => item.item_status !== 'cancelled')
+          .map((item) => ({
+          menu_item_id: item.menu_item ?? 0,
+          name: item.menu_item_name,
+          image: item.menu_item_image || '',
+          variant_id: item.variant,
+          variant_name: item.variant_name || null,
+          addon_ids: (item.selected_addons ?? []).map((addon) => addon.id).filter(Boolean) as number[],
+          addon_names: (item.selected_addons ?? []).map((addon) => addon.name),
+          addon_labels: (item.selected_addons ?? []).map((addon) => addon.name),
+          quantity: item.quantity,
+          unit_price: Number(item.unit_price),
+          lineKey: `${item.id}`,
+        })) ?? []);
+
+  const kitchenChip = activeOrder ? orderStatusChip(activeOrder.status) : null;
+  const showBillBreakdown = Boolean(activeBill);
+  const billSubtotal = Number(activeBill?.subtotal ?? subtotal);
+  const billServiceCharge = Number(activeBill?.service_charge_amount ?? 0);
+  const billServiceChargePercent = Number(activeBill?.service_charge_percent ?? 0);
+  const billGst = Number(activeBill?.gst_amount ?? tax);
+  const billGstPercent = Number(activeBill?.gst_percent ?? 5);
+  const billDiscount = Number(activeBill?.discount_amount ?? 0);
+  const billDeliveryFee = Number(activeBill?.delivery_fee ?? deliveryFee);
+  const billTotal = Number(activeBill?.total ?? grandTotal);
+
+  if (!hasSession) {
+    return (
+      <aside className="flex w-[300px] shrink-0 flex-col border-l border-orange-100 bg-gradient-to-b from-white to-orange-50/40">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50 text-[#FF5722] shadow-sm">
+            <Receipt className="h-7 w-7" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-800">No active order</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              {orderType === 'dine_in'
+                ? 'Pick a table from the floor plan to begin'
+                : orderType === 'takeaway'
+                  ? 'Add items and send to kitchen'
+                  : orderType === 'drive_through'
+                    ? 'Enter vehicle details and add items'
+                    : 'Enter customer details and add items'}
+            </p>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="flex w-[300px] shrink-0 flex-col border-l border-orange-100 bg-white shadow-[-4px_0_24px_rgba(255,87,34,0.06)]">
+      {/* Header */}
+      <div className="shrink-0 border-b border-orange-100 bg-orange-50/40 p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#FF5722]">
+              {typeMeta.label} · {POS_PHASE_LABEL[phase]}
+            </p>
+            <p className="text-base font-bold text-slate-900">
+              {activeOrder?.order_number ?? 'New order'}
+            </p>
+          </div>
+          {kitchenChip ? (
+            <span
+              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase text-white"
+              style={{ backgroundColor: ORDER_STATUS_CHIP_COLOR[kitchenChip] }}
+            >
+              {ORDER_STATUS_CHIP_LABEL[kitchenChip]}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-600">
+          {selectedTable && orderType === 'dine_in' ? (
+            <span className="rounded-full bg-orange-50 px-2.5 py-0.5 font-semibold text-[#FF5722] ring-1 ring-orange-100">
+              Table {selectedTable.table_number} · {displayGuestCount} Guests
+              {canEditGuestCount ? (
+                <button
+                  type="button"
+                  onClick={onEditGuestCount}
+                  className="ml-1 inline-flex rounded p-0.5 align-middle text-[#FF5722]/70 hover:bg-white"
+                  aria-label="Edit guest count"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {orderType === 'drive_through' && activeOrder?.customer_vehicle_number ? (
+            <span className="rounded-full bg-orange-50 px-2.5 py-0.5 font-semibold text-[#FF5722]">
+              {activeOrder.customer_vehicle_number}
+            </span>
+          ) : null}
+          {sessionStartedAt ? (
+            <span className="text-slate-400">
+              {formatDistanceToNow(sessionStartedAt, { addSuffix: true })}
+            </span>
+          ) : null}
+          {showReprintAmendKot && onReprintAmendKot ? (
+            <button
+              type="button"
+              onClick={onReprintAmendKot}
+              className="w-full text-left text-[10px] font-semibold text-[#FF5722] underline"
+            >
+              Reprint Amend KOT
+            </button>
+          ) : null}
+        </div>
+
+        {phase === 'draft' && orderType === 'delivery' ? (
+          <div className="mt-3 space-y-2 border-t border-orange-100 pt-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#FF5722]">
+              Delivery details
+            </p>
+            <div className="relative">
+              <User className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={deliveryCustomer.name}
+                onChange={(e) =>
+                  setDeliveryCustomer((prev) => ({ ...prev, name: e.target.value }))
+                }
+                placeholder="Customer name"
+                className={fieldClass + ' pl-7'}
+              />
+            </div>
+            <div className="relative">
+              <Phone className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={deliveryCustomer.phone}
+                onChange={(e) =>
+                  setDeliveryCustomer((prev) => ({ ...prev, phone: e.target.value }))
+                }
+                placeholder="Phone number"
+                className={fieldClass + ' pl-7'}
+              />
+            </div>
+            <div className="relative">
+              <MapPin className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400" />
+              <textarea
+                value={deliveryCustomer.address}
+                onChange={(e) =>
+                  setDeliveryCustomer((prev) => ({ ...prev, address: e.target.value }))
+                }
+                placeholder="Delivery address"
+                rows={2}
+                className={fieldClass + ' resize-none py-1.5 pl-7'}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {phase === 'draft' && orderType === 'drive_through' ? (
+          <div className="mt-3 space-y-2 border-t border-orange-100 pt-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#FF5722]">
+              Vehicle details
+            </p>
+            <div className="relative">
+              <Car className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={vehicleInfo.number}
+                onChange={(e) =>
+                  setVehicleInfo((prev) => ({ ...prev, number: e.target.value.toUpperCase() }))
+                }
+                placeholder="Vehicle number (e.g. MH12AB1234)"
+                className={fieldClass + ' pl-7 uppercase'}
+              />
+            </div>
+            <input
+              value={vehicleInfo.color}
+              onChange={(e) => setVehicleInfo((prev) => ({ ...prev, color: e.target.value }))}
+              placeholder="Color (optional)"
+              className={fieldClass}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Line items */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {displayItems.length === 0 ? (
+          <p className="py-8 text-center text-xs text-slate-400">Add items from menu</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {displayItems.map((line) => {
+              const orderItemId = Number(line.lineKey);
+              const stagedRemove = amendRemoves.find((entry) => entry.order_item_id === orderItemId);
+              return (
+              <li
+                key={line.lineKey}
+                className={cn(
+                  'flex items-center gap-2 rounded-xl border p-2',
+                  stagedRemove ? 'border-red-100 bg-red-50/50 line-through opacity-70' : 'border-orange-50 bg-orange-50/30',
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-slate-900">{line.name}</p>
+                  {line.variant_name ? (
+                    <p className="text-[10px] text-slate-500">{line.variant_name}</p>
+                  ) : null}
+                  {(line.addon_names ?? line.addon_labels ?? []).map((addonName) => (
+                    <p key={addonName} className="pl-1 text-[10px] text-slate-400">
+                      + {addonName}
+                    </p>
+                  ))}
+                  <p className="text-[11px] text-slate-500">{formatRupee(line.unit_price)}</p>
+                  {phase !== 'draft' && activeOrder ? (
+                    <p className="text-[10px] text-emerald-600">✓ Sent to kitchen</p>
+                  ) : null}
+                </div>
+                {phase === 'draft' && canAddItems ? (
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onRemoveItem({
+                          menu_item_id: line.menu_item_id,
+                          variant_id: line.variant_id,
+                          addon_ids: line.addon_ids,
+                        })
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded border border-slate-200"
+                    >
+                      <Minus className="h-3 w-3" />
+                    </button>
+                    <span className="w-5 text-center text-xs font-bold">{line.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAddItem({
+                          menu_item_id: line.menu_item_id,
+                          variant_id: line.variant_id,
+                          addon_ids: line.addon_ids,
+                        })
+                      }
+                      className={cn('flex h-6 w-6 items-center justify-center rounded text-white', posPrimaryBtn)}
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : isAmendMode && onStageRemoveItem ? (
+                  <div className="flex items-center gap-1">
+                    <span className="text-sm font-bold text-slate-900">×{line.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() => onStageRemoveItem(orderItemId, line.name, line.quantity)}
+                      className="flex h-6 w-6 items-center justify-center rounded border border-red-200 text-red-600"
+                    >
+                      <Minus className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-sm font-bold text-slate-900">×{line.quantity}</span>
+                )}
+              </li>
+            );
+            })}
+          </ul>
+        )}
+
+        {amendments.length > 0 ? (
+          <div className="mt-3 border-t border-orange-100 pt-2">
+            <button
+              type="button"
+              onClick={() => setAmendmentsExpanded((v) => !v)}
+              className="text-[10px] font-semibold text-slate-500"
+            >
+              {amendmentsExpanded ? '▼' : '▶'} Amendments ({amendments.length})
+            </button>
+            {amendmentsExpanded ? (
+              <ul className="mt-1 space-y-1">
+                {[...amendments].reverse().map((amend) => (
+                  <li key={amend.id} className="text-[10px] text-slate-600">
+                    Amended {formatDistanceToNow(new Date(amend.amended_at), { addSuffix: true })}
+                    {amend.amended_by_name ? ` by ${amend.amended_by_name}` : ''} — +{amend.added_count}, −
+                    {amend.removed_count}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[10px] text-slate-500">
+                Amended {formatDistanceToNow(new Date(amendments[amendments.length - 1].amended_at), { addSuffix: true })}
+                {amendments[amendments.length - 1].amended_by_name
+                  ? ` by ${amendments[amendments.length - 1].amended_by_name}`
+                  : ''}{' '}
+                — +{amendments[amendments.length - 1].added_count}, −
+                {amendments[amendments.length - 1].removed_count}
+              </p>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <PosAmendBasket
+        adds={amendAdds}
+        removes={amendRemoves}
+        onDiscard={() => onDiscardAmend?.()}
+        onSend={() => onSendAmend?.()}
+        isSubmitting={isAmending}
+      />
+
+      {/* Summary — always visible when session active */}
+      <div className="shrink-0 border-t border-slate-200 p-3">
+        <div className="space-y-1 text-xs">
+          <div className="flex justify-between text-slate-600">
+            <span>Subtotal</span>
+            <span>{formatRupee(showBillBreakdown ? billSubtotal : subtotal)}</span>
+          </div>
+          {showBillBreakdown && billServiceCharge > 0 ? (
+            <div className="flex justify-between text-slate-600">
+              <span>Service charge ({billServiceChargePercent}%)</span>
+              <span>{formatRupee(billServiceCharge)}</span>
+            </div>
+          ) : null}
+          <div className="flex justify-between text-slate-600">
+            <span>{showBillBreakdown ? `GST (${billGstPercent}%)` : 'Tax (5%)'}</span>
+            <span>{formatRupee(showBillBreakdown ? billGst : tax)}</span>
+          </div>
+          {showBillBreakdown && billDiscount > 0 ? (
+            <div className="flex justify-between text-emerald-700">
+              <span>Discount</span>
+              <span>-{formatRupee(billDiscount)}</span>
+            </div>
+          ) : null}
+          {(showBillBreakdown ? billDeliveryFee : deliveryFee) >= 0 &&
+          (orderType === 'delivery' || (showBillBreakdown ? billDeliveryFee : deliveryFee) > 0) ? (
+            <div className="flex justify-between text-slate-600">
+              <span>Delivery fee</span>
+              <span>{formatRupee(showBillBreakdown ? billDeliveryFee : deliveryFee)}</span>
+            </div>
+          ) : null}
+          <div className="flex justify-between border-t border-orange-100 pt-1.5 text-sm font-bold" style={{ color: POS_ORANGE }}>
+            <span>Total</span>
+            <span>{formatRupee(showBillBreakdown ? billTotal : grandTotal)}</span>
+          </div>
+        </div>
+
+        {/* Phase actions */}
+        <div className="mt-3 space-y-2">
+          {canSendKitchen ? (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={onSendKitchen}
+              className={cn('flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold disabled:opacity-60', posPrimaryBtn)}
+            >
+              <Send className="h-4 w-4" />
+              {isSubmitting ? 'Sending…' : 'Send to Kitchen'}
+            </button>
+          ) : null}
+
+          {phase === 'kitchen' || phase === 'billing' || phase === 'paid' ? (
+            <button
+              type="button"
+              onClick={onPrintKot}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 py-2 text-xs font-semibold text-slate-700"
+            >
+              <Printer className="h-4 w-4" />
+              Print KOT
+            </button>
+          ) : null}
+
+          {canGenerateBill && !activeOrder?.is_split ? (
+            <button
+              type="button"
+              disabled={isGeneratingBill}
+              onClick={onGenerateBill}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#FF5722] py-2 text-xs font-bold text-[#FF5722] disabled:opacity-60"
+            >
+              <Receipt className="h-4 w-4" />
+              {isGeneratingBill ? 'Generating…' : 'Generate Bill'}
+            </button>
+          ) : null}
+
+          {canSplitBill ? (
+            <button
+              type="button"
+              onClick={onSplitBill}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 py-2 text-xs font-semibold text-[#FF5722]"
+            >
+              {activeOrder?.is_split ? 'View / Edit Split' : 'Split Bill'}
+            </button>
+          ) : null}
+
+          {canPay && activeBill ? (
+            <PosPaymentSection
+              bill={activeBill}
+              onFullyPaid={(bill) => onBillFullyPaid?.(bill)}
+              onPrintReceipt={onPrintReceipt}
+            />
+          ) : canPay ? (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                {PAYMENT_METHODS.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onPaymentMethodChange(id)}
+                    className={cn(
+                      'rounded-lg border py-2 text-[11px] font-semibold',
+                      paymentMethod === id
+                        ? posActivePill + ' border-transparent'
+                        : 'border-orange-100 text-slate-600 hover:border-[#FF5722]/40',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onPay}
+                className={cn('flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold text-white disabled:opacity-60', posPrimaryBtn)}
+              >
+                <CreditCard className="h-4 w-4" />
+                {isSubmitting ? 'Processing…' : 'Confirm Payment'}
+              </button>
+            </>
+          ) : null}
+
+          {canClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className={cn('flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold text-white', posPrimaryBtn)}
+            >
+              <X className="h-4 w-4" />
+              {orderType === 'dine_in' ? 'Close & Release Table' : 'Close & New Order'}
+            </button>
+          ) : null}
+
+          {canCancelOrder ? (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={onCancel}
+              className="w-full py-1.5 text-xs font-semibold text-red-600 hover:text-red-700 disabled:opacity-60"
+            >
+              Cancel Order
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </aside>
+  );
+};
+
+export default PosOrderPanel;

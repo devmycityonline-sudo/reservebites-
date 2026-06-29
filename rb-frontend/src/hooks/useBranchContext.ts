@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useAuth } from '@/context/AuthContext';
-import { getActiveBranchId, getActiveRestaurantId } from '@/services/restaurantService';
+import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import {
   getStaffBranchId,
   getStaffRestaurantId,
   isStaffAuthenticated,
 } from '@/lib/staffAuth';
+import { getActiveBranchId, getActiveRestaurantId } from '@/services/restaurantService';
 
 const STAFF_ROLES = new Set(['restaurant_staff', 'kitchen_staff']);
 export const BRANCH_CONTEXT_CHANGED_EVENT = 'rb-branch-context-changed';
 
 export function useBranchContext() {
   const { user } = useAuth();
+  const ownerPanel = useOwnerPanelContext(true);
   const [contextVersion, setContextVersion] = useState(0);
 
   useEffect(() => {
@@ -26,7 +28,10 @@ export function useBranchContext() {
   }, []);
 
   return useMemo(() => {
-    if (isStaffAuthenticated()) {
+    const pathname = window.location.pathname;
+    const isOwnerPanel = pathname.startsWith('/restaurant-panel');
+
+    if (!isOwnerPanel && isStaffAuthenticated()) {
       return {
         restaurantId: getStaffRestaurantId(),
         branchId: getStaffBranchId(),
@@ -55,6 +60,16 @@ export function useBranchContext() {
       }
     }
 
+    if (isOwner && isOwnerPanel && ownerPanel) {
+      return {
+        restaurantId: ownerPanel.restaurantId,
+        branchId: ownerPanel.branchId,
+        isOwner: true,
+        isStaff: false,
+        user,
+      };
+    }
+
     if (isOwner) {
       return {
         restaurantId: getActiveRestaurantId(),
@@ -72,7 +87,7 @@ export function useBranchContext() {
       isStaff: false,
       user,
     };
-  }, [user, contextVersion]);
+  }, [user, ownerPanel, contextVersion]);
 }
 
 export function useRole() {

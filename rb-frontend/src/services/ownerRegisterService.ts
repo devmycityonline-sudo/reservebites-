@@ -1,11 +1,24 @@
 import api from '@/lib/axios';
+import type { DocumentMediaValue } from '@/utils/documentMedia';
+import {
+  buildCuisineTypesForSubmit,
+  buildOperatingHours,
+  buildPartnerAddressLine1,
+  type PartnerRegisterFiles,
+  type PartnerRegisterForm,
+} from '@/types/partnerRegisterForm';
 import type { RegisterFormState } from '@/types/restaurantRegisterForm';
-import type { PartnerRegisterFiles } from '@/types/partnerRegisterForm';
 import type { OwnerVerifyResponse, PendingRestaurant } from '@/types/restaurantRegister';
 
 export const sendOwnerOtp = (email: string) =>
   api.post<{ message: string }>('/api/auth/owner/send-otp/', {
     email: email.trim().toLowerCase(),
+  });
+
+export const sendOwnerLoginOtp = (email: string) =>
+  api.post<{ message: string }>('/api/auth/owner/send-otp/', {
+    email: email.trim().toLowerCase(),
+    for_login: true,
   });
 
 export const verifyOwnerOtp = (email: string, otp: string) => {
@@ -87,10 +100,10 @@ export type OwnerRegistrationDetail = {
     food: string[];
     menu: string[];
     documents: {
-      fssai: string | null;
-      pan: string | null;
-      gst: string | null;
-      cancelled_cheque: string | null;
+      fssai: DocumentMediaValue;
+      pan: DocumentMediaValue;
+      gst: DocumentMediaValue;
+      cancelled_cheque: DocumentMediaValue;
     };
   };
   view_token?: string;
@@ -162,24 +175,24 @@ export const submitOwnerRegistration = (form: RegisterFormState, files: {
   });
 };
 
-export const submitPartnerRegistration = (form: RegisterFormState, files: PartnerRegisterFiles) => {
+export const submitPartnerRegistration = (form: PartnerRegisterForm, files: PartnerRegisterFiles) => {
   const fd = new FormData();
   fd.append('full_name', form.fullName);
   fd.append('phone', form.phone);
   fd.append('restaurant_name', form.restaurantName);
   fd.append('outlet_type', form.outletType || 'both');
   fd.append('description', form.description);
-  fd.append('cuisine_types', JSON.stringify(form.cuisineTypes));
+  fd.append('cuisine_types', JSON.stringify(buildCuisineTypesForSubmit(form)));
   fd.append('service_types', JSON.stringify(form.serviceTypes.length ? form.serviceTypes : ['delivery', 'dine_in']));
   fd.append('price_range', form.priceRange || 'mid');
-  fd.append('address_line1', form.addressLine1);
+  fd.append('address_line1', buildPartnerAddressLine1(form) || form.addressLine1);
   fd.append('address_line2', form.addressLine2);
   fd.append('locality', form.locality);
   fd.append('city', form.city);
   fd.append('state', form.state);
   fd.append('pincode', form.pincode || '380001');
   if (form.mapsLink) fd.append('maps_link', form.mapsLink);
-  fd.append('operating_hours', JSON.stringify(form.operatingHours));
+  fd.append('operating_hours', JSON.stringify(buildOperatingHours(form)));
   if (form.seatingCapacity != null) fd.append('seating_capacity', String(form.seatingCapacity));
   if (form.seatingType) fd.append('seating_type', form.seatingType);
   if (form.deliveryRadiusKm != null) fd.append('delivery_radius_km', String(form.deliveryRadiusKm));
@@ -200,7 +213,12 @@ export const submitPartnerRegistration = (form: RegisterFormState, files: Partne
   if (form.bankName) fd.append('bank_name', form.bankName);
   if (files.cancelledCheque) fd.append('cancelled_cheque', files.cancelledCheque);
   files.restaurantImages.forEach((f) => fd.append('restaurant_images', f));
-  files.foodImages.forEach((f) => fd.append('food_images', f));
+  const foodImages = [...files.foodImages];
+  if (foodImages.length > 1 && form.foodCoverImageIndex > 0 && form.foodCoverImageIndex < foodImages.length) {
+    const [cover] = foodImages.splice(form.foodCoverImageIndex, 1);
+    foodImages.unshift(cover);
+  }
+  foodImages.forEach((f) => fd.append('food_images', f));
   files.deliveryMenuImages.forEach((f) => fd.append('menu_images', f));
   files.diningMenuImages.forEach((f) => fd.append('dining_menu_images', f));
   if (files.profileImage) fd.append('profile_image', files.profileImage);
@@ -220,12 +238,49 @@ export const rejectRestaurant = (id: number, reason: string) =>
   api.post<{ status: string }>(`/api/admin/restaurants/${id}/reject/`, { reason });
 
 // Drafts APIs
-export const getDrafts = () => api.get<any[]>('/api/restaurant/drafts/');
+export type OwnerDraft = {
+  id: number;
+  restaurant_name: string;
+  current_step: number;
+  completed_steps: number[];
+  updated_at: string;
+  data?: Record<string, unknown>;
+};
+
+export type AdminIncompleteDraft = {
+  id: number;
+  owner_name: string;
+  owner_email: string;
+  owner_phone: string;
+  restaurant_name: string;
+  current_step: number;
+  total_steps: number;
+  progress_percent: number;
+  started_at: string;
+  last_updated: string;
+  data?: Record<string, unknown>;
+};
+
+export const getDrafts = () => api.get<OwnerDraft[]>('/api/restaurant/drafts/');
+export const getOwnerDrafts = () => api.get<OwnerDraft[]>('/api/restaurant/drafts/');
+export const getOwnerDraftById = (id: number) =>
+  api.get<OwnerDraft>(`/api/restaurant/drafts/${id}/`);
 export const saveDraft = (restaurantName: string, data: object) =>
   api.post('/api/restaurant/drafts/', { restaurant_name: restaurantName, data });
 export const updateDraft = (id: number, restaurantName: string, data: object) =>
   api.patch(`/api/restaurant/drafts/${id}/`, { restaurant_name: restaurantName, data });
 export const deleteDraft = (id: number) => api.delete(`/api/restaurant/drafts/${id}/`);
+export const deleteOwnerDraft = (id: number) => api.delete(`/api/restaurant/drafts/${id}/`);
+
+export const getAdminIncompleteDrafts = () =>
+  api.get<{ success: boolean; data: AdminIncompleteDraft[]; message: string }>(
+    '/api/admin/restaurants/incomplete-drafts/',
+  );
+
+export const getAdminIncompleteDraftDetail = (id: number) =>
+  api.get<AdminIncompleteDraft & { data: Record<string, unknown> }>(
+    `/api/admin/restaurants/incomplete-drafts/${id}/`,
+  );
 
 // Applications APIs
 export const getOwnerApplications = () =>
@@ -244,6 +299,7 @@ export const getOwnerApplications = () =>
       id: number;
       restaurant_name: string;
       approval_status: 'draft';
+      current_step?: number;
       updated_at: string;
     }>;
   }>('/api/restaurant/applications/');

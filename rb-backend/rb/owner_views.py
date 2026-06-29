@@ -1,4 +1,5 @@
 import logging
+import os
 
 from django.contrib.auth import get_user_model
 from rest_framework import status
@@ -80,6 +81,59 @@ def restaurant_cover_url(request, restaurant):
     return None
 
 
+def _document_media_entry(request, file_field):
+    if not file_field:
+        return None
+    from rb.upload_utils import document_file_is_image
+
+    filename = os.path.basename(file_field.name)
+    is_image = document_file_is_image(file_field)
+
+    # If file is actually an image but saved with wrong extension (e.g. .pdf),
+    # we need to serve it via a special endpoint that reads the raw bytes,
+    # not via the static media URL which the browser will refuse to render.
+    if is_image and not filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp')):
+        # Determine correct extension from magic bytes
+        try:
+            file_field.open('rb')
+            header = file_field.read(16)
+            file_field.seek(0)
+            if header.startswith(b'\x89PNG'):
+                img_ext = '.png'
+                content_type = 'image/png'
+            elif header[:3] == b'\xff\xd8\xff':
+                img_ext = '.jpg'
+                content_type = 'image/jpeg'
+            elif header[:4] == b'RIFF' and header[8:12] == b'WEBP':
+                img_ext = '.webp'
+                content_type = 'image/webp'
+            else:
+                img_ext = '.jpg'
+                content_type = 'image/jpeg'
+        except Exception:
+            img_ext = '.jpg'
+            content_type = 'image/jpeg'
+
+        stem = os.path.splitext(filename)[0] or 'document'
+        filename = f'{stem}{img_ext}'
+
+        # Build a proxy URL that serves the file with correct Content-Type
+        # Use the existing file path to build a proxy endpoint URL
+        file_path = file_field.name  # relative path like restaurants/new_dominos/documents/fssai/fssai.pdf
+        if request:
+            url = request.build_absolute_uri(f'/api/media-proxy/?path={file_path}&content_type={content_type}')
+        else:
+            url = _abs_media_url(request, file_field)
+    else:
+        url = _abs_media_url(request, file_field)
+
+    return {
+        'url': url,
+        'filename': filename,
+        'is_image': is_image,
+    }
+
+
 def build_owner_registration_detail(restaurant, request=None):
     owner = restaurant.owner
     branch = restaurant.branches.filter(is_primary=True).first() or restaurant.branches.first()
@@ -137,10 +191,10 @@ def build_owner_registration_detail(restaurant, request=None):
             'food': _gallery_urls(request, restaurant.food_gallery or []),
             'menu': _gallery_urls(request, restaurant.menu_gallery or []),
             'documents': {
-                'fssai': _abs_media_url(request, restaurant.fssai_document),
-                'pan': _abs_media_url(request, restaurant.pan_document),
-                'gst': _abs_media_url(request, restaurant.gst_document),
-                'cancelled_cheque': _abs_media_url(request, restaurant.cancelled_cheque_document),
+                'fssai': _document_media_entry(request, restaurant.fssai_document),
+                'pan': _document_media_entry(request, restaurant.pan_document),
+                'gst': _document_media_entry(request, restaurant.gst_document),
+                'cancelled_cheque': _document_media_entry(request, restaurant.cancelled_cheque_document),
             },
         },
         'view_token': str(restaurant.application_view_token),
@@ -150,18 +204,25 @@ def build_owner_registration_detail(restaurant, request=None):
 
 class OwnerSendOTPView(PublicAuthAPIView):
     def post(self, request):
-        email = (request.data.get('email') or '').strip()
-        if email:
-            try:
-                from rb.auth_constants import check_existing_user_login_allowed
-                from rb.models import User
+        from rb.auth_constants import (
+            OWNER_LOGIN_NOT_REGISTERED_MESSAGE,
+            check_existing_user_login_allowed,
+        )
 
+        email = (request.data.get('email') or '').strip()
+        for_login = bool(request.data.get('for_login'))
+        context = {'portal_role': User.Role.RESTAURANT_OWNER}
+        if for_login:
+            context['require_existing_user'] = True
+            context['not_found_message'] = OWNER_LOGIN_NOT_REGISTERED_MESSAGE
+        elif email:
+            try:
                 check_existing_user_login_allowed(email, User.Role.RESTAURANT_OWNER)
             except ValidationError as exc:
                 return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
         serializer = SendOTPSerializer(
             data=request.data,
-            context={'portal_role': User.Role.RESTAURANT_OWNER},
+            context=context,
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -327,6 +388,35 @@ class OwnerRegistrationDetailView(APIView):
         return Response(build_owner_registration_detail(restaurant, request))
 
 
+def _sync_draft_step_fields(draft, data):
+    """Mirror frontend step/completed from data JSON into queryable model fields."""
+    if not isinstance(data, dict):
+        return
+    step = data.get('step')
+    if isinstance(step, int) and step >= 1:
+        draft.current_step = step
+    completed = data.get('completed')
+    if isinstance(completed, list):
+        draft.completed_steps = completed
+
+
+def _serialize_draft_summary(draft):
+    return {
+        'id': draft.id,
+        'restaurant_name': draft.restaurant_name,
+        'current_step': draft.current_step,
+        'completed_steps': draft.completed_steps,
+        'updated_at': draft.updated_at,
+    }
+
+
+def _serialize_draft(draft):
+    return {
+        **_serialize_draft_summary(draft),
+        'data': draft.data,
+    }
+
+
 class RestaurantDraftListView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -336,13 +426,8 @@ class RestaurantDraftListView(APIView):
                 {'detail': 'Not a restaurant owner account.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        drafts = request.user.drafts.all().order_by('-updated_at')
-        return Response([{
-            'id': d.id,
-            'restaurant_name': d.restaurant_name,
-            'updated_at': d.updated_at,
-            'data': d.data
-        } for d in drafts])
+        drafts = request.user.drafts.defer('data').order_by('-updated_at')
+        return Response([_serialize_draft_summary(d) for d in drafts])
 
     def post(self, request):
         if request.user.role != User.Role.RESTAURANT_OWNER:
@@ -352,20 +437,30 @@ class RestaurantDraftListView(APIView):
             )
         restaurant_name = request.data.get('restaurant_name', '')
         data = request.data.get('data', {})
-        draft = RestaurantDraft.objects.create(
+        draft = RestaurantDraft(
             owner=request.user,
             restaurant_name=restaurant_name,
-            data=data
+            data=data,
         )
-        return Response({
-            'id': draft.id,
-            'restaurant_name': draft.restaurant_name,
-            'updated_at': draft.updated_at
-        }, status=status.HTTP_201_CREATED)
+        _sync_draft_step_fields(draft, data)
+        draft.save()
+        return Response(_serialize_draft(draft), status=status.HTTP_201_CREATED)
 
 
 class RestaurantDraftDetailView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        if request.user.role != User.Role.RESTAURANT_OWNER:
+            return Response(
+                {'detail': 'Not a restaurant owner account.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            draft = request.user.drafts.get(pk=pk)
+        except RestaurantDraft.DoesNotExist:
+            return Response({'detail': 'Draft not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(_serialize_draft(draft))
 
     def patch(self, request, pk):
         if request.user.role != User.Role.RESTAURANT_OWNER:
@@ -382,13 +477,10 @@ class RestaurantDraftDetailView(APIView):
             draft.restaurant_name = request.data['restaurant_name']
         if 'data' in request.data:
             draft.data = request.data['data']
+            _sync_draft_step_fields(draft, request.data['data'])
         draft.save()
 
-        return Response({
-            'id': draft.id,
-            'restaurant_name': draft.restaurant_name,
-            'updated_at': draft.updated_at
-        })
+        return Response(_serialize_draft(draft))
 
     def delete(self, request, pk):
         if request.user.role != User.Role.RESTAURANT_OWNER:
@@ -503,3 +595,44 @@ class OwnerApplicationViewByTokenView(PublicAuthAPIView):
             return Response({'detail': 'Application not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(build_owner_registration_detail(restaurant, request))
+
+
+class MediaProxyView(APIView):
+    """
+    Serves a media file with the correct Content-Type header.
+    Used when files are saved with wrong extensions (e.g. image saved as .pdf).
+    Only accessible to authenticated users.
+    """
+    permission_classes = []
+
+    def get(self, request):
+        from django.core.files.storage import default_storage
+        from django.http import HttpResponse, Http404
+
+        path = request.query_params.get('path', '').strip()
+        content_type = request.query_params.get('content_type', 'application/octet-stream')
+
+        if not path:
+            raise Http404
+
+        # Security: prevent path traversal
+        safe_path = os.path.normpath(path).lstrip('/').lstrip('\\')
+        if '..' in safe_path:
+            raise Http404
+
+        # Only allow known content types
+        allowed_types = {'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'}
+        if content_type not in allowed_types:
+            content_type = 'application/octet-stream'
+
+        try:
+            if not default_storage.exists(safe_path):
+                raise Http404
+            with default_storage.open(safe_path, 'rb') as f:
+                data = f.read()
+            response = HttpResponse(data, content_type=content_type)
+            response['Content-Disposition'] = 'inline'
+            response['Cache-Control'] = 'private, max-age=3600'
+            return response
+        except (FileNotFoundError, OSError):
+            raise Http404

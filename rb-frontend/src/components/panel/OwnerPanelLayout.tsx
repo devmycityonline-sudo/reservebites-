@@ -1,105 +1,20 @@
-import { ChevronDown, Loader2, Store } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, Store } from "lucide-react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
+import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
+import type { RestaurantWithBranches } from "@/context/OwnerPanelContext";
 import { BRANCH_CONTEXT_CHANGED_EVENT } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
-import {
-  getActiveBranchId,
-  getActiveRestaurantId,
-  getBranches,
-  getMyRestaurants,
-  setActiveRestaurantAndBranch,
-} from "@/services/restaurantService";
-import type { Branch, RestaurantListItem } from "@/types/restaurant";
-
-type RestaurantWithBranches = RestaurantListItem & { branches: Branch[] };
+import type { Branch } from "@/types/restaurant";
 
 const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { user, logout } = useAuth();
+  const { restaurants, activeBranch, activeRestaurant, switchBranch } = useOwnerPanelContext();
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [restaurants, setRestaurants] = useState<RestaurantWithBranches[]>([]);
-  const [activeRestaurant, setActiveRestaurant] = useState<RestaurantWithBranches | null>(null);
-  const [activeBranch, setActiveBranch] = useState<Branch | null>(null);
-
-  const loadPanelContext = useCallback(async () => {
-    const list = await getMyRestaurants();
-    if (!list.length) {
-      navigate("/restaurant/application");
-      return null;
-    }
-
-    const withBranches = await Promise.all(
-      list.map(async (restaurant) => {
-        const branches = await getBranches(restaurant.id);
-        return { ...restaurant, branches };
-      }),
-    );
-
-    const storedRestId = getActiveRestaurantId();
-    const storedBranchId = getActiveBranchId();
-
-    let selectedRest =
-      withBranches.find((r) => r.id === storedRestId) ?? withBranches[0];
-    let selectedBranch =
-      selectedRest.branches.find((b) => b.id === storedBranchId) ??
-      selectedRest.branches.find((b) => b.is_primary) ??
-      selectedRest.branches[0] ??
-      null;
-
-    if (!selectedBranch) {
-      for (const restaurant of withBranches) {
-        if (restaurant.branches.length) {
-          selectedRest = restaurant;
-          selectedBranch = restaurant.branches[0];
-          break;
-        }
-      }
-    }
-
-    if (!selectedBranch) {
-      navigate("/restaurant-panel/restaurants");
-      return withBranches;
-    }
-
-    setActiveRestaurantAndBranch(selectedRest.id, selectedBranch.id);
-    setRestaurants(withBranches);
-    setActiveRestaurant(selectedRest);
-    setActiveBranch(selectedBranch);
-    return withBranches;
-  }, [navigate]);
-
-  useEffect(() => {
-    const run = async () => {
-      try {
-        await loadPanelContext();
-      } catch (err) {
-        console.error("Failed to load owner panel context:", err);
-        navigate("/restaurant/application");
-      } finally {
-        setLoading(false);
-      }
-    };
-    void run();
-  }, [loadPanelContext, navigate]);
-
-  const handleSwitch = (restaurant: RestaurantWithBranches, branch: Branch) => {
-    setActiveRestaurant(restaurant);
-    setActiveBranch(branch);
-    setActiveRestaurantAndBranch(restaurant.id, branch.id);
-    setOpen(false);
-    void queryClient.invalidateQueries({ queryKey: ["owner-settlements"] });
-    void queryClient.removeQueries({ queryKey: ["owner-settlement-detail"] });
-    window.dispatchEvent(new Event(BRANCH_CONTEXT_CHANGED_EVENT));
-  };
 
   const profileName = useMemo(
     () => user?.full_name || user?.username || user?.email?.split("@")[0] || "Owner",
@@ -110,16 +25,11 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
     await logout("/restaurant");
   };
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-10 w-10 animate-spin text-orange-500" />
-          <p className="text-sm font-medium text-slate-500">Loading panel...</p>
-        </div>
-      </div>
-    );
-  }
+  const handleSwitch = (restaurant: RestaurantWithBranches, branch: Branch) => {
+    switchBranch(restaurant, branch);
+    window.dispatchEvent(new Event(BRANCH_CONTEXT_CHANGED_EVENT));
+    setOpen(false);
+  };
 
   const currentBranchLabel =
     activeRestaurant && activeBranch

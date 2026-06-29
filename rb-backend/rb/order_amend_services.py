@@ -1,0 +1,187 @@
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
+from rb.pos_services import build_pos_line_items
+from rb.takeaway_services import compute_takeaway_totals, log_order_status_change
+
+AMENDABLE_ORDER_STATUSES = {
+    Order.Status.PENDING,
+    Order.Status.ACCEPTED,
+    Order.Status.CONFIRMED,
+    Order.Status.PREPARING,
+    Order.Status.READY,
+    Order.Status.READY_FOR_PICKUP,
+}
+
+
+def _quantize(value: Decimal) -> Decimal:
+    return value.quantize(Decimal('0.01'))
+
+
+def _active_items(order: Order):
+    return OrderItem.objects.filter(
+        order_id=order.pk,
+        item_status=OrderItem.ItemStatus.ACTIVE,
+    )
+
+
+def _recalculate_order_totals(order: Order) -> Order:
+    items = list(_active_items(order))
+    line_items = [
+        {
+            'item_total': item.item_total,
+            'quantity': item.quantity,
+            'unit_price': item.unit_price,
+        }
+        for item in items
+    ]
+    subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+    if order.service_type == Order.ServiceType.DELIVERY:
+        total_amount = subtotal + tax_amount + (order.delivery_fee or Decimal('0'))
+    order.subtotal = subtotal
+    order.tax_amount = tax_amount
+    order.total_amount = total_amount
+    order.version += 1
+    order.save(
+        update_fields=['subtotal', 'tax_amount', 'total_amount', 'version', 'updated_at'],
+    )
+    return order
+
+
+def _void_unpaid_bill(order: Order) -> bool:
+    bill = Bill.objects.filter(order_id=order.pk, status=Bill.Status.UNPAID).first()
+    if not bill:
+        return False
+    bill.status = Bill.Status.VOIDED
+    bill.save(update_fields=['status', 'updated_at'])
+    return True
+
+
+def _format_kot_line(item: OrderItem, quantity: int) -> dict:
+    return {
+        'menu_item_name': item.menu_item_name,
+        'variant_name': item.variant_name or '',
+        'quantity': quantity,
+        'selected_addons': item.addons_snapshot or [],
+    }
+
+
+def amend_pos_order(
+    *,
+    order: Order,
+    user,
+    add_items: list | None = None,
+    remove_items: list | None = None,
+    note: str = '',
+):
+    add_items = add_items or []
+    remove_items = remove_items or []
+
+    if not add_items and not remove_items:
+        raise ValueError('At least one add or remove item is required.')
+
+    if order.status == Order.Status.CANCELLED:
+        raise ValueError('Cannot amend a cancelled order.')
+    if order.payment_status == Order.PaymentStatus.PAID:
+        raise ValueError('Cannot amend a billed or paid order')
+
+    bill = Bill.objects.filter(order_id=order.pk).exclude(
+        status__in={Bill.Status.VOIDED, Bill.Status.CANCELLED},
+    ).first()
+    if bill and bill.status == Bill.Status.PAID:
+        raise ValueError('Cannot amend a billed or paid order')
+
+    if order.status not in AMENDABLE_ORDER_STATUSES:
+        raise ValueError(f'Cannot amend order with status: {order.status}')
+
+    kot_added: list[dict] = []
+    kot_removed: list[dict] = []
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
+
+        if add_items:
+            line_items = build_pos_line_items(order.branch_id, add_items)
+            for line in line_items:
+                item = OrderItem.objects.create(
+                    order=order,
+                    menu_item=line['menu_item'],
+                    variant=line['variant'],
+                    menu_item_name=line['menu_item_name'],
+                    variant_name=line['variant_name'],
+                    quantity=line['quantity'],
+                    unit_price=line['unit_price'],
+                    addons_snapshot=line['addons_snapshot'],
+                    addons_total=line['addons_total'],
+                    item_total=line['item_total'],
+                    special_instructions=line.get('special_instructions', ''),
+                )
+                kot_added.append(_format_kot_line(item, item.quantity))
+
+        for row in remove_items:
+            order_item_id = row['order_item_id']
+            qty_remove = int(row['quantity'])
+            if qty_remove <= 0:
+                raise ValueError('Remove quantity must be positive.')
+
+            item = OrderItem.objects.select_for_update().filter(
+                pk=order_item_id,
+                order_id=order.pk,
+                item_status=OrderItem.ItemStatus.ACTIVE,
+            ).first()
+            if item is None:
+                raise ValueError(f'Order item {order_item_id} not found on this order.')
+            if qty_remove > item.quantity:
+                raise ValueError(
+                    f'Cannot remove {qty_remove} of {item.menu_item_name} — only {item.quantity} on order.',
+                )
+
+            if qty_remove >= item.quantity:
+                item.item_status = OrderItem.ItemStatus.CANCELLED
+                item.removed_at = timezone.now()
+                item.save(update_fields=['item_status', 'removed_at'])
+                kot_removed.append(_format_kot_line(item, qty_remove))
+            else:
+                unit_total = item.unit_price + (item.addons_total or Decimal('0'))
+                item.quantity -= qty_remove
+                item.item_total = _quantize(unit_total * item.quantity)
+                item.save(update_fields=['quantity', 'item_total'])
+                kot_removed.append(_format_kot_line(item, qty_remove))
+
+        amend_number = OrderAmendment.objects.filter(order_id=order.pk).count() + 1
+        amendment = OrderAmendment.objects.create(
+            order=order,
+            amend_number=amend_number,
+            added_items=kot_added,
+            removed_items=kot_removed,
+            note=(note or '').strip(),
+            amended_by=user,
+        )
+
+        for row in remove_items:
+            OrderItemAmendment.objects.create(
+                order_item_id=row['order_item_id'],
+                order_amendment=amendment,
+                quantity_removed=int(row['quantity']),
+            )
+
+        bill_voided = _void_unpaid_bill(order)
+        order = _recalculate_order_totals(order)
+
+    order = (
+        Order.objects.filter(pk=order.pk)
+        .select_related('user', 'restaurant', 'branch')
+        .prefetch_related('items', 'amendments', 'amendments__amended_by')
+        .first()
+    )
+
+    return {
+        'order': order,
+        'amendment': amendment,
+        'amend_kot_items': {'added': kot_added, 'removed': kot_removed},
+        'bill_voided': bill_voided,
+        'amend_number': amend_number,
+    }

@@ -7,8 +7,8 @@ import { toast } from "sonner";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import { dealApi } from "@/services/dealService";
-import { getActiveRestaurantId } from "@/services/restaurantService";
 import {
   DEAL_SERVICE_LABEL,
   formatDealDiscount,
@@ -27,7 +27,7 @@ const isDealActive = (deal: RestaurantDeal) =>
 
 const OwnerDeals = () => {
   const navigate = useNavigate();
-  const restaurantId = getActiveRestaurantId();
+  const { restaurantId } = useBranchContext();
 
   const [deals, setDeals] = useState<RestaurantDeal[]>([]);
   const [loading, setLoading] = useState(true);

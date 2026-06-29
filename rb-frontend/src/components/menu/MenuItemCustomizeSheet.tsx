@@ -13,7 +13,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
@@ -138,6 +137,24 @@ const MenuItemCustomizeSheet = ({
     }
   };
 
+  const handleAddonOptionClick = (
+    groupId: number,
+    optionId: number,
+    maxSelect: number,
+    isChecked: boolean,
+  ) => {
+    if (isChecked) {
+      toggleAddon(groupId, optionId, maxSelect, false);
+    } else {
+      toggleAddon(groupId, optionId, maxSelect, true);
+    }
+  };
+
+  const handleVariantClick = (id: number) => {
+    const key = String(id);
+    setVariantId((current) => (current === key ? "" : key));
+  };
+
   const validate = (): boolean => {
     if (!item) return false;
     if (item.variants.length > 0 && !variantId) {
@@ -207,24 +224,36 @@ const MenuItemCustomizeSheet = ({
           {item.variants.length > 0 ? (
             <section>
               <h3 className="mb-2 text-sm font-semibold">Choose size</h3>
-              <RadioGroup value={variantId} onValueChange={setVariantId} className="space-y-2">
-                {item.variants.map((variant) => (
-                  <label
-                    key={variant.id}
-                    htmlFor={`variant-${variant.id}`}
-                    className={cn(
-                      "flex cursor-pointer items-center justify-between rounded-xl border p-3",
-                      variantId === String(variant.id) && "border-[#f05a28] bg-orange-50",
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value={String(variant.id)} id={`variant-${variant.id}`} />
-                      <span className="text-sm font-medium">{variant.name}</span>
-                    </div>
-                    <span className="text-sm font-semibold">₹{parsePrice(variant.price).toFixed(0)}</span>
-                  </label>
-                ))}
-              </RadioGroup>
+              <div className="space-y-2">
+                {item.variants.map((variant) => {
+                  const selected = variantId === String(variant.id);
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onClick={() => handleVariantClick(variant.id)}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center justify-between rounded-xl border p-3 text-left transition-colors",
+                        selected && "border-[#f05a28] bg-orange-50",
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
+                            selected ? "border-[#f05a28] bg-[#f05a28]" : "border-slate-300 bg-white",
+                          )}
+                          aria-hidden
+                        >
+                          {selected ? <span className="h-1.5 w-1.5 rounded-full bg-white" /> : null}
+                        </span>
+                        <span className="text-sm font-medium">{variant.name}</span>
+                      </div>
+                      <span className="text-sm font-semibold">₹{parsePrice(variant.price).toFixed(0)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           ) : null}
 
@@ -246,26 +275,35 @@ const MenuItemCustomizeSheet = ({
                   const checked = selectedAddons.includes(option.id);
                   const useRadio = group.max_select === 1;
                   return (
-                    <label
+                    <button
                       key={option.id}
+                      type="button"
+                      onClick={() =>
+                        handleAddonOptionClick(group.id, option.id, group.max_select, checked)
+                      }
                       className={cn(
-                        "flex cursor-pointer items-center justify-between rounded-xl border p-3",
+                        "flex w-full cursor-pointer items-center justify-between rounded-xl border p-3 text-left transition-colors",
                         checked && "border-[#f05a28] bg-orange-50",
                       )}
                     >
                       <div className="flex items-center gap-2">
                         {useRadio ? (
-                          <input
-                            type="radio"
-                            name={`addon-group-${group.id}`}
-                            checked={checked}
-                            onChange={() => toggleAddon(group.id, option.id, group.max_select, true)}
-                            className="h-4 w-4 accent-[#f05a28]"
-                          />
+                          <span
+                            className={cn(
+                              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
+                              checked ? "border-[#f05a28] bg-[#f05a28]" : "border-slate-300 bg-white",
+                            )}
+                            aria-hidden
+                          >
+                            {checked ? <span className="h-1.5 w-1.5 rounded-full bg-white" /> : null}
+                          </span>
                         ) : (
                           <Checkbox
                             checked={checked}
-                            onCheckedChange={(v) => toggleAddon(group.id, option.id, group.max_select, Boolean(v))}
+                            onCheckedChange={(v) =>
+                              toggleAddon(group.id, option.id, group.max_select, Boolean(v))
+                            }
+                            onClick={(e) => e.stopPropagation()}
                           />
                         )}
                         <span className="text-sm">{option.name}</span>
@@ -273,7 +311,7 @@ const MenuItemCustomizeSheet = ({
                       <span className="text-sm text-muted-foreground">
                         {parsePrice(option.price) > 0 ? `+₹${parsePrice(option.price).toFixed(0)}` : "Free"}
                       </span>
-                    </label>
+                    </button>
                   );
                 })}
               </div>

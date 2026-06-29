@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { ChefHat, Clock, Package, Timer } from "lucide-react";
 
-import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import type { KitchenItemStatus, TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from "@/types/order";
 
 export type StaffKdsColumnKey = "pending" | "accepted" | "preparing" | "ready";
 export type StaffKdsViewMode = "kanban" | "table";
@@ -155,4 +155,185 @@ export const getStaffActionLabel = (order: TakeawayOrder): string => {
   const column = staffKdsColumns.find((c) => c.key === key);
   if (!column?.nextStatus) return "—";
   return column.actionLabel ?? "—";
+};
+
+export const KITCHEN_STATUS_ORDER: KitchenItemStatus[] = ["pending", "preparing", "ready", "served"];
+
+export const KITCHEN_STATUS_LABEL: Record<KitchenItemStatus, string> = {
+  pending: "Pending",
+  preparing: "Preparing",
+  ready: "Ready",
+  served: "Served",
+};
+
+export const KITCHEN_STATUS_BADGE: Record<KitchenItemStatus, string> = {
+  pending: "bg-slate-200 text-slate-700",
+  preparing: "bg-amber-100 text-amber-700",
+  ready: "bg-green-100 text-green-700",
+  served: "bg-slate-100 text-slate-500",
+};
+
+export const worstKitchenStatus = (statuses: KitchenItemStatus[]): KitchenItemStatus => {
+  for (const status of KITCHEN_STATUS_ORDER) {
+    if (statuses.includes(status)) return status;
+  }
+  return "served";
+};
+
+export const nextKitchenStatus = (current: KitchenItemStatus): KitchenItemStatus | null => {
+  const index = KITCHEN_STATUS_ORDER.indexOf(current);
+  if (index < 0 || index >= KITCHEN_STATUS_ORDER.length - 1) return null;
+  return KITCHEN_STATUS_ORDER[index + 1];
+};
+
+export const kitchenActionLabel = (status: KitchenItemStatus): string => {
+  const next = nextKitchenStatus(status);
+  if (!next) return "—";
+  if (next === "preparing") return "Start Prep";
+  if (next === "ready") return "Mark Ready";
+  if (next === "served") return "Mark Served";
+  return "Update";
+};
+
+export type ClubbedKdsDish = {
+  key: string;
+  menuItemId: number;
+  variantId: number | null;
+  name: string;
+  quantity: number;
+  kitchenStatus: KitchenItemStatus;
+  specialInstructions: string[];
+  representativeItemId: number;
+};
+
+export const clubItemKey = (menuItemId: number, variantId: number | null) =>
+  `${menuItemId}:${variantId ?? "none"}`;
+
+export const clubOrderItems = (items: TakeawayOrderItem[]): ClubbedKdsDish[] => {
+  const map = new Map<string, ClubbedKdsDish>();
+
+  items.forEach((item) => {
+    const menuItemId = item.menu_item ?? 0;
+    const variantId = item.variant;
+    const key = clubItemKey(menuItemId, variantId);
+    const kitchenStatus = item.kitchen_status ?? "pending";
+    const existing = map.get(key);
+
+    if (!existing) {
+      map.set(key, {
+        key,
+        menuItemId,
+        variantId,
+        name: item.variant_name ? `${item.menu_item_name} (${item.variant_name})` : item.menu_item_name,
+        quantity: item.quantity,
+        kitchenStatus,
+        specialInstructions: item.special_instructions?.trim()
+          ? [item.special_instructions.trim()]
+          : [],
+        representativeItemId: item.id,
+      });
+      return;
+    }
+
+    existing.quantity += item.quantity;
+    existing.kitchenStatus = worstKitchenStatus([existing.kitchenStatus, kitchenStatus]);
+    if (item.special_instructions?.trim()) {
+      const note = item.special_instructions.trim();
+      if (!existing.specialInstructions.includes(note)) {
+        existing.specialInstructions.push(note);
+      }
+    }
+    if (kitchenStatus === "pending" || existing.representativeItemId > item.id) {
+      existing.representativeItemId = item.id;
+    }
+  });
+
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+};
+
+export type KdsTableGroup = {
+  tableNumber: string;
+  displayLabel: string;
+  orders: TakeawayOrder[];
+  dishes: ClubbedKdsDish[];
+};
+
+export const buildKdsTableGroups = (orders: TakeawayOrder[]): KdsTableGroup[] => {
+  const byTable = new Map<string, TakeawayOrder[]>();
+
+  orders.forEach((order) => {
+    const tableNumber = order.table_number?.trim() || "";
+    const bucket = tableNumber || "__no_table__";
+    const list = byTable.get(bucket) ?? [];
+    list.push(order);
+    byTable.set(bucket, list);
+  });
+
+  return Array.from(byTable.entries())
+    .map(([bucket, tableOrders]) => {
+      const tableNumber = bucket === "__no_table__" ? "" : bucket;
+      const allItems = tableOrders.flatMap((order) => order.items);
+      return {
+        tableNumber,
+        displayLabel: tableNumber ? getTableBadgeLabel(tableNumber) ?? tableNumber : "No table",
+        orders: tableOrders,
+        dishes: clubOrderItems(allItems),
+      };
+    })
+    .sort((a, b) => {
+      if (!a.tableNumber) return 1;
+      if (!b.tableNumber) return -1;
+      return a.tableNumber.localeCompare(b.tableNumber, undefined, { numeric: true });
+    });
+};
+
+export const dishMatchesTableFilter = (
+  dish: ClubbedKdsDish,
+  orders: TakeawayOrder[],
+  filter: StaffKdsTableFilter,
+): boolean => {
+  if (filter === "all") return true;
+  if (filter === "pending") return dish.kitchenStatus === "pending";
+  if (filter === "preparing") return dish.kitchenStatus === "preparing";
+  if (filter === "ready") return dish.kitchenStatus === "ready";
+  if (filter === "accepted") {
+    return orders.some(
+      (order) => order.status === "accepted" || order.status === "confirmed",
+    );
+  }
+  return false;
+};
+
+export const filterActiveKdsOrders = (orders: TakeawayOrder[]): TakeawayOrder[] =>
+  orders.filter((order) => columnKeyForStatus(order.status) !== null);
+
+export const mergeKdsQueueOrders = (
+  previous: TakeawayOrder[],
+  delta: TakeawayOrder[],
+): TakeawayOrder[] => {
+  const map = new Map(previous.map((order) => [order.id, order]));
+  delta.forEach((order) => map.set(order.id, order));
+  return filterActiveKdsOrders(Array.from(map.values())).sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+};
+
+export const kdsQueueSnapshotKey = (orders: TakeawayOrder[]): string =>
+  orders
+    .map((order) => {
+      const items = order.items
+        .map((item) => `${item.id}:${item.kitchen_status ?? "pending"}:${item.quantity}`)
+        .join(",");
+      return `${order.id}:${order.version}:${order.status}:${items}`;
+    })
+    .join("|");
+
+export const stabilizeKdsQueue = (
+  previous: TakeawayOrder[] | undefined,
+  next: TakeawayOrder[],
+): TakeawayOrder[] => {
+  if (previous && kdsQueueSnapshotKey(previous) === kdsQueueSnapshotKey(next)) {
+    return previous;
+  }
+  return next;
 };

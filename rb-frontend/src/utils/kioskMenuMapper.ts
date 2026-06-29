@@ -48,12 +48,13 @@ export function mapPublicMenuToKiosk(categories: PublicMenuCategory[]): {
   categories: string[];
 } {
   const items: KioskMenuItem[] = [];
-  const categoryNames: string[] = ['Recommended'];
+  const categoryNames: string[] = [];
   const seenFeatured = new Set<number>();
 
   const sorted = [...categories].sort((a, b) => a.sort_order - b.sort_order);
 
   for (const category of sorted) {
+    if (!category.items?.length) continue;
     categoryNames.push(category.name);
     for (const item of category.items) {
       const defaultVariant =
@@ -81,6 +82,10 @@ export function mapPublicMenuToKiosk(categories: PublicMenuCategory[]): {
         items.push({ ...mapped, id: `featured-${item.id}`, category: 'Recommended' });
       }
     }
+  }
+
+  if (items.some((item) => item.category === 'Recommended')) {
+    categoryNames.unshift('Recommended');
   }
 
   return { items, categories: categoryNames };

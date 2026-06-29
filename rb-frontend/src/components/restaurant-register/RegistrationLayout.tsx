@@ -10,12 +10,20 @@ import SidebarTracker from '@/components/restaurant-register/SidebarTracker';
 import Step1RestaurantInfo from '@/components/restaurant-register/Step1RestaurantInfo';
 import Step2MenuOperational from '@/components/restaurant-register/Step2MenuOperational';
 import Step3Documents from '@/components/restaurant-register/Step3Documents';
-import SuccessScreen from '@/components/restaurant-register/SuccessScreen';
+import FullScreenLoader from '@/components/restaurant-register/FullScreenLoader';
+import { partnerFormToRegister } from '@/types/partnerRegisterForm';
 import { TOTAL_REGISTER_STEPS } from '@/constants/restaurantPartnerImages';
 import { useAuth } from '@/context/AuthContext';
 import { submitPartnerRegistration, saveDraft, updateDraft, deleteDraft } from '@/services/ownerRegisterService';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
-import { buildPartnerAddressLine1, partnerFormToRegister } from '@/types/partnerRegisterForm';
+import {
+  scrollToFirstRegisterError,
+  validateRegisterStep1,
+  validateRegisterStep2,
+  validateRegisterStep3,
+  isRegisterStep2Ready,
+  type RegisterFieldErrors,
+} from '@/lib/registerValidation';
 import { clearPartnerDraft, getPartnerDraft, savePartnerDraft, saveVerifiedPartnerEmail } from '@/utils/partnerDraftStorage';
 import { draftImagesToFiles, filesToDraftImages } from '@/utils/partnerDraftFiles';
 import {
@@ -34,6 +42,7 @@ type RegistrationLayoutProps = {
     restaurantImages: string[];
     foodImages: string[];
     deliveryMenuImages: string[];
+    profileImage?: string | null;
     fssaiDocument: string | null;
     panDocument: string | null;
     gstDocument: string | null;
@@ -71,19 +80,40 @@ const RegistrationLayout = ({
   const [form, setForm] = useState<PartnerRegisterForm>({ ...initialForm, otpVerified: true });
   const [files, setFiles] = useState<PartnerRegisterFiles>(emptyFiles());
   const [filesReady, setFilesReady] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [direction, setDirection] = useState(1);
   const isOwner = isAuthenticated && user?.role === 'restaurant_owner';
 
-  const patch = (p: Partial<PartnerRegisterForm>) => setForm((f) => ({ ...f, ...p }));
-  const patchFiles = (p: Partial<PartnerRegisterFiles>) => setFiles((f) => ({ ...f, ...p }));
+  const patch = (p: Partial<PartnerRegisterForm>) => {
+    setForm((f) => {
+      const next = { ...f, ...p };
+      if (!restoringFiles.current && next.email) {
+        savePartnerDraft(next.email, {
+          form: next,
+          step,
+          completed,
+          serviceTypes: next.serviceTypes,
+        });
+      }
+      return next;
+    });
+    if (Object.keys(fieldErrors).length) {
+      setFieldErrors({});
+    }
+  };
+  const patchFiles = (p: Partial<PartnerRegisterFiles>) => {
+    setFiles((f) => ({ ...f, ...p }));
+    if (Object.keys(fieldErrors).length) {
+      setFieldErrors({});
+    }
+  };
 
   const [previewUrls, setPreviewUrls] = useState(initialPreviewUrls ?? {
     restaurantImages: [],
     foodImages: [],
     deliveryMenuImages: [],
+    profileImage: null,
     fssaiDocument: null,
     panDocument: null,
     gstDocument: null,
@@ -148,7 +178,7 @@ const RegistrationLayout = ({
 
   useEffect(() => {
     if (restoringFiles.current) return;
-    if (submitted || !form.email || !filesReady) return;
+    if (!form.email || !filesReady) return;
     if (rejectionReason) return;
 
     const performSave = async () => {
@@ -186,7 +216,7 @@ const RegistrationLayout = ({
     };
 
     void performSave();
-  }, [form, step, completed, files, submitted, filesReady]);
+  }, [form, step, completed, files, filesReady]);
 
 
   const docCompletion = useMemo(
@@ -206,60 +236,45 @@ const RegistrationLayout = ({
         form.ifscCode.length === 11 &&
         Boolean(form.accountType) &&
         Boolean(files.cancelledCheque),
-      menu: files.deliveryMenuImages.length > 0 || files.restaurantImages.length > 0,
+      menu: files.restaurantImages.length > 0,
     }),
-    [form, files],
+    [files],
   );
 
-  const validateStep = (s: number): string | null => {
-    if (s === 1) {
-      if (!form.restaurantName.trim()) return 'Restaurant name is required';
-      if (!form.fullName.trim()) return 'Full name is required';
-      if (!/^\d{10}$/.test(form.phone)) return 'Enter a valid 10-digit phone';
-      if (!form.locality.trim()) return 'Locality is required';
-      if (!buildPartnerAddressLine1(form)) return 'Complete restaurant address (area or shop/building details)';
-      if (!/^\d{6}$/.test(form.pincode)) return 'Enter a valid 6-digit pincode';
-    }
-    if (s === 2) {
-      if (!files.restaurantImages.length) return 'Upload at least one restaurant image';
-      if (!form.cuisineTypes.length) return 'Select at least one cuisine';
-      const deliveryOpen = Object.values(form.deliveryHours).some((day) => day.is_open);
-      if (!deliveryOpen) return 'Mark at least one delivery day as open';
-      if (!form.diningSameAsDelivery) {
-        const diningOpen = Object.values(form.diningHours).some((day) => day.is_open);
-        if (!diningOpen) return 'Mark at least one dining day as open';
-      }
-    }
-    if (s === 3) {
-      if (form.fssaiNumber.length !== 14) return 'FSSAI must be 14 digits';
-      if (!form.fssaiExpiry) return 'FSSAI expiry is required';
-      if (!files.fssaiDocument) return 'Upload FSSAI document';
-      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.panNumber)) return 'Invalid PAN';
-      if (!files.panDocument) return 'Upload PAN document';
-      if (!form.accountHolderName || !form.accountNumber || form.accountNumber !== form.confirmAccountNumber) {
-        return 'Check bank account details';
-      }
-      if (form.ifscCode.length !== 11) return 'IFSC must be 11 characters';
-      if (!form.accountType) return 'Select account type';
-      if (!files.cancelledCheque) return 'Upload cancelled cheque';
-      if (!form.businessType) return 'Select business type';
-    }
-    return null;
+  const step2PreviewCounts = useMemo(
+    () => ({
+      restaurant: previewUrls.restaurantImages.length,
+      profileImage: Boolean(files.profileImage || previewUrls.profileImage),
+    }),
+    [files.profileImage, previewUrls.profileImage, previewUrls.restaurantImages.length],
+  );
+
+  const canProceedFromStep2 = useMemo(
+    () => isRegisterStep2Ready(form, files, step2PreviewCounts),
+    [form, files, step2PreviewCounts],
+  );
+
+  const validateStep = (s: number): RegisterFieldErrors => {
+    if (s === 1) return validateRegisterStep1(form);
+    if (s === 2) return validateRegisterStep2(form, files, step2PreviewCounts);
+    if (s === 3) return validateRegisterStep3(form, files);
+    return {};
   };
 
   const goToStep = (next: number) => {
     setDirection(next > step ? 1 : -1);
     setStep(next);
-    setError('');
+    setFieldErrors({});
   };
 
   const goNext = () => {
-    const err = validateStep(step);
-    if (err) {
-      setError(err);
+    const errors = validateStep(step);
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
+      scrollToFirstRegisterError(errors);
       return;
     }
-    setError('');
+    setFieldErrors({});
     setCompleted((c) => (c.includes(step) ? c : [...c, step]));
     if (step < TOTAL_REGISTER_STEPS) {
       goToStep(step + 1);
@@ -271,14 +286,21 @@ const RegistrationLayout = ({
   };
 
   const handleSubmit = async () => {
-    const err = validateStep(3);
-    if (err) { setError(err); return; }
+    const errors = validateStep(3);
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
+      scrollToFirstRegisterError(errors);
+      return;
+    }
     setSubmitting(true);
-    setError('');
+    setFieldErrors({});
     try {
       const registerForm = partnerFormToRegister({ ...form, agreeTerms: true, confirmAccurate: true });
       registerForm.phone = form.sameAsOwnerPhone ? form.phone : form.contactPhone || form.phone;
-      const { data: registerData } = await submitPartnerRegistration(registerForm, files);
+      const { data: registerData } = await submitPartnerRegistration(
+        { ...form, ...registerForm, agreeTerms: true, confirmAccurate: true },
+        files,
+      );
 
       // Non-blocking cleanup — don't let these kill the success flow
       if (draftIdRef.current != null) {
@@ -299,12 +321,15 @@ const RegistrationLayout = ({
         console.error('Local save failed (non-critical):', storageErr);
       }
 
-      // Always navigate/show success regardless of local save
-      if (rejectionReason) {
-        navigate('/restaurant/application');
-      } else {
-        setSubmitted(true);
-      }
+      navigate('/restaurant/application', {
+        replace: true,
+        state: {
+          justSubmitted: true,
+          restaurantName: form.restaurantName,
+          fullName: form.fullName,
+          email: form.email,
+        },
+      });
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const data = err.response?.data as Record<string, unknown> | undefined;
@@ -312,32 +337,26 @@ const RegistrationLayout = ({
         if (Array.isArray(branchErrors)) {
           const first = branchErrors[0] as { errors?: Record<string, string> } | undefined;
           const fieldMsg = first?.errors ? Object.values(first.errors)[0] : null;
-          setError(fieldMsg || 'Please complete your restaurant address in Step 1.');
+          setFieldErrors({ address: fieldMsg || 'Please complete your restaurant address in Step 1.' });
+          goToStep(1);
           return;
         }
         const detail = typeof data?.detail === 'string' ? data.detail : null;
-        setError(detail || 'Submission failed. Please check your details and try again.');
+        setFieldErrors({ submit: detail || 'Submission failed. Please check your details and try again.' });
         return;
       }
-      setError('Submission failed. Please try again.');
+      setFieldErrors({ submit: 'Submission failed. Please try again.' });
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (submitted) {
-    return (
-      <div className="restaurant-partner-auth min-h-screen bg-gradient-to-b from-orange-50/50 to-[#f8f6f4]">
-        <SuccessScreen fullName={form.fullName} restaurantName={form.restaurantName} email={form.email} />
-      </div>
-    );
-  }
 
   const progress = STEP_PROGRESS[step - 1] ?? 33;
   const isLastStep = step === TOTAL_REGISTER_STEPS;
 
   return (
     <div className="restaurant-partner-auth flex min-h-screen bg-gradient-to-br from-[#f8f6f4] via-orange-50/30 to-white">
+      {submitting ? <FullScreenLoader /> : null}
       <SidebarTracker
         activeStep={step}
         completedSteps={completed}
@@ -415,13 +434,21 @@ const RegistrationLayout = ({
                   exit={{ opacity: 0, x: direction * -24 }}
                   transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  {step === 1 ? <Step1RestaurantInfo form={form} onChange={patch} /> : null}
+                  {step === 1 ? (
+                    <Step1RestaurantInfo form={form} onChange={patch} fieldErrors={fieldErrors} />
+                  ) : null}
                   {step === 2 ? (
                     <Step2MenuOperational
                       form={form}
                       files={files}
                       onChange={patch}
-                      onFiles={patchFiles}
+                      onFiles={(p) => {
+                        patchFiles(p);
+                        if (p.profileImage !== undefined) {
+                          setPreviewUrls((prev) => ({ ...prev, profileImage: null }));
+                        }
+                      }}
+                      fieldErrors={fieldErrors}
                       previewUrls={previewUrls}
                       onRemovePreviewUrl={(category, index) =>
                         setPreviewUrls((p) => ({
@@ -429,6 +456,9 @@ const RegistrationLayout = ({
                           [category]: (p[category] as string[]).filter((_, i) => i !== index),
                         }))
                       }
+                      onClearProfilePreview={() => {
+                        setPreviewUrls((p) => ({ ...p, profileImage: null }));
+                      }}
                     />
                   ) : null}
 
@@ -438,6 +468,7 @@ const RegistrationLayout = ({
                       files={files}
                       docCompletion={docCompletion}
                       onChange={patch}
+                      fieldErrors={fieldErrors}
                       onFiles={(p) => {
                         patchFiles(p);
                         // Clear preview URL for any doc key the user just replaced
@@ -459,14 +490,15 @@ const RegistrationLayout = ({
               </AnimatePresence>
 
               <AnimatePresence>
-                {error ? (
+                {fieldErrors.submit ? (
                   <motion.p
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
                     className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+                    data-field="submit"
                   >
-                    {error}
+                    {fieldErrors.submit}
                   </motion.p>
                 ) : null}
               </AnimatePresence>
@@ -490,25 +522,17 @@ const RegistrationLayout = ({
                 type="button"
                 onClick={handleSubmit}
                 disabled={submitting}
-                className="group flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-8 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary/90 hover:shadow-primary/30 sm:flex-none sm:min-w-[200px]"
+                className="group flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-8 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary/90 hover:shadow-primary/30 disabled:opacity-60 sm:flex-none sm:min-w-[200px]"
               >
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Submitting…
-                  </>
-                ) : (
-                  <>
-                    Submit Application
-                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                  </>
-                )}
+                Submit Application
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={goNext}
-                className="group flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-8 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary/90 hover:shadow-primary/30 sm:flex-none sm:min-w-[160px]"
+                disabled={step === 2 && !canProceedFromStep2}
+                className="group flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-8 py-3 text-sm font-semibold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary/90 hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:min-w-[160px]"
               >
                 Next
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />

@@ -24,6 +24,17 @@ def allocate_dine_in_token_number(branch: Branch) -> int:
     return (count % 99) + 1
 
 
+def allocate_takeaway_token_number(branch: Branch) -> int:
+    """Daily takeaway pickup token for a branch (POS, app, kiosk takeaway)."""
+    today = timezone.now().date()
+    count = Order.objects.filter(
+        branch=branch,
+        service_type=Order.ServiceType.TAKEAWAY,
+        created_at__date=today,
+    ).count()
+    return (count % 99) + 1
+
+
 TAKEAWAY_STATUS_FLOW = {
     Order.Status.PENDING: {
         Order.Status.ACCEPTED,

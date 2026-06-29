@@ -37,6 +37,23 @@ export interface TakeawayOrderItem {
   addons_total: string;
   item_total: string;
   special_instructions: string;
+  kitchen_status?: KitchenItemStatus;
+  item_status?: 'active' | 'cancelled';
+}
+
+export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
+
+export interface UpdateKdsItemStatusPayload {
+  kitchen_status: Exclude<KitchenItemStatus, 'pending'>;
+  table_number: string;
+}
+
+export interface UpdateKdsItemStatusResponse {
+  updated_count: number;
+  kitchen_status: KitchenItemStatus;
+  menu_item_id: number;
+  variant_id: number | null;
+  table_number: string;
 }
 
 export interface TakeawayOrder {
@@ -80,6 +97,7 @@ export interface TakeawayOrder {
   order_source?: 'app' | 'kiosk' | 'pos' | 'staff';
   token_number?: number | null;
   table_number?: string;
+  number_of_guests?: number | null;
   kiosk_name?: string | null;
   customer_vehicle_type?: string;
   customer_vehicle_number?: string;
@@ -91,8 +109,24 @@ export interface TakeawayOrder {
   arrived_at?: string | null;
   items: TakeawayOrderItem[];
   status_logs?: OrderStatusLog[];
+  amendments?: OrderAmendment[];
+  is_split?: boolean;
+  split_stale_after_amend?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface OrderAmendment {
+  id: number;
+  amend_number: number;
+  added_items: Record<string, unknown>[];
+  removed_items: Record<string, unknown>[];
+  note: string;
+  amended_by: number | null;
+  amended_by_name: string;
+  amended_at: string;
+  added_count: number;
+  removed_count: number;
 }
 
 export interface TakeawaySettings {

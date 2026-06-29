@@ -2,19 +2,42 @@ import type { PartnerRegisterFiles } from '@/types/partnerRegisterForm';
 import type { PartnerDraftImages } from '@/utils/partnerDraftStorage';
 import { dataUrlToFile, filesToDataUrls, fileToDataUrl } from '@/utils/fileDataUrl';
 
+export type DraftDocumentStored = string | { data: string; name: string };
+
+const extFromMime = (mime: string): string => {
+  const ct = mime.toLowerCase();
+  if (ct.includes('pdf')) return '.pdf';
+  if (ct.includes('png')) return '.png';
+  if (ct.includes('jpeg') || ct.includes('jpg')) return '.jpg';
+  if (ct.includes('webp')) return '.webp';
+  return '.jpg';
+};
+
+const extFromDataUrl = (dataUrl: string): string => {
+  const match = dataUrl.match(/^data:([^;]+);/);
+  return extFromMime(match?.[1] ?? '');
+};
+
+const extFromBlob = (blob: Blob): string => extFromMime(blob.type);
+
+const storeDocument = async (file: File | null): Promise<DraftDocumentStored | null> => {
+  if (!file) return null;
+  return { data: await fileToDataUrl(file), name: file.name };
+};
+
 export const filesToDraftImages = async (files: PartnerRegisterFiles): Promise<PartnerDraftImages> => ({
   restaurantImages: await filesToDataUrls(files.restaurantImages),
   foodImages: await filesToDataUrls(files.foodImages),
   deliveryMenuImages: await filesToDataUrls(files.deliveryMenuImages),
   diningMenuImages: await filesToDataUrls(files.diningMenuImages),
   profileImage: files.profileImage ? await fileToDataUrl(files.profileImage) : null,
-  fssaiDocument: files.fssaiDocument ? await fileToDataUrl(files.fssaiDocument) : null,
-  panDocument: files.panDocument ? await fileToDataUrl(files.panDocument) : null,
-  gstDocument: files.gstDocument ? await fileToDataUrl(files.gstDocument) : null,
-  cancelledCheque: files.cancelledCheque ? await fileToDataUrl(files.cancelledCheque) : null,
+  fssaiDocument: await storeDocument(files.fssaiDocument),
+  panDocument: await storeDocument(files.panDocument),
+  gstDocument: await storeDocument(files.gstDocument),
+  cancelledCheque: await storeDocument(files.cancelledCheque),
 });
 
-export const draftImagesToFiles = async (saved?: any): Promise<PartnerRegisterFiles> => {
+export const draftImagesToFiles = async (saved?: PartnerDraftImages | null): Promise<PartnerRegisterFiles> => {
   if (!saved) {
     return {
       fssaiDocument: null,
@@ -29,16 +52,21 @@ export const draftImagesToFiles = async (saved?: any): Promise<PartnerRegisterFi
     };
   }
 
-  const convertSingle = async (val: string | null, filename: string): Promise<File | null> => {
+  const convertSingle = async (val: DraftDocumentStored | null, fallbackStem: string): Promise<File | null> => {
     if (!val) return null;
     try {
+      if (typeof val === 'object' && val.data) {
+        return await dataUrlToFile(val.data, val.name);
+      }
       if (val.startsWith('data:')) {
-        return await dataUrlToFile(val, filename);
+        const ext = extFromDataUrl(val);
+        return await dataUrlToFile(val, `${fallbackStem}${ext}`);
       }
       const res = await fetch(val);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      const name = val.split('/').pop()?.split('?')[0] || filename;
+      const urlName = val.split('/').pop()?.split('?')[0];
+      const name = urlName && urlName.includes('.') ? urlName : `${fallbackStem}${extFromBlob(blob)}`;
       return new File([blob], name, { type: blob.type });
     } catch {
       return null;
@@ -53,27 +81,28 @@ export const draftImagesToFiles = async (saved?: any): Promise<PartnerRegisterFi
           const blob = await res.blob();
           let name = `${prefix}-${index + 1}.jpg`;
           if (url.startsWith('http')) {
-            name = url.split('/').pop() || name;
+            const urlName = url.split('/').pop()?.split('?')[0];
+            name = urlName && urlName.includes('.') ? urlName : `${prefix}-${index + 1}${extFromBlob(blob)}`;
           }
           return new File([blob], name, { type: blob.type });
         } catch (e) {
           console.error('Failed to restore file:', url, e);
           return null;
         }
-      })
+      }),
     );
     return list.filter((f): f is File => f !== null);
   };
 
   return {
-    fssaiDocument: await convertSingle(saved.fssaiDocument, 'fssai.pdf'),
-    panDocument: await convertSingle(saved.panDocument, 'pan.pdf'),
-    gstDocument: await convertSingle(saved.gstDocument, 'gst.pdf'),
-    cancelledCheque: await convertSingle(saved.cancelledCheque, 'cancelled_cheque.pdf'),
+    fssaiDocument: await convertSingle(saved.fssaiDocument, 'fssai'),
+    panDocument: await convertSingle(saved.panDocument, 'pan'),
+    gstDocument: await convertSingle(saved.gstDocument, 'gst'),
+    cancelledCheque: await convertSingle(saved.cancelledCheque, 'cancelled_cheque'),
     restaurantImages: await toFiles(saved.restaurantImages, 'restaurant'),
     foodImages: await toFiles(saved.foodImages, 'food'),
     deliveryMenuImages: await toFiles(saved.deliveryMenuImages, 'menu'),
     diningMenuImages: await toFiles(saved.diningMenuImages, 'dining-menu'),
-    profileImage: await convertSingle(saved.profileImage, 'profile.jpg'),
+    profileImage: await convertSingle(saved.profileImage, 'profile'),
   };
 };

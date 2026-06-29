@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { OperatingHours } from '@/types/restaurantRegister';
-import { defaultOperatingHours } from '@/types/restaurantRegister';
+import { defaultOperatingHours, defaultSlotOperatingHours, normalizeSlotOperatingHours } from '@/types/restaurantRegister';
 
 export type OutletType = 'pure_veg' | 'non_veg' | 'both' | '';
 export type PriceRange = 'budget' | 'mid' | 'premium' | '';

@@ -20,14 +20,18 @@ const DocumentUploadCard = ({
   previewUrl,
   onClearPreview,
 }: DocumentUploadCardProps) => {
-  const isImage = (src: string) => /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(src);
+  const isImageSource = (src: string, file?: File | null) => {
+    if (file?.type.startsWith('image/')) return true;
+    if (src.startsWith('data:image')) return true;
+    return /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(src);
+  };
 
   return (
     <div>
       {/* Show existing preview URL when present AND no new file picked yet */}
       {previewUrl && !file ? (
         <div className="mb-3">
-          {isImage(previewUrl) ? (
+          {isImageSource(previewUrl, file) ? (
             <div className="relative inline-block">
               <img
                 src={previewUrl}
@@ -65,9 +69,17 @@ const DocumentUploadCard = ({
       {/* Show new file confirmation if user picked one */}
       {file ? (
         <div className="mb-3 flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm">
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-green-700" />
-            <span className="font-medium text-foreground">{file.name}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            {file.type.startsWith('image/') ? (
+              <img
+                src={URL.createObjectURL(file)}
+                alt=""
+                className="h-10 w-10 shrink-0 rounded object-cover"
+              />
+            ) : (
+              <FileText className="h-4 w-4 shrink-0 text-green-700" />
+            )}
+            <span className="truncate font-medium text-foreground">{file.name}</span>
             <span className="text-muted-foreground">({(file.size / 1024).toFixed(0)} KB)</span>
             <CheckCircle2 className="h-4 w-4 text-green-600" />
           </div>

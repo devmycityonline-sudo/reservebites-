@@ -35,6 +35,7 @@ import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { setPendingOffer } from "@/lib/offerNavigation";
+import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -152,7 +153,7 @@ const RestaurantDetail = () => {
         return null;
       })
       .then((menuRes) => {
-        if (menuRes) setMenuCategories(menuRes.data);
+        if (menuRes) setMenuCategories(filterMenuCategoriesWithItems(menuRes.data));
       })
       .catch(() => {
         setRestaurant(null);
@@ -190,7 +191,7 @@ const RestaurantDetail = () => {
     restaurantApi
       .branchMenu(slug, branch.id)
       .then((res) => {
-        setMenuCategories(res.data);
+        setMenuCategories(filterMenuCategoriesWithItems(res.data));
         setSelectedBranchId(branch.id);
       })
       .catch(() => toast.error("Failed to load cart branch menu"))

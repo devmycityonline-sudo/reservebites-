@@ -1,4 +1,5 @@
 import { getAccessToken, getRefreshToken } from '@/lib/auth';
+import { documentMediaUrl } from '@/utils/documentMedia';
 import {
   getApplicationByViewToken,
   getRegistrationDetail,
@@ -21,7 +22,10 @@ const needsMediaRefresh = (detail: OwnerRegistrationDetail) => {
     (media.food?.length ?? 0) > 0 ||
     (media.menu?.length ?? 0) > 0;
   const hasDocUrls = Boolean(
-    media.documents?.fssai || media.documents?.pan || media.documents?.gst || media.documents?.cancelled_cheque,
+    documentMediaUrl(media.documents?.fssai) ||
+      documentMediaUrl(media.documents?.pan) ||
+      documentMediaUrl(media.documents?.gst) ||
+      documentMediaUrl(media.documents?.cancelled_cheque),
   );
   if (!hasGalleryImages && !hasDocUrls) {
     const hasDocFlags =
@@ -41,10 +45,10 @@ const mergeDetailMedia = (
 
   // For documents: only fall back to cache if remote has NO docs at all
   const remoteHasDocs = Boolean(
-    remoteMedia.documents?.fssai ||
-      remoteMedia.documents?.pan ||
-      remoteMedia.documents?.gst ||
-      remoteMedia.documents?.cancelled_cheque,
+    documentMediaUrl(remoteMedia.documents?.fssai) ||
+      documentMediaUrl(remoteMedia.documents?.pan) ||
+      documentMediaUrl(remoteMedia.documents?.gst) ||
+      documentMediaUrl(remoteMedia.documents?.cancelled_cheque),
   );
 
   return {

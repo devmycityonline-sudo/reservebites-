@@ -7,10 +7,10 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
-from rb.models import Branch, CustomerAddress, Restaurant
+from rb.models import Branch, CustomerAddress, Restaurant, Table
 from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
 
-DELIVERY_FEE = Decimal('40.00')
+from rb.branch_settings_services import get_branch_delivery_fee
 GST_RATE = Decimal('0.05')
 IST = ZoneInfo('Asia/Kolkata')
 
@@ -57,6 +57,29 @@ def filter_branches_by_menu_category(qs, category: str):
         | Q(menu_categories__name__iexact=cleaned),
         menu_categories__is_active=True,
         menu_categories__is_disabled_by_admin=False,
+    )
+
+
+def get_public_menu_categories_for_branch(branch):
+    """Active categories with at least one available menu item (customer/kiosk menus)."""
+    from django.db.models import Count
+
+    return (
+        MenuCategory.objects.filter(
+            branch=branch,
+            is_active=True,
+            is_disabled_by_admin=False,
+        )
+        .annotate(
+            available_item_count=Count(
+                'items',
+                filter=Q(items__is_active=True, items__is_available=True),
+                distinct=True,
+            ),
+        )
+        .filter(available_item_count__gt=0)
+        .prefetch_related('items__variants', 'items__addon_groups__options')
+        .order_by('sort_order', 'id')
     ).distinct()
 
 
@@ -380,14 +403,20 @@ class CartReadSerializer(serializers.ModelSerializer):
         return str(self._subtotal(obj))
 
     def get_delivery_fee(self, obj):
-        return str(DELIVERY_FEE if obj.service_type == 'delivery' else Decimal('0'))
+        if obj.service_type != 'delivery':
+            return '0.00'
+        if obj.delivery_fee is not None and obj.delivery_fee > 0:
+            return str(obj.delivery_fee)
+        return str(get_branch_delivery_fee(obj.branch))
 
     def get_tax_amount(self, obj):
         return str((self._subtotal(obj) * GST_RATE).quantize(Decimal('0.01')))
 
     def get_total_amount(self, obj):
         sub = self._subtotal(obj)
-        fee = DELIVERY_FEE if obj.service_type == 'delivery' else Decimal('0')
+        fee = get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
+        if obj.service_type == 'delivery' and obj.delivery_fee is not None:
+            fee = Decimal(obj.delivery_fee)
         tax = (sub * GST_RATE).quantize(Decimal('0.01'))
         return str(sub + fee + tax)
 
@@ -569,6 +598,36 @@ class PlaceOrderSerializer(serializers.Serializer):
     table_number = serializers.CharField(required=False, allow_blank=True, default='')
     number_of_guests = serializers.IntegerField(required=False, allow_null=True)
 
+    def validate_table_number(self, value):
+        value = (value or '').strip()
+        if not value:
+            return value
+
+        user = self.context['request'].user
+        try:
+            cart = Cart.objects.get(user=user)
+        except Cart.DoesNotExist:
+            return value
+        if not cart.branch_id:
+            return value
+
+        table = Table.objects.filter(
+            branch=cart.branch,
+            table_number=value,
+            is_active=True,
+        ).first()
+        if table is None:
+            return value
+        if table.merge_group_id and not table.is_merge_primary:
+            primary = Table.objects.filter(
+                merge_group_id=table.merge_group_id,
+                is_merge_primary=True,
+                is_active=True,
+            ).first()
+            if primary:
+                return primary.table_number
+        return value
+
     def _cart_offer_context(self, cart):
         menu_item_ids = []
         category_ids = []
@@ -632,7 +691,11 @@ class PlaceOrderSerializer(serializers.Serializer):
                     )
                 subtotal += (unit_price + addons_total) * cart_item.quantity
 
-            delivery_fee = DELIVERY_FEE if attrs['service_type'] == 'delivery' else Decimal('0')
+            delivery_fee = (
+                get_branch_delivery_fee(cart.branch)
+                if attrs['service_type'] == 'delivery'
+                else Decimal('0')
+            )
             menu_item_ids, category_ids = self._cart_offer_context(cart)
             result = validate_offer_for_checkout(
                 offer,
@@ -688,7 +751,11 @@ class PlaceOrderSerializer(serializers.Serializer):
                 'special_instructions': cart_item.special_instructions,
             })
 
-        delivery_fee = DELIVERY_FEE if service_type == 'delivery' else Decimal('0')
+        delivery_fee = (
+            get_branch_delivery_fee(cart.branch)
+            if service_type == 'delivery'
+            else Decimal('0')
+        )
         tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
         total_amount = subtotal + delivery_fee + tax_amount - discount_amount

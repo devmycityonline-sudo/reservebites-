@@ -630,4 +630,16 @@ class PublicTableResolveView(APIView):
         )
         if table is None:
             return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+        if table.merge_group_id and not table.is_merge_primary:
+            primary = (
+                Table.objects.select_related('floor', 'branch', 'branch__restaurant')
+                .filter(
+                    merge_group_id=table.merge_group_id,
+                    is_merge_primary=True,
+                    is_active=True,
+                )
+                .first()
+            )
+            if primary:
+                table = primary
         return success_response(PublicTableSerializer(table).data)

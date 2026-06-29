@@ -17,6 +17,8 @@ import {
   IndianRupee,
   LayoutDashboard,
   LockKeyhole,
+  MapPin,
+  Monitor,
   Menu,
   Megaphone,
   Search,
@@ -29,7 +31,6 @@ import {
   Truck,
   UserCircle2,
   Users,
-  UtensilsCrossed,
   Percent,
   BadgeCheck,
   ShieldCheck,
@@ -58,6 +59,9 @@ export type PanelNavItem = {
   end?: boolean;
   children?: Array<{ label: string; path: string }>;
   superadminOnly?: boolean;
+  isNavActive?: (pathname: string) => boolean;
+  /** Use a plain anchor instead of NavLink (e.g. external app routes like /pos). */
+  plainLink?: boolean;
 };
 
 export type PanelNotification = {
@@ -75,15 +79,17 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       label: "Restaurants",
       path: "/admin/restaurants",
       icon: Building2,
-      children: [
-        { label: "All Restaurants", path: "/admin/restaurants" },
-        { label: "Homepage Restaurants", path: "/admin/restaurants/catalog" },
-        { label: "Pending Approvals", path: "/admin/restaurants/pending" },
-        { label: "Branches", path: "/admin/restaurants/branches" },
-      ],
+      isNavActive: (pathname) =>
+        pathname.startsWith("/admin/restaurants") &&
+        !pathname.startsWith("/admin/restaurants/branches"),
+    },
+    {
+      label: "Branches",
+      path: "/admin/restaurants/branches",
+      icon: MapPin,
+      end: true,
     },
     { label: "Categories", path: "/admin/categories", icon: SquareMenu, superadminOnly: true },
-    { label: "Food Items", path: "/admin/food-items", icon: UtensilsCrossed, superadminOnly: true },
     { label: "Users", path: "/admin/users", icon: Users },
     { label: "Orders", path: "/admin/orders", icon: ShoppingCart },
     { label: "Financials", path: "/admin/financials", icon: HandCoins },
@@ -107,18 +113,12 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
   ],
   restaurant_owner: [
     { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard },
-    {
-      label: "Restaurants",
-      path: "/restaurant-panel/restaurants",
-      icon: Building2,
-      children: [
-        { label: "All Restaurants", path: "/restaurant-panel/restaurants" },
-        { label: "All Branches", path: "/restaurant-panel/restaurants/branches" },
-      ],
-    },
+    { label: "Branches", path: "/restaurant-panel/branches", icon: Building2 },
     { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
+    { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true },
     { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
     { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
+    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users },
     { label: "Reservations", path: "/restaurant-panel/reservations", icon: ClipboardList },
     { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store,
       children: [
@@ -158,6 +158,7 @@ type PanelLayoutProps = {
 
 const getActiveLabel = (items: PanelNavItem[], pathname: string) => {
   for (const item of items) {
+    if (item.isNavActive?.(pathname)) return item.label;
     if (pathname === item.path) return item.label;
     if (item.children?.some((child) => pathname === child.path)) return item.label;
   }
@@ -313,6 +314,21 @@ const PanelLayout = ({
                     </span>
                     {!collapsed ? <ChevronDown className={cn("h-4 w-4 transition-transform duration-300", isOpen && "rotate-180")} /> : null}
                   </button>
+                ) : item.plainLink ? (
+                  <a
+                    href={item.path}
+                    onClick={() => {
+                      setOpen(false);
+                      setOpenMenu(null);
+                    }}
+                    className={cn(
+                      "group flex items-center rounded-xl border-l-2 border-transparent px-4 py-3 text-sm font-medium text-gray-600 transition-all duration-300 ease-in-out hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
+                      collapsed ? "justify-center gap-0" : "gap-3",
+                    )}
+                  >
+                    <Icon className="h-5 w-5 transition-all duration-300 group-hover:scale-110 group-hover:text-orange-500" />
+                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                  </a>
                 ) : (
                   <NavLink
                     to={item.path}
@@ -321,15 +337,16 @@ const PanelLayout = ({
                       setOpen(false);
                       setOpenMenu(null);
                     }}
-                    className={({ isActive }) =>
-                      cn(
+                    className={({ isActive }) => {
+                      const active = item.isNavActive ? item.isNavActive(pathname) : isActive;
+                      return cn(
                         "group flex items-center rounded-xl border-l-2 px-4 py-3 text-sm font-medium transition-all duration-300 ease-in-out",
-                        isActive
+                        active
                           ? "border-orange-500 bg-orange-50 text-orange-500 shadow-sm"
                           : "border-transparent text-gray-600 hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
                         collapsed ? "justify-center gap-0" : "gap-3",
-                      )
-                    }
+                      );
+                    }}
                   >
                     <Icon className="h-5 w-5 transition-all duration-300 group-hover:scale-110 group-hover:text-orange-500" />
                     {!collapsed ? <span className="truncate">{item.label}</span> : null}

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -13,6 +14,7 @@ import AdminRequirePermission from "@/components/auth/AdminRequirePermission";
 import AdminRequireSuperAdmin from "@/components/auth/AdminRequireSuperAdmin";
 import DeliveryRequireAuth from "@/components/auth/DeliveryRequireAuth";
 import OwnerRequireAuth from "@/components/auth/OwnerRequireAuth";
+import { OwnerPanelProvider } from "@/context/OwnerPanelContext";
 import PosAccessGuard from "@/components/auth/PosAccessGuard";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
@@ -107,6 +109,7 @@ import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
 import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
+import AdminIncompleteDraftDetail from "./pages/admin/AdminIncompleteDraftDetail";
 import AdminAddOfferBanner from "./pages/admin/AdminAddOfferBanner";
 import AdminAddDeliveryAgent from "./pages/admin/AdminAddDeliveryAgent";
 import AdminRoles from "./pages/admin/AdminRoles";
@@ -131,16 +134,19 @@ import TableOrderPage from "./pages/table/TableOrderPage";
 import WalkInJoinPage from "./pages/walkin/WalkInJoinPage";
 import WalkInStatusPage from "./pages/walkin/WalkInStatusPage";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: true,
-      staleTime: 5_000,
-    },
-  },
-});
-
 const App = () => {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            refetchOnWindowFocus: true,
+            staleTime: 5_000,
+          },
+        },
+      }),
+  );
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
@@ -262,13 +268,15 @@ const App = () => {
 
               {/* Restaurant Owner Panel */}
 
+              <Route element={<OwnerPanelProvider />}>
               <Route element={<OwnerRequireAuth />}>
                 <Route path="/restaurant-panel" element={<OwnerDashboard />} />
-                <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
-                <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<OwnerRestaurantsManagement />} />
-                <Route path="/restaurant-panel/restaurants/add" element={<OwnerRestaurantsManagement />} />
-                <Route path="/restaurant-panel/restaurants/branches" element={<OwnerRestaurantsManagement />} />
-                <Route path="/restaurant-panel/restaurants/branches/add" element={<OwnerRestaurantsManagement />} />
+                <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
+                <Route path="/restaurant-panel/restaurants" element={<Navigate to="/restaurant-panel/branches" replace />} />
+                <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
+                <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
+                <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
+                <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
                 <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
@@ -291,11 +299,12 @@ const App = () => {
               </Route>
 
               <Route path="/restaurant-panel" element={<OwnerDashboard />} />
-              <Route path="/restaurant-panel/restaurants" element={<OwnerRestaurantsManagement />} />
-              <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<OwnerRestaurantsManagement />} />
-              <Route path="/restaurant-panel/restaurants/add" element={<OwnerRestaurantsManagement />} />
-              <Route path="/restaurant-panel/restaurants/branches" element={<OwnerRestaurantsManagement />} />
-              <Route path="/restaurant-panel/restaurants/branches/add" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/restaurants" element={<Navigate to="/restaurant-panel/branches" replace />} />
+              <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
+              <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
+              <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
+              <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
               <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
               <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
               <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
@@ -320,6 +329,7 @@ const App = () => {
               <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
               <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
               <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
+              </Route>
 
               {/* Legacy partner routes -> owner panel */}
               <Route path="/partner" element={<Navigate to="/restaurant-panel" replace />} />
@@ -347,6 +357,8 @@ const App = () => {
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/restaurants" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/pending" element={<AdminRestaurants />} />
+                <Route path="/admin/restaurants/incomplete" element={<AdminRestaurants />} />
+                <Route path="/admin/restaurants/incomplete/:draftId" element={<AdminIncompleteDraftDetail />} />
                 <Route path="/admin/restaurants/branches" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
                 <Route path="/admin/orders" element={<AdminOrders />} />

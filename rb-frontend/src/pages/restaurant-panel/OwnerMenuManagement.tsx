@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import {
   createAddOnGroup,
   createAddOnOption,
@@ -41,7 +42,6 @@ import {
   deleteMenuItem,
   deleteMenuItemVariant,
   deleteMenuCategory,
-  getActiveBranchId,
   getAddOnGroups,
   getMenuCategories,
   getMenuItems,
@@ -156,7 +156,7 @@ const itemToForm = (item: MenuItem): ItemFormState => ({
 });
 
 const OwnerMenuManagement = () => {
-  const branchId = getActiveBranchId();
+  const { branchId } = useBranchContext();
 
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -213,6 +213,14 @@ const OwnerMenuManagement = () => {
     () => categories.find((c) => c.id === activeCategoryId) ?? null,
     [categories, activeCategoryId],
   );
+
+  useEffect(() => {
+    setCategories([]);
+    setItems([]);
+    setActiveCategoryId(null);
+    setItemModalOpen(false);
+    setEditingItem(null);
+  }, [branchId]);
 
   const loadCategories = useCallback(async () => {
     if (!branchId) return;

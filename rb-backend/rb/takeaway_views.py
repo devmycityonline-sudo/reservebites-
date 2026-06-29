@@ -2,7 +2,7 @@ import datetime
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Avg, Count, F, Q, Sum
+from django.db.models import Avg, Count, Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.shortcuts import get_object_or_404
@@ -54,8 +54,6 @@ def _get_pickup_order_for_branch(branch, pk):
 
 
 def _pickup_queue_queryset(branch, request):
-    from django.db.models import Q
-
     qs = (
         Order.objects.filter(branch=branch)
         .select_related('user', 'restaurant', 'branch', 'kiosk')
@@ -64,12 +62,22 @@ def _pickup_queue_queryset(branch, request):
     )
     if request.query_params.get('pickup_queue') in ('true', '1', 'yes'):
         return qs.filter(
-            Q(service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH])
-            | Q(service_type=Order.ServiceType.DINE_IN, order_source=Order.OrderSource.KIOSK)
+            service_type__in=[Order.ServiceType.TAKEAWAY, Order.ServiceType.DRIVE_THROUGH],
         )
-    return qs.filter(
-        Q(service_type=Order.ServiceType.TAKEAWAY)
-        | Q(service_type=Order.ServiceType.DINE_IN, order_source=Order.OrderSource.KIOSK)
+    return qs.filter(service_type=Order.ServiceType.TAKEAWAY)
+
+
+def _takeaway_queue_queryset(branch):
+    """Active takeaway pickup queue — all sources (app, kiosk, pos)."""
+    return (
+        Order.objects.filter(
+            branch=branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+        )
+        .exclude(status__in=TERMINAL_STATUSES)
+        .exclude(payment_status=Order.PaymentStatus.PAID)
+        .select_related('user', 'restaurant', 'branch', 'kiosk')
+        .prefetch_related('items', 'status_logs')
     )
 
 
@@ -503,7 +511,7 @@ class TakeawayQueueView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
-        qs = _pickup_orders_for_branch(branch).filter(status__in=QUEUE_STATUSES)
+        qs = _takeaway_queue_queryset(branch).filter(status__in=QUEUE_STATUSES)
 
         since = request.query_params.get('since')
         if since:
@@ -514,7 +522,7 @@ class TakeawayQueueView(APIView):
                 parsed = timezone.make_aware(parsed)
             qs = qs.filter(updated_at__gt=parsed)
 
-        qs = qs.order_by(F('scheduled_pickup_time').asc(nulls_first=True), 'created_at')
+        qs = qs.order_by('created_at')
         return success_response(TakeawayOrderSerializer(qs, many=True).data)
 
 

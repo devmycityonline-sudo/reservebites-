@@ -8,8 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/context/AuthContext';
-import { getRegistrationStatus, loginRestaurantWithOtp, sendOwnerOtp } from '@/services/ownerRegisterService';
+import { getApiErrorMessage, getApiFieldError } from '@/lib/apiErrors';
+import { getRegistrationStatus, loginRestaurantWithOtp, sendOwnerLoginOtp } from '@/services/ownerRegisterService';
 import type { AuthUser } from '@/types/auth';
+import { toast } from 'sonner';
 
 type LoginStatus = 'idle' | 'pending' | 'rejected' | 'approved';
 
@@ -50,11 +52,16 @@ const LoginOtp = ({ onSwitchRegister, onResubmit, onAuthenticated }: LoginOtpPro
     setStatus('idle');
     setSending(true);
     try {
-      await sendOwnerOtp(email.trim().toLowerCase());
+      await sendOwnerLoginOtp(email.trim().toLowerCase());
       setOtpSent(true);
       setResendIn(60);
-    } catch {
-      setError('Failed to send OTP.');
+    } catch (err) {
+      const axiosData = (err as { response?: { data?: unknown } })?.response?.data;
+      const message =
+        getApiFieldError(axiosData, 'email') ||
+        getApiErrorMessage(err, 'Failed to send OTP.');
+      setError(message);
+      toast.error(message);
     } finally {
       setSending(false);
     }

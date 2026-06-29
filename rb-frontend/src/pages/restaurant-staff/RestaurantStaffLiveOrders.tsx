@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
   Clock,
@@ -18,7 +18,12 @@ import {
   readStaffKdsViewMode,
   STAFF_KDS_VIEW_STORAGE_KEY,
   staffKdsColumns,
+  nextKitchenStatus,
+  filterActiveKdsOrders,
+  mergeKdsQueueOrders,
+  stabilizeKdsQueue,
   type StaffKdsColumnKey,
+  type ClubbedKdsDish,
   type StaffKdsTableFilter,
   type StaffKdsViewMode,
 } from "@/components/kds-staff/staffKdsUtils";
@@ -60,6 +65,7 @@ const RestaurantStaffLiveOrders = () => {
   const [tableFilter, setTableFilter] = useState<StaffKdsTableFilter>("all");
   const [openOrder, setOpenOrder] = useState<TakeawayOrder | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
+  const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
   const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
   const [soundOn, setSoundOn] = useState(true);
   const seenOrderIdsRef = useRef<Set<number>>(new Set());
@@ -87,25 +93,30 @@ const RestaurantStaffLiveOrders = () => {
     }
   }, [viewMode]);
 
-  const { data: queueOrders = [], isLoading, isFetching, refetch } = useQuery({
+  const { data: queueOrders = [], isLoading, refetch } = useQuery({
     queryKey: queueQueryKey,
     queryFn: async () => {
       if (!restaurantId || !branchId) return [];
       const since = lastPollRef.current ?? undefined;
       const rows = await kdsApi.getQueue(restaurantId, branchId, since);
       lastPollRef.current = new Date().toISOString();
-      if (since) {
-        const previous = queryClient.getQueryData<TakeawayOrder[]>(queueQueryKey) ?? [];
-        const map = new Map(previous.map((order) => [order.id, order]));
-        rows.forEach((order) => map.set(order.id, order));
-        return Array.from(map.values()).filter((order) => columnKeyForStatus(order.status) !== null);
-      }
-      return rows;
+
+      const previous = queryClient.getQueryData<TakeawayOrder[]>(queueQueryKey);
+      const merged = since
+        ? mergeKdsQueueOrders(previous ?? [], rows)
+        : filterActiveKdsOrders(rows);
+
+      return stabilizeKdsQueue(previous, merged);
     },
     enabled: isReady && Boolean(restaurantId && branchId),
-    staleTime: 0,
-    refetchInterval: 5_000,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: false,
   });
+
+  const showInitialLoader = isLoading && queueOrders.length === 0;
 
   const activeOrders = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -180,6 +191,26 @@ const RestaurantStaffLiveOrders = () => {
     }
   };
 
+  const handleItemStatusAdvance = async (dish: ClubbedKdsDish, tableNumber: string) => {
+    const nextStatus = nextKitchenStatus(dish.kitchenStatus);
+    if (!nextStatus || nextStatus === "pending" || !restaurantId || !branchId) return;
+
+    const itemKey = `${tableNumber}:${dish.key}`;
+    setBusyItemKey(itemKey);
+    try {
+      await kdsApi.updateItemKitchenStatus(restaurantId, branchId, dish.representativeItemId, {
+        kitchen_status: nextStatus,
+        table_number: tableNumber,
+      });
+      lastPollRef.current = null;
+      await refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update dish status");
+    } finally {
+      setBusyItemKey(null);
+    }
+  };
+
   const handlePrint = useCallback((order: TakeawayOrder) => {
     printOrderReceipt(order, {
       tokenNumber: order.token_number,
@@ -243,13 +274,12 @@ const RestaurantStaffLiveOrders = () => {
                   <BellRing className="h-4 w-4 sm:mr-1.5" />
                   <span className="hidden sm:inline">Sound {soundOn ? "On" : "Off"}</span>
                 </Button>
-                {isFetching ? <Loader2 className="h-4 w-4 animate-spin text-orange-500" /> : null}
               </div>
             </div>
           </section>
 
           <div className="min-h-0 flex-1">
-          {isLoading ? (
+          {showInitialLoader ? (
             <div className="flex h-full items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
             </div>
@@ -270,14 +300,8 @@ const RestaurantStaffLiveOrders = () => {
               orders={activeOrders}
               statusFilter={tableFilter}
               onStatusFilterChange={setTableFilter}
-              busyOrderId={busyOrderId}
-              defaultPrepMinutes={defaultPrepMinutes}
-              prepByOrder={prepByOrder}
-              onPrepChange={(orderId, minutes) =>
-                setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }))
-              }
-              onAdvance={(order) => void handleAdvance(order)}
-              onSelectOrder={setOpenOrder}
+              busyItemKey={busyItemKey}
+              onItemStatusAdvance={(dish, tableNumber) => void handleItemStatusAdvance(dish, tableNumber)}
             />
           )}
           </div>

@@ -1,7 +1,12 @@
 import type { AxiosResponse } from 'axios';
 
 import api from '@/lib/axios';
-import type { TakeawayOrder, UpdateTakeawayStatusPayload } from '@/types/order';
+import type {
+  TakeawayOrder,
+  UpdateKdsItemStatusPayload,
+  UpdateKdsItemStatusResponse,
+  UpdateTakeawayStatusPayload,
+} from '@/types/order';
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -47,6 +52,19 @@ export const kdsApi = {
     request(
       api.patch<ApiEnvelope<TakeawayOrder>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/kds/orders/${orderId}/status/`,
+        payload,
+      ),
+    ),
+
+  updateItemKitchenStatus: (
+    restaurantId: number,
+    branchId: number,
+    itemId: number,
+    payload: UpdateKdsItemStatusPayload,
+  ) =>
+    request(
+      api.patch<ApiEnvelope<UpdateKdsItemStatusResponse>>(
+        `/api/restaurants/my/${restaurantId}/branches/${branchId}/kds/items/${itemId}/status/`,
         payload,
       ),
     ),

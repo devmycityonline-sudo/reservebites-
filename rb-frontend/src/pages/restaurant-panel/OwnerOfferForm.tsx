@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { Button } from "@/components/ui/button";
+import { useBranchContext } from "@/hooks/useBranchContext";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +24,6 @@ import {
   offerApi,
   toDateTimeLocalValue,
 } from "@/services/offerService";
-import { getActiveRestaurantId } from "@/services/restaurantService";
 import type {
   DiscountType,
   Offer,
@@ -77,7 +77,7 @@ const OwnerOfferForm = () => {
   const { id } = useParams<{ id: string }>();
   const editingId = id ? Number(id) : null;
   const isEdit = Boolean(editingId && Number.isFinite(editingId));
-  const restaurantId = getActiveRestaurantId();
+  const { restaurantId } = useBranchContext();
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);

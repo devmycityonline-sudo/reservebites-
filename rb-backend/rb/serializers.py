@@ -183,7 +183,11 @@ class SendOTPSerializer(serializers.Serializer):
         email = normalize_email(value)
         portal_role = self.context.get('portal_role')
         if portal_role and self.context.get('require_existing_user'):
-            return validate_email_registered_for_portal(email, portal_role)
+            return validate_email_registered_for_portal(
+                email,
+                portal_role,
+                not_found_message=self.context.get('not_found_message'),
+            )
         if portal_role:
             validate_email_for_portal(email, portal_role)
         return email
@@ -234,7 +238,11 @@ class VerifyOTPSerializer(serializers.Serializer):
         email = normalize_email(value)
         portal_role = self.context.get('portal_role')
         if portal_role and self.context.get('require_existing_user'):
-            return validate_email_registered_for_portal(email, portal_role)
+            return validate_email_registered_for_portal(
+                email,
+                portal_role,
+                not_found_message=self.context.get('not_found_message'),
+            )
         if portal_role:
             validate_email_for_portal(email, portal_role)
         return email
@@ -803,6 +811,17 @@ class OwnerRegisterSerializer(serializers.Serializer):
         request = self.context['request']
         user = request.user
         existing = self.context.get('existing_restaurant')
+
+        from rb.upload_utils import normalize_document_upload
+
+        for field, stem in (
+            ('fssai_document', 'fssai'),
+            ('pan_document', 'pan'),
+            ('gst_document', 'gst'),
+            ('cancelled_cheque_document', 'cancelled_cheque'),
+        ):
+            if validated_data.get(field):
+                validated_data[field] = normalize_document_upload(validated_data[field], stem)
 
         user.full_name = validated_data['full_name']
         user.phone = validated_data['phone']

@@ -1,0 +1,456 @@
+from decimal import Decimal
+
+from django.db import models, transaction
+from django.utils import timezone
+
+from rb.models import Branch, RestaurantStaff, Table, User
+from rb.order_models import Order, OrderItem
+from rb.takeaway_services import (
+    compute_takeaway_line_item,
+    compute_takeaway_totals,
+    default_estimated_ready_at,
+    find_existing_idempotent_order,
+    generate_takeaway_order_number,
+    log_order_status_change,
+    resolve_variant,
+    sanitize_special_instructions,
+    validate_menu_item_for_branch,
+)
+
+
+def assert_pos_branch_access(user, branch: Branch):
+    restaurant = branch.restaurant
+    if user.role == User.Role.RESTAURANT_OWNER and restaurant.owner_id == user.id:
+        return
+    if user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+        raise PermissionError('POS access requires staff or owner role.')
+    staff = (
+        RestaurantStaff.objects.filter(
+            user=user,
+            restaurant_id=restaurant.id,
+            is_active=True,
+        )
+        .filter(models.Q(branch_id=branch.id) | models.Q(branch__isnull=True))
+        .first()
+    )
+    if staff is None or not staff.get_permissions().get('pos'):
+        raise PermissionError('You do not have POS permission for this branch.')
+
+
+def build_pos_line_items(branch_id, items_data):
+    line_items = []
+    unavailable = []
+
+    for row in items_data:
+        menu_item, err = validate_menu_item_for_branch(branch_id, row['menu_item_id'])
+        if err:
+            if menu_item is None:
+                raise ValueError(err)
+            unavailable.append({'menu_item_id': row['menu_item_id'], 'message': err})
+            continue
+
+        variant_id = row.get('variant_id')
+        if not variant_id and menu_item.variants.filter(is_active=True).exists():
+            default_variant = (
+                menu_item.variants.filter(is_active=True, is_default=True).first()
+                or menu_item.variants.filter(is_active=True).first()
+            )
+            variant_id = default_variant.id if default_variant else None
+
+        variant, verr = resolve_variant(menu_item, variant_id)
+        if verr:
+            raise ValueError(verr)
+
+        try:
+            line = compute_takeaway_line_item(
+                menu_item,
+                variant,
+                row.get('addon_ids') or [],
+                row['quantity'],
+            )
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        line['special_instructions'] = sanitize_special_instructions(
+            row.get('special_instructions', '')
+        )
+        line_items.append(line)
+
+    if unavailable:
+        raise ValueError({'unavailable_items': unavailable})
+    if not line_items:
+        raise ValueError('At least one valid menu item is required.')
+    return line_items
+
+
+def _resolve_table(branch, table_id=None, table_number=''):
+    if table_id:
+        return Table.objects.filter(pk=table_id, branch=branch, is_active=True).first()
+    if table_number:
+        return Table.objects.filter(
+            branch=branch,
+            table_number=table_number,
+            is_active=True,
+        ).first()
+    return None
+
+
+def notify_pos_order_created(order: Order):
+    if order.service_type == Order.ServiceType.DINE_IN:
+        from rb.kiosk_services import create_kiosk_order_notifications
+
+        create_kiosk_order_notifications(order)
+    elif order.service_type == Order.ServiceType.DRIVE_THROUGH:
+        from rb.drive_through_services import notify_drive_through_new_order
+        from rb.takeaway_services import create_takeaway_order_notifications
+
+        notify_drive_through_new_order(order)
+        create_takeaway_order_notifications(order)
+    else:
+        from rb.takeaway_services import create_takeaway_order_notifications
+
+        create_takeaway_order_notifications(order)
+
+
+def create_pos_order(
+    *,
+    user,
+    branch: Branch,
+    service_type: str,
+    line_items,
+    idempotency_key: str,
+    table_id=None,
+    table_number='',
+    guest_count=1,
+    special_instructions='',
+    payment_method='cash',
+    customer_name='',
+    customer_phone='',
+    delivery_address_text='',
+    vehicle_number='',
+    vehicle_type='sedan',
+    vehicle_color='',
+    pickup_slot='asap',
+    pickup_minutes=None,
+):
+    existing = find_existing_idempotent_order(user, idempotency_key)
+    if existing:
+        return existing
+
+    delivery_fee = Decimal('0')
+    platform_fee = Decimal('0')
+    lane_fee = Decimal('0')
+    estimated_ready = default_estimated_ready_at(20)
+    scheduled_pickup = None
+    resolved_pickup_slot = ''
+    resolved_pickup_minutes = None
+    delivery_instructions = ''
+    resolved_vehicle_number = ''
+    resolved_vehicle_type = ''
+    resolved_vehicle_color = ''
+
+    if service_type == Order.ServiceType.DRIVE_THROUGH:
+        from rb.drive_through_services import (
+            compute_drive_through_totals,
+            get_drive_through_settings,
+            pickup_time_for_minutes,
+        )
+
+        settings_obj = get_drive_through_settings(branch)
+        if not settings_obj.is_enabled:
+            raise ValueError('Drive-through is not enabled for this branch.')
+        subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
+            line_items, settings_obj
+        )
+        resolved_pickup_slot = (pickup_slot or 'asap').strip() or 'asap'
+        resolved_pickup_minutes = pickup_minutes or settings_obj.asap_prep_minutes
+        scheduled_pickup = pickup_time_for_minutes(resolved_pickup_minutes)
+        estimated_ready = None
+        resolved_vehicle_number = vehicle_number.strip().upper()
+        resolved_vehicle_type = (vehicle_type or 'sedan').strip().lower()
+        resolved_vehicle_color = vehicle_color.strip()
+    elif service_type == Order.ServiceType.DELIVERY:
+        from rb.branch_settings_services import get_branch_delivery_fee
+
+        subtotal, tax_amount, _ = compute_takeaway_totals(line_items)
+        # delivery fee from branch_settings.delivery_fee
+        delivery_fee = get_branch_delivery_fee(branch)
+        total_amount = subtotal + tax_amount + delivery_fee
+        estimated_ready = default_estimated_ready_at(35)
+        delivery_instructions = '\n'.join(
+            [
+                f'Customer: {(customer_name or "").strip()}',
+                f'Phone: {(customer_phone or "").strip()}',
+                f'Address: {(delivery_address_text or "").strip()}',
+            ]
+        ).strip()
+    else:
+        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+
+    table = _resolve_table(branch, table_id=table_id, table_number=table_number)
+    resolved_table_number = table.table_number if table else (table_number or '').strip()
+
+    if service_type == Order.ServiceType.DINE_IN and not resolved_table_number:
+        raise ValueError('Table is required for dine-in POS orders.')
+
+    initial_status = Order.Status.PENDING
+
+    token_number = None
+    if service_type == Order.ServiceType.TAKEAWAY:
+        from rb.takeaway_services import allocate_takeaway_token_number
+
+        token_number = allocate_takeaway_token_number(branch)
+
+    with transaction.atomic():
+        order_number = generate_takeaway_order_number(branch)
+        order = Order.objects.create(
+            order_number=order_number,
+            user=user,
+            restaurant=branch.restaurant,
+            branch=branch,
+            service_type=service_type,
+            status=initial_status,
+            subtotal=subtotal,
+            tax_amount=tax_amount,
+            discount_amount=Decimal('0'),
+            delivery_fee=delivery_fee,
+            platform_fee=platform_fee,
+            total_amount=total_amount,
+            special_instructions=sanitize_special_instructions(special_instructions),
+            delivery_instructions=delivery_instructions,
+            estimated_delivery_minutes=35 if service_type == Order.ServiceType.DELIVERY else None,
+            idempotency_key=idempotency_key,
+            estimated_ready_at=estimated_ready,
+            scheduled_pickup_time=scheduled_pickup,
+            pickup_slot=resolved_pickup_slot,
+            pickup_minutes=resolved_pickup_minutes,
+            customer_vehicle_type=resolved_vehicle_type,
+            customer_vehicle_number=resolved_vehicle_number,
+            customer_vehicle_color=resolved_vehicle_color,
+            payment_method=payment_method,
+            payment_status=Order.PaymentStatus.PENDING,
+            order_source=Order.OrderSource.POS,
+            table_number=resolved_table_number,
+            number_of_guests=max(int(guest_count or 1), 1),
+            token_number=token_number,
+            version=0,
+        )
+        for item_data in line_items:
+            OrderItem.objects.create(
+                order=order,
+                menu_item=item_data['menu_item'],
+                variant=item_data['variant'],
+                menu_item_name=item_data['menu_item_name'],
+                variant_name=item_data['variant_name'],
+                quantity=item_data['quantity'],
+                unit_price=item_data['unit_price'],
+                addons_snapshot=item_data['addons_snapshot'],
+                addons_total=item_data['addons_total'],
+                item_total=item_data['item_total'],
+                special_instructions=item_data.get('special_instructions', ''),
+            )
+
+        log_order_status_change(order, '', initial_status, changed_by=user)
+
+        if table and service_type == Order.ServiceType.DINE_IN:
+            table.status = Table.Status.OCCUPIED
+            table.guest_count = max(int(guest_count or 1), 1)
+            table.version += 1
+            table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
+
+        if service_type == Order.ServiceType.DRIVE_THROUGH:
+            from rb.drive_through_services import create_queue_entry, get_drive_through_settings
+
+            create_queue_entry(order, get_drive_through_settings(branch))
+
+    return order
+
+
+def complete_pos_order(*, order: Order, user, payment_method=None):
+    from rb.bill_payment_services import finalize_order_after_bill_paid
+    from rb.bill_services import mark_bill_paid
+
+    order = finalize_order_after_bill_paid(order=order, user=user, payment_method=payment_method)
+    mark_bill_paid(order)
+    return order
+
+
+def update_pos_order_guest_count(*, order: Order, guest_count: int, user):
+    from rb.order_models import Bill
+
+    if order.order_source != Order.OrderSource.POS:
+        raise ValueError('Guest count can only be updated for POS orders.')
+    if order.service_type != Order.ServiceType.DINE_IN:
+        raise ValueError('Guest count applies to dine-in orders only.')
+    if not (order.table_number or '').strip():
+        raise ValueError('Order is not linked to a table.')
+    if order.payment_status == Order.PaymentStatus.PAID or order.status == Order.Status.COMPLETED:
+        raise ValueError('Cannot change guest count after payment.')
+    if Bill.objects.filter(order_id=order.pk).exists():
+        raise ValueError('Cannot change guest count after bill is generated.')
+
+    table = Table.objects.filter(
+        branch_id=order.branch_id,
+        table_number=order.table_number,
+        is_active=True,
+    ).first()
+    if table is None:
+        raise ValueError('Table not found for this order.')
+
+    count = int(guest_count)
+    if count < 1:
+        raise ValueError('Guest count must be at least 1.')
+    if count > table.capacity:
+        raise ValueError(f'Guest count cannot exceed table capacity ({table.capacity}).')
+
+    with transaction.atomic():
+        order.number_of_guests = count
+        order.version += 1
+        order.save(update_fields=['number_of_guests', 'version', 'updated_at'])
+        table.guest_count = count
+        table.save(update_fields=['guest_count', 'updated_at'])
+
+    return order
+
+
+def cancel_pos_order(*, order: Order, user, reason: str = ''):
+    from rb.order_models import Bill, DriveThroughQueue
+    from rb.drive_through_services import sync_queue_status_from_order
+
+    if order.payment_status == Order.PaymentStatus.PAID:
+        raise ValueError('Cannot cancel a paid order')
+    if order.status == Order.Status.CANCELLED:
+        raise ValueError('Order already cancelled')
+
+    bill = Bill.objects.filter(order_id=order.pk).first()
+    if bill and bill.status == Bill.Status.PAID:
+        raise ValueError('Cannot cancel a paid order')
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
+        old_status = order.status
+        order.status = Order.Status.CANCELLED
+        order.cancelled_reason = (reason or '').strip()
+        order.cancelled_at = timezone.now()
+        order.cancelled_by = user
+        order.version += 1
+        order.save(
+            update_fields=[
+                'status',
+                'cancelled_reason',
+                'cancelled_at',
+                'cancelled_by',
+                'version',
+                'updated_at',
+            ]
+        )
+        log_order_status_change(order, old_status, order.status, changed_by=user)
+
+        if bill and bill.status == Bill.Status.UNPAID:
+            bill.status = Bill.Status.CANCELLED
+            bill.save(update_fields=['status', 'updated_at'])
+
+        if order.table_number and order.service_type == Order.ServiceType.DINE_IN:
+            Table.objects.filter(
+                branch_id=order.branch_id,
+                table_number=order.table_number,
+                is_active=True,
+            ).update(status=Table.Status.AVAILABLE, guest_count=0)
+
+        if order.service_type == Order.ServiceType.DRIVE_THROUGH:
+            order = Order.objects.select_related('queue_entry').get(pk=order.pk)
+            sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+
+    return order
+
+
+def get_pos_drive_through_queue(branch: Branch):
+    active_statuses = {
+        Order.Status.PENDING,
+        Order.Status.ACCEPTED,
+        Order.Status.CONFIRMED,
+        Order.Status.PREPARING,
+        Order.Status.READY,
+        Order.Status.READY_FOR_PICKUP,
+    }
+    return (
+        Order.objects.filter(
+            branch=branch,
+            service_type=Order.ServiceType.DRIVE_THROUGH,
+            status__in=active_statuses,
+        )
+        .select_related('user', 'restaurant', 'branch', 'queue_entry')
+        .prefetch_related('items', 'status_logs')
+        .order_by('created_at')
+    )
+
+
+def search_pos_drive_through_orders(branch: Branch, query: str):
+    from django.db.models import Q
+
+    q = (query or '').strip()
+    if not q:
+        return Order.objects.none()
+
+    return (
+        Order.objects.filter(
+            branch=branch,
+            service_type=Order.ServiceType.DRIVE_THROUGH,
+        )
+        .exclude(status__in={Order.Status.CANCELLED, Order.Status.REJECTED})
+        .filter(
+            Q(order_number__icontains=q)
+            | Q(customer_vehicle_number__icontains=q)
+            | Q(user__phone__icontains=q)
+            | Q(user__full_name__icontains=q)
+        )
+        .select_related('user', 'restaurant', 'branch', 'queue_entry')
+        .prefetch_related('items', 'status_logs')
+        .order_by('-created_at')[:20]
+    )
+
+
+def update_pos_drive_through_status(*, order: Order, user, status: str):
+    from rb.drive_through_services import compact_queue_positions, notify_drive_through_ready, sync_queue_status_from_order
+    from rb.order_models import DriveThroughQueue
+
+    normalized = (status or '').strip().lower()
+    if normalized not in ('ready', 'collected'):
+        raise ValueError('status must be ready or collected')
+    if order.service_type != Order.ServiceType.DRIVE_THROUGH:
+        raise ValueError('Status updates apply to drive-through orders only.')
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('queue_entry', 'branch').get(pk=order.pk)
+
+        if normalized == 'ready':
+            if order.status not in (Order.Status.PREPARING, Order.Status.ACCEPTED, Order.Status.CONFIRMED):
+                raise ValueError('Only preparing orders can be marked ready.')
+            old_status = order.status
+            order.status = Order.Status.READY
+            order.save(update_fields=['status', 'updated_at'])
+            log_order_status_change(order, old_status, order.status, changed_by=user)
+            sync_queue_status_from_order(order, DriveThroughQueue.Status.READY)
+            notify_drive_through_ready(order)
+        else:
+            if order.status not in (
+                Order.Status.READY,
+                Order.Status.READY_FOR_PICKUP,
+                Order.Status.PREPARING,
+                Order.Status.PENDING,
+                Order.Status.ACCEPTED,
+                Order.Status.CONFIRMED,
+            ) and order.payment_status != Order.PaymentStatus.PAID:
+                raise ValueError('Order is not ready for collection.')
+            old_status = order.status
+            order.status = Order.Status.PICKED_UP
+            order.picked_up_at = timezone.now()
+            if order.payment_status != Order.PaymentStatus.PAID:
+                order.payment_status = Order.PaymentStatus.PAID
+            order.save(
+                update_fields=['status', 'picked_up_at', 'payment_status', 'updated_at'],
+            )
+            log_order_status_change(order, old_status, order.status, changed_by=user)
+            sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+            compact_queue_positions(order.branch)
+
+    return Order.objects.select_related('queue_entry', 'user', 'branch').prefetch_related('items').get(pk=order.pk)

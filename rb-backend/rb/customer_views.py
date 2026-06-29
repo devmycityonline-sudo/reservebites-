@@ -104,14 +104,9 @@ class PublicBranchMenuView(APIView):
         except Branch.DoesNotExist:
             return Response({'detail': 'Branch not found.'}, status=404)
 
-        categories = MenuCategory.objects.filter(
-            branch=branch,
-            is_active=True,
-            is_disabled_by_admin=False,
-        ).prefetch_related(
-            'items__variants',
-            'items__addon_groups__options',
-        )
+        from rb.customer_serializers import get_public_menu_categories_for_branch
+
+        categories = get_public_menu_categories_for_branch(branch)
 
         return Response(PublicMenuCategorySerializer(categories, many=True).data)
 
