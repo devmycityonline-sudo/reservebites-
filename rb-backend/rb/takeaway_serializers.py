@@ -403,7 +403,8 @@ class TakeawayOrderStatusSerializer(serializers.Serializer):
     def validate(self, attrs):
         new_status = attrs['status']
         if new_status in (Order.Status.ACCEPTED, Order.Status.CONFIRMED):
-            if attrs.get('prep_minutes') is None:
+            prep_minutes = attrs.get('prep_minutes')
+            if prep_minutes is None or prep_minutes < 1:
                 raise serializers.ValidationError(
                     {'prep_minutes': 'Prep time (minutes) is required when accepting an order.'}
                 )

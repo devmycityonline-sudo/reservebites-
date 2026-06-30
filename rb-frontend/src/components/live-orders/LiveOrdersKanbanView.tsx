@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
 import LiveOrderActionBar from "./LiveOrderActionBar";
+import type { OrderAcceptPrepState } from "@/components/orders/OrderAcceptPrepSelector";
 import {
   formatCurrency,
   getEstimatedReadyLabel,
@@ -22,10 +23,15 @@ import {
 type LiveOrdersKanbanViewProps = {
   tabData: Record<KdsQueueKey, TakeawayOrder[]>;
   updatingId: number | null;
-  defaultPrepMinutes: number;
-  prepByOrder: Record<number, number>;
-  onPrepChange: (orderId: number, minutes: number) => void;
-  onStatus: (order: TakeawayOrder, status: TakeawayOrderStatus, rejectionReason?: string) => void;
+  prepState: OrderAcceptPrepState;
+  onSelectPrepPreset: (orderId: number, minutes: number) => void;
+  onSelectPrepCustom: (orderId: number) => void;
+  onPrepCustomChange: (orderId: number, value: string) => void;
+  onStatus: (
+    order: TakeawayOrder,
+    status: TakeawayOrderStatus,
+    options?: { rejectionReason?: string; prepMinutes?: number },
+  ) => void;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
 
@@ -36,9 +42,10 @@ const queueBorderMap = Object.fromEntries(
 const LiveOrdersKanbanView = ({
   tabData,
   updatingId,
-  defaultPrepMinutes,
-  prepByOrder,
-  onPrepChange,
+  prepState,
+  onSelectPrepPreset,
+  onSelectPrepCustom,
+  onPrepCustomChange,
   onStatus,
   onSelectOrder,
 }: LiveOrdersKanbanViewProps) => {
@@ -168,9 +175,10 @@ const LiveOrdersKanbanView = ({
                         <LiveOrderActionBar
                           order={order}
                           updatingId={updatingId}
-                          defaultPrepMinutes={defaultPrepMinutes}
-                          prepByOrder={prepByOrder}
-                          onPrepChange={onPrepChange}
+                          prepState={prepState}
+                          onSelectPrepPreset={onSelectPrepPreset}
+                          onSelectPrepCustom={onSelectPrepCustom}
+                          onPrepCustomChange={onPrepCustomChange}
                           onStatus={onStatus}
                         />
                       </div>

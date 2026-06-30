@@ -2,7 +2,10 @@ import { formatDistanceToNow } from "date-fns";
 import { Inbox, Loader2 } from "lucide-react";
 
 import { getEstimatedReadyLabel } from "@/components/live-orders/liveOrderKdsUtils";
-import PrepTimeInput from "@/components/orders/PrepTimeInput";
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,9 +24,10 @@ import {
 type StaffKdsKanbanViewProps = {
   ordersByColumn: Record<StaffKdsColumnKey, TakeawayOrder[]>;
   busyOrderId: number | null;
-  defaultPrepMinutes: number;
-  prepByOrder: Record<number, number>;
-  onPrepChange: (orderId: number, minutes: number) => void;
+  prepState: OrderAcceptPrepState;
+  onSelectPrepPreset: (orderId: number, minutes: number) => void;
+  onSelectPrepCustom: (orderId: number) => void;
+  onPrepCustomChange: (orderId: number, value: string) => void;
   onAdvance: (order: TakeawayOrder) => void;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
@@ -31,9 +35,10 @@ type StaffKdsKanbanViewProps = {
 const StaffKdsKanbanView = ({
   ordersByColumn,
   busyOrderId,
-  defaultPrepMinutes,
-  prepByOrder,
-  onPrepChange,
+  prepState,
+  onSelectPrepPreset,
+  onSelectPrepCustom,
+  onPrepCustomChange,
   onAdvance,
   onSelectOrder,
 }: StaffKdsKanbanViewProps) => {
@@ -153,9 +158,12 @@ const StaffKdsKanbanView = ({
                       {column.nextStatus ? (
                         <div className="space-y-2 border-t border-slate-100 px-3 py-2">
                           {isPending ? (
-                            <PrepTimeInput
-                              minutes={prepByOrder[order.id] ?? defaultPrepMinutes}
-                              onChange={(mins) => onPrepChange(order.id, mins)}
+                            <OrderAcceptPrepSelector
+                              orderId={order.id}
+                              state={prepState}
+                              onSelectPreset={onSelectPrepPreset}
+                              onSelectCustom={onSelectPrepCustom}
+                              onCustomChange={onPrepCustomChange}
                             />
                           ) : null}
                           <Button
@@ -165,7 +173,9 @@ const StaffKdsKanbanView = ({
                               "h-8 w-full rounded-lg text-xs font-semibold",
                               column.actionClass,
                             )}
-                            disabled={isBusy}
+                            disabled={
+                              isBusy || (isPending && !resolveAcceptPrepMinutes(order.id, prepState))
+                            }
                             onClick={() => onAdvance(order)}
                           >
                             {isBusy ? (

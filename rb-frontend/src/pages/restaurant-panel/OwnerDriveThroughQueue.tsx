@@ -21,13 +21,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import { cn } from "@/lib/utils";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import type { TakeawayOrder } from "@/types/order";
-
-const PREP_PRESETS = [15, 20, 30, 45] as const;
 
 const VEHICLE_ICONS: Record<string, string> = {
   hatchback: "🚗",
@@ -101,7 +103,10 @@ const OwnerDriveThroughQueue = () => {
     enabled: Boolean(restaurantId && branchId),
   });
 
-  const defaultPrepMinutes = settingsQuery.data?.asap_prep_minutes ?? 20;
+  const prepState = useMemo<OrderAcceptPrepState>(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
 
   const queueQuery = useQuery({
     queryKey: ["owner-drive-through-queue", restaurantId, branchId],
@@ -150,73 +155,43 @@ const OwnerDriveThroughQueue = () => {
     onSettled: () => setActingId(null),
   });
 
-  const resolvePrepMinutes = (orderId: number) => {
-    if (showCustomPrepByOrder[orderId]) {
-      const custom = parseInt(customPrepByOrder[orderId] ?? "", 10);
-      if (!Number.isNaN(custom) && custom >= 1) return custom;
-      return prepByOrder[orderId] ?? defaultPrepMinutes;
-    }
-    return prepByOrder[orderId] ?? defaultPrepMinutes;
-  };
-
   const runAction = (order: TakeawayOrder, action: string, prep_minutes?: number) => {
     setActingId(order.id);
     actionMutation.mutate({ orderId: order.id, action, prep_minutes });
   };
 
+  const prepSelectorHandlers = {
+    onSelectPreset: (orderId: number, minutes: number) => {
+      setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+      setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+    },
+    onSelectCustom: (orderId: number) => {
+      setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+    },
+    onCustomChange: (orderId: number, value: string) => {
+      setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+    },
+  };
+
   const renderAcceptSection = (order: TakeawayOrder) => {
     const busy = actingId === order.id;
-    const selectedPrep = prepByOrder[order.id] ?? defaultPrepMinutes;
-    const isCustom = Boolean(showCustomPrepByOrder[order.id]);
+    const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
 
     return (
       <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">Prep time:</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {PREP_PRESETS.map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() => {
-                setPrepByOrder((prev) => ({ ...prev, [order.id]: mins }));
-                setShowCustomPrepByOrder((prev) => ({ ...prev, [order.id]: false }));
-              }}
-              className={cn(
-                "rounded-lg border px-3 py-1.5 text-xs font-semibold",
-                !isCustom && selectedPrep === mins
-                  ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
-                  : "border-gray-200 bg-white text-gray-700",
-              )}
-            >
-              {mins} min
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setShowCustomPrepByOrder((prev) => ({ ...prev, [order.id]: true }))}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-xs font-semibold",
-              isCustom ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]" : "border-gray-200 bg-white text-gray-700",
-            )}
-          >
-            Custom
-          </button>
-          {isCustom ? (
-            <Input
-              type="number"
-              min={1}
-              className="h-8 w-24"
-              placeholder="min"
-              value={customPrepByOrder[order.id] ?? ""}
-              onChange={(e) => setCustomPrepByOrder((prev) => ({ ...prev, [order.id]: e.target.value }))}
-            />
-          ) : null}
-        </div>
+        <OrderAcceptPrepSelector
+          orderId={order.id}
+          state={prepState}
+          {...prepSelectorHandlers}
+        />
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            disabled={busy}
-            onClick={() => runAction(order, "accept", resolvePrepMinutes(order.id))}
+            disabled={busy || !prepMinutes}
+            onClick={() => {
+              if (!prepMinutes) return;
+              runAction(order, "accept", prepMinutes);
+            }}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Accept ✓"}
           </Button>

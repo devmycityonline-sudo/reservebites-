@@ -7,9 +7,11 @@ const PANEL_KEYS = [
   'live_orders',
   'menu_management',
   'table_management',
+  'walkin_queue',
   'reservations',
   'takeaway_drive',
   'order_history',
+  'inventory',
 ] as const;
 
 export function useStaffPanelProps(pageTitle?: string) {

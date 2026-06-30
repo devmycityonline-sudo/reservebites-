@@ -55,6 +55,7 @@ type PosOrderPanelProps = {
   isSubmitting?: boolean;
   activeBill?: PosBill | null;
   isGeneratingBill?: boolean;
+  className?: string;
 };
 
 const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -99,6 +100,7 @@ const PosOrderPanel = ({
   isSubmitting,
   activeBill,
   isGeneratingBill,
+  className,
 }: PosOrderPanelProps) => {
   const {
     phase,
@@ -190,7 +192,12 @@ const PosOrderPanel = ({
 
   if (!hasSession) {
     return (
-      <aside className="flex w-[300px] shrink-0 flex-col border-l border-orange-100 bg-gradient-to-b from-white to-orange-50/40">
+      <aside
+        className={cn(
+          'flex w-full shrink-0 flex-col border-l border-orange-100 bg-gradient-to-b from-white to-orange-50/40 lg:w-[280px] xl:w-[300px]',
+          className,
+        )}
+      >
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50 text-[#FF5722] shadow-sm">
             <Receipt className="h-7 w-7" />
@@ -213,7 +220,12 @@ const PosOrderPanel = ({
   }
 
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col border-l border-orange-100 bg-white shadow-[-4px_0_24px_rgba(255,87,34,0.06)]">
+    <aside
+      className={cn(
+        'flex w-full shrink-0 flex-col border-l border-orange-100 bg-white shadow-[-4px_0_24px_rgba(255,87,34,0.06)] lg:w-[280px] xl:w-[300px]',
+        className,
+      )}
+    >
       {/* Header */}
       <div className="shrink-0 border-b border-orange-100 bg-orange-50/40 p-3">
         <div className="flex items-start justify-between gap-2">

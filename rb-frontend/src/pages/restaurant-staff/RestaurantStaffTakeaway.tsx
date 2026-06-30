@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,6 +102,10 @@ const KdsColumn = ({
 const OrderCard = ({
   order,
   column,
+  prepState,
+  onSelectPrepPreset,
+  onSelectPrepCustom,
+  onPrepCustomChange,
   onAdvance,
   onReject,
   onCancel,
@@ -107,6 +115,10 @@ const OrderCard = ({
 }: {
   order: TakeawayOrder;
   column: QueueColumn;
+  prepState: OrderAcceptPrepState;
+  onSelectPrepPreset: (orderId: number, minutes: number) => void;
+  onSelectPrepCustom: (orderId: number) => void;
+  onPrepCustomChange: (orderId: number, value: string) => void;
   onAdvance: (order: TakeawayOrder) => void;
   onReject: (order: TakeawayOrder) => void;
   onCancel: (order: TakeawayOrder) => void;
@@ -114,6 +126,8 @@ const OrderCard = ({
   onOpen: (order: TakeawayOrder) => void;
   busy: boolean;
 }) => {
+  const isPending = column.key === "pending";
+  const prepMinutes = isPending ? resolveAcceptPrepMinutes(order.id, prepState) : null;
   const overdue = isOverdue(order);
   const sourceBadge = getTakeawayOrderSourceBadge(order);
   const customerLabel = getTakeawayCustomerLabel(order);
@@ -177,7 +191,17 @@ const OrderCard = ({
         {order.items.length > 3 ? <li className="text-slate-400">+{order.items.length - 3} more</li> : null}
       </ul>
 
-      <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+      <div className="mt-3 space-y-2" onClick={(e) => e.stopPropagation()}>
+        {isPending ? (
+          <OrderAcceptPrepSelector
+            orderId={order.id}
+            state={prepState}
+            onSelectPreset={onSelectPrepPreset}
+            onSelectCustom={onSelectPrepCustom}
+            onCustomChange={onPrepCustomChange}
+          />
+        ) : null}
+        <div className="flex flex-wrap gap-2">
         {column.key === "pending" ? (
           <Button
             size="sm"
@@ -193,7 +217,7 @@ const OrderCard = ({
           <Button
             size="sm"
             className="h-8 rounded-xl bg-orange-500 text-xs text-white hover:bg-orange-600"
-            disabled={busy}
+            disabled={busy || (isPending && !prepMinutes)}
             onClick={() => onAdvance(order)}
           >
             {column.actionLabel}
@@ -216,6 +240,7 @@ const OrderCard = ({
         >
           <XCircle className="mr-1 h-3.5 w-3.5" /> Cancel
         </Button>
+        </div>
       </div>
     </motion.article>
   );
@@ -234,6 +259,13 @@ const RestaurantStaffTakeaway = () => {
   const [rejectTarget, setRejectTarget] = useState<TakeawayOrder | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
+  const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
+  const [customPrepByOrder, setCustomPrepByOrder] = useState<Record<number, string>>({});
+  const [showCustomPrepByOrder, setShowCustomPrepByOrder] = useState<Record<number, boolean>>({});
+  const prepState = useMemo(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
   const [soundOn, setSoundOn] = useState(true);
   const seenOrderIdsRef = useRef<Set<number>>(new Set());
   const initialLoadRef = useRef(true);
@@ -330,6 +362,13 @@ const RestaurantStaffTakeaway = () => {
     const action = getTakeawayQueueAction(order.status);
     if (!action || !restaurantId || !branchId) return;
 
+    const isAccept = action.nextStatus === "accepted";
+    const prepMinutes = isAccept ? resolveAcceptPrepMinutes(order.id, prepState) : null;
+    if (isAccept && !prepMinutes) {
+      toast.error("Select a prep time before accepting");
+      return;
+    }
+
     setBusyOrderId(order.id);
     const previous = queryClient.getQueryData<TakeawayOrder[]>(queueQueryKey) ?? [];
     queryClient.setQueryData<TakeawayOrder[]>(queueQueryKey, (current = []) =>
@@ -341,6 +380,7 @@ const RestaurantStaffTakeaway = () => {
       await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
         status: action.nextStatus,
         version: order.version,
+        ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
       });
       lastPollRef.current = null;
       await refetch();
@@ -520,6 +560,17 @@ const RestaurantStaffTakeaway = () => {
                             <OrderCard
                               order={order}
                               column={column}
+                              prepState={prepState}
+                              onSelectPrepPreset={(orderId, minutes) => {
+                                setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+                                setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+                              }}
+                              onSelectPrepCustom={(orderId) => {
+                                setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+                              }}
+                              onPrepCustomChange={(orderId, value) => {
+                                setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+                              }}
                               onAdvance={handleAdvance}
                               onReject={setRejectTarget}
                               onCancel={setCancelTarget}

@@ -1,6 +1,9 @@
 import { Loader2 } from "lucide-react";
 
-import PrepTimeInput from "@/components/orders/PrepTimeInput";
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
@@ -10,10 +13,15 @@ import { getOrderAction } from "./liveOrderKdsUtils";
 type LiveOrderActionBarProps = {
   order: TakeawayOrder;
   updatingId: number | null;
-  defaultPrepMinutes: number;
-  prepByOrder: Record<number, number>;
-  onPrepChange: (orderId: number, minutes: number) => void;
-  onStatus: (order: TakeawayOrder, status: TakeawayOrderStatus, rejectionReason?: string) => void;
+  prepState: OrderAcceptPrepState;
+  onSelectPrepPreset: (orderId: number, minutes: number) => void;
+  onSelectPrepCustom: (orderId: number) => void;
+  onPrepCustomChange: (orderId: number, value: string) => void;
+  onStatus: (
+    order: TakeawayOrder,
+    status: TakeawayOrderStatus,
+    options?: { rejectionReason?: string; prepMinutes?: number },
+  ) => void;
   compact?: boolean;
   onClick?: (e: React.MouseEvent) => void;
 };
@@ -21,9 +29,10 @@ type LiveOrderActionBarProps = {
 const LiveOrderActionBar = ({
   order,
   updatingId,
-  defaultPrepMinutes,
-  prepByOrder,
-  onPrepChange,
+  prepState,
+  onSelectPrepPreset,
+  onSelectPrepCustom,
+  onPrepCustomChange,
   onStatus,
   compact = false,
   onClick,
@@ -39,13 +48,17 @@ const LiveOrderActionBar = ({
   if (action === "pending") {
     const acceptStatus: TakeawayOrderStatus =
       order.service_type === "dine_in" ? "accepted" : "confirmed";
+    const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
 
     return (
       <div className={cn("space-y-2", compact && "space-y-1.5")} onClick={stop}>
         {!compact ? (
-          <PrepTimeInput
-            minutes={prepByOrder[order.id] ?? defaultPrepMinutes}
-            onChange={(mins) => onPrepChange(order.id, mins)}
+          <OrderAcceptPrepSelector
+            orderId={order.id}
+            state={prepState}
+            onSelectPreset={onSelectPrepPreset}
+            onSelectCustom={onSelectPrepCustom}
+            onCustomChange={onPrepCustomChange}
           />
         ) : null}
         <div className="flex gap-1.5">
@@ -55,8 +68,11 @@ const LiveOrderActionBar = ({
               "flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]",
               compact && "h-7 text-xs",
             )}
-            disabled={isUpdating}
-            onClick={() => void onStatus(order, acceptStatus)}
+            disabled={isUpdating || !prepMinutes}
+            onClick={() => {
+              if (!prepMinutes) return;
+              void onStatus(order, acceptStatus, { prepMinutes });
+            }}
           >
             {isUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Accept"}
           </Button>
@@ -66,7 +82,9 @@ const LiveOrderActionBar = ({
               variant="outline"
               className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
               disabled={isUpdating}
-              onClick={() => void onStatus(order, "rejected", "Rejected by restaurant")}
+              onClick={() =>
+                void onStatus(order, "rejected", { rejectionReason: "Rejected by restaurant" })
+              }
             >
               Reject
             </Button>

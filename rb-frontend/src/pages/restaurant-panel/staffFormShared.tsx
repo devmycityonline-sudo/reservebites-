@@ -15,6 +15,7 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     takeaway: false,
     pos: false,
     kds: false,
+    inventory: false,
   },
   manager: {
     orders: true,
@@ -24,6 +25,7 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     takeaway: true,
     pos: true,
     kds: true,
+    inventory: true,
   },
   kitchen: {
     orders: false,
@@ -33,6 +35,7 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     takeaway: true,
     pos: false,
     kds: true,
+    inventory: true,
   },
 };
 
@@ -60,6 +63,7 @@ export const permissionFields: {
   { key: 'takeaway', label: 'Takeaway', icon: '🥡', description: 'Takeaway & drive-through' },
   { key: 'pos', label: 'POS', icon: '💳', description: 'Point of sale access' },
   { key: 'orders', label: 'Orders', icon: '🧾', description: 'Order history & tracking' },
+  { key: 'inventory', label: 'Inventory', icon: '📦', description: 'Stock levels & wastage' },
 ];
 
 export const PERMISSION_LABELS: Record<keyof StaffPermissions, string> = Object.fromEntries(

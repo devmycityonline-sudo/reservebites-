@@ -1,7 +1,20 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Loader2, Phone, Users, Volume2, VolumeX } from "lucide-react";
+import {
+  Armchair,
+  BellRing,
+  Clock3,
+  History,
+  Loader2,
+  Phone,
+  QrCode,
+  RefreshCw,
+  Users,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import {
@@ -24,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import { cn } from "@/lib/utils";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInEntry, WalkInQueueTab } from "@/types/walkin";
@@ -44,16 +58,85 @@ const playChime = () => {
   }
 };
 
-const statusBadge = (status: WalkInEntry["status"]) => {
-  if (status === "waiting") return { label: "Waiting", className: "bg-slate-100 text-slate-700" };
-  if (status === "called") return { label: "Called", className: "bg-blue-100 text-blue-700" };
-  if (status === "seated") return { label: "Seated", className: "bg-green-100 text-green-700" };
-  if (status === "no_show") return { label: "No Show", className: "bg-amber-100 text-amber-800" };
-  return { label: "Cancelled", className: "bg-red-100 text-red-700" };
+const STATUS_META: Record<WalkInEntry["status"], { label: string; className: string }> = {
+  waiting: { label: "Waiting", className: "bg-slate-100 text-slate-700" },
+  called: { label: "Called", className: "bg-blue-100 text-blue-700" },
+  seated: { label: "Seated", className: "bg-emerald-100 text-emerald-700" },
+  no_show: { label: "No Show", className: "bg-amber-100 text-amber-800" },
+  cancelled: { label: "Cancelled", className: "bg-red-100 text-red-700" },
 };
 
+const TAB_CONFIG: { key: WalkInQueueTab; label: string; icon: typeof Users }[] = [
+  { key: "waiting", label: "Waiting", icon: Clock3 },
+  { key: "called", label: "Called", icon: BellRing },
+  { key: "history", label: "History", icon: History },
+];
+
+function StatChip({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string | number;
+  tone: "orange" | "blue" | "amber" | "emerald";
+}) {
+  const tones = {
+    orange: "border-orange-100 bg-orange-50 text-[#f05a28]",
+    blue: "border-blue-100 bg-blue-50 text-blue-700",
+    amber: "border-amber-100 bg-amber-50 text-amber-800",
+    emerald: "border-emerald-100 bg-emerald-50 text-emerald-700",
+  };
+
+  return (
+    <div className={cn("rounded-lg border px-2.5 py-1.5", tones[tone])}>
+      <p className="text-[10px] font-semibold uppercase leading-none tracking-wide opacity-80">{label}</p>
+      <p className="mt-0.5 text-lg font-bold leading-none tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+function QueueEmptyState({
+  tab,
+  walkinUrl,
+  tablesPath,
+}: {
+  tab: WalkInQueueTab;
+  walkinUrl?: string | null;
+  tablesPath: string;
+}) {
+  const copy =
+    tab === "waiting"
+      ? { title: "No guests waiting", body: "Guests appear here after scanning your entrance QR." }
+      : tab === "called"
+        ? { title: "No one called", body: "Assign a table to move guests from Waiting to Called." }
+        : { title: "No history", body: "Seated, cancelled, and no-show entries show here." };
+
+  return (
+    <div className="flex h-full min-h-[180px] flex-col">
+      {tab === "waiting" && walkinUrl ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-orange-100 bg-orange-50/70 px-3 py-2">
+          <QrCode className="h-4 w-4 shrink-0 text-[#f05a28]" />
+          <p className="min-w-0 flex-1 truncate text-xs text-slate-600">{walkinUrl}</p>
+          <Button asChild variant="outline" size="sm" className="h-7 shrink-0 rounded-md px-2 text-xs">
+            <Link to={tablesPath}>Entrance QR</Link>
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-[#f05a28]">
+          <Users className="h-5 w-5" />
+        </div>
+        <p className="text-sm font-semibold text-slate-800">{copy.title}</p>
+        <p className="max-w-xs text-xs text-slate-500">{copy.body}</p>
+      </div>
+    </div>
+  );
+}
+
 const WalkInQueuePanel = () => {
-  const { restaurantId, branchId } = useBranchContext();
+  const { restaurantId, branchId, isOwner } = useBranchContext();
+  const ownerPanel = useOwnerPanelContext(true);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<WalkInQueueTab>("waiting");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -61,6 +144,10 @@ const WalkInQueuePanel = () => {
   const [cancelTarget, setCancelTarget] = useState<WalkInEntry | null>(null);
   const [actingId, setActingId] = useState<number | null>(null);
   const [tablePickByEntry, setTablePickByEntry] = useState<Record<number, string>>({});
+
+  const walkinUrl = ownerPanel?.activeBranch?.walkin_url;
+  const branchName = ownerPanel?.activeBranch?.name;
+  const tablesPath = isOwner ? "/restaurant-panel/tables" : "/restaurant-staff/tables";
 
   const enabled = Boolean(restaurantId && branchId);
 
@@ -127,252 +214,348 @@ const WalkInQueuePanel = () => {
     void actionMutation.mutateAsync({ entry, action: "call", tableId });
   };
 
-  const tabCounts = {
-    waiting: waitingQuery.data?.length ?? 0,
-    called: calledQuery.data?.length ?? 0,
-  };
+  const waitingCount = waitingQuery.data?.length ?? 0;
+  const calledCount = calledQuery.data?.length ?? 0;
+
+  const avgWaitMinutes = useMemo(() => {
+    const waiting = waitingQuery.data ?? [];
+    if (!waiting.length) return null;
+    const sum = waiting.reduce((acc, entry) => acc + (entry.wait_minutes ?? 0), 0);
+    return Math.round(sum / waiting.length);
+  }, [waitingQuery.data]);
+
+  const availableTableCount = selectedEntry?.available_tables?.length ?? 0;
 
   const isLoading =
     tab === "history" ? historyQuery.isLoading : waitingQuery.isLoading || calledQuery.isLoading;
 
+  const isRefreshing = waitingQuery.isFetching || calledQuery.isFetching;
+
   if (!restaurantId || !branchId) {
     return (
-      <div className="rounded-2xl border bg-white p-8 text-center text-slate-600">
+      <div className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-6 text-center text-sm text-amber-900">
         Select a restaurant and branch to manage the walk-in queue.
       </div>
     );
   }
 
+  const listTitle =
+    tab === "waiting" ? "Waiting" : tab === "called" ? "Called" : "History";
+
   return (
-    <div className="flex h-[calc(100vh-4.5rem)] min-h-0 flex-col gap-3">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-white px-3 py-2">
-        <h1 className="text-lg font-bold text-slate-900">Walk-in Queue</h1>
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setSoundOn((v) => !v)}>
+    <div className="flex h-[calc(100dvh-5.5rem)] min-h-[420px] flex-col gap-2.5">
+      {/* Toolbar: title + stats + actions */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+        <div className="mr-1 min-w-[120px]">
+          <h1 className="text-base font-bold leading-tight text-slate-900">Walk-in Queue</h1>
+          {branchName ? <p className="truncate text-[11px] text-slate-500">{branchName}</p> : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatChip label="Waiting" value={waitingCount} tone="orange" />
+          <StatChip label="Called" value={calledCount} tone="blue" />
+          <StatChip label="Avg" value={avgWaitMinutes != null ? `${avgWaitMinutes}m` : "—"} tone="amber" />
+          <StatChip label="Tables" value={availableTableCount} tone="emerald" />
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => invalidateAll()}
+            disabled={isRefreshing}
+            title="Refresh"
+          >
+            {isRefreshing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn("h-8 w-8", soundOn && "bg-orange-50 text-[#f05a28]")}
+            onClick={() => setSoundOn((v) => !v)}
+            title={soundOn ? "Sound on" : "Sound off"}
+          >
             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </Button>
-          {(waitingQuery.isFetching || calledQuery.isFetching) && (
-            <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
-          )}
         </div>
       </div>
 
-      <div className="flex shrink-0 gap-2">
-        {(
-          [
-            { key: "waiting" as const, label: `Waiting (${tabCounts.waiting})` },
-            { key: "called" as const, label: `Called (${tabCounts.called})` },
-            { key: "history" as const, label: "History" },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key)}
-            className={cn(
-              "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-              tab === item.key
-                ? "border-[#f05a28] bg-orange-50 text-[#f05a28]"
-                : "border-slate-200 bg-white text-slate-600",
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
+      {/* Tabs */}
+      <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+        {TAB_CONFIG.map(({ key, label, icon: Icon }) => {
+          const count = key === "waiting" ? waitingCount : key === "called" ? calledCount : null;
+          const active = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={cn(
+                "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
+                active
+                  ? "bg-white text-[#f05a28] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900",
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+              {count != null ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums",
+                    active ? "bg-orange-100" : "bg-slate-200/80",
+                  )}
+                >
+                  {count}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
 
+      {/* Main panels — fill remaining height */}
       {isLoading ? (
-        <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+        <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white">
+          <Loader2 className="h-7 w-7 animate-spin text-[#f05a28]" />
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[3fr_2fr]">
-          <section className="min-h-0 overflow-y-auto rounded-xl border border-slate-200 bg-[#F8F8F6] p-3">
-            <div className="space-y-2">
-              {entries.length === 0 ? (
-                <p className="py-12 text-center text-sm text-slate-500">No guests in this list</p>
-              ) : (
-                entries.map((entry) => {
-                  const badge = statusBadge(entry.status);
-                  const isSelected = selectedEntry?.id === entry.id;
-                  const isBusy = actingId === entry.id;
+        <div className="grid min-h-0 flex-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_248px]">
+          {/* Queue list */}
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
+              <p className="text-xs font-bold text-slate-800">
+                {listTitle}
+                <span className="ml-1.5 font-normal text-slate-500">({entries.length})</span>
+              </p>
+              {tab !== "history" ? (
+                <p className="hidden text-[10px] text-slate-400 sm:block">Tap guest → see tables</p>
+              ) : null}
+            </div>
 
-                  return (
-                    <article
-                      key={entry.id}
-                      className={cn(
-                        "rounded-xl border bg-white p-3 shadow-sm transition-shadow",
-                        isSelected ? "border-[#f05a28] ring-1 ring-[#f05a28]/30" : "border-slate-200",
-                      )}
-                      onClick={() => setSelectedId(entry.id)}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-sm font-black text-amber-800">
-                          #{entry.position_in_line ?? entry.queue_position}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-semibold text-slate-900">{entry.guest_name}</p>
-                            <Badge className={cn("border-0 text-[10px]", badge.className)}>
-                              {badge.label}
-                            </Badge>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {entries.length === 0 ? (
+                <QueueEmptyState tab={tab} walkinUrl={walkinUrl} tablesPath={tablesPath} />
+              ) : (
+                <div className="space-y-2">
+                  {entries.map((entry) => {
+                    const badge = STATUS_META[entry.status];
+                    const isSelected = selectedEntry?.id === entry.id;
+                    const isBusy = actingId === entry.id;
+                    const position = entry.position_in_line ?? entry.queue_position;
+                    const longWait = (entry.wait_minutes ?? 0) >= 15;
+
+                    return (
+                      <article
+                        key={entry.id}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") setSelectedId(entry.id);
+                        }}
+                        className={cn(
+                          "cursor-pointer rounded-lg border px-3 py-2.5 transition-colors",
+                          isSelected
+                            ? "border-[#f05a28] bg-orange-50/40"
+                            : "border-slate-200 bg-white hover:border-orange-200",
+                        )}
+                        onClick={() => setSelectedId(entry.id)}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className={cn(
+                              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-black",
+                              entry.status === "called"
+                                ? "bg-blue-100 text-blue-800"
+                                : "bg-orange-100 text-[#f05a28]",
+                            )}
+                          >
+                            {position}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-slate-900">{entry.guest_name}</p>
+                              <Badge className={cn("h-5 border-0 px-1.5 text-[10px]", badge.className)}>
+                                {badge.label}
+                              </Badge>
+                              {entry.assigned_table ? (
+                                <Badge variant="outline" className="h-5 border-orange-200 px-1.5 text-[10px] text-[#f05a28]">
+                                  T{entry.assigned_table.table_number}
+                                </Badge>
+                              ) : null}
+                            </div>
+
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                              <span className="inline-flex items-center gap-0.5">
+                                <Users className="h-3 w-3" />
+                                {entry.party_size}
+                              </span>
+                              {entry.guest_phone ? (
+                                <a
+                                  href={`tel:${entry.guest_phone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-0.5 text-[#f05a28] hover:underline"
+                                >
+                                  <Phone className="h-3 w-3" />
+                                  {entry.guest_phone}
+                                </a>
+                              ) : null}
+                              {entry.wait_minutes != null && entry.status === "waiting" ? (
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-0.5 font-medium",
+                                    longWait ? "text-amber-700" : "text-slate-500",
+                                  )}
+                                >
+                                  <Clock3 className="h-3 w-3" />
+                                  {entry.wait_minutes}m
+                                </span>
+                              ) : (
+                                <span>
+                                  {formatDistanceToNow(new Date(entry.joined_at), { addSuffix: true })}
+                                </span>
+                              )}
+                            </div>
+
+                            {entry.notes ? (
+                              <p className="mt-1 truncate text-[11px] italic text-slate-500">{entry.notes}</p>
+                            ) : null}
                           </div>
-                          <p className="mt-0.5 flex items-center gap-1 text-sm text-slate-600">
-                            <Users className="h-3.5 w-3.5" />
-                            {entry.party_size} guests
-                            {entry.guest_phone ? (
+                        </div>
+
+                        {tab !== "history" ? (
+                          <div
+                            className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {entry.status === "waiting" ? (
                               <>
-                                <span className="text-slate-300">·</span>
-                                <Phone className="h-3 w-3" />
-                                {entry.guest_phone}
+                                <Select
+                                  value={tablePickByEntry[entry.id] ?? ""}
+                                  onValueChange={(v) =>
+                                    setTablePickByEntry((prev) => ({ ...prev, [entry.id]: v }))
+                                  }
+                                >
+                                  <SelectTrigger className="h-7 w-[120px] rounded-md text-xs">
+                                    <SelectValue placeholder="Table" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {entry.available_tables.map((table) => (
+                                      <SelectItem key={table.id} value={String(table.id)}>
+                                        {table.table_number} ({table.capacity}p)
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                <Button
+                                  size="sm"
+                                  className="h-7 rounded-md bg-[#f05a28] px-2.5 text-xs hover:bg-[#d94f21]"
+                                  disabled={
+                                    isBusy || !tablePickByEntry[entry.id] || !entry.available_tables.length
+                                  }
+                                  onClick={() => {
+                                    const tableId = Number(tablePickByEntry[entry.id]);
+                                    if (tableId) handleAssignTable(entry, tableId);
+                                  }}
+                                >
+                                  {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Call"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 rounded-md px-2.5 text-xs"
+                                  disabled={isBusy}
+                                  onClick={() => setCancelTarget(entry)}
+                                >
+                                  Cancel
+                                </Button>
                               </>
                             ) : null}
-                          </p>
-                          {entry.wait_minutes != null && entry.status === "waiting" ? (
-                            <p className="mt-1 text-xs text-slate-500">
-                              Waiting {entry.wait_minutes} min
-                            </p>
-                          ) : (
-                            <p className="mt-1 text-xs text-slate-500">
-                              Joined{" "}
-                              {formatDistanceToNow(new Date(entry.joined_at), { addSuffix: true })}
-                            </p>
-                          )}
-                          {entry.notes ? (
-                            <p className="mt-1 text-xs italic text-slate-500">{entry.notes}</p>
-                          ) : null}
-                          {entry.assigned_table ? (
-                            <Badge variant="outline" className="mt-2 text-[10px]">
-                              → Table {entry.assigned_table.table_number}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {tab !== "history" ? (
-                        <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                          {entry.status === "waiting" ? (
-                            <>
-                              <Select
-                                value={tablePickByEntry[entry.id] ?? ""}
-                                onValueChange={(v) =>
-                                  setTablePickByEntry((prev) => ({ ...prev, [entry.id]: v }))
-                                }
-                              >
-                                <SelectTrigger className="h-8 w-[140px] text-xs">
-                                  <SelectValue placeholder="Pick table" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {entry.available_tables.map((table) => (
-                                    <SelectItem key={table.id} value={String(table.id)}>
-                                      {table.table_number} ({table.capacity}p)
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              <Button
-                                size="sm"
-                                className="h-8 bg-[#f05a28] hover:bg-[#d94f21]"
-                                disabled={
-                                  isBusy || !tablePickByEntry[entry.id] || !entry.available_tables.length
-                                }
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const tableId = Number(tablePickByEntry[entry.id]);
-                                  if (tableId) handleAssignTable(entry, tableId);
-                                }}
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  "Assign Table"
-                                )}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8"
-                                disabled={isBusy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCancelTarget(entry);
-                                }}
-                              >
-                                Cancel
-                              </Button>
-                            </>
-                          ) : null}
-                          {entry.status === "called" ? (
-                            <>
-                              <Button
-                                size="sm"
-                                className="h-8 bg-green-600 hover:bg-green-700"
-                                disabled={isBusy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void actionMutation.mutate({ entry, action: "seat" });
-                                }}
-                              >
-                                Mark Seated
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8"
-                                disabled={isBusy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void actionMutation.mutate({ entry, action: "no_show" });
-                                }}
-                              >
-                                No Show
-                              </Button>
-                            </>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </article>
-                  );
-                })
+                            {entry.status === "called" ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  className="h-7 rounded-md bg-emerald-600 px-2.5 text-xs hover:bg-emerald-700"
+                                  disabled={isBusy}
+                                  onClick={() => void actionMutation.mutate({ entry, action: "seat" })}
+                                >
+                                  Seated
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 rounded-md px-2.5 text-xs"
+                                  disabled={isBusy}
+                                  onClick={() => void actionMutation.mutate({ entry, action: "no_show" })}
+                                >
+                                  No show
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </section>
 
-          <aside className="min-h-0 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="text-sm font-bold text-slate-800">Available Tables</h2>
-            {selectedEntry ? (
-              <p className="mt-1 text-xs text-slate-500">
-                Showing tables for {selectedEntry.party_size} guests
-                {selectedEntry.guest_name ? ` · ${selectedEntry.guest_name}` : ""}
-              </p>
-            ) : (
-              <p className="mt-1 text-xs text-slate-500">Select a guest to see matching tables</p>
-            )}
-            <div className="mt-3 space-y-2">
+          {/* Tables */}
+          <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="flex shrink-0 items-center gap-2 border-b border-slate-100 px-3 py-2">
+              <Armchair className="h-4 w-4 text-emerald-600" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-900">Tables</p>
+                <p className="truncate text-[10px] text-slate-500">
+                  {selectedEntry
+                    ? `${selectedEntry.guest_name} · ${selectedEntry.party_size}p`
+                    : "Select a guest"}
+                </p>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {!selectedEntry?.available_tables?.length ? (
-                <p className="py-8 text-center text-xs text-slate-400">No available tables</p>
+                <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-1.5 py-4 text-center">
+                  <Armchair className="h-5 w-5 text-slate-300" />
+                  <p className="text-xs font-medium text-slate-600">
+                    {selectedEntry ? "No matching tables" : "Pick a guest"}
+                  </p>
+                </div>
               ) : (
-                selectedEntry.available_tables.map((table) => (
-                  <button
-                    key={table.id}
-                    type="button"
-                    disabled={selectedEntry.status !== "waiting" || actingId === selectedEntry.id}
-                    className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-left transition-colors hover:border-[#f05a28] hover:bg-orange-50/50 disabled:opacity-50"
-                    onClick={() => {
-                      if (selectedEntry.status === "waiting") {
-                        handleAssignTable(selectedEntry, table.id);
-                      }
-                    }}
-                  >
-                    <div>
-                      <p className="font-semibold text-slate-900">Table {table.table_number}</p>
-                      <p className="text-xs text-slate-500">
-                        {table.floor_name || "No floor"} · {table.min_capacity}–{table.capacity} guests
-                      </p>
-                    </div>
-                    <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Available</Badge>
-                  </button>
-                ))
+                <div className="space-y-1.5">
+                  {selectedEntry.available_tables.map((table) => (
+                    <button
+                      key={table.id}
+                      type="button"
+                      disabled={selectedEntry.status !== "waiting" || actingId === selectedEntry.id}
+                      className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-2.5 py-2 text-left text-xs transition-colors hover:border-[#f05a28] hover:bg-orange-50/50 disabled:opacity-50"
+                      onClick={() => {
+                        if (selectedEntry.status === "waiting") {
+                          handleAssignTable(selectedEntry, table.id);
+                        }
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">Table {table.table_number}</p>
+                        <p className="truncate text-[10px] text-slate-500">
+                          {table.min_capacity}–{table.capacity} seats
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        Free
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           </aside>
@@ -390,6 +573,7 @@ const WalkInQueuePanel = () => {
           <AlertDialogFooter>
             <AlertDialogCancel>Keep</AlertDialogCancel>
             <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
               onClick={() => {
                 if (cancelTarget) {
                   void actionMutation.mutate({ entry: cancelTarget, action: "cancel" });
@@ -397,7 +581,7 @@ const WalkInQueuePanel = () => {
                 }
               }}
             >
-              Cancel spot
+              Remove
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

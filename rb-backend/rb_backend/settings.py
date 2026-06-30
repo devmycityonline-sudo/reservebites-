@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     'django_ratelimit',
     'rb',
     'menu',
+    'inventory',
 ]
 
 AUTH_USER_MODEL = 'rb.User'

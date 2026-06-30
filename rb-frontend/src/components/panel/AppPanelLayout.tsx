@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
-import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Receipt, SquareMenu, Store, TableProperties, CheckCircle2, Users } from "lucide-react";
+import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Package, Receipt, SquareMenu, Store, TableProperties, CheckCircle2, Users } from "lucide-react";
 
 
 
@@ -22,6 +22,7 @@ export const defaultStaffPermissions: StaffPermissionMap = {
   reservations: ["view", "update"],
   takeaway_drive: ["view", "update"],
   order_history: ["view", "update"],
+  inventory: ["view", "update"],
 };
 
 export type AppPanelRole = PanelRole | "restaurant_staff";
@@ -53,6 +54,7 @@ const staffModules: StaffModule[] = [
   { key: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList },
   { key: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store },
   { key: "order_history", label: "Order History", path: "/restaurant-staff/orders", icon: Receipt },
+  { key: "inventory", label: "Inventory", path: "/restaurant-staff/inventory", icon: Package },
 ];
 
 const buildStaffNavItemsWithPos = (

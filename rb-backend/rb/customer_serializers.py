@@ -405,8 +405,6 @@ class CartReadSerializer(serializers.ModelSerializer):
     def get_delivery_fee(self, obj):
         if obj.service_type != 'delivery':
             return '0.00'
-        if obj.delivery_fee is not None and obj.delivery_fee > 0:
-            return str(obj.delivery_fee)
         return str(get_branch_delivery_fee(obj.branch))
 
     def get_tax_amount(self, obj):
@@ -415,8 +413,6 @@ class CartReadSerializer(serializers.ModelSerializer):
     def get_total_amount(self, obj):
         sub = self._subtotal(obj)
         fee = get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
-        if obj.service_type == 'delivery' and obj.delivery_fee is not None:
-            fee = Decimal(obj.delivery_fee)
         tax = (sub * GST_RATE).quantize(Decimal('0.01'))
         return str(sub + fee + tax)
 

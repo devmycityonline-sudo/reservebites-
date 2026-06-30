@@ -27,6 +27,7 @@ import {
   type StaffKdsTableFilter,
   type StaffKdsViewMode,
 } from "@/components/kds-staff/staffKdsUtils";
+import { resolveAcceptPrepMinutes } from "@/components/orders/OrderAcceptPrepSelector";
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,6 @@ import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { kdsApi } from "@/services/kdsApi";
-import { takeawayApi } from "@/services/takeawayApi";
 import type { TakeawayOrder } from "@/types/order";
 import { printOrderReceipt } from "@/utils/printReceipt";
 
@@ -67,19 +67,18 @@ const RestaurantStaffLiveOrders = () => {
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
   const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
+  const [customPrepByOrder, setCustomPrepByOrder] = useState<Record<number, string>>({});
+  const [showCustomPrepByOrder, setShowCustomPrepByOrder] = useState<Record<number, boolean>>({});
+  const prepState = useMemo(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
   const [soundOn, setSoundOn] = useState(true);
   const seenOrderIdsRef = useRef<Set<number>>(new Set());
   const initialLoadRef = useRef(true);
   const lastPollRef = useRef<string | null>(null);
 
   const queueQueryKey = ["kds-queue", restaurantId, branchId] as const;
-
-  const takeawaySettingsQuery = useQuery({
-    queryKey: ["takeaway-settings", restaurantId, branchId],
-    queryFn: () => takeawayApi.getSettings(restaurantId!, branchId!),
-    enabled: Boolean(restaurantId && branchId),
-  });
-  const defaultPrepMinutes = takeawaySettingsQuery.data?.avg_prep_time_minutes ?? 20;
 
   useEffect(() => {
     lastPollRef.current = null;
@@ -169,8 +168,8 @@ const RestaurantStaffLiveOrders = () => {
     if (!column?.nextStatus || !restaurantId || !branchId) return;
 
     const isAccept = column.nextStatus === "accepted";
-    const prepMinutes = prepByOrder[order.id] ?? defaultPrepMinutes;
-    if (isAccept && (!prepMinutes || prepMinutes < 1)) {
+    const prepMinutes = isAccept ? resolveAcceptPrepMinutes(order.id, prepState) : null;
+    if (isAccept && !prepMinutes) {
       toast.error("Select a prep time before accepting");
       return;
     }
@@ -180,7 +179,7 @@ const RestaurantStaffLiveOrders = () => {
       await kdsApi.updateOrderStatus(restaurantId, branchId, order.id, {
         status: column.nextStatus,
         version: order.version,
-        ...(isAccept ? { prep_minutes: prepMinutes } : {}),
+        ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
       });
       lastPollRef.current = null;
       await refetch();
@@ -287,11 +286,17 @@ const RestaurantStaffLiveOrders = () => {
             <StaffKdsKanbanView
               ordersByColumn={ordersByColumn}
               busyOrderId={busyOrderId}
-              defaultPrepMinutes={defaultPrepMinutes}
-              prepByOrder={prepByOrder}
-              onPrepChange={(orderId, minutes) =>
-                setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }))
-              }
+              prepState={prepState}
+              onSelectPrepPreset={(orderId, minutes) => {
+                setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+                setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+              }}
+              onSelectPrepCustom={(orderId) => {
+                setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+              }}
+              onPrepCustomChange={(orderId, value) => {
+                setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+              }}
               onAdvance={(order) => void handleAdvance(order)}
               onSelectOrder={setOpenOrder}
             />

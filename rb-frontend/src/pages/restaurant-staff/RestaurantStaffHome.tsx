@@ -27,6 +27,7 @@ const modules = [
   { key: "reservations", panelKey: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList, accent: "from-emerald-100 to-emerald-50" },
   { key: "takeaway", panelKey: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store, accent: "from-amber-100 to-amber-50" },
   { key: "orders", panelKey: "order_history", label: "Order History", path: "/restaurant-staff/orders", icon: Receipt, accent: "from-indigo-100 to-indigo-50" },
+  { key: "inventory", panelKey: "inventory", label: "Inventory", path: "/restaurant-staff/inventory", icon: Package, accent: "from-teal-100 to-teal-50" },
   { key: "pos", panelKey: "pos", label: "POS", path: "/pos", icon: Package, accent: "from-rose-100 to-rose-50" },
 ] as const;
 
