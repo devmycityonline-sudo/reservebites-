@@ -8,6 +8,12 @@ export type AdminUserListItem = {
   username: string;
   role: string;
   role_raw: string;
+  role_label: string;
+  auth_provider: string;
+  auth_provider_label: string;
+  panel: string | null;
+  affiliation: string;
+  delivery_status: string;
   joined: string;
   total_orders: number;
   status: "active" | "blocked";

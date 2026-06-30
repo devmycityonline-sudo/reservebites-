@@ -94,14 +94,14 @@ const Index = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-7xl pb-10">
+      <div className="w-full pb-10">
         <PlatformHeroCarousel />
-        <div className="mt-5 px-4">
+        <div className="mt-5">
           <ServiceCards />
         </div>
 
         {!platformOffersLoading && platformOffers.length > 0 ? (
-          <section className="px-4 mt-8">
+          <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-8">
             <h2 className="text-xl font-bold text-gray-900">Platform Deals</h2>
             <p className="text-xs text-gray-500 mt-1">Exclusive savings across ReserveBites</p>
             <div className="mt-4 overflow-x-auto scrollbar-hide">
@@ -131,7 +131,7 @@ const Index = () => {
             </div>
           </section>
         ) : platformOffersLoading ? (
-          <section className="px-4 mt-8">
+          <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-8">
             <div className="h-6 w-40 rounded bg-muted animate-pulse mb-4" />
             <div className="flex gap-3 overflow-hidden">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -141,7 +141,7 @@ const Index = () => {
           </section>
         ) : null}
 
-        <section className="px-4 mt-8">
+        <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-8">
           <h2 className="text-xl font-bold text-gray-900">Top Offers Near You</h2>
           <p className="text-xs text-gray-500 mt-1">Restaurant deals for delivery</p>
           {topOffersLoading ? (
@@ -180,7 +180,7 @@ const Index = () => {
         </section>
 
         <section className="bg-[#FDF8F5] px-0 py-7 mt-8">
-          <div className="px-4">
+          <div className="px-4 md:px-6 lg:px-8 xl:px-10">
             <div className="flex items-center justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-xl font-bold text-gray-900">What&apos;s on your mind?</h2>
@@ -246,13 +246,13 @@ const Index = () => {
           }
         `}</style>
 
-        <div className="px-4 mt-6 border-t border-gray-100" />
+        <div className="px-4 md:px-6 lg:px-8 xl:px-10 mt-6 border-t border-gray-100" />
 
-        <section className="px-4 mt-6">
+        <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-6">
           <h2 className="text-xl font-bold text-gray-900">Nearby Restaurants</h2>
 
           {restaurantsLoading ? (
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
               ))}
@@ -262,7 +262,7 @@ const Index = () => {
               <p className="text-muted-foreground">No restaurants available yet.</p>
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
               {discoverRestaurants.map((restaurant) => (
                 <RestaurantCard
                   key={getRestaurantCardKey(restaurant)}

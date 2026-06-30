@@ -6,14 +6,13 @@ import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
-import type { RestaurantWithBranches } from "@/context/OwnerPanelContext";
 import { BRANCH_CONTEXT_CHANGED_EVENT } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
 import type { Branch } from "@/types/restaurant";
 
 const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
   const { user, logout } = useAuth();
-  const { restaurants, activeBranch, activeRestaurant, switchBranch } = useOwnerPanelContext();
+  const { activeBranch, activeRestaurant, switchBranch } = useOwnerPanelContext();
   const [open, setOpen] = useState(false);
 
   const profileName = useMemo(
@@ -25,11 +24,14 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
     await logout("/restaurant");
   };
 
-  const handleSwitch = (restaurant: RestaurantWithBranches, branch: Branch) => {
-    switchBranch(restaurant, branch);
+  const handleSwitch = (branch: Branch) => {
+    if (!activeRestaurant) return;
+    switchBranch(activeRestaurant, branch);
     window.dispatchEvent(new Event(BRANCH_CONTEXT_CHANGED_EVENT));
     setOpen(false);
   };
+
+  const branchOptions = activeRestaurant?.branches ?? [];
 
   const currentBranchLabel =
     activeRestaurant && activeBranch
@@ -66,18 +68,15 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
                 className="absolute left-0 top-[calc(100%+8px)] z-50 w-[340px] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl"
               >
                 <div className="p-3">
-                  {restaurants.map((restaurant) => (
-                    <div
-                      key={restaurant.id}
-                      className="mb-2 rounded-xl border border-slate-100 bg-slate-50 p-3 last:mb-0"
-                    >
-                      <p className="text-sm font-semibold text-slate-800">{restaurant.name}</p>
+                  {activeRestaurant ? (
+                    <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                      <p className="text-sm font-semibold text-slate-800">{activeRestaurant.name}</p>
                       <div className="mt-2 space-y-1">
-                        {restaurant.branches.length === 0 ? (
+                        {branchOptions.length === 0 ? (
                           <p className="px-3 py-2 text-xs text-slate-400">No branches yet</p>
                         ) : (
-                          restaurant.branches.map((branch, index) => {
-                            const isLast = index === restaurant.branches.length - 1;
+                          branchOptions.map((branch, index) => {
+                            const isLast = index === branchOptions.length - 1;
                             const treeChar = isLast ? "└──" : "├──";
                             const isCurrent = activeBranch?.id === branch.id;
                             return (
@@ -90,7 +89,7 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
                                     ? "bg-orange-100 font-medium text-orange-600"
                                     : "text-slate-600 hover:bg-orange-50 hover:text-orange-600",
                                 )}
-                                onClick={() => handleSwitch(restaurant, branch)}
+                                onClick={() => handleSwitch(branch)}
                               >
                                 <span className="inline-flex items-center gap-2">
                                   <span className="font-mono text-slate-400">{treeChar}</span>
@@ -106,7 +105,9 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
                         )}
                       </div>
                     </div>
-                  ))}
+                  ) : (
+                    <p className="px-3 py-2 text-sm text-slate-500">No restaurant selected</p>
+                  )}
                 </div>
               </motion.div>
             ) : null}

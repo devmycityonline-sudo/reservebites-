@@ -4,5 +4,7 @@ __pycache__/
 *.pyc
 rb-backend/.env
 .env
+docs/presentation/credentials.json
+.tmp/
 __pycache__/
 *.pyc
