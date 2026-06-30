@@ -51,8 +51,8 @@ const ServiceCards = () => {
   const navigate = useNavigate();
 
   return (
-    <section className="w-full bg-[#f5f5f5] px-4 py-5">
-      <div className="mx-auto w-full max-w-7xl">
+    <section className="w-full bg-[#f5f5f5] px-4 py-5 md:px-6 lg:px-8 xl:px-10">
+      <div className="w-full">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           {cards.map(({ title, description, Icon, image, route }) => (
             <Card

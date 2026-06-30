@@ -14,20 +14,38 @@ import {
 } from "@/services/adminPlatformService";
 
 const roleBadgeClass: Record<string, string> = {
-  owner: "bg-orange-100 text-orange-700",
+  super_admin: "bg-red-100 text-red-700",
+  area_admin: "bg-rose-100 text-rose-700",
+  restaurant_owner: "bg-orange-100 text-orange-700",
+  restaurant_staff: "bg-purple-100 text-purple-700",
+  kitchen_staff: "bg-violet-100 text-violet-700",
+  delivery_agent: "bg-green-100 text-green-700",
   customer: "bg-blue-100 text-blue-700",
+  owner: "bg-orange-100 text-orange-700",
   delivery: "bg-green-100 text-green-700",
   staff: "bg-purple-100 text-purple-700",
   admin: "bg-red-100 text-red-700",
 };
 
+const ROLE_FILTER_OPTIONS = [
+  { value: "all", label: "All roles" },
+  { value: "super_admin", label: "Super Admin" },
+  { value: "area_admin", label: "Area Admin" },
+  { value: "restaurant_owner", label: "Restaurant Owner" },
+  { value: "restaurant_staff", label: "Restaurant Staff" },
+  { value: "kitchen_staff", label: "Kitchen Staff" },
+  { value: "delivery_agent", label: "Delivery Agent" },
+  { value: "customer", label: "Customer" },
+];
+
 const ROLE_OPTIONS = [
   { value: "customer", label: "Customer" },
   { value: "restaurant_owner", label: "Restaurant Owner" },
-  { value: "delivery_agent", label: "Delivery Agent" },
   { value: "restaurant_staff", label: "Restaurant Staff" },
   { value: "kitchen_staff", label: "Kitchen Staff" },
+  { value: "delivery_agent", label: "Delivery Agent" },
   { value: "area_admin", label: "Area Admin" },
+  { value: "super_admin", label: "Super Admin" },
 ];
 
 const AdminUsers = () => {
@@ -50,7 +68,7 @@ const AdminUsers = () => {
         role: roleFilter === "all" ? undefined : roleFilter,
         status: statusFilter === "all" ? undefined : statusFilter,
         page,
-        page_size: 10,
+        page_size: 25,
       });
       setRows(data.results);
       setTotalPages(data.total_pages);
@@ -132,12 +150,11 @@ const AdminUsers = () => {
                 }}
                 className="h-10 rounded-md border border-gray-200 px-3 text-sm"
               >
-                <option value="all">All roles</option>
-                <option value="customer">Customer</option>
-                <option value="owner">Owner</option>
-                <option value="delivery">Delivery</option>
-                <option value="staff">Staff</option>
-                <option value="admin">Admin</option>
+                {ROLE_FILTER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
               <select
                 value={statusFilter}
@@ -160,8 +177,10 @@ const AdminUsers = () => {
                 <tr className="border-b text-left text-gray-500">
                   <th className="px-3 py-2">Avatar</th>
                   <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Email</th>
+                  <th className="px-3 py-2">Email / Username</th>
+                  <th className="px-3 py-2">Phone</th>
                   <th className="px-3 py-2">Role</th>
+                  <th className="px-3 py-2">Affiliation</th>
                   <th className="px-3 py-2">Joined</th>
                   <th className="px-3 py-2">Orders</th>
                   <th className="px-3 py-2">Status</th>
@@ -172,7 +191,7 @@ const AdminUsers = () => {
                 {loading
                   ? Array.from({ length: 6 }).map((_, idx) => (
                       <tr key={idx} className="border-b">
-                        <td colSpan={8} className="px-3 py-3">
+                        <td colSpan={10} className="px-3 py-3">
                           <div className="orange-skeleton h-10 w-full rounded-lg" />
                         </td>
                       </tr>
@@ -185,14 +204,21 @@ const AdminUsers = () => {
                           </div>
                         </td>
                         <td className="px-3 py-2 font-medium">{row.name}</td>
-                        <td className="px-3 py-2">{row.email || row.username}</td>
+                        <td className="px-3 py-2">
+                          <div>{row.email || "—"}</div>
+                          {row.username && row.username !== row.email ? (
+                            <div className="text-xs text-gray-500">@{row.username}</div>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2">{row.phone || "—"}</td>
                         <td className="px-3 py-2">
                           <span
-                            className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass[row.role] ?? "bg-gray-100 text-gray-700"}`}
+                            className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass[row.role_raw] ?? roleBadgeClass[row.role] ?? "bg-gray-100 text-gray-700"}`}
                           >
-                            {row.role}
+                            {row.role_label || row.role_raw}
                           </span>
                         </td>
+                        <td className="px-3 py-2 text-gray-600">{row.affiliation || "—"}</td>
                         <td className="px-3 py-2">
                           {format(new Date(row.joined), "MMM d, yyyy")}
                         </td>
@@ -286,7 +312,13 @@ const AdminUsers = () => {
             <div className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
               <div className="rounded-xl border p-3">
                 <p className="mb-2 font-semibold">Profile</p>
+                <p>Username: {selected.username}</p>
                 <p>Phone: {selected.phone || "—"}</p>
+                <p>Role: {selected.role_label || selected.role_raw}</p>
+                <p>Auth: {selected.auth_provider_label || selected.auth_provider}</p>
+                <p>Panel: {selected.panel || "—"}</p>
+                <p>Affiliation: {selected.affiliation || "—"}</p>
+                {selected.delivery_status ? <p>Delivery status: {selected.delivery_status}</p> : null}
                 <p>Total orders: {selected.total_orders}</p>
                 <p>Status: {selected.status}</p>
                 <p>Joined: {format(new Date(selected.joined), "MMM d, yyyy")}</p>

@@ -28,13 +28,13 @@ const PlatformHeroCarousel = () => {
 
   if (loading) {
     return (
-      <section className="relative overflow-hidden rounded-2xl mx-4 mt-4 h-72 md:h-[420px] bg-muted animate-pulse" />
+      <section className="relative mt-0 h-72 w-full overflow-hidden bg-muted animate-pulse md:h-[480px] lg:h-[520px]" />
     );
   }
 
   if (!banners.length) {
     return (
-      <section className="relative overflow-hidden rounded-2xl mx-4 mt-4 h-72 md:h-[420px]">
+      <section className="relative mt-0 h-72 w-full overflow-hidden md:h-[480px] lg:h-[520px]">
         <img
           src={heroImage}
           alt="Delicious food spread"
@@ -105,7 +105,7 @@ const PlatformHeroCarousel = () => {
     return (
       <a
         href={active.link_url}
-        className="relative block overflow-hidden rounded-2xl mx-4 mt-4 h-72 md:h-[420px]"
+        className="relative mt-0 block h-72 w-full overflow-hidden md:h-[480px] lg:h-[520px]"
       >
         {content}
       </a>
@@ -113,7 +113,7 @@ const PlatformHeroCarousel = () => {
   }
 
   return (
-    <section className="relative overflow-hidden rounded-2xl mx-4 mt-4 h-72 md:h-[420px]">
+    <section className="relative mt-0 h-72 w-full overflow-hidden md:h-[480px] lg:h-[520px]">
       {content}
     </section>
   );

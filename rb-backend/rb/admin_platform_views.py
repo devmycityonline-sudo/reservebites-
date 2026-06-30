@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.models import Restaurant, RestaurantStaff
-from rb.order_models import Order, OrderStatusLog
+from rb.order_models import DeliveryAgent, Order, OrderStatusLog
 from rb.permissions import IsAdminOrAreaAdmin, IsSuperAdmin, get_restaurant_queryset_for_admin
 from rb.admin_permissions import HasAdminPermission
 from rb.platform_models import PlatformSettings
@@ -67,9 +67,20 @@ def _users_queryset_for_admin(user):
         .values_list('user_id', flat=True)
         .distinct()
     )
+    delivery_agent_ids = (
+        Order.objects.filter(
+            restaurant_id__in=restaurant_ids,
+            delivery_agent_id__isnull=False,
+        )
+        .values_list('delivery_agent_id', flat=True)
+        .distinct()
+    )
     return (
         User.objects.filter(
-            Q(id__in=owner_ids) | Q(id__in=staff_ids) | Q(id__in=customer_ids)
+            Q(id__in=owner_ids)
+            | Q(id__in=staff_ids)
+            | Q(id__in=customer_ids)
+            | Q(id__in=delivery_agent_ids)
         )
         .distinct()
         .order_by('-created_at')
@@ -96,6 +107,73 @@ def _ui_role(role):
         User.Role.CUSTOMER: 'customer',
     }
     return mapping.get(role, role)
+
+
+def _role_label(role):
+    labels = dict(User.Role.choices)
+    return labels.get(role, role.replace('_', ' ').title())
+
+
+def _auth_provider_label(provider):
+    labels = dict(User.AuthProvider.choices)
+    return labels.get(provider, provider)
+
+
+def _user_affiliation(user):
+    if user.role == User.Role.RESTAURANT_OWNER:
+        restaurant = user.owned_restaurants.first()
+        return restaurant.name if restaurant else ''
+    if user.role in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+        profile = user.staff_profiles.filter(is_active=True).select_related('restaurant').first()
+        if profile:
+            return profile.restaurant.name
+        return ''
+    if user.role == User.Role.DELIVERY_AGENT:
+        agent = DeliveryAgent.objects.filter(user=user).only('city', 'status').first()
+        if agent:
+            return agent.city or ''
+        return ''
+    if user.role == User.Role.AREA_ADMIN:
+        profile = getattr(user, 'area_admin_profile', None)
+        if profile and profile.cities:
+            return ', '.join(profile.cities[:3])
+    return ''
+
+
+def _orders_for_user_in_admin_scope(admin_user, target_user):
+    if admin_user.role == User.Role.SUPER_ADMIN:
+        return Order.objects.filter(user=target_user)
+    restaurant_ids = _restaurant_ids_for_admin(admin_user)
+    return Order.objects.filter(user=target_user, restaurant_id__in=restaurant_ids)
+
+
+def _serialize_admin_user(user, *, total_orders=None):
+    if total_orders is None:
+        total_orders = user.total_orders if hasattr(user, 'total_orders') else user.orders.count()
+
+    delivery_status = ''
+    if user.role == User.Role.DELIVERY_AGENT:
+        agent = DeliveryAgent.objects.filter(user=user).only('status').first()
+        delivery_status = agent.status if agent else ''
+
+    return {
+        'id': user.id,
+        'name': user.full_name,
+        'email': user.email or '',
+        'phone': user.phone or '',
+        'username': user.username,
+        'role': _ui_role(user.role),
+        'role_raw': user.role,
+        'role_label': _role_label(user.role),
+        'auth_provider': user.auth_provider,
+        'auth_provider_label': _auth_provider_label(user.auth_provider),
+        'panel': user.panel,
+        'affiliation': _user_affiliation(user),
+        'delivery_status': delivery_status,
+        'joined': user.created_at,
+        'total_orders': total_orders,
+        'status': 'active' if user.is_active else 'blocked',
+    }
 
 
 def _ui_order_status(status_value):
@@ -167,16 +245,20 @@ class AdminUserListView(APIView):
 
         role_filter = (request.query_params.get('role') or '').strip().lower()
         if role_filter and role_filter != 'all':
-            role_map = {
-                'admin': [User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN],
-                'owner': [User.Role.RESTAURANT_OWNER],
-                'customer': [User.Role.CUSTOMER],
-                'delivery': [User.Role.DELIVERY_AGENT],
-                'staff': [User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF],
-            }
-            roles = role_map.get(role_filter)
-            if roles:
-                qs = qs.filter(role__in=roles)
+            valid_raw_roles = {choice[0] for choice in User.Role.choices}
+            if role_filter in valid_raw_roles:
+                qs = qs.filter(role=role_filter)
+            else:
+                role_map = {
+                    'admin': [User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN],
+                    'owner': [User.Role.RESTAURANT_OWNER],
+                    'customer': [User.Role.CUSTOMER],
+                    'delivery': [User.Role.DELIVERY_AGENT],
+                    'staff': [User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF],
+                }
+                roles = role_map.get(role_filter)
+                if roles:
+                    qs = qs.filter(role__in=roles)
 
         status_filter = (request.query_params.get('status') or '').strip().lower()
         if status_filter == 'active':
@@ -187,18 +269,7 @@ class AdminUserListView(APIView):
         page_qs, page, page_size, total = _paginate(request, qs)
 
         results = [
-            {
-                'id': user.id,
-                'name': user.full_name,
-                'email': user.email or '',
-                'phone': user.phone or '',
-                'username': user.username,
-                'role': _ui_role(user.role),
-                'role_raw': user.role,
-                'joined': user.created_at,
-                'total_orders': user.total_orders,
-                'status': 'active' if user.is_active else 'blocked',
-            }
+            _serialize_admin_user(user, total_orders=user.total_orders)
             for user in page_qs
         ]
         return Response(
@@ -220,40 +291,24 @@ class AdminUserDetailView(APIView):
         if not user:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        restaurant_ids = _restaurant_ids_for_admin(request.user)
+        order_scope = _orders_for_user_in_admin_scope(request.user, user)
         recent_orders = (
-            Order.objects.filter(user=user, restaurant_id__in=restaurant_ids)
-            .select_related('restaurant')
-            .order_by('-created_at')[:10]
+            order_scope.select_related('restaurant').order_by('-created_at')[:10]
         )
 
-        return Response(
+        payload = _serialize_admin_user(user, total_orders=order_scope.count())
+        payload['recent_orders'] = [
             {
-                'id': user.id,
-                'name': user.full_name,
-                'email': user.email or '',
-                'phone': user.phone or '',
-                'username': user.username,
-                'role': _ui_role(user.role),
-                'role_raw': user.role,
-                'joined': user.created_at,
-                'status': 'active' if user.is_active else 'blocked',
-                'total_orders': Order.objects.filter(
-                    user=user, restaurant_id__in=restaurant_ids
-                ).count(),
-                'recent_orders': [
-                    {
-                        'id': order.id,
-                        'order_number': order.order_number,
-                        'restaurant_name': order.restaurant.name,
-                        'status': order.status,
-                        'total_amount': str(order.total_amount),
-                        'created_at': order.created_at,
-                    }
-                    for order in recent_orders
-                ],
+                'id': order.id,
+                'order_number': order.order_number,
+                'restaurant_name': order.restaurant.name,
+                'status': order.status,
+                'total_amount': str(order.total_amount),
+                'created_at': order.created_at,
             }
-        )
+            for order in recent_orders
+        ]
+        return Response(payload)
 
 
 class AdminUserUpdateView(APIView):

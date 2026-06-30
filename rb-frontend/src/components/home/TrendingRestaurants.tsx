@@ -13,7 +13,7 @@ const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps)
   const featured = restaurants.filter((r) => r.avg_rating >= 4.3).slice(0, 6);
 
   return (
-    <section className="px-4 mt-8">
+    <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-8">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-heading font-semibold">Trending Now 🔥</h2>
         <Link to="/restaurants" className="text-primary text-sm font-medium flex items-center gap-1 hover:underline">
@@ -21,13 +21,13 @@ const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps)
         </Link>
       </div>
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {featured.map((r) => (
             <RestaurantCard key={getRestaurantCardKey(r)} restaurant={r} />
           ))}
