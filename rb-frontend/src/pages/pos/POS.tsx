@@ -11,6 +11,7 @@ import PosCategoryRail from '@/components/pos/pro/PosCategoryRail';
 import PosDriveThroughQueue from '@/components/pos/pro/PosDriveThroughQueue';
 import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
+import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
 import PosOrderPanel from '@/components/pos/pro/PosOrderPanel';
 import PosTableFloor from '@/components/pos/pro/PosTableFloor';
 import PosTopBar from '@/components/pos/pro/PosTopBar';
@@ -32,6 +33,7 @@ import {
 } from '@/lib/posMenu';
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
 import { printAmendKot } from '@/lib/printAmendKot';
+import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
 import {
   getStaffBranchName,
@@ -47,6 +49,8 @@ import type { MenuItem } from '@/types/menu';
 import type { OrderAmendment, TakeawayOrder } from '@/types/order';
 import type { PosBill, PosPaymentMethod } from '@/types/pos';
 import { POS_AUTO_DRAFT_ORDER_TYPES } from '@/types/pos';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 import type { Table } from '@/types/table';
 
 function usePosIds() {
@@ -102,6 +106,7 @@ function PosWorkspace() {
   const [lastAmendAt, setLastAmendAt] = useState<number | null>(null);
   const [orderAmendments, setOrderAmendments] = useState<OrderAmendment[]>([]);
   const [splitBillOpen, setSplitBillOpen] = useState(false);
+  const [orderSheetOpen, setOrderSheetOpen] = useState(false);
 
   const isAmendMode = useMemo(
     () =>
@@ -238,6 +243,19 @@ function PosWorkspace() {
         : subtotal + tax + deliveryFee,
     [session.phase, session.activeOrder, subtotal, tax, deliveryFee],
   );
+
+  const cartItemCount = useMemo(() => {
+    if (session.phase === 'draft') {
+      return session.cart.reduce((sum, line) => sum + line.quantity, 0);
+    }
+    return (
+      session.activeOrder?.items
+        .filter((item) => item.item_status !== 'cancelled')
+        .reduce((sum, item) => sum + item.quantity, 0) ?? 0
+    );
+  }, [session.phase, session.cart, session.activeOrder]);
+
+  const showOrderChrome = !session.showTableFloor && !session.showDriveThroughQueue;
 
   useEffect(() => {
     if (POS_AUTO_DRAFT_ORDER_TYPES.includes(session.orderType) && session.phase === 'idle') {
@@ -414,6 +432,7 @@ function PosWorkspace() {
       session.setCart([]);
       session.setActiveOrder(order);
       session.advancePhase('kitchen');
+      setOrderSheetOpen(false);
       toast.success(`Order ${order.order_number} sent to kitchen`);
       if (!printKot(order, branchName)) {
         toast.message('Allow pop-ups to print KOT');
@@ -597,6 +616,67 @@ function PosWorkspace() {
     await cancelOrder({ orderId: session.activeOrder.id, reason: reason || undefined });
   };
 
+  const renderOrderPanel = (className?: string) => (
+    <PosOrderPanel
+      className={className}
+      subtotal={subtotal}
+      tax={tax}
+      deliveryFee={deliveryFee}
+      grandTotal={grandTotal}
+      paymentMethod={paymentMethod}
+      onPaymentMethodChange={setPaymentMethod}
+      onSendKitchen={() => sendKitchenMutation.mutate()}
+      onGenerateBill={() => generateBillMutation.mutate()}
+      onPay={() => undefined}
+      onBillFullyPaid={handleBillFullyPaid}
+      onPrintReceipt={handlePrintReceipt}
+      onClose={handleClose}
+      onCancel={() => setCancelDialogOpen(true)}
+      onPrintKot={() => {
+        if (session.activeOrder) printKot(session.activeOrder, branchName);
+      }}
+      onReprintAmendKot={() => {
+        if (session.activeOrder && lastAmendKot) {
+          printAmendKot({
+            orderNumber: session.activeOrder.order_number,
+            tableNumber: session.activeOrder.table_number,
+            amendNumber: lastAmendNumber,
+            items: lastAmendKot,
+            branchName,
+          });
+        }
+      }}
+      showReprintAmendKot={showReprintAmendKot}
+      onStageRemoveItem={handleStageRemove}
+      onSplitBill={() => {
+        setOrderSheetOpen(false);
+        setSplitBillOpen(true);
+      }}
+      amendAdds={amendAdds}
+      amendRemoves={amendRemoves}
+      onDiscardAmend={() => {
+        setAmendAdds([]);
+        setAmendRemoves([]);
+      }}
+      onSendAmend={() => amendMutation.mutate()}
+      isAmending={amendMutation.isPending}
+      amendments={orderAmendments}
+      activeBill={session.activeBill}
+      isGeneratingBill={generateBillMutation.isPending}
+      onEditGuestCount={() => {
+        setGuestDialogMode('edit');
+        setGuestDialogOpen(true);
+      }}
+      onAddItem={incrementCartLine}
+      onRemoveItem={decrementCartLine}
+      isSubmitting={
+        sendKitchenMutation.isPending ||
+        guestCountMutation.isPending ||
+        amendMutation.isPending
+      }
+    />
+  );
+
   if (needsBranchSelection || !branchId || !restaurantId) {
     return (
       <div className="flex h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 text-sm text-slate-600">
@@ -608,12 +688,12 @@ function PosWorkspace() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-white">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
       <PosTopBar branchName={branchName} staffName={staffName} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {session.showTableFloor ? (
-          <div className="min-w-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
             <PosTableFloor
               tables={tablesQuery.data ?? []}
               ordersByTable={ordersByTable}
@@ -622,32 +702,49 @@ function PosWorkspace() {
             />
           </div>
         ) : session.showDriveThroughQueue ? (
-          <PosDriveThroughQueue
-            restaurantId={restaurantId}
-            branchId={branchId}
-            onNewOrder={() => session.startTakeawaySession()}
-          />
+          <div className="min-h-0 min-w-0 flex-1">
+            <PosDriveThroughQueue
+              restaurantId={restaurantId}
+              branchId={branchId}
+              onNewOrder={() => session.startTakeawaySession()}
+            />
+          </div>
         ) : session.showMenu ? (
-          <>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
             <PosCategoryRail
+              orientation="vertical"
+              className="hidden lg:flex"
               categories={activeCategories}
               selectedId={categoryId}
               onSelect={setCategoryId}
               isLoading={categoriesQuery.isLoading}
             />
-            <main className="flex min-w-0 flex-1 flex-col">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PosCategoryRail
+                orientation="horizontal"
+                className="lg:hidden"
+                categories={activeCategories}
+                selectedId={categoryId}
+                onSelect={setCategoryId}
+                isLoading={categoriesQuery.isLoading}
+              />
               <div className="shrink-0 border-b border-orange-100 bg-white px-3 py-2">
-                <div className="relative max-w-md">
+                <div className="relative w-full max-w-md">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={search}
+                  <input
+                    value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search menu…"
                     className="h-9 w-full rounded-xl border border-orange-100 pl-8 pr-3 text-sm outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/15"
                   />
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+              <div
+                className={cn(
+                  'min-h-0 flex-1 overflow-y-auto bg-white',
+                  showOrderChrome && 'pb-[4.75rem] lg:pb-0',
+                )}
+              >
                 <PosMenuGrid
                   items={filteredMenu}
                   qtyByKey={qtyByKey}
@@ -659,70 +756,39 @@ function PosWorkspace() {
                 />
               </div>
             </main>
-          </>
+          </div>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
+          <div className="flex flex-1 items-center justify-center px-4 text-center text-sm text-slate-500">
             Select order type to continue
-                </div>
-              )}
+          </div>
+        )}
 
-        {!session.showTableFloor && !session.showDriveThroughQueue ? (
-        <PosOrderPanel
-          subtotal={subtotal}
-          tax={tax}
-          deliveryFee={deliveryFee}
-          grandTotal={grandTotal}
-          paymentMethod={paymentMethod}
-          onPaymentMethodChange={setPaymentMethod}
-          onSendKitchen={() => sendKitchenMutation.mutate()}
-          onGenerateBill={() => generateBillMutation.mutate()}
-          onPay={() => undefined}
-          onBillFullyPaid={handleBillFullyPaid}
-          onPrintReceipt={handlePrintReceipt}
-          onClose={handleClose}
-          onCancel={() => setCancelDialogOpen(true)}
-          onPrintKot={() => {
-            if (session.activeOrder) printKot(session.activeOrder, branchName);
-          }}
-          onReprintAmendKot={() => {
-            if (session.activeOrder && lastAmendKot) {
-              printAmendKot({
-                orderNumber: session.activeOrder.order_number,
-                tableNumber: session.activeOrder.table_number,
-                amendNumber: lastAmendNumber,
-                items: lastAmendKot,
-                branchName,
-              });
-            }
-          }}
-          showReprintAmendKot={showReprintAmendKot}
-          onStageRemoveItem={handleStageRemove}
-          onSplitBill={() => setSplitBillOpen(true)}
-          amendAdds={amendAdds}
-          amendRemoves={amendRemoves}
-          onDiscardAmend={() => {
-            setAmendAdds([]);
-            setAmendRemoves([]);
-          }}
-          onSendAmend={() => amendMutation.mutate()}
-          isAmending={amendMutation.isPending}
-          amendments={orderAmendments}
-          activeBill={session.activeBill}
-          isGeneratingBill={generateBillMutation.isPending}
-          onEditGuestCount={() => {
-            setGuestDialogMode('edit');
-            setGuestDialogOpen(true);
-          }}
-          onAddItem={incrementCartLine}
-          onRemoveItem={decrementCartLine}
-          isSubmitting={
-            sendKitchenMutation.isPending ||
-            guestCountMutation.isPending ||
-            amendMutation.isPending
-          }
-        />
+        {showOrderChrome ? (
+          <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel()}</div>
         ) : null}
       </div>
+
+      {showOrderChrome ? (
+        <>
+          {!splitBillOpen ? (
+            <PosMobileOrderBar
+              itemCount={cartItemCount}
+              grandTotal={grandTotal}
+              orderLabel={session.activeOrder?.order_number ?? null}
+              phase={session.phase}
+              onOpen={() => setOrderSheetOpen(true)}
+            />
+          ) : null}
+          <Sheet open={orderSheetOpen} onOpenChange={setOrderSheetOpen}>
+            <SheetContent
+              side="bottom"
+              className="flex h-[min(92dvh,820px)] flex-col gap-0 overflow-hidden rounded-t-2xl border-orange-100 p-0 [&>button]:right-3 [&>button]:top-3 [&>button]:z-10"
+            >
+              {renderOrderPanel('h-full border-0 shadow-none')}
+            </SheetContent>
+          </Sheet>
+        </>
+      ) : null}
 
       {session.activeOrder ? (
         <PosSplitBillModal

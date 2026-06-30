@@ -208,7 +208,7 @@ class TakeawayOrderStatusUpdateView(APIView):
         if order is None:
             return error_response('Order not found.', status=status.HTTP_404_NOT_FOUND)
 
-        serializer = TakeawayOrderStatusSerializer(data=request.data)
+        serializer = TakeawayOrderStatusSerializer(data=request.data, context={'branch': branch})
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
 

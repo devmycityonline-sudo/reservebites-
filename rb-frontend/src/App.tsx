@@ -92,6 +92,12 @@ import OwnerAddMenuItem from "./pages/restaurant-panel/OwnerAddMenuItem";
 import OwnerAddTable from "./pages/restaurant-panel/OwnerAddTable";
 import OwnerAddStaff from "./pages/restaurant-panel/OwnerAddStaff";
 import OwnerEditStaff from "./pages/restaurant-panel/OwnerEditStaff";
+import InventoryDashboard from "./pages/restaurant-panel/inventory/InventoryDashboard";
+import InventoryItemsPage from "./pages/restaurant-panel/inventory/InventoryItemsPage";
+import TransactionHistoryPage from "./pages/restaurant-panel/inventory/TransactionHistoryPage";
+import PurchaseRequestsPage from "./pages/restaurant-panel/inventory/PurchaseRequestsPage";
+import IngredientsPage from "./pages/restaurant-panel/inventory/IngredientsPage";
+import StaffInventoryPage from "./pages/restaurant-staff/inventory/StaffInventoryPage";
 
 // Admin pages
 import  AdminDashboard from "./pages/admin/AdminDashboard";
@@ -252,6 +258,7 @@ const App = () => {
                   <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
                   <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
                   <Route path="/restaurant-staff/orders" element={<RestaurantStaffOrders />} />
+                  <Route path="/restaurant-staff/inventory" element={<StaffInventoryPage />} />
                 </Route>
                 <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
                 <Route path="/restaurant-staff/live-orders" element={<RestaurantStaffLiveOrders />} />
@@ -260,6 +267,7 @@ const App = () => {
                 <Route path="/restaurant-staff/walkin" element={<StaffWalkInQueue />} />
                 <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
                 <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
+                <Route path="/restaurant-staff/orders" element={<RestaurantStaffOrders />} />
               </Route>
 
               <Route path="/delivery-agent-panel" element={<Navigate to="/delivery-agent" replace />} />
@@ -279,6 +287,11 @@ const App = () => {
                 <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
+                <Route path="/restaurant-panel/inventory" element={<InventoryDashboard />} />
+                <Route path="/restaurant-panel/inventory/items" element={<InventoryItemsPage />} />
+                <Route path="/restaurant-panel/inventory/transactions" element={<TransactionHistoryPage />} />
+                <Route path="/restaurant-panel/inventory/purchase-requests" element={<PurchaseRequestsPage />} />
+                <Route path="/restaurant-panel/inventory/ingredients" element={<IngredientsPage />} />
                 <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
                 <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
                 <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
@@ -308,6 +321,11 @@ const App = () => {
               <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
               <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
               <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
+              <Route path="/restaurant-panel/inventory" element={<InventoryDashboard />} />
+              <Route path="/restaurant-panel/inventory/items" element={<InventoryItemsPage />} />
+              <Route path="/restaurant-panel/inventory/transactions" element={<TransactionHistoryPage />} />
+              <Route path="/restaurant-panel/inventory/purchase-requests" element={<PurchaseRequestsPage />} />
+              <Route path="/restaurant-panel/inventory/ingredients" element={<IngredientsPage />} />
               <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
               <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
               <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />

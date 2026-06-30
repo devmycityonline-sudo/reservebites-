@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, Plus, X } from 'lucide-react';
+import { CheckCircle2, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { posPrimaryBtn } from '@/lib/posTheme';
-import { cn } from '@/lib/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { posPrimaryBtn } from '@/lib/posTheme';import { cn } from '@/lib/utils';
 import { posApi } from '@/services/posApi';
 import type { TakeawayOrder } from '@/types/order';
 import type { SplitBill } from '@/types/pos';
@@ -173,18 +178,16 @@ const PosSplitBillModal = ({ open, order, onClose, onAllPaid }: PosSplitBillModa
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <div>
-            <h2 className="text-lg font-bold">Split Bill</h2>
-            <p className="text-xs text-slate-500">{order.order_number} · Table {order.table_number}</p>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100">
-            <X className="h-5 w-5" />
-          </button>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        className="flex max-h-[96dvh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-0 overflow-hidden border-orange-100 p-0 sm:max-h-[90vh] sm:w-full [&>button]:right-3 [&>button]:top-3 [&>button]:z-10"
+      >
+        <div className="shrink-0 border-b px-4 py-3 pr-12">
+          <DialogTitle className="text-lg font-bold">Split Bill</DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            {order.order_number} · Table {order.table_number}
+          </DialogDescription>
         </div>
-
         {staleAfterAmend ? (
           <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-900">
             Order was amended after split. Please re-split to reflect updated items.
@@ -337,9 +340,8 @@ const PosSplitBillModal = ({ open, order, onClose, onAllPaid }: PosSplitBillModa
             </button>
           ) : null}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
-
 export default PosSplitBillModal;

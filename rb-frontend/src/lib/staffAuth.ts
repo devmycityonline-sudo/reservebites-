@@ -27,6 +27,7 @@ export interface StaffPermissions {
   takeaway: boolean;
   pos: boolean;
   kds: boolean;
+  inventory: boolean;
 }
 
 export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
@@ -37,6 +38,7 @@ export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   takeaway: true,
   pos: false,
   kds: true,
+  inventory: false,
 };
 
 export interface StaffLoginData {
@@ -85,7 +87,15 @@ export function getStaffPermissions(): StaffPermissions {
   if (!raw) return { ...DEFAULT_STAFF_PERMISSIONS };
   try {
     const parsed = JSON.parse(raw) as Partial<StaffPermissions>;
-    return { ...DEFAULT_STAFF_PERMISSIONS, ...parsed };
+    const perms = { ...DEFAULT_STAFF_PERMISSIONS, ...parsed };
+    if (parsed.inventory === undefined) {
+      if (perms.pos) {
+        perms.inventory = true;
+      } else if (perms.kds && perms.menu && !perms.tables) {
+        perms.inventory = true;
+      }
+    }
+    return perms;
   } catch {
     return { ...DEFAULT_STAFF_PERMISSIONS };
   }
@@ -194,6 +204,7 @@ export const PANEL_MODULE_TO_PERMISSION: Record<string, keyof StaffPermissions> 
   reservations: 'reservations',
   takeaway_drive: 'takeaway',
   order_history: 'orders',
+  inventory: 'inventory',
 };
 
 export function getRestaurantInitials(name: string): string {

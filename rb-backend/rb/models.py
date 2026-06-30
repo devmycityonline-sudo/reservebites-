@@ -689,6 +689,7 @@ class RestaurantStaff(models.Model):
         'takeaway': True,
         'pos': False,
         'kds': True,
+        'inventory': False,
     }
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='staff_profiles')
@@ -716,7 +717,14 @@ class RestaurantStaff(models.Model):
     def get_permissions(self):
         if not self.permissions:
             return dict(self.DEFAULT_PERMISSIONS)
-        return {key: bool(self.permissions.get(key, False)) for key in self.DEFAULT_PERMISSIONS}
+        perms = {key: bool(self.permissions.get(key, False)) for key in self.DEFAULT_PERMISSIONS}
+        # Staff created before inventory module may lack the key; infer from role presets.
+        if 'inventory' not in self.permissions:
+            if perms.get('pos'):
+                perms['inventory'] = True
+            elif perms.get('kds') and perms.get('menu') and not perms.get('tables'):
+                perms['inventory'] = True
+        return perms
 
 
 class OTP(models.Model):

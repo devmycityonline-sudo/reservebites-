@@ -14,6 +14,10 @@ import {
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
@@ -81,6 +85,13 @@ const OwnerLiveOrders = () => {
   const [soundOn, setSoundOn] = useState(true);
   const [selected, setSelected] = useState<TakeawayOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
+  const [customPrepByOrder, setCustomPrepByOrder] = useState<Record<number, string>>({});
+  const [showCustomPrepByOrder, setShowCustomPrepByOrder] = useState<Record<number, boolean>>({});
+  const prepState = useMemo<OrderAcceptPrepState>(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
   const prevPendingCount = useRef(0);
 
   const enabled = Boolean(restaurantId && branchId);
@@ -187,27 +198,38 @@ const OwnerLiveOrders = () => {
   const handleStatus = async (
     order: TakeawayOrder,
     status: TakeawayOrderStatus,
-    rejectionReason?: string,
+    options?: { rejectionReason?: string; prepMinutes?: number },
   ) => {
     if (!restaurantId || !branchId) return;
+
+    const needsPrep = status === "accepted" || status === "confirmed";
+    const prepMinutes = options?.prepMinutes ?? (needsPrep ? resolveAcceptPrepMinutes(order.id, prepState) : null);
+    if (needsPrep && !prepMinutes) {
+      toast.error("Select a prep time before accepting");
+      return;
+    }
+
     setUpdatingId(order.id);
     try {
       if (serviceChannel === "delivery") {
         await deliveryOrdersApi.updateStatus(restaurantId, branchId, order.id, {
           status,
           version: order.version,
-          ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+          ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
+          ...(options?.rejectionReason ? { rejection_reason: options.rejectionReason } : {}),
         });
       } else if (serviceChannel === "takeaway") {
         await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
           status,
           version: order.version,
-          ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+          ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
+          ...(options?.rejectionReason ? { rejection_reason: options.rejectionReason } : {}),
         });
       } else if (serviceChannel === "dine_in") {
         await kdsApi.updateOrderStatus(restaurantId, branchId, order.id, {
           status,
           version: order.version,
+          ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
         });
       }
       toast.success(status === "rejected" ? "Order rejected" : "Order updated");
@@ -233,6 +255,60 @@ const OwnerLiveOrders = () => {
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  const prepSelectorHandlers = {
+    onSelectPreset: (orderId: number, minutes: number) => {
+      setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+      setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+    },
+    onSelectCustom: (orderId: number) => {
+      setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+    },
+    onCustomChange: (orderId: number, value: string) => {
+      setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+    },
+  };
+
+  const renderPendingAccept = (order: TakeawayOrder, acceptStatus: TakeawayOrderStatus) => {
+    const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
+    return (
+      <div className="space-y-2">
+        <OrderAcceptPrepSelector
+          orderId={order.id}
+          state={prepState}
+          {...prepSelectorHandlers}
+        />
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+            disabled={updatingId === order.id || !prepMinutes}
+            onClick={() => {
+              if (!prepMinutes) return;
+              void handleStatus(order, acceptStatus, { prepMinutes });
+            }}
+          >
+            {updatingId === order.id ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              "Accept"
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+            disabled={updatingId === order.id}
+            onClick={() =>
+              void handleStatus(order, "rejected", { rejectionReason: "Rejected by restaurant" })
+            }
+          >
+            Reject
+          </Button>
+        </div>
+      </div>
+    );
   };
 
   const resolveCardAction = (order: TakeawayOrder) => {
@@ -435,36 +511,14 @@ const OwnerLiveOrders = () => {
 
                   <div className="border-t bg-slate-50/50 px-4 py-3">
                     {order.status === "pending" && serviceChannel !== "drive_through" ? (
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                          disabled={updatingId === order.id}
-                          onClick={() =>
-                            void handleStatus(
-                              order,
-                              serviceChannel === "takeaway" ? "accepted" : "confirmed",
-                            )
-                          }
-                        >
-                          {updatingId === order.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            "Accept"
-                          )}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
-                          disabled={updatingId === order.id}
-                          onClick={() =>
-                            void handleStatus(order, "rejected", "Rejected by restaurant")
-                          }
-                        >
-                          Reject
-                        </Button>
-                      </div>
+                      renderPendingAccept(
+                        order,
+                        serviceChannel === "takeaway"
+                          ? "accepted"
+                          : serviceChannel === "dine_in"
+                            ? "accepted"
+                            : "confirmed",
+                      )
                     ) : order.status === "pending" && serviceChannel === "drive_through" ? (
                       <div className="flex gap-2">
                         <Button
@@ -567,7 +621,7 @@ const OwnerLiveOrders = () => {
                   </div>
                 ) : null}
 
-                <div className="flex gap-2">
+                <div className={selected.status === "pending" ? "w-full" : "flex gap-2"}>
                   {selected.status === "pending" && serviceChannel === "drive_through" ? (
                     <>
                       <Button
@@ -587,30 +641,14 @@ const OwnerLiveOrders = () => {
                       </Button>
                     </>
                   ) : selected.status === "pending" ? (
-                    <>
-                      <Button
-                        className="flex-1 bg-[#f05a28] text-white"
-                        disabled={updatingId === selected.id}
-                        onClick={() =>
-                          void handleStatus(
-                            selected,
-                            serviceChannel === "takeaway" ? "accepted" : "confirmed",
-                          )
-                        }
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="flex-1 text-destructive"
-                        disabled={updatingId === selected.id}
-                        onClick={() =>
-                          void handleStatus(selected, "rejected", "Rejected by restaurant")
-                        }
-                      >
-                        Reject
-                      </Button>
-                    </>
+                    renderPendingAccept(
+                      selected,
+                      serviceChannel === "takeaway"
+                        ? "accepted"
+                        : serviceChannel === "dine_in"
+                          ? "accepted"
+                          : "confirmed",
+                    )
                   ) : (() => {
                     const sheetAction = resolveCardAction(selected);
                     if (!sheetAction) return null;

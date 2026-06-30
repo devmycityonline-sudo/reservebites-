@@ -10,6 +10,7 @@ const ROUTE_PERMISSIONS: Record<string, keyof StaffPermissions> = {
   '/restaurant-staff/reservations': 'reservations',
   '/restaurant-staff/takeaway': 'takeaway',
   '/restaurant-staff/orders': 'orders',
+  '/restaurant-staff/inventory': 'inventory',
 };
 
 const StaffModuleRouteGuard = () => {

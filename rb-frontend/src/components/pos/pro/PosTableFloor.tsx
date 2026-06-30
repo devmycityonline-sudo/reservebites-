@@ -130,14 +130,14 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
   return (
     <div className="flex h-full flex-col bg-gradient-to-b from-white via-white to-orange-50/25">
       {/* Hero header */}
-      <div className="shrink-0 border-b border-orange-100/80 bg-white/90 px-5 py-5 backdrop-blur-sm sm:px-8">
+      <div className="shrink-0 border-b border-orange-100/80 bg-white/90 px-4 py-4 backdrop-blur-sm sm:px-8 sm:py-5">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#FF5722]">
               <Sparkles className="h-3.5 w-3.5" />
               Dine In
             </p>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               Select a table
             </h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -184,8 +184,8 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
       </div>
 
       {/* Table grid */}
-      <div className="min-h-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
-        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-8 sm:py-6">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {tables.map((table) => {
             const order = ordersByTable.get(table.table_number);
             const status = tableDisplayStatus(table, order);
@@ -200,7 +200,7 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
                 disabled={disabled}
                 onClick={() => onSelectTable(table)}
                 className={cn(
-                  'group relative flex min-h-[130px] flex-col rounded-2xl border-2 p-4 text-left transition-all duration-200',
+                  'group relative flex min-h-[112px] flex-col rounded-2xl border-2 p-3 text-left transition-all duration-200 sm:min-h-[130px] sm:p-4',
                   config.card,
                   isAvailable && 'hover:-translate-y-0.5',
                 )}
