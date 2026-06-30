@@ -290,6 +290,58 @@ def create_takeaway_order_notifications(order: Order):
         pass
 
 
+def create_customer_app_order_notifications(order: Order):
+    """Notify owner/staff when a customer places delivery or dine-in via the app cart checkout."""
+    if order.service_type not in (Order.ServiceType.DELIVERY, Order.ServiceType.DINE_IN):
+        return
+
+    branch = order.branch
+    restaurant = order.restaurant
+    if order.service_type == Order.ServiceType.DELIVERY:
+        title = 'New Delivery Order'
+        message = f'New delivery order {order.order_number}'
+        redirect_url = '/restaurant-panel/orders'
+    else:
+        title = 'New Dine-in Order'
+        message = f'New dine-in order {order.order_number}'
+        redirect_url = '/restaurant-staff/live-orders'
+
+    owner = restaurant.owner
+    if owner:
+        Notification.objects.create(
+            user=owner,
+            type=Notification.NotificationType.NEW_ORDER,
+            title=title,
+            message=message,
+            redirect_url=redirect_url,
+        )
+
+    staff_user_ids = set()
+    for staff in RestaurantStaff.objects.filter(
+        restaurant=restaurant,
+        branch=branch,
+        is_active=True,
+    ).select_related('user'):
+        if staff.user_id and staff.user_id != getattr(owner, 'id', None):
+            staff_user_ids.add(staff.user_id)
+
+    for user_id in staff_user_ids:
+        Notification.objects.create(
+            user_id=user_id,
+            type=Notification.NotificationType.NEW_ORDER,
+            title=title,
+            message=message,
+            redirect_url=redirect_url,
+        )
+
+    try:
+        from rb.owner_notifications import notify_owner_new_order_email
+
+        notify_owner_new_order_email(order)
+    except Exception:
+        pass
+
+
 def notify_order_ready_to_customer(order: Order):
     if not order.user_id:
         return

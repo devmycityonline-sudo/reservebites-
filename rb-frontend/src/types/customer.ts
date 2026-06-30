@@ -229,10 +229,27 @@ export interface RestaurantListParams {
   search?: string;
   cuisine?: string;
   service_type?: string;
+  order_mode?: string;
   price_range?: string;
   pure_veg?: boolean;
   category?: string;
+  page?: number;
+  page_size?: number;
 }
+
+export interface PaginatedRestaurants<T> {
+  results: T[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+}
+
+export type PublicRestaurantListItem = RestaurantCard & {
+  cuisine_tags?: string[];
+  supported_order_modes?: string[];
+  is_open?: boolean;
+};
 
 // ── Delivery Agent ────────────────────────────────────────────────────────
 

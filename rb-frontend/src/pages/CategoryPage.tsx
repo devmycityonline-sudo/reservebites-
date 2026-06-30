@@ -5,7 +5,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
 import { categoryNameFromSlug, displayCategoryTitle } from "@/lib/categorySlug";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
@@ -39,8 +39,8 @@ const CategoryPage = () => {
     const queryCategory = categoryName ?? pageTitle;
     setLoading(true);
 
-    restaurantApi
-      .list({ category: queryCategory })
+    publicApi
+      .getPublicRestaurants({ category: queryCategory, page_size: 100 })
       .then((res) => setRestaurants(res.data))
       .catch(() => setRestaurants([]))
       .finally(() => setLoading(false));

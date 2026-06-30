@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { CustomerOfferCard, CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
 import type { Offer } from "@/types/offer";
@@ -136,8 +136,8 @@ const RestaurantDetail = () => {
     const branchParam = new URLSearchParams(routerLocation.search).get("branch");
     const branchIdFromUrl = branchParam ? Number(branchParam) : NaN;
 
-    restaurantApi
-      .detail(slug)
+    publicApi
+      .getPublicRestaurantDetail(slug)
       .then((res) => {
         setRestaurant(res.data);
         const activeBranches = res.data.branches.filter((branch) => branch.is_active);
@@ -148,7 +148,7 @@ const RestaurantDetail = () => {
 
         if (selectedBranch) {
           setSelectedBranchId(selectedBranch.id);
-          return restaurantApi.branchMenu(slug, selectedBranch.id);
+          return publicApi.getPublicBranchMenu(selectedBranch.id);
         }
         return null;
       })
@@ -188,8 +188,8 @@ const RestaurantDetail = () => {
     if (!branch) return;
 
     setMenuLoading(true);
-    restaurantApi
-      .branchMenu(slug, branch.id)
+    publicApi
+      .getPublicBranchMenu(branch.id)
       .then((res) => {
         setMenuCategories(filterMenuCategoriesWithItems(res.data));
         setSelectedBranchId(branch.id);

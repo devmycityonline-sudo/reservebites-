@@ -7,7 +7,7 @@ import ServiceCards from "@/components/home/ServiceCards";
 import TrendingRestaurants from "@/components/home/TrendingRestaurants";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { platformApi, type PlatformOfferPublic } from "@/services/platformService";
 import { buildRestaurantOfferMap } from "@/hooks/useMarketplaceOffers";
@@ -47,8 +47,8 @@ const Index = () => {
   }, []);
 
   useEffect(() => {
-    restaurantApi
-      .list()
+    publicApi
+      .getPublicRestaurants({ page_size: 20 })
       .then((res) => setDiscoverRestaurants(res.data))
       .catch(() => setDiscoverRestaurants([]))
       .finally(() => setRestaurantsLoading(false));

@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
+from rb.checkout_payment_constants import reject_direct_online_payment
 from rb.drive_through_services import (
     build_asap_label,
     compute_drive_through_totals,
@@ -261,7 +262,23 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             attrs['offer_discount'] = discount
             attrs['offer_free_delivery'] = free_delivery
 
+        reject_direct_online_payment(attrs.get('payment_method', 'cash'), self.context)
+
         return attrs
+
+    def compute_total_amount(self, validated_data) -> Decimal:
+        settings_obj = validated_data['settings']
+        line_items = validated_data['line_items']
+        subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
+            line_items, settings_obj
+        )
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        if validated_data.get('offer_free_delivery'):
+            lane_fee = Decimal('0')
+        total_amount = subtotal + tax_amount + lane_fee + platform_fee - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+        return total_amount
 
     def create(self, validated_data):
         if validated_data.get('existing_order'):
@@ -283,6 +300,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             total_amount = Decimal('0')
         offer = validated_data.get('offer')
         ready_at = pickup_time_for_minutes(pickup_minutes)
+        payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         initial_status = Order.Status.PENDING
 
         with transaction.atomic():
@@ -311,6 +329,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 customer_vehicle_color=validated_data.get('vehicle_color', '').strip(),
                 customer_vehicle_nickname=validated_data.get('vehicle_nickname', '').strip(),
                 payment_method=validated_data.get('payment_method', 'cash'),
+                payment_status=payment_status,
                 version=0,
             )
             for item_data in line_items:

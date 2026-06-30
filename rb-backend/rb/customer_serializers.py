@@ -14,6 +14,9 @@ from rb.branch_settings_services import get_branch_delivery_fee
 GST_RATE = Decimal('0.05')
 IST = ZoneInfo('Asia/Kolkata')
 
+COD_PAYMENT_METHODS = {'cod', 'cash'}
+ONLINE_PAYMENT_METHODS = {'upi', 'card', 'online'}
+
 SERVICE_TYPE_ALIASES = {
     'dine-in': 'dine_in',
     'dine_in': 'dine_in',
@@ -710,15 +713,19 @@ class PlaceOrderSerializer(serializers.Serializer):
             attrs['offer_free_delivery'] = result['free_delivery']
 
         attrs['cart'] = cart
+
+        payment_method = (attrs.get('payment_method') or 'cash').strip().lower()
+        if (
+            payment_method not in COD_PAYMENT_METHODS
+            and not self.context.get('allow_online_payment')
+        ):
+            raise serializers.ValidationError({
+                'payment_method': 'Online payments must use the checkout payment flow.',
+            })
+
         return attrs
 
-    def create(self, validated_data):
-        from django.db import transaction
-
-        user = self.context['request'].user
-        cart = validated_data['cart']
-        service_type = validated_data['service_type']
-
+    def _build_order_items_data(self, cart):
         subtotal = Decimal('0')
         order_items_data = []
 
@@ -747,6 +754,33 @@ class PlaceOrderSerializer(serializers.Serializer):
                 'special_instructions': cart_item.special_instructions,
             })
 
+        return subtotal, order_items_data
+
+    def compute_total_amount(self, validated_data) -> Decimal:
+        cart = validated_data['cart']
+        service_type = validated_data['service_type']
+        subtotal, _ = self._build_order_items_data(cart)
+        delivery_fee = (
+            get_branch_delivery_fee(cart.branch)
+            if service_type == 'delivery'
+            else Decimal('0')
+        )
+        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        total_amount = subtotal + delivery_fee + tax_amount - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+        return total_amount
+
+    def create(self, validated_data):
+        from django.db import transaction
+
+        user = self.context['request'].user
+        cart = validated_data['cart']
+        service_type = validated_data['service_type']
+
+        subtotal, order_items_data = self._build_order_items_data(cart)
+
         delivery_fee = (
             get_branch_delivery_fee(cart.branch)
             if service_type == 'delivery'
@@ -759,8 +793,14 @@ class PlaceOrderSerializer(serializers.Serializer):
             total_amount = Decimal('0')
 
         offer = validated_data.get('offer')
+        payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
+        send_notifications = self.context.get('send_notifications', True)
 
-        from rb.takeaway_services import allocate_dine_in_token_number, log_order_status_change
+        from rb.takeaway_services import (
+            allocate_dine_in_token_number,
+            create_customer_app_order_notifications,
+            log_order_status_change,
+        )
 
         token_number = (
             allocate_dine_in_token_number(cart.branch)
@@ -780,6 +820,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 tax_amount=tax_amount,
                 total_amount=total_amount,
                 payment_method=validated_data.get('payment_method', 'cash'),
+                payment_status=payment_status,
                 delivery_address=validated_data.get('delivery_address'),
                 delivery_instructions=validated_data.get('delivery_instructions', ''),
                 table_number=validated_data.get('table_number', ''),
@@ -805,5 +846,7 @@ class PlaceOrderSerializer(serializers.Serializer):
             cart.save(update_fields=['branch', 'updated_at'])
 
         log_order_status_change(order, '', Order.Status.PENDING, changed_by=user)
+        if send_notifications:
+            create_customer_app_order_notifications(order)
 
         return order

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Loader2, QrCode, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { PosRazorpayModal } from '@/components/pos/pro/PosRazorpayModal';
 import { posPrimaryBtn } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
+import { checkoutPaymentApi } from '@/services/checkoutPaymentApi';
 import { posApi } from '@/services/posApi';
 import type { PosBill, PosBillPaymentMethod } from '@/types/pos';
 
@@ -27,6 +29,15 @@ const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSect
   const queryClient = useQueryClient();
   const [method, setMethod] = useState<PosBillPaymentMethod>('cash');
   const [amount, setAmount] = useState('');
+  const [razorpayOpen, setRazorpayOpen] = useState(false);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+
+  useEffect(() => {
+    checkoutPaymentApi
+      .config()
+      .then((res) => setRazorpayEnabled(Boolean(res.data.razorpay_enabled)))
+      .catch(() => setRazorpayEnabled(false));
+  }, []);
 
   const paymentsQuery = useQuery({
     queryKey: ['pos-bill-payments', bill.id],
@@ -123,6 +134,18 @@ const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSect
             ))}
           </div>
 
+          {razorpayEnabled ? (
+            <button
+              type="button"
+              disabled={busy || balanceDue <= 0}
+              onClick={() => setRazorpayOpen(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#FF5722]/30 bg-orange-50 py-2.5 text-[11px] font-bold text-[#FF5722] hover:bg-orange-100 disabled:opacity-60"
+            >
+              <QrCode className="h-4 w-4" />
+              Razorpay QR · {formatRupee(balanceDue)}
+            </button>
+          ) : null}
+
           <div className="flex flex-wrap gap-1">
             {METHODS.map(({ id, label }) => (
               <button
@@ -201,6 +224,21 @@ const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSect
           Print Receipt
         </button>
       ) : null}
+
+      <PosRazorpayModal
+        open={razorpayOpen}
+        onOpenChange={setRazorpayOpen}
+        bill={bill}
+        amount={balanceDue}
+        onPaid={() => {
+          void queryClient.invalidateQueries({ queryKey: ['pos-bill-payments', bill.id] });
+          void posApi.getBillPayments(bill.id).then((data) => {
+            if (data.summary.is_fully_paid) {
+              onFullyPaid(data.bill);
+            }
+          });
+        }}
+      />
     </div>
   );
 };

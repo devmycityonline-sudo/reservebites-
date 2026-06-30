@@ -8,6 +8,7 @@ from menu.models import MenuItem
 from rb.models import Branch
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
 from rb.offer_services import record_offer_redemption, resolve_offer_for_order
+from rb.checkout_payment_constants import reject_direct_online_payment
 from rb.takeaway_services import (
     compute_takeaway_line_item,
     compute_takeaway_totals,
@@ -148,7 +149,18 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             attrs['offer_discount'] = discount
             attrs['offer_free_delivery'] = free_delivery
 
+        reject_direct_online_payment(attrs.get('payment_method', 'cash'), self.context)
+
         return attrs
+
+    def compute_total_amount(self, validated_data) -> Decimal:
+        line_items = validated_data['line_items']
+        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+        discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        total_amount = subtotal + tax_amount - discount_amount
+        if total_amount < 0:
+            total_amount = Decimal('0')
+        return total_amount
 
     def create(self, validated_data):
         if validated_data.get('existing_order'):
@@ -165,6 +177,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             total_amount = Decimal('0')
         offer = validated_data.get('offer')
         scheduled = validated_data.get('scheduled_pickup_time')
+        payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         initial_status = (
             Order.Status.ACCEPTED if settings_obj.auto_accept else Order.Status.PENDING
         )
@@ -191,6 +204,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 scheduled_pickup_time=scheduled,
                 estimated_ready_at=estimated_ready,
                 payment_method=validated_data.get('payment_method', 'cash'),
+                payment_status=payment_status,
                 version=0,
             )
             for item_data in line_items:

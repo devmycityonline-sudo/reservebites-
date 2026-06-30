@@ -1,5 +1,6 @@
 import random
 import string
+import uuid
 from decimal import Decimal
 
 from django.db import models
@@ -695,3 +696,55 @@ class RestaurantReview(models.Model):
 
     def __str__(self):
         return f'Review({self.restaurant_id}, {self.rating}★)'
+
+
+class CustomerCheckoutPaymentSession(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PAID = 'paid', 'Paid'
+        EXPIRED = 'expired', 'Expired'
+        FAILED = 'failed', 'Failed'
+
+    class Method(models.TextChoices):
+        CARD = 'card', 'Card'
+        UPI = 'upi', 'UPI'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        'rb.User',
+        on_delete=models.CASCADE,
+        related_name='checkout_payment_sessions',
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    payment_method = models.CharField(max_length=20, choices=Method.choices)
+    order_type = models.CharField(
+        max_length=30,
+        default='delivery_dine_in',
+        db_index=True,
+    )
+    reference = models.CharField(max_length=32, unique=True)
+    checkout_payload = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    order = models.ForeignKey(
+        Order,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='checkout_payment_sessions',
+    )
+    razorpay_order_id = models.CharField(max_length=64, blank=True, default='')
+    razorpay_payment_id = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'customer_checkout_payment_sessions'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.reference} ({self.status})'

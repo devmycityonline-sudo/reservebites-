@@ -1,0 +1,248 @@
+from decimal import Decimal
+
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+
+from rb.checkout_payment_constants import CheckoutOrderType, reject_direct_online_payment
+from rb.customer_serializers import OrderSerializer, PlaceOrderSerializer
+from rb.drive_through_serializers import DriveThroughOrderCreateSerializer, DriveThroughOrderSerializer
+from rb.order_models import Bill, CustomerCheckoutPaymentSession, Order
+from rb.pos_services import assert_pos_branch_access
+from rb.takeaway_serializers import TakeawayOrderCreateSerializer, TakeawayOrderSerializer
+
+
+def resolve_order_type(raw: str | None) -> str:
+    value = (raw or CheckoutOrderType.DELIVERY_DINE_IN).strip().lower()
+    allowed = {
+        CheckoutOrderType.DELIVERY_DINE_IN,
+        CheckoutOrderType.TAKEAWAY,
+        CheckoutOrderType.DRIVE_THROUGH,
+        CheckoutOrderType.POS,
+    }
+    if value not in allowed:
+        raise ValueError('Unsupported order type for payment.')
+    return value
+
+
+def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, Decimal, str]:
+    """Validate checkout payload and return (stored_payload, total_amount, payment_method)."""
+    payment_method = (data.get('payment_method') or 'upi').strip().lower()
+    if payment_method not in {'upi', 'card'}:
+        raise serializers.ValidationError({'payment_method': 'Unsupported online payment method.'})
+
+    if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
+        checkout_payload = {
+            key: data.get(key)
+            for key in (
+                'service_type',
+                'payment_method',
+                'delivery_address_id',
+                'delivery_instructions',
+                'table_number',
+                'number_of_guests',
+                'special_instructions',
+                'offer_code',
+            )
+            if key in data
+        }
+        checkout_payload['payment_method'] = payment_method
+        serializer = PlaceOrderSerializer(
+            data=checkout_payload,
+            context={'request': request, 'allow_online_payment': True},
+        )
+        serializer.is_valid(raise_exception=True)
+        return checkout_payload, serializer.compute_total_amount(serializer.validated_data), payment_method
+
+    if order_type == CheckoutOrderType.TAKEAWAY:
+        checkout_payload = {
+            key: data.get(key)
+            for key in (
+                'branch_id',
+                'items',
+                'special_instructions',
+                'idempotency_key',
+                'scheduled_pickup_time',
+                'payment_method',
+                'offer_code',
+            )
+            if key in data
+        }
+        checkout_payload['payment_method'] = payment_method
+        serializer = TakeawayOrderCreateSerializer(
+            data=checkout_payload,
+            context={'request': request, 'allow_online_payment': True},
+        )
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('existing_order'):
+            raise serializers.ValidationError({'idempotency_key': 'Order already placed with this key.'})
+        return checkout_payload, serializer.compute_total_amount(serializer.validated_data), payment_method
+
+    if order_type == CheckoutOrderType.DRIVE_THROUGH:
+        checkout_payload = {
+            key: data.get(key)
+            for key in (
+                'branch_id',
+                'items',
+                'idempotency_key',
+                'pickup_slot',
+                'pickup_minutes',
+                'vehicle_type',
+                'vehicle_number',
+                'vehicle_color',
+                'vehicle_nickname',
+                'customer_vehicle_id',
+                'save_to_profile',
+                'payment_method',
+                'special_instructions',
+                'offer_code',
+            )
+            if key in data
+        }
+        checkout_payload['payment_method'] = payment_method
+        serializer = DriveThroughOrderCreateSerializer(
+            data=checkout_payload,
+            context={'request': request, 'allow_online_payment': True},
+        )
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('existing_order'):
+            raise serializers.ValidationError({'idempotency_key': 'Order already placed with this key.'})
+        return checkout_payload, serializer.compute_total_amount(serializer.validated_data), payment_method
+
+    if order_type == CheckoutOrderType.POS:
+        bill_id = data.get('bill_id')
+        if not bill_id:
+            raise serializers.ValidationError({'bill_id': 'Required for POS payments.'})
+        bill = get_object_or_404(
+            Bill.objects.select_related('order', 'order__branch', 'order__branch__restaurant'),
+            pk=bill_id,
+        )
+        try:
+            assert_pos_branch_access(request.user, bill.order.branch)
+        except PermissionError as exc:
+            raise serializers.ValidationError({'bill_id': str(exc)}) from exc
+        from rb.bill_payment_services import _bill_balance_due
+
+        balance_due = _bill_balance_due(bill)
+        if balance_due <= 0:
+            raise serializers.ValidationError({'bill_id': 'This bill is already paid.'})
+        requested_amount = data.get('amount')
+        if requested_amount is not None:
+            amount = Decimal(str(requested_amount))
+            if amount <= 0 or amount > balance_due:
+                raise serializers.ValidationError({'amount': 'Invalid payment amount.'})
+        else:
+            amount = balance_due
+        checkout_payload = {
+            'bill_id': bill.id,
+            'order_id': bill.order_id,
+            'branch_id': bill.order.branch_id,
+            'payment_method': payment_method,
+            'amount': str(amount),
+        }
+        return checkout_payload, amount, payment_method
+
+    raise ValueError('Unsupported order type for payment.')
+
+
+def place_order_from_paid_session(
+    session: CustomerCheckoutPaymentSession,
+    request,
+    *,
+    razorpay_payment_id: str = '',
+):
+    payload = session.checkout_payload or {}
+    order_type = session.order_type or CheckoutOrderType.DELIVERY_DINE_IN
+    paid_context = {
+        'request': request,
+        'allow_online_payment': True,
+        'payment_status': Order.PaymentStatus.PAID,
+    }
+
+    if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
+        serializer = PlaceOrderSerializer(
+            data=payload,
+            context={**paid_context, 'send_notifications': True},
+        )
+        serializer.is_valid(raise_exception=True)
+        expected = serializer.compute_total_amount(serializer.validated_data)
+        if expected != Decimal(session.amount):
+            raise serializers.ValidationError(
+                'Cart total changed since payment was initiated. Please try again.'
+            )
+        return serializer.save(), OrderSerializer
+
+    if order_type == CheckoutOrderType.TAKEAWAY:
+        serializer = TakeawayOrderCreateSerializer(data=payload, context=paid_context)
+        serializer.is_valid(raise_exception=True)
+        expected = serializer.compute_total_amount(serializer.validated_data)
+        if expected != Decimal(session.amount):
+            raise serializers.ValidationError(
+                'Order total changed since payment was initiated. Please try again.'
+            )
+        return serializer.save(), TakeawayOrderSerializer
+
+    if order_type == CheckoutOrderType.DRIVE_THROUGH:
+        serializer = DriveThroughOrderCreateSerializer(data=payload, context=paid_context)
+        serializer.is_valid(raise_exception=True)
+        expected = serializer.compute_total_amount(serializer.validated_data)
+        if expected != Decimal(session.amount):
+            raise serializers.ValidationError(
+                'Order total changed since payment was initiated. Please try again.'
+            )
+        return serializer.save(), DriveThroughOrderSerializer
+
+    if order_type == CheckoutOrderType.POS:
+        from django.db import transaction
+
+        from rb.bill_payment_services import record_bill_payment
+
+        if session.status == CustomerCheckoutPaymentSession.Status.PAID and session.order_id:
+            order = (
+                Order.objects.filter(pk=session.order_id)
+                .select_related('user', 'restaurant', 'branch')
+                .prefetch_related('items')
+                .first()
+            )
+            return order, TakeawayOrderSerializer
+
+        bill = get_object_or_404(Bill.objects.select_related('order'), pk=payload['bill_id'])
+        amount = Decimal(payload.get('amount') or session.amount)
+        with transaction.atomic():
+            session = CustomerCheckoutPaymentSession.objects.select_for_update().get(pk=session.pk)
+            if session.status == CustomerCheckoutPaymentSession.Status.PAID and session.order_id:
+                return session.order, TakeawayOrderSerializer
+            _, bill, _ = record_bill_payment(
+                bill=bill,
+                user=request.user,
+                amount=amount,
+                method='upi',
+                reference_number=razorpay_payment_id or session.razorpay_payment_id or '',
+            )
+            session.status = CustomerCheckoutPaymentSession.Status.PAID
+            session.order = bill.order
+            session.razorpay_payment_id = razorpay_payment_id or session.razorpay_payment_id
+            session.save(update_fields=['status', 'order', 'razorpay_payment_id'])
+        order = (
+            Order.objects.filter(pk=bill.order_id)
+            .select_related('user', 'restaurant', 'branch')
+            .prefetch_related('items')
+            .first()
+        )
+        return order, TakeawayOrderSerializer
+
+    raise ValueError('Unsupported order type for payment.')
+
+
+def finalize_pos_session_if_paid(session: CustomerCheckoutPaymentSession, request):
+    """Poll Razorpay and record POS bill payment when captured."""
+    from rb.kiosk_razorpay import sync_checkout_payment_session_status
+
+    session, payment_id = sync_checkout_payment_session_status(session)
+    if session.status != CustomerCheckoutPaymentSession.Status.PAID:
+        return None, session
+    order, serializer_cls = place_order_from_paid_session(
+        session,
+        request,
+        razorpay_payment_id=payment_id or '',
+    )
+    return serializer_cls(order).data, session

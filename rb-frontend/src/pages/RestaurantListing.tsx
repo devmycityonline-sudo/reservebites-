@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { cuisines } from "@/data/mockData";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { SlidersHorizontal, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
 import type { RestaurantCard as CustomerRestaurantCard, RestaurantListParams } from "@/types/customer";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
-
 const filters = ["All", "Rating 4.0+", "Pure Veg", "Offers", "₹₹", "₹₹₹"];
 
 const RestaurantListing = () => {
@@ -17,8 +15,21 @@ const RestaurantListing = () => {
   const [activeFilter, setActiveFilter] = useState("All");
   const [activeCuisine, setActiveCuisine] = useState<string | null>(null);
   const [restaurants, setRestaurants] = useState<CustomerRestaurantCard[]>([]);
+  const [cuisineOptions, setCuisineOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    publicApi
+      .getPublicRestaurants({ page_size: 100 })
+      .then((res) => {
+        const cuisineSet = new Set<string>();
+        res.data.forEach((restaurant) => {
+          restaurant.cuisine_types.forEach((cuisine) => cuisineSet.add(cuisine));
+        });
+        setCuisineOptions(Array.from(cuisineSet).sort());
+      })
+      .catch(() => setCuisineOptions([]));
+  }, []);
   const apiParams = useMemo((): RestaurantListParams => {
     const params: RestaurantListParams = {};
     const city = searchParams.get("city");
@@ -41,13 +52,12 @@ const RestaurantListing = () => {
 
   useEffect(() => {
     setLoading(true);
-    restaurantApi
-      .list(apiParams)
+    publicApi
+      .getPublicRestaurants({ ...apiParams, page_size: 100 })
       .then((res) => setRestaurants(res.data))
       .catch(() => setRestaurants([]))
       .finally(() => setLoading(false));
   }, [apiParams]);
-
   const filtered = useMemo(() => {
     return restaurants.filter((r) => {
       if (activeFilter === "Rating 4.0+" && r.avg_rating < 4.0) return false;
@@ -86,7 +96,7 @@ const RestaurantListing = () => {
         </div>
 
         <div className="flex gap-2 overflow-x-auto pb-4 mb-4 scrollbar-hide">
-          {cuisines.slice(0, 8).map((c) => (
+          {cuisineOptions.slice(0, 12).map((c) => (
             <button
               key={c}
               onClick={() => setActiveCuisine(activeCuisine === c ? null : c)}

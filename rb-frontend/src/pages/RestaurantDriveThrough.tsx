@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, CarFront, Clock3, Loader2 } from "lucide-react";
+import { ArrowLeft, CarFront, Clock3, Loader2, PackageCheck, Smartphone } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -18,6 +18,8 @@ import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { profileApi } from "@/lib/profileApi";
+import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
+import { checkoutPaymentApi } from "@/services/checkoutPaymentApi";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import { TakeawayOrderError } from "@/services/ordersApi";
 import type { UnavailableItemError } from "@/types/order";
@@ -37,6 +39,11 @@ const VEHICLE_TYPES = [
 
 const VEHICLE_COLORS = ["White", "Black", "Silver", "Grey", "Red", "Blue", "Green", "Yellow", "Orange", "Brown", "Other"];
 
+const paymentModes = [
+  { id: "cash", label: "Pay at window", icon: PackageCheck },
+  { id: "upi", label: "Pay online (UPI / Card)", icon: Smartphone },
+] as const;
+
 const typeMeta = (type: string) =>
   VEHICLE_TYPES.find((row) => row.value === type.toLowerCase()) ?? VEHICLE_TYPES[1];
 
@@ -45,7 +52,7 @@ const RestaurantDriveThrough = () => {
   const { id: restaurantSlug } = useParams<{ id: string }>();
   const { cart, items, restaurantName, loading: cartLoading, clearCart, appliedOffer } = useCartContext();
   const { refreshActiveOrder } = useActiveOrder();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { openLogin } = useAuthModal();
 
   const [selectedPickup, setSelectedPickup] = useState<PickupSlotSelection | null>(null);
@@ -62,6 +69,8 @@ const RestaurantDriveThrough = () => {
   const [newVehicleNickname, setNewVehicleNickname] = useState("");
   const [saveToProfile, setSaveToProfile] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<"cash" | "upi">("cash");
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const redirectedRef = useRef(false);
 
@@ -127,6 +136,17 @@ const RestaurantDriveThrough = () => {
     }
   }, [cartLoading, items.length, itemSubtotal, navigate, restaurantSlug]);
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setRazorpayEnabled(false);
+      return;
+    }
+    checkoutPaymentApi
+      .config()
+      .then((res) => setRazorpayEnabled(Boolean(res.data.razorpay_enabled)))
+      .catch(() => setRazorpayEnabled(false));
+  }, [isAuthenticated]);
+
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current = crypto.randomUUID();
@@ -191,10 +211,12 @@ const RestaurantDriveThrough = () => {
       return;
     }
 
+    let openedRazorpay = false;
+
     try {
       setPlacingOrder(true);
       const vehiclePayload = resolveVehiclePayload();
-      const order = await driveThroughApi.createOrder({
+      const orderPayload = {
         branch_id: cart.branch,
         items: items.map((cartItem) => ({
           menu_item_id: cartItem.menu_item,
@@ -207,6 +229,78 @@ const RestaurantDriveThrough = () => {
         ...vehiclePayload,
         idempotency_key: getIdempotencyKey(),
         offer_code: appliedOffer?.code,
+      };
+
+      if (paymentMode === "upi") {
+        if (!razorpayEnabled) {
+          toast.error("Online payments are not available. Please pay at the window.");
+          return;
+        }
+
+        const initRes = await checkoutPaymentApi.initiate({
+          ...orderPayload,
+          order_type: "drive_through",
+          payment_method: "upi",
+        });
+
+        await openRazorpayCheckout({
+          key: initRes.data.razorpay_key_id,
+          amount: initRes.data.amount_paise,
+          currency: initRes.data.currency,
+          name: "ReserveBites",
+          description: displayRestaurantName
+            ? `Drive-through at ${displayRestaurantName}`
+            : "Drive-through payment",
+          order_id: initRes.data.razorpay_order_id,
+          prefill: {
+            name: user?.full_name,
+            email: user?.email,
+          },
+          theme: { color: "#f05a28" },
+          handler: async (response) => {
+            try {
+              const verifyRes = await checkoutPaymentApi.verify({
+                session_id: initRes.data.session_id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+              idempotencyKeyRef.current = null;
+              await clearCart();
+              refreshActiveOrder();
+              const order = verifyRes.data as { order_number: string; estimated_ready_at?: string | null };
+              const readyAt = order.estimated_ready_at
+                ? format(new Date(order.estimated_ready_at), "h:mm a")
+                : estimatedReadyLabel;
+              toast.success(
+                readyAt
+                  ? `Payment successful! Pickup by ${readyAt}`
+                  : "Drive-through order placed!",
+              );
+              navigate(`/pickup-tracking/${order.order_number}`);
+            } catch (verifyErr) {
+              toast.error(
+                verifyErr instanceof Error ? verifyErr.message : "Payment verification failed",
+              );
+            } finally {
+              setPlacingOrder(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setPlacingOrder(false);
+              toast.message("Payment cancelled. Your cart is unchanged.");
+            },
+          },
+        });
+
+        openedRazorpay = true;
+        return;
+      }
+
+      const order = await driveThroughApi.createOrder({
+        ...orderPayload,
+        payment_method: "cash",
       });
       idempotencyKeyRef.current = null;
       await clearCart();
@@ -231,7 +325,9 @@ const RestaurantDriveThrough = () => {
       }
       toast.error(err instanceof Error ? err.message : "Failed to place order");
     } finally {
-      setPlacingOrder(false);
+      if (!openedRazorpay) {
+        setPlacingOrder(false);
+      }
     }
   };
 
@@ -559,6 +655,43 @@ const RestaurantDriveThrough = () => {
           </section>
 
           <section className="rounded-2xl border bg-white p-4 shadow-sm">
+            <p className="mb-3 text-sm font-bold text-gray-900">Payment</p>
+            <div className="flex flex-wrap gap-2">
+              {paymentModes.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setPaymentMode(option.id)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition",
+                    paymentMode === option.id
+                      ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
+                      : "border-gray-200 text-gray-600",
+                  )}
+                >
+                  <option.icon className="h-4 w-4" />
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {paymentMode === "upi" && razorpayEnabled ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Secured by Razorpay — UPI, cards, and other methods in the next step.
+              </p>
+            ) : null}
+            {paymentMode === "upi" && !razorpayEnabled && !isAuthenticated ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Log in to pay online with Razorpay.
+              </p>
+            ) : null}
+            {paymentMode === "upi" && !razorpayEnabled && isAuthenticated ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Online payments are unavailable. Pay at the drive-through window.
+              </p>
+            ) : null}
+          </section>
+
+          <section className="rounded-2xl border bg-white p-4 shadow-sm">
             <p className="mb-3 text-sm font-bold text-gray-900">Bill summary</p>
             <div className="space-y-2 text-sm">
               {items.map((item) => (
@@ -607,7 +740,13 @@ const RestaurantDriveThrough = () => {
               onClick={handleProceedToPay}
               disabled={placingOrder || !isAvailable}
             >
-              {placingOrder ? <Loader2 className="h-4 w-4 animate-spin" /> : "Proceed to Pay"}
+              {placingOrder ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : paymentMode === "upi" ? (
+                "Pay online"
+              ) : (
+                "Proceed to Pay"
+              )}
             </Button>
           </div>
         </div>

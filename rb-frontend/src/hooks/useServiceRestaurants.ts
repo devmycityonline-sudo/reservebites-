@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
 import type { RestaurantCard } from "@/types/customer";
 
 const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
@@ -34,8 +34,9 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
     const cityFilter = resolveCityFilter(city);
 
     const fetchList = (cityParam?: string) =>
-      restaurantApi.list({
+      publicApi.getPublicRestaurants({
         service_type: serviceType,
+        page_size: 100,
         ...(cityParam ? { city: cityParam } : {}),
       });
 

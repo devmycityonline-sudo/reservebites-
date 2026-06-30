@@ -10,9 +10,56 @@ import type {
   RestaurantListParams,
   DeliveryAgentProfile,
   DeliveryOrder,
+  PaginatedRestaurants,
+  PublicRestaurantListItem,
 } from '@/types/customer';
 
-// ── Restaurants ───────────────────────────────────────────────────────────
+function mapPublicListItemToCard(item: PublicRestaurantListItem): RestaurantCard {
+  return {
+    ...item,
+    cuisine_types: item.cuisine_types?.length ? item.cuisine_types : (item.cuisine_tags ?? []),
+    service_types: item.service_types?.length ? item.service_types : (item.supported_order_modes ?? []),
+    is_open_now: item.is_open_now ?? item.is_open ?? false,
+  };
+}
+
+function toPublicListParams(params?: RestaurantListParams) {
+  if (!params) return undefined;
+  const { service_type, order_mode, ...rest } = params;
+  return {
+    ...rest,
+    order_mode: order_mode ?? service_type,
+  };
+}
+
+// ── Public (unauthenticated) discovery API ───────────────────────────────
+
+export const publicApi = {
+  getPublicRestaurants: async (params?: RestaurantListParams, signal?: AbortSignal) => {
+    const res = await api.get<PaginatedRestaurants<PublicRestaurantListItem>>(
+      '/api/public/restaurants/',
+      { params: toPublicListParams(params), signal },
+    );
+    return {
+      ...res,
+      data: res.data.results.map(mapPublicListItemToCard),
+      pagination: {
+        page: res.data.page,
+        page_size: res.data.page_size,
+        total: res.data.total,
+        total_pages: res.data.total_pages,
+      },
+    };
+  },
+
+  getPublicRestaurantDetail: (slug: string) =>
+    api.get<RestaurantDetail>(`/api/public/restaurants/${slug}/`),
+
+  getPublicBranchMenu: (branchId: number) =>
+    api.get<MenuCategory[]>(`/api/public/branches/${branchId}/menu/`),
+};
+
+// ── Restaurants (legacy discover URLs — cart/table order still use these) ─
 
 export const restaurantApi = {
   list: (params?: RestaurantListParams) => {

@@ -126,6 +126,12 @@ from rb.takeaway_views import (
     TakeawayStaffOrderStatusView,
     TrackOrderView,
 )
+from rb.checkout_payment_views import (
+    CheckoutPaymentConfigView,
+    CheckoutPaymentInitiateView,
+    CheckoutPaymentStatusView,
+    CheckoutPaymentVerifyView,
+)
 from rb.customer_views import (
     ActiveOrderView,
     CancelOrderView,
@@ -765,6 +771,12 @@ urlpatterns = [
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),
     path('branches/<int:branch_id>/drive-through/options/', PublicDriveThroughOptionsView.as_view()),
     path('branches/<int:branch_id>/drive-through/queue-status/', PublicDriveThroughQueueStatusView.as_view()),
+
+    # Customer: Checkout payments (Razorpay)
+    path('checkout/payments/config/', CheckoutPaymentConfigView.as_view()),
+    path('checkout/payments/initiate/', CheckoutPaymentInitiateView.as_view()),
+    path('checkout/payments/verify/', CheckoutPaymentVerifyView.as_view()),
+    path('checkout/payments/<uuid:session_id>/status/', CheckoutPaymentStatusView.as_view()),
 
     # Customer: Cart
     path('cart/', CartView.as_view()),

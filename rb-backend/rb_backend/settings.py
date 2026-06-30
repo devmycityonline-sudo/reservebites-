@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'rb',
     'menu',
     'inventory',
+    'public_api',
 ]
 
 AUTH_USER_MODEL = 'rb.User'

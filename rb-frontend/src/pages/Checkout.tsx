@@ -23,8 +23,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { addressService } from "@/services/addressService";
+import { checkoutPaymentApi } from "@/services/checkoutPaymentApi";
 import { orderApi } from "@/services/customerApi";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
+import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
 import type { PlaceOrderPayload } from "@/types/customer";
 import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
@@ -34,7 +36,7 @@ import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddres
 
 const paymentModes = [
   { id: "cod", label: "Cash on Delivery", icon: PackageCheck },
-  { id: "upi", label: "UPI", icon: Smartphone },
+  { id: "upi", label: "Pay online (UPI / Card)", icon: Smartphone },
 ] as const;
 
 const Checkout = () => {
@@ -60,6 +62,7 @@ const Checkout = () => {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [addressPickerOpen, setAddressPickerOpen] = useState(false);
   const [unavailableItems, setUnavailableItems] = useState<UnavailableItemError[]>([]);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
@@ -96,6 +99,17 @@ const Checkout = () => {
   }, [loadAddresses]);
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setRazorpayEnabled(false);
+      return;
+    }
+    checkoutPaymentApi
+      .config()
+      .then((res) => setRazorpayEnabled(Boolean(res.data.razorpay_enabled)))
+      .catch(() => setRazorpayEnabled(false));
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     const onFocus = () => {
       if (isAuthenticated) void loadAddresses();
     };
@@ -129,6 +143,8 @@ const Checkout = () => {
       return;
     }
 
+    let openedRazorpay = false;
+
     try {
       setPlacingOrder(true);
       setUnavailableItems([]);
@@ -138,7 +154,7 @@ const Checkout = () => {
           toast.error("No branch selected for takeaway");
           return;
         }
-        const order = await ordersApi.createTakeawayOrder({
+        const takeawayPayload = {
           branch_id: cart.branch,
           items: items.map((cartItem) => ({
             menu_item_id: cartItem.menu_item,
@@ -148,12 +164,74 @@ const Checkout = () => {
           })),
           idempotency_key: getIdempotencyKey(),
           offer_code: appliedOffer?.code,
+        };
+
+        if (paymentMode === "upi") {
+          if (!razorpayEnabled) {
+            toast.error("Online payments are not available right now. Please pay at pickup.");
+            return;
+          }
+
+          const initRes = await checkoutPaymentApi.initiate({
+            ...takeawayPayload,
+            order_type: "takeaway",
+            payment_method: "upi",
+          });
+
+          await openRazorpayCheckout({
+            key: initRes.data.razorpay_key_id,
+            amount: initRes.data.amount_paise,
+            currency: initRes.data.currency,
+            name: "ReserveBites",
+            description: restaurantName ? `Takeaway from ${restaurantName}` : "Takeaway payment",
+            order_id: initRes.data.razorpay_order_id,
+            prefill: {
+              name: user.full_name,
+              email: user.email,
+            },
+            theme: { color: "#ea580c" },
+            handler: async (response) => {
+              try {
+                const verifyRes = await checkoutPaymentApi.verify({
+                  session_id: initRes.data.session_id,
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                });
+                idempotencyKeyRef.current = null;
+                await clearCart();
+                refreshActiveOrder();
+                toast.success("Payment successful! Takeaway order placed.");
+                navigate(`/pickup-tracking/${(verifyRes.data as { order_number: string }).order_number}`);
+              } catch (verifyErr) {
+                toast.error(
+                  verifyErr instanceof Error ? verifyErr.message : "Payment verification failed",
+                );
+              } finally {
+                setPlacingOrder(false);
+              }
+            },
+            modal: {
+              ondismiss: () => {
+                setPlacingOrder(false);
+                toast.message("Payment cancelled. Your cart is unchanged.");
+              },
+            },
+          });
+
+          openedRazorpay = true;
+          return;
+        }
+
+        const order = await ordersApi.createTakeawayOrder({
+          ...takeawayPayload,
+          payment_method: "cash",
         });
         idempotencyKeyRef.current = null;
         await clearCart();
         refreshActiveOrder();
         toast.success("Takeaway order placed!");
-        navigate(`/order-tracking/${order.order_number}`);
+        navigate(`/pickup-tracking/${order.order_number}`);
         return;
       }
 
@@ -173,6 +251,62 @@ const Checkout = () => {
         }
       }
 
+      if (paymentMode === "upi") {
+        if (!razorpayEnabled) {
+          toast.error("Online payments are not available right now. Please use Cash on Delivery.");
+          return;
+        }
+
+        const initRes = await checkoutPaymentApi.initiate({
+          ...payload,
+          payment_method: "upi",
+        });
+
+        await openRazorpayCheckout({
+          key: initRes.data.razorpay_key_id,
+          amount: initRes.data.amount_paise,
+          currency: initRes.data.currency,
+          name: "ReserveBites",
+          description: restaurantName ? `Order from ${restaurantName}` : "Order payment",
+          order_id: initRes.data.razorpay_order_id,
+          prefill: {
+            name: user.full_name,
+            email: user.email,
+          },
+          theme: { color: "#ea580c" },
+          handler: async (response) => {
+            try {
+              const verifyRes = await checkoutPaymentApi.verify({
+                session_id: initRes.data.session_id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+              if (addressId) setLastUsedAddressId(addressId);
+              await clearCart();
+              refreshActiveOrder();
+              toast.success("Payment successful! Order placed.");
+              navigate(`/order-tracking/${verifyRes.data.order_number}`);
+            } catch (verifyErr) {
+              toast.error(
+                verifyErr instanceof Error ? verifyErr.message : "Payment verification failed",
+              );
+            } finally {
+              setPlacingOrder(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setPlacingOrder(false);
+              toast.message("Payment cancelled. Your cart is unchanged.");
+            },
+          },
+        });
+
+        openedRazorpay = true;
+        return;
+      }
+
       const res = await orderApi.place(payload);
       if (addressId) setLastUsedAddressId(addressId);
       await clearCart();
@@ -187,7 +321,9 @@ const Checkout = () => {
       }
       toast.error(err instanceof Error ? err.message : "Failed to place order");
     } finally {
-      setPlacingOrder(false);
+      if (!openedRazorpay) {
+        setPlacingOrder(false);
+      }
     }
   };
 
@@ -210,7 +346,7 @@ const Checkout = () => {
 
   return (
     <AppLayout>
-      <PageContainer className="pb-32 pt-4 max-w-lg">
+      <PageContainer className="pb-8 pt-4 max-w-lg">
         <div className="mb-5 flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
             <ArrowLeft className="h-5 w-5" />
@@ -380,6 +516,21 @@ const Checkout = () => {
                 </button>
               ))}
             </div>
+            {paymentMode === "upi" && razorpayEnabled ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Secured by Razorpay — UPI, cards, and other methods in the next step.
+              </p>
+            ) : null}
+            {paymentMode === "upi" && !razorpayEnabled && !isAuthenticated ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Log in to pay online with Razorpay.
+              </p>
+            ) : null}
+            {paymentMode === "upi" && !razorpayEnabled && isAuthenticated ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Online payments are unavailable right now. Use Cash on Delivery.
+              </p>
+            ) : null}
           </section>
 
           <section className="rounded-2xl border bg-card p-4">
@@ -412,11 +563,7 @@ const Checkout = () => {
               </div>
             </div>
           </section>
-        </div>
-      </PageContainer>
 
-      <div className="fixed bottom-0 left-0 right-0 z-20 border-t bg-background/95 backdrop-blur">
-        <PageContainer className="max-w-lg py-3">
           <Button
             className="h-12 w-full text-base font-bold gradient-primary text-primary-foreground"
             onClick={() => void handlePlaceOrder()}
@@ -428,12 +575,16 @@ const Checkout = () => {
               "Login & Place Order"
             ) : needsAddress && addresses.length === 0 ? (
               "Add Address to Continue"
+            ) : mode === "takeaway" && paymentMode === "upi" ? (
+              `Pay online · ₹${total.toFixed(0)}`
+            ) : paymentMode === "upi" ? (
+              `Pay online · ₹${total.toFixed(0)}`
             ) : (
               `Place Order · ₹${total.toFixed(0)}`
             )}
           </Button>
-        </PageContainer>
-      </div>
+        </div>
+      </PageContainer>
 
       {needsAddress && isAuthenticated ? (
         <AddressPickerModal

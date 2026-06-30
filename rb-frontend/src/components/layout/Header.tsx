@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, MapPin, ShoppingCart, Loader2, Navigation, ChevronDown, UserCircle, X } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -16,6 +16,10 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+
+const HEADER_SEARCH_MIN_LENGTH = 2;
+const HEADER_SEARCH_DEBOUNCE_MS = 400;
 
 interface NominatimResult {
   place_id: string | number;
@@ -66,6 +70,7 @@ function getDisplayInfo(result: NominatimResult): { area: string; city: string; 
 
 const Header = () => {
   const navigate = useNavigate();
+  const routerLocation = useLocation();
   const { isAuthenticated, user, logout } = useAuth();
   const { openLogin, openSignup } = useAuthModal();
   const { totalItems } = useCartContext();
@@ -74,6 +79,7 @@ const Header = () => {
 
   const [query, setQuery] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const debouncedSearchTerm = useDebouncedValue(searchTerm.trim(), HEADER_SEARCH_DEBOUNCE_MS);
   const [results, setResults] = useState<NominatimResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -128,6 +134,30 @@ const Header = () => {
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
   }, [query]);
 
+  // Keep header search in sync when /search URL changes (e.g. from search page input)
+  useEffect(() => {
+    if (routerLocation.pathname !== "/search") return;
+    const urlQuery = new URLSearchParams(routerLocation.search).get("q") ?? "";
+    setSearchTerm(urlQuery);
+  }, [routerLocation.pathname, routerLocation.search]);
+
+  // Live search: navigate to /search as the user types (no Enter required)
+  useEffect(() => {
+    const trimmed = debouncedSearchTerm;
+    if (trimmed.length < HEADER_SEARCH_MIN_LENGTH) {
+      if (routerLocation.pathname === "/search" && !trimmed) {
+        navigate("/search", { replace: true });
+      }
+      return;
+    }
+
+    const target = `/search?q=${encodeURIComponent(trimmed)}`;
+    const current = `${routerLocation.pathname}${routerLocation.search}`;
+    if (current !== target) {
+      navigate(target, { replace: routerLocation.pathname === "/search" });
+    }
+  }, [debouncedSearchTerm, routerLocation.pathname, routerLocation.search, navigate]);
+
   const handleResultSelect = (result: NominatimResult) => {
     const { area, city } = getDisplayInfo(result);
     const loc: LocationData = { lat: parseFloat(result.lat), lng: parseFloat(result.lon), area, city };
@@ -176,7 +206,16 @@ const Header = () => {
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    navigate(`/search?q=${encodeURIComponent(searchTerm.trim())}`);
+    const trimmed = searchTerm.trim();
+    if (trimmed.length < HEADER_SEARCH_MIN_LENGTH) return;
+    navigate(`/search?q=${encodeURIComponent(trimmed)}`);
+  };
+
+  const clearHeaderSearch = () => {
+    setSearchTerm("");
+    if (routerLocation.pathname === "/search") {
+      navigate("/search", { replace: true });
+    }
   };
 
   const initials = user?.full_name
@@ -371,7 +410,7 @@ const Header = () => {
                 {searchTerm.trim().length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setSearchTerm("")}
+                    onClick={clearHeaderSearch}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground shrink-0"
                   >
                     <X className="h-4 w-4" />
@@ -396,7 +435,7 @@ const Header = () => {
               {searchTerm.trim().length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setSearchTerm("")}
+                  onClick={clearHeaderSearch}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
