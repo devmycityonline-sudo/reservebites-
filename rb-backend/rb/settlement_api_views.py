@@ -5,12 +5,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from rb.permissions import IsSuperAdmin
-from rb.restaurant_permissions import IsRestaurantOwner, get_owner_restaurant_or_404
+from rb.restaurant_permissions import IsRestaurantOwner, get_owner_branch_or_404, get_owner_restaurant_or_404
 from rb.settlement_models import PayoutBankDetail, RestaurantSettlement, SettlementOrderLink, week_bounds_for
 from rb.services.settlement_service import (
     generate_weekly_settlements_for_all,
     mask_account_number,
-    sync_restaurant_settlements,
+    sync_branch_settlements,
 )
 from rb.utils import error_response, success_list_response, success_response
 
@@ -70,6 +70,7 @@ def serialize_settlement(settlement, *, include_restaurant=False, include_orders
         'gross_revenue': str(settlement.gross_revenue),
         'payment_reference': settlement.payment_reference,
         'hold_reason': settlement.hold_reason,
+        'branch_id': settlement.branch_id,
     }
     if include_restaurant:
         data['restaurant_id'] = settlement.restaurant_id
@@ -106,6 +107,20 @@ def get_or_create_payout_bank(restaurant):
     return payout
 
 
+def _resolve_owner_branch(user, restaurant_id, branch_id):
+    if branch_id is None:
+        raise NotFound('branch_id query parameter is required.')
+    try:
+        bid = int(branch_id)
+    except (TypeError, ValueError):
+        raise NotFound('Invalid branch_id.')
+    try:
+        rid = int(restaurant_id)
+    except (TypeError, ValueError):
+        raise NotFound('Invalid restaurant_id.')
+    return get_owner_branch_or_404(user, rid, bid)
+
+
 class OwnerSettlementListView(APIView):
     """GET /api/owner/settlements/"""
 
@@ -113,11 +128,11 @@ class OwnerSettlementListView(APIView):
 
     def get(self, request):
         restaurant_id = request.query_params.get('restaurant_id')
-        restaurant = _resolve_owner_restaurant(
-            request.user,
-            restaurant_id,
-        )
-        settlements = sync_restaurant_settlements(restaurant)
+        branch_id = request.query_params.get('branch_id')
+        if restaurant_id is None:
+            return error_response('restaurant_id is required.', status.HTTP_400_BAD_REQUEST)
+        branch = _resolve_owner_branch(request.user, restaurant_id, branch_id)
+        settlements = sync_branch_settlements(branch.restaurant, branch)
         current_start, _ = week_bounds_for(timezone.localdate())
         current = next((row for row in settlements if row.week_start == current_start), None)
         return success_response(
@@ -136,11 +151,15 @@ class OwnerSettlementDetailView(APIView):
 
     def get(self, request, pk):
         restaurant_id = request.query_params.get('restaurant_id')
-        restaurant = _resolve_owner_restaurant(
-            request.user,
-            restaurant_id,
-        )
-        settlement = RestaurantSettlement.objects.filter(pk=pk, restaurant=restaurant).first()
+        branch_id = request.query_params.get('branch_id')
+        if restaurant_id is None:
+            return error_response('restaurant_id is required.', status.HTTP_400_BAD_REQUEST)
+        branch = _resolve_owner_branch(request.user, restaurant_id, branch_id)
+        settlement = RestaurantSettlement.objects.filter(
+            pk=pk,
+            restaurant=branch.restaurant,
+            branch=branch,
+        ).first()
         if settlement is None:
             return error_response('Settlement not found.', status=status.HTTP_404_NOT_FOUND)
         return success_response(

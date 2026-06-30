@@ -49,7 +49,7 @@ class RestaurantSettlement(models.Model):
     class Meta:
         db_table = 'restaurant_settlements'
         ordering = ['-week_start']
-        unique_together = ('restaurant', 'week_start', 'week_end')
+        unique_together = ('restaurant', 'branch', 'week_start', 'week_end')
 
     def __str__(self):
         return f'Settlement({self.restaurant_id}, {self.week_start})'
