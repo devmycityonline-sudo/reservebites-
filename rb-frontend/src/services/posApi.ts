@@ -7,7 +7,6 @@ import type {
   CreatePosOrderPayload,
   PosBill,
   PosBillPaymentMethod,
-  PosPayOrderPayload,
 } from '@/types/pos';
 
 type ApiEnvelope<T> = {
@@ -27,9 +26,6 @@ function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>): T {
 export const posApi = {
   createOrder: (payload: CreatePosOrderPayload) =>
     api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/pos/', payload).then(unwrap),
-
-  payOrder: (orderId: number, payload: PosPayOrderPayload) =>
-    api.post<ApiEnvelope<TakeawayOrder>>(`/api/orders/pos/${orderId}/pay/`, payload).then(unwrap),
 
   generateBill: (orderId: number) =>
     api.post<ApiEnvelope<PosBill>>(`/api/orders/${orderId}/bill/`).then(unwrap),

@@ -27,6 +27,7 @@ export interface PosDeliveryCustomer {
 export interface PosVehicleInfo {
   number: string;
   color: string;
+  type: string;
 }
 
 export interface CreatePosOrderPayload {
@@ -53,10 +54,6 @@ export interface CreatePosOrderPayload {
   vehicle_color?: string;
   pickup_slot?: string;
   pickup_minutes?: number;
-}
-
-export interface PosPayOrderPayload {
-  payment_method: 'cash' | 'card' | 'upi' | 'online';
 }
 
 export interface PosBill {

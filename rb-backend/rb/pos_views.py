@@ -164,7 +164,15 @@ class PosOrderCreateView(APIView):
 
 
 class PosOrderPayView(APIView):
-    """POST /api/orders/pos/<pk>/pay/ — mark POS order paid and release table."""
+    """
+    DEPRECATED — prefer POST /api/bills/<bill_id>/payments/ (bill-payments flow).
+
+    Legacy shortcut that marks a POS order paid in one shot. Kept for backward
+    compatibility with older clients or integrations that predate multi-tender
+    bill payments, split bills, and Razorpay checkout sessions. The active POS
+    UI (PosPaymentSection) uses /api/bills/<id>/payments/ and checkout payments
+    instead; nothing in this repository calls this route anymore.
+    """
 
     permission_classes = [IsAuthenticated]
 
