@@ -28,13 +28,17 @@ export function PosRazorpayModal({ open, onOpenChange, bill, amount, onPaid }: P
   const [session, setSession] = useState<CheckoutPaymentInitiateResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pollState, setPollState] = useState<"waiting" | "expired" | "offline">("waiting");
   const paidRef = useRef(false);
+  const pollFailuresRef = useRef(0);
 
   useEffect(() => {
     if (!open) {
       setSession(null);
       setError(null);
+      setPollState("waiting");
       paidRef.current = false;
+      pollFailuresRef.current = 0;
       return;
     }
 
@@ -67,11 +71,22 @@ export function PosRazorpayModal({ open, onOpenChange, bill, amount, onPaid }: P
   }, [open, bill.id, amount]);
 
   useEffect(() => {
-    if (!open || !session?.session_id) return;
+    if (!open || !session?.session_id || pollState === "expired") return;
+
+    let stopped = false;
 
     const poll = async () => {
+      if (stopped || paidRef.current) return;
       try {
         const res = await checkoutPaymentApi.status(session.session_id);
+        pollFailuresRef.current = 0;
+        setPollState("waiting");
+
+        if (res.data.status === "expired") {
+          setPollState("expired");
+          return;
+        }
+
         if (res.data.paid && !paidRef.current) {
           paidRef.current = true;
           onPaid();
@@ -79,15 +94,21 @@ export function PosRazorpayModal({ open, onOpenChange, bill, amount, onPaid }: P
           toast.success("Razorpay payment received");
         }
       } catch {
-        // keep polling
+        pollFailuresRef.current += 1;
+        if (pollFailuresRef.current >= 2) {
+          setPollState("offline");
+        }
       }
     };
 
     const intervalId = window.setInterval(() => void poll(), 3000);
     void poll();
 
-    return () => window.clearInterval(intervalId);
-  }, [open, session?.session_id, bill, onPaid, onOpenChange]);
+    return () => {
+      stopped = true;
+      window.clearInterval(intervalId);
+    };
+  }, [open, session?.session_id, pollState, onPaid, onOpenChange]);
 
   const qrValue = session?.payment_link_url || session?.razorpay_order_id || "";
 
@@ -115,9 +136,19 @@ export function PosRazorpayModal({ open, onOpenChange, bill, amount, onPaid }: P
             <p className="text-center text-xs text-muted-foreground">
               Reference: {session?.reference}
             </p>
-            <p className="text-center text-sm font-semibold text-slate-800">
-              Waiting for payment…
-            </p>
+            {pollState === "expired" ? (
+              <p className="text-center text-sm font-semibold text-amber-700">
+                QR session expired — close and open a new Razorpay payment.
+              </p>
+            ) : pollState === "offline" ? (
+              <p className="text-center text-sm font-semibold text-amber-700">
+                Connection issue — still checking for payment…
+              </p>
+            ) : (
+              <p className="text-center text-sm font-semibold text-slate-800">
+                Waiting for payment…
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">Payment link unavailable. Try again or use cash.</p>

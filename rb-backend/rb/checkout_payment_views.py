@@ -230,7 +230,17 @@ class CheckoutPaymentStatusView(APIView):
             return Response({'detail': 'Payment session not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         if session.status == CustomerCheckoutPaymentSession.Status.PENDING:
-            session, _ = sync_checkout_payment_session_status(session)
+            try:
+                session, _ = sync_checkout_payment_session_status(session)
+            except Exception:
+                return Response({
+                    'status': session.status,
+                    'paid': False,
+                    'payment_link_url': (session.checkout_payload or {}).get('payment_link_url', ''),
+                    'razorpay_order_id': session.razorpay_order_id,
+                    'amount': str(session.amount),
+                    'order': None,
+                })
 
         order_data = None
         if session.order_type == CheckoutOrderType.POS and session.status == CustomerCheckoutPaymentSession.Status.PAID:
