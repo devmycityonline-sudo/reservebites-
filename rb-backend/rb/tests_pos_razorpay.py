@@ -12,8 +12,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from menu.models import MenuCategory, MenuItem
 from rb.bill_services import generate_order_bill
 from rb.checkout_payment_constants import CheckoutOrderType
-from rb.models import Branch, Restaurant
-from rb.order_models import Bill, BillPayment, CustomerCheckoutPaymentSession, Order
+from rb.models import Branch, Restaurant, Notification
+from rb.order_models import Bill, BillPayment, CustomerCheckoutPaymentSession, DriveThroughSettings, Order
 from rb.pos_services import build_pos_line_items, create_pos_order
 
 User = get_user_model()
@@ -81,6 +81,7 @@ class PosRazorpayPaymentTests(APITestCase):
             is_active=True,
             is_primary=True,
         )
+        DriveThroughSettings.objects.create(branch=self.branch, is_enabled=True)
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
         self.menu_item = MenuItem.objects.create(
             category=category,
@@ -159,6 +160,27 @@ class PosRazorpayPaymentTests(APITestCase):
         session = CustomerCheckoutPaymentSession.objects.get(id=session_id)
         self.assertEqual(session.status, CustomerCheckoutPaymentSession.Status.PAID)
         self.assertEqual(session.order_id, self.pos_order.id)
+
+    def test_pos_drive_through_order_creates_single_new_order_notification(self):
+        line_items = build_pos_line_items(
+            self.branch.id,
+            [{'menu_item_id': self.menu_item.id, 'quantity': 1, 'addon_ids': []}],
+        )
+        order = create_pos_order(
+            user=self.owner,
+            branch=self.branch,
+            service_type=Order.ServiceType.DRIVE_THROUGH,
+            line_items=line_items,
+            idempotency_key=str(uuid.uuid4()),
+            vehicle_number='KA01AB1234',
+            payment_method='cash',
+        )
+        from rb.pos_services import notify_pos_order_created
+
+        notify_pos_order_created(order)
+        notes = Notification.objects.filter(user=self.owner, message__icontains=order.order_number)
+        self.assertEqual(notes.count(), 1)
+        self.assertEqual(notes.first().title, 'New Drive-Through Order')
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)

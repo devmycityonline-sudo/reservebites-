@@ -101,10 +101,8 @@ def notify_pos_order_created(order: Order):
         create_kiosk_order_notifications(order)
     elif order.service_type == Order.ServiceType.DRIVE_THROUGH:
         from rb.drive_through_services import notify_drive_through_new_order
-        from rb.takeaway_services import create_takeaway_order_notifications
 
         notify_drive_through_new_order(order)
-        create_takeaway_order_notifications(order)
     else:
         from rb.takeaway_services import create_takeaway_order_notifications
 
