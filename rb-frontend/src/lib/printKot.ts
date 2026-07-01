@@ -11,11 +11,15 @@ function kotHtml(order: TakeawayOrder, branchName?: string | null, options?: Kot
       const addonLines = (item.selected_addons ?? [])
         .map((addon) => `<div style="padding-left:12px;font-size:11px;color:#555">+ ${addon.name}</div>`)
         .join('');
+      const noteLine = item.special_instructions?.trim()
+        ? `<div style="padding-left:12px;font-size:11px;font-style:italic;color:#444">↳ ${item.special_instructions.trim()}</div>`
+        : '';
       return `<tr>
           <td style="padding:4px 0;vertical-align:top">${item.quantity}×</td>
           <td style="padding:4px 8px">
             ${item.menu_item_name}${item.variant_name ? ` — ${item.variant_name}` : ''}
             ${addonLines}
+            ${noteLine}
           </td>
         </tr>`;
     })

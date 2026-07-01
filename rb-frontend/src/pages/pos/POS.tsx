@@ -26,6 +26,7 @@ import {
   itemCartKey,
   menuItemNeedsCustomization,
   menuItemUnitPrice,
+  normalizePosLineNote,
   pickDefaultVariant,
   resolveAddonNames,
   toApiMenuItem,
@@ -165,11 +166,37 @@ function PosWorkspace() {
     staleTime: 60_000,
   });
 
-  // delivery fee from branch_settings.delivery_fee
-  const branchDeliveryFee = useMemo(
-    () => Number(branchSettingsQuery.data?.delivery_fee ?? 40),
-    [branchSettingsQuery.data?.delivery_fee],
-  );
+  const branchSettings = branchSettingsQuery.data;
+
+  const posGstPercent = useMemo(() => {
+    const raw = branchSettings?.pos_gst_percent;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [branchSettings?.pos_gst_percent]);
+
+  const posServiceChargePercent = useMemo(() => {
+    const raw = branchSettings?.pos_service_charge_percent;
+    if (raw === undefined || raw === null || raw === '') return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [branchSettings?.pos_service_charge_percent]);
+
+  const gstNotConfigured = session.phase === 'draft' && posGstPercent === null;
+
+  const quantizeRupee = (value: number) => Math.round(value * 100) / 100;
+
+  const branchDeliveryFee = useMemo(() => {
+    const raw = branchSettings?.delivery_fee;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [branchSettings?.delivery_fee]);
+
+  const deliveryFeeNotConfigured =
+    session.orderType === 'delivery' &&
+    session.phase === 'draft' &&
+    branchDeliveryFee === null;
 
   const activeCategories = useMemo(() => {
     const active = (categoriesQuery.data ?? []).filter((c) => c.is_active);
@@ -220,28 +247,38 @@ function PosWorkspace() {
     return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
   }, [session.phase, session.cart, session.activeOrder]);
 
-  const tax = useMemo(
-    () =>
-      session.phase !== 'draft'
-        ? Number(session.activeOrder?.tax_amount ?? 0)
-        : Math.round(subtotal * 0.05),
-    [session.phase, session.activeOrder, subtotal],
-  );
+  const serviceCharge = useMemo(() => {
+    if (session.phase !== 'draft') {
+      return Number(session.activeBill?.service_charge_amount ?? 0);
+    }
+    return quantizeRupee(subtotal * posServiceChargePercent / 100);
+  }, [session.phase, session.activeBill, subtotal, posServiceChargePercent]);
+
+  const tax = useMemo(() => {
+    if (session.phase !== 'draft') {
+      return Number(
+        session.activeBill?.gst_amount ?? session.activeOrder?.tax_amount ?? 0,
+      );
+    }
+    if (posGstPercent === null) return 0;
+    const taxable = subtotal + serviceCharge;
+    return quantizeRupee(taxable * posGstPercent / 100);
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, serviceCharge, posGstPercent]);
 
   const deliveryFee = useMemo(() => {
     if (session.orderType !== 'delivery') return 0;
     if (session.phase !== 'draft') {
       return Number(session.activeOrder?.delivery_fee ?? 0);
     }
-    return branchDeliveryFee;
+    return branchDeliveryFee ?? 0;
   }, [session.orderType, session.phase, session.activeOrder, branchDeliveryFee]);
 
   const grandTotal = useMemo(
     () =>
       session.phase !== 'draft'
-        ? Number(session.activeOrder?.total_amount ?? 0)
-        : subtotal + tax + deliveryFee,
-    [session.phase, session.activeOrder, subtotal, tax, deliveryFee],
+        ? Number(session.activeOrder?.total_amount ?? session.activeBill?.total ?? 0)
+        : quantizeRupee(subtotal + serviceCharge + tax + deliveryFee),
+    [session.phase, session.activeOrder, session.activeBill, subtotal, serviceCharge, tax, deliveryFee],
   );
 
   const cartItemCount = useMemo(() => {
@@ -281,7 +318,12 @@ function PosWorkspace() {
     if (!session.canAddItems || !item.is_available) return;
     const variantId = payload.variant_id ?? null;
     const addonIds = payload.selected_addons ?? [];
-    const key = itemCartKey(item.id, variantId, addonIds);
+    const key = cartLineKey({
+      menu_item_id: item.id,
+      variant_id: variantId,
+      addon_ids: addonIds,
+      special_instructions: '',
+    });
     const variant = variantId ? item.variants.find((entry) => entry.id === variantId) : null;
     const unitPrice = computePosUnitPrice(item, variantId, addonIds);
     const addonNames = resolveAddonNames(item, addonIds);
@@ -307,6 +349,7 @@ function PosWorkspace() {
           addon_names: addonNames,
           quantity: payload.quantity,
           unit_price: unitPrice,
+          special_instructions: '',
         },
       ];
     };
@@ -333,57 +376,62 @@ function PosWorkspace() {
     });
   };
 
-  const incrementCartLine = (lineRef: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => {
-    const key = itemCartKey(lineRef.menu_item_id, lineRef.variant_id, lineRef.addon_ids);
-    session.setCart((prev) => {
-      const existing = prev.find((line) => cartLineKey(line) === key);
-      if (existing) {
-        return prev.map((line) =>
-          cartLineKey(line) === key ? { ...line, quantity: line.quantity + 1 } : line,
-        );
-      }
-      const item = (itemsQuery.data ?? []).find((entry) => entry.id === lineRef.menu_item_id);
-      if (item && !menuItemNeedsCustomization(item)) {
-        const variant = pickDefaultVariant(item);
-        const unitPrice = menuItemUnitPrice(item);
-        return [
-          ...prev,
-          {
-            menu_item_id: item.id,
-            name: item.name,
-            image: item.image,
-            variant_id: variant?.id ?? null,
-            variant_name: variant?.name ?? null,
-            addon_ids: [],
-            addon_names: [],
-            quantity: 1,
-            unit_price: unitPrice,
-          },
-        ];
-      }
-      return prev;
-    });
+  const incrementCartLine = (lineKey: string) => {
+    const apply = (prev: PosCartItem[]) => {
+      const existing = prev.find((line) => cartLineKey(line) === lineKey);
+      if (!existing) return prev;
+      return prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, quantity: line.quantity + 1 } : line,
+      );
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
   };
 
-  const decrementCartLine = (lineRef: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => {
-    const key = itemCartKey(lineRef.menu_item_id, lineRef.variant_id, lineRef.addon_ids);
-    session.setCart((prev) => {
-      const line = prev.find((entry) => cartLineKey(entry) === key);
+  const decrementCartLine = (lineKey: string) => {
+    const apply = (prev: PosCartItem[]) => {
+      const line = prev.find((entry) => cartLineKey(entry) === lineKey);
       if (!line) return prev;
-      if (line.quantity <= 1) return prev.filter((entry) => cartLineKey(entry) !== key);
+      if (line.quantity <= 1) return prev.filter((entry) => cartLineKey(entry) !== lineKey);
       return prev.map((entry) =>
-        cartLineKey(entry) === key ? { ...entry, quantity: entry.quantity - 1 } : entry,
+        cartLineKey(entry) === lineKey ? { ...entry, quantity: entry.quantity - 1 } : entry,
       );
-    });
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
+  };
+
+  const updateCartLineNote = (lineKey: string, note: string) => {
+    const trimmed = normalizePosLineNote(note);
+    const apply = (prev: PosCartItem[]) =>
+      prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, special_instructions: trimmed } : line,
+      );
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
   };
 
   const removeMenuItemFromGrid = (item: MenuItem) => {
     const variant = pickDefaultVariant(item);
-    decrementCartLine({
+    const key = cartLineKey({
       menu_item_id: item.id,
       variant_id: variant?.id ?? null,
       addon_ids: [],
+      special_instructions: '',
     });
+    decrementCartLine(key);
   };
 
   const sendKitchenMutation = useMutation({
@@ -393,6 +441,9 @@ function PosWorkspace() {
         const { name, phone, address } = session.deliveryCustomer;
         if (!name.trim() || !phone.trim() || !address.trim()) {
           throw new Error('Enter customer name, phone, and delivery address');
+        }
+        if (deliveryFeeNotConfigured) {
+          throw new Error('Delivery fee not configured for this branch — contact admin');
         }
       }
       if (session.orderType === 'drive_through' && !session.vehicleInfo.number.trim()) {
@@ -406,6 +457,9 @@ function PosWorkspace() {
           ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
           addon_ids: line.addon_ids,
           quantity: line.quantity,
+          ...(line.special_instructions?.trim()
+            ? { special_instructions: line.special_instructions.trim() }
+            : {}),
         })),
         table_id: session.selectedTable?.id ?? null,
         table_number: session.selectedTable?.table_number ?? '',
@@ -422,7 +476,7 @@ function PosWorkspace() {
           ? {
               vehicle_number: session.vehicleInfo.number.trim(),
               vehicle_color: session.vehicleInfo.color.trim(),
-              vehicle_type: 'sedan',
+              vehicle_type: session.vehicleInfo.type || 'sedan',
               pickup_slot: 'asap',
             }
           : {}),
@@ -471,6 +525,9 @@ function PosWorkspace() {
           ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
           addon_ids: line.addon_ids,
           quantity: line.quantity,
+          ...(line.special_instructions?.trim()
+            ? { special_instructions: line.special_instructions.trim() }
+            : {}),
         })),
         remove_items: amendRemoves.map((line) => ({
           order_item_id: line.order_item_id,
@@ -621,7 +678,14 @@ function PosWorkspace() {
       className={className}
       subtotal={subtotal}
       tax={tax}
+      serviceCharge={serviceCharge}
+      serviceChargePercent={posServiceChargePercent}
+      gstPercent={posGstPercent}
+      gstNotConfigured={gstNotConfigured}
       deliveryFee={deliveryFee}
+      deliveryFeeNotConfigured={deliveryFeeNotConfigured}
+      checkoutBlocked={deliveryFeeNotConfigured}
+      checkoutBlockMessage="Delivery fee not configured for this branch — contact admin"
       grandTotal={grandTotal}
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
@@ -669,6 +733,7 @@ function PosWorkspace() {
       }}
       onAddItem={incrementCartLine}
       onRemoveItem={decrementCartLine}
+      onUpdateLineNote={updateCartLineNote}
       isSubmitting={
         sendKitchenMutation.isPending ||
         guestCountMutation.isPending ||

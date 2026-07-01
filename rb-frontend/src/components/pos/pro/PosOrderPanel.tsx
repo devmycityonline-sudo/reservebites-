@@ -1,11 +1,11 @@
 import { formatDistanceToNow } from 'date-fns';
-import { Car, CreditCard, MapPin, Minus, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
+import { Car, CreditCard, MapPin, MessageSquare, Minus, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
 import { useState } from 'react';
 
 import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
 import PosPaymentSection from '@/components/pos/pro/PosPaymentSection';
 import { usePosSession } from '@/context/PosSessionContext';
-import { isOrderAmendable } from '@/lib/posAmend';
+import { POS_DRIVE_THROUGH_VEHICLE_TYPES } from '@/lib/driveThroughQueue';
 import {
   cartLineKey,
   ORDER_STATUS_CHIP_COLOR,
@@ -27,7 +27,14 @@ import type { StagedAmendRemove } from '@/lib/posAmend';
 type PosOrderPanelProps = {
   subtotal: number;
   tax: number;
+  serviceCharge?: number;
+  serviceChargePercent?: number;
+  gstPercent?: number | null;
+  gstNotConfigured?: boolean;
   deliveryFee?: number;
+  deliveryFeeNotConfigured?: boolean;
+  checkoutBlocked?: boolean;
+  checkoutBlockMessage?: string;
   grandTotal: number;
   paymentMethod: PosPaymentMethod;
   onPaymentMethodChange: (m: PosPaymentMethod) => void;
@@ -49,8 +56,9 @@ type PosOrderPanelProps = {
   onSendAmend?: () => void;
   isAmending?: boolean;
   amendments?: OrderAmendment[];
-  onAddItem: (line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => void;
-  onRemoveItem: (line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => void;
+  onAddItem: (lineKey: string) => void;
+  onRemoveItem: (lineKey: string) => void;
+  onUpdateLineNote?: (lineKey: string, note: string) => void;
   onEditGuestCount?: () => void;
   isSubmitting?: boolean;
   activeBill?: PosBill | null;
@@ -72,7 +80,14 @@ const PAYMENT_METHODS: { id: PosPaymentMethod; label: string }[] = [
 const PosOrderPanel = ({
   subtotal,
   tax,
+  serviceCharge = 0,
+  serviceChargePercent = 0,
+  gstPercent = null,
+  gstNotConfigured = false,
   deliveryFee = 0,
+  deliveryFeeNotConfigured = false,
+  checkoutBlocked = false,
+  checkoutBlockMessage,
   grandTotal,
   paymentMethod,
   onPaymentMethodChange,
@@ -96,6 +111,7 @@ const PosOrderPanel = ({
   amendments = [],
   onAddItem,
   onRemoveItem,
+  onUpdateLineNote,
   onEditGuestCount,
   isSubmitting,
   activeBill,
@@ -157,6 +173,8 @@ const PosOrderPanel = ({
     Boolean(onSplitBill);
 
   const [amendmentsExpanded, setAmendmentsExpanded] = useState(false);
+  const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState('');
 
   type DisplayLine = PosCartItem & { lineKey: string; addon_labels?: string[] };
 
@@ -176,6 +194,7 @@ const PosOrderPanel = ({
           addon_labels: (item.selected_addons ?? []).map((addon) => addon.name),
           quantity: item.quantity,
           unit_price: Number(item.unit_price),
+          special_instructions: item.special_instructions || '',
           lineKey: `${item.id}`,
         })) ?? []);
 
@@ -341,6 +360,25 @@ const PosOrderPanel = ({
                 className={fieldClass + ' pl-7 uppercase'}
               />
             </div>
+            <div className="flex flex-wrap gap-1">
+              {POS_DRIVE_THROUGH_VEHICLE_TYPES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() =>
+                    setVehicleInfo((prev) => ({ ...prev, type: option.value }))
+                  }
+                  className={cn(
+                    'rounded-lg border px-2 py-1 text-[10px] font-semibold',
+                    vehicleInfo.type === option.value
+                      ? posActivePill + ' border-transparent'
+                      : 'border-orange-100 text-slate-600 hover:border-[#FF5722]/40',
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <input
               value={vehicleInfo.color}
               onChange={(e) => setVehicleInfo((prev) => ({ ...prev, color: e.target.value }))}
@@ -360,14 +398,30 @@ const PosOrderPanel = ({
             {displayItems.map((line) => {
               const orderItemId = Number(line.lineKey);
               const stagedRemove = amendRemoves.find((entry) => entry.order_item_id === orderItemId);
+              const lineNote = line.special_instructions?.trim() ?? '';
+              const canEditNote = phase === 'draft' && canAddItems && Boolean(onUpdateLineNote);
+              const isEditingNote = editingNoteKey === line.lineKey;
+
+              const openNoteEditor = () => {
+                setEditingNoteKey(line.lineKey);
+                setDraftNote(lineNote);
+              };
+
+              const saveNote = () => {
+                onUpdateLineNote?.(line.lineKey, draftNote);
+                setEditingNoteKey(null);
+                setDraftNote('');
+              };
+
               return (
               <li
                 key={line.lineKey}
                 className={cn(
-                  'flex items-center gap-2 rounded-xl border p-2',
+                  'rounded-xl border p-2',
                   stagedRemove ? 'border-red-100 bg-red-50/50 line-through opacity-70' : 'border-orange-50 bg-orange-50/30',
                 )}
               >
+                <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold text-slate-900">{line.name}</p>
                   {line.variant_name ? (
@@ -378,22 +432,66 @@ const PosOrderPanel = ({
                       + {addonName}
                     </p>
                   ))}
+                  {lineNote && !isEditingNote ? (
+                    <p className="mt-0.5 pl-1 text-[10px] italic text-amber-800">↳ {lineNote}</p>
+                  ) : null}
+                  {isEditingNote ? (
+                    <div className="mt-1 space-y-1">
+                      <input
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        placeholder="e.g. less spicy, no onion"
+                        maxLength={500}
+                        className={fieldClass}
+                        autoFocus
+                      />
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={saveNote}
+                          className="rounded-md bg-[#FF5722] px-2 py-0.5 text-[10px] font-semibold text-white"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingNoteKey(null);
+                            setDraftNote('');
+                          }}
+                          className="rounded-md border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                   <p className="text-[11px] text-slate-500">{formatRupee(line.unit_price)}</p>
-                  {phase !== 'draft' && activeOrder ? (
+                  {phase !== 'draft' && activeOrder && !isAmendMode ? (
                     <p className="text-[10px] text-emerald-600">✓ Sent to kitchen</p>
                   ) : null}
                 </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {canEditNote && !isEditingNote ? (
+                    <button
+                      type="button"
+                      onClick={openNoteEditor}
+                      title={lineNote ? 'Edit note' : 'Add note'}
+                      className={cn(
+                        'flex h-6 w-6 items-center justify-center rounded border',
+                        lineNote
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-slate-200 text-slate-500 hover:border-[#FF5722]/40',
+                      )}
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                    </button>
+                  ) : null}
                 {phase === 'draft' && canAddItems ? (
                   <div className="flex items-center gap-0.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        onRemoveItem({
-                          menu_item_id: line.menu_item_id,
-                          variant_id: line.variant_id,
-                          addon_ids: line.addon_ids,
-                        })
-                      }
+                      onClick={() => onRemoveItem(line.lineKey)}
                       className="flex h-6 w-6 items-center justify-center rounded border border-slate-200"
                     >
                       <Minus className="h-3 w-3" />
@@ -401,13 +499,7 @@ const PosOrderPanel = ({
                     <span className="w-5 text-center text-xs font-bold">{line.quantity}</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        onAddItem({
-                          menu_item_id: line.menu_item_id,
-                          variant_id: line.variant_id,
-                          addon_ids: line.addon_ids,
-                        })
-                      }
+                      onClick={() => onAddItem(line.lineKey)}
                       className={cn('flex h-6 w-6 items-center justify-center rounded text-white', posPrimaryBtn)}
                     >
                       <Plus className="h-3 w-3" />
@@ -427,6 +519,8 @@ const PosOrderPanel = ({
                 ) : (
                   <span className="text-sm font-bold text-slate-900">×{line.quantity}</span>
                 )}
+                </div>
+                </div>
               </li>
             );
             })}
@@ -471,6 +565,7 @@ const PosOrderPanel = ({
         removes={amendRemoves}
         onDiscard={() => onDiscardAmend?.()}
         onSend={() => onSendAmend?.()}
+        onUpdateLineNote={onUpdateLineNote}
         isSubmitting={isAmending}
       />
 
@@ -486,11 +581,27 @@ const PosOrderPanel = ({
               <span>Service charge ({billServiceChargePercent}%)</span>
               <span>{formatRupee(billServiceCharge)}</span>
             </div>
+          ) : !showBillBreakdown && serviceCharge > 0 ? (
+            <div className="flex justify-between text-slate-600">
+              <span>Service charge ({serviceChargePercent}%)</span>
+              <span>{formatRupee(serviceCharge)}</span>
+            </div>
           ) : null}
           <div className="flex justify-between text-slate-600">
-            <span>{showBillBreakdown ? `GST (${billGstPercent}%)` : 'Tax (5%)'}</span>
+            <span>
+              {showBillBreakdown
+                ? `GST (${billGstPercent}%)`
+                : gstNotConfigured
+                  ? 'GST'
+                  : `GST (${gstPercent ?? 0}%)`}
+            </span>
             <span>{formatRupee(showBillBreakdown ? billGst : tax)}</span>
           </div>
+          {gstNotConfigured && !showBillBreakdown ? (
+            <p className="text-[11px] font-medium text-amber-700">
+              GST not configured for this branch
+            </p>
+          ) : null}
           {showBillBreakdown && billDiscount > 0 ? (
             <div className="flex justify-between text-emerald-700">
               <span>Discount</span>
@@ -501,8 +612,17 @@ const PosOrderPanel = ({
           (orderType === 'delivery' || (showBillBreakdown ? billDeliveryFee : deliveryFee) > 0) ? (
             <div className="flex justify-between text-slate-600">
               <span>Delivery fee</span>
-              <span>{formatRupee(showBillBreakdown ? billDeliveryFee : deliveryFee)}</span>
+              <span>
+                {deliveryFeeNotConfigured && !showBillBreakdown
+                  ? '—'
+                  : formatRupee(showBillBreakdown ? billDeliveryFee : deliveryFee)}
+              </span>
             </div>
+          ) : null}
+          {deliveryFeeNotConfigured && !showBillBreakdown ? (
+            <p className="text-[11px] font-medium text-red-700">
+              {checkoutBlockMessage ?? 'Delivery fee not configured for this branch — contact admin'}
+            </p>
           ) : null}
           <div className="flex justify-between border-t border-orange-100 pt-1.5 text-sm font-bold" style={{ color: POS_ORANGE }}>
             <span>Total</span>
@@ -515,7 +635,7 @@ const PosOrderPanel = ({
           {canSendKitchen ? (
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || checkoutBlocked}
               onClick={onSendKitchen}
               className={cn('flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold disabled:opacity-60', posPrimaryBtn)}
             >
@@ -538,7 +658,7 @@ const PosOrderPanel = ({
           {canGenerateBill && !activeOrder?.is_split ? (
             <button
               type="button"
-              disabled={isGeneratingBill}
+              disabled={isGeneratingBill || checkoutBlocked}
               onClick={onGenerateBill}
               className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#FF5722] py-2 text-xs font-bold text-[#FF5722] disabled:opacity-60"
             >

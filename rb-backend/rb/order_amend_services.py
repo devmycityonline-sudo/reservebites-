@@ -66,6 +66,7 @@ def _format_kot_line(item: OrderItem, quantity: int) -> dict:
         'variant_name': item.variant_name or '',
         'quantity': quantity,
         'selected_addons': item.addons_snapshot or [],
+        'special_instructions': item.special_instructions or '',
     }
 
 

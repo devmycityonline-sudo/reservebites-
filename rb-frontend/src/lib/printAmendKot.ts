@@ -22,9 +22,12 @@ export function printAmendKot({
     const addons = (line.selected_addons ?? [])
       .map((a) => `<div style="padding-left:12px;font-size:11px;color:#555">${prefix} ${a.name}</div>`)
       .join('');
+    const noteLine = line.special_instructions?.trim()
+      ? `<div style="padding-left:12px;font-size:11px;font-style:italic;color:#444">↳ ${line.special_instructions.trim()}</div>`
+      : '';
     return `<tr>
       <td style="padding:4px 0;vertical-align:top">${prefix} ${line.quantity}×</td>
-      <td style="padding:4px 8px">${name}${addons}</td>
+      <td style="padding:4px 8px">${name}${addons}${noteLine}</td>
     </tr>`;
   };
 

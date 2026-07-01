@@ -33,6 +33,10 @@ class TakeawayOrderItemInputSerializer(serializers.Serializer):
         child=serializers.IntegerField(), required=False, default=list
     )
     quantity = serializers.IntegerField(min_value=1)
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+
+    def validate_special_instructions(self, value):
+        return sanitize_special_instructions(value or '')
 
 
 class TakeawayOrderCreateSerializer(serializers.Serializer):

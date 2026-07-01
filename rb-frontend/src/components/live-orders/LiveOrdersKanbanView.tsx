@@ -147,15 +147,20 @@ const LiveOrdersKanbanView = ({
                           <ul className="space-y-0.5">
                             {itemLines.map((line) => (
                               <li
-                                key={line.label}
-                                className="flex justify-between gap-2 text-xs text-slate-700"
+                                key={`${line.label}-${line.note ?? ''}`}
+                                className="text-xs text-slate-700"
                               >
-                                <span className="min-w-0 truncate">
-                                  {line.qty}× {line.label}
-                                </span>
-                                <span className="shrink-0 tabular-nums text-slate-500">
-                                  {formatCurrency(line.total)}
-                                </span>
+                                <div className="flex justify-between gap-2">
+                                  <span className="min-w-0 truncate">
+                                    {line.qty}× {line.label}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums text-slate-500">
+                                    {formatCurrency(line.total)}
+                                  </span>
+                                </div>
+                                {line.note ? (
+                                  <p className="pl-3 text-[10px] italic text-amber-800">↳ {line.note}</p>
+                                ) : null}
                               </li>
                             ))}
                           </ul>

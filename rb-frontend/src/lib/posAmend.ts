@@ -24,6 +24,7 @@ export type AmendKotLine = {
   variant_name?: string;
   quantity: number;
   selected_addons?: { name: string; price?: string }[];
+  special_instructions?: string;
 };
 
 export type StagedAmendRemove = {

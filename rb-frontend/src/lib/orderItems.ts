@@ -19,12 +19,13 @@ export function formatOrderItemsSummary(
 
 export function formatOrderItemsList(
   order: Pick<TakeawayOrder, "items">,
-): { label: string; qty: number; total: string }[] {
+): { label: string; qty: number; total: string; note?: string }[] {
   return order.items.map((item) => ({
     qty: item.quantity,
     label: item.variant_name
       ? `${item.menu_item_name} · ${item.variant_name}`
       : item.menu_item_name,
     total: item.item_total,
+    note: item.special_instructions?.trim() || undefined,
   }));
 }
