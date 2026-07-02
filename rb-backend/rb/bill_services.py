@@ -7,6 +7,12 @@ from rb.order_models import Bill, Order
 from rb.order_totals_services import compute_pos_order_totals_from_order
 
 
+def get_active_bill_for_order(order: Order) -> Bill | None:
+    return Bill.objects.filter(order_id=order.pk).exclude(
+        status__in={Bill.Status.VOIDED, Bill.Status.CANCELLED},
+    ).select_related('order', 'order__branch').first()
+
+
 def generate_order_bill(order: Order) -> tuple[Bill, bool]:
     """Create or return existing bill for an order. Returns (bill, created)."""
     existing = Bill.objects.filter(order_id=order.pk).exclude(

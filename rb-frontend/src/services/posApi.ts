@@ -92,7 +92,7 @@ export const posApi = {
       .then(unwrap),
 
   getOrder: (orderId: number) =>
-    api.get<ApiEnvelope<TakeawayOrder & { amendments?: import('@/types/order').OrderAmendment[]; is_split?: boolean; split_stale_after_amend?: boolean }>>(`/api/orders/${orderId}/`).then(unwrap),
+    api.get<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(`/api/orders/${orderId}/`).then(unwrap),
 
   amendOrder: (orderId: number, payload: import('@/types/pos').AmendOrderPayload) =>
     api.post<ApiEnvelope<import('@/types/pos').AmendOrderResponse>>(`/api/orders/${orderId}/amend/`, payload).then(unwrap),

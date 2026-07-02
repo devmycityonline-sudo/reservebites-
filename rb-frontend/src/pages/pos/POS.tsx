@@ -33,6 +33,7 @@ import {
   type PosCartItem,
 } from '@/lib/posMenu';
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
+import { resolvePosResumePhase } from '@/lib/posSession';
 import { computePosTotals } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
@@ -661,13 +662,21 @@ function PosWorkspace() {
     },
   });
 
-  const handleTableSelect = (table: Table) => {
+  const handleTableSelect = async (table: Table) => {
     const existing = ordersByTable.get(table.table_number);
     if (existing && table.status === 'occupied') {
-      session.selectTable(table, existing.number_of_guests ?? 1);
-      session.setActiveOrder(existing);
-      session.advancePhase(existing.payment_status === 'paid' ? 'paid' : 'kitchen');
-      toast.message(`Resumed order ${existing.order_number}`);
+      try {
+        const detail = await posApi.getOrder(existing.id);
+        const bill = detail.active_bill ?? null;
+        const phase = resolvePosResumePhase(detail, bill);
+        session.resumeTableOrder(table, detail, bill, phase);
+        setOrderAmendments(detail.amendments ?? []);
+        setAmendAdds([]);
+        setAmendRemoves([]);
+        toast.message(`Resumed order ${detail.order_number}`);
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : 'Failed to resume order');
+      }
       return;
     }
     if (table.status === 'available' || table.status === 'reserved') {

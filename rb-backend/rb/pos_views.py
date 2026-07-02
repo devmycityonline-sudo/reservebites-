@@ -262,6 +262,7 @@ class PosOrderUpdateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        from rb.bill_services import get_active_bill_for_order
         from rb.order_amend_serializers import OrderAmendmentSerializer
         from rb.split_bill_services import order_has_stale_splits
 
@@ -280,6 +281,8 @@ class PosOrderUpdateView(APIView):
         data['amendments'] = OrderAmendmentSerializer(order.amendments.all(), many=True).data
         data['is_split'] = order.is_split
         data['split_stale_after_amend'] = order_has_stale_splits(order)
+        active_bill = get_active_bill_for_order(order)
+        data['active_bill'] = BillSerializer(active_bill).data if active_bill else None
         return success_response(data)
 
     def patch(self, request, pk):

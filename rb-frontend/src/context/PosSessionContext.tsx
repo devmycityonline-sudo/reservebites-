@@ -33,6 +33,12 @@ type PosSessionContextValue = {
   activeBill: PosBill | null;
   sessionStartedAt: Date | null;
   selectTable: (table: Table | null, guestCount?: number) => void;
+  resumeTableOrder: (
+    table: Table,
+    order: TakeawayOrder,
+    bill: PosBill | null,
+    phase: PosSessionPhase,
+  ) => void;
   startTakeawaySession: () => void;
   deliveryCustomer: PosDeliveryCustomer;
   setDeliveryCustomer: React.Dispatch<React.SetStateAction<PosDeliveryCustomer>>;
@@ -71,6 +77,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
   const [vehicleInfo, setVehicleInfo] = useState<PosVehicleInfo>({
     number: '',
     color: '',
+    type: 'sedan',
   });
 
   const resetSession = useCallback(() => {
@@ -82,7 +89,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     setSessionStartedAt(null);
     setGuestCount(2);
     setDeliveryCustomer({ name: '', phone: '', address: '' });
-    setVehicleInfo({ number: '', color: '' });
+    setVehicleInfo({ number: '', color: '', type: 'sedan' });
   }, []);
 
   const setOrderType = useCallback(
@@ -112,13 +119,34 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const resumeTableOrder = useCallback(
+    (
+      table: Table,
+      order: TakeawayOrder,
+      bill: PosBill | null,
+      nextPhase: PosSessionPhase,
+    ) => {
+      setSelectedTable(table);
+      setCart([]);
+      setActiveOrder(order);
+      setActiveBill(bill);
+      setGuestCount(Math.min(
+        Math.max(order.number_of_guests ?? 1, 1),
+        Math.max(table.capacity, 1),
+      ));
+      setPhase(nextPhase);
+      setSessionStartedAt(new Date(order.created_at));
+    },
+    [],
+  );
+
   const startTakeawaySession = useCallback(() => {
     setSelectedTable(null);
     setCart([]);
     setActiveOrder(null);
     setActiveBill(null);
     setDeliveryCustomer({ name: '', phone: '', address: '' });
-    setVehicleInfo({ number: '', color: '' });
+    setVehicleInfo({ number: '', color: '', type: 'sedan' });
     setPhase('draft');
     setSessionStartedAt(new Date());
   }, []);
@@ -154,6 +182,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       activeBill,
       sessionStartedAt,
       selectTable,
+      resumeTableOrder,
       startTakeawaySession,
       resetSession,
       setActiveOrder,
@@ -183,6 +212,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       activeBill,
       sessionStartedAt,
       selectTable,
+      resumeTableOrder,
       startTakeawaySession,
       resetSession,
       advancePhase,
