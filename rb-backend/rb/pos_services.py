@@ -364,7 +364,7 @@ def cancel_pos_order(*, order: Order, user, reason: str = ''):
 
         if order.service_type == Order.ServiceType.DRIVE_THROUGH:
             order = Order.objects.select_related('queue_entry').get(pk=order.pk)
-            sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+            sync_queue_status_from_order(order, DriveThroughQueue.Status.CANCELLED)
 
     return order
 
@@ -445,15 +445,15 @@ def update_pos_drive_through_status(*, order: Order, user, status: str):
                 Order.Status.PENDING,
                 Order.Status.ACCEPTED,
                 Order.Status.CONFIRMED,
-            ) and order.payment_status != Order.PaymentStatus.PAID:
+            ):
                 raise ValueError('Order is not ready for collection.')
+            if order.payment_status != Order.PaymentStatus.PAID:
+                raise ValueError('Bill must be paid before marking as collected.')
             old_status = order.status
             order.status = Order.Status.PICKED_UP
             order.picked_up_at = timezone.now()
-            if order.payment_status != Order.PaymentStatus.PAID:
-                order.payment_status = Order.PaymentStatus.PAID
             order.save(
-                update_fields=['status', 'picked_up_at', 'payment_status', 'updated_at'],
+                update_fields=['status', 'picked_up_at', 'updated_at'],
             )
             log_order_status_change(order, old_status, order.status, changed_by=user)
             sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)

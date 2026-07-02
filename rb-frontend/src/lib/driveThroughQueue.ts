@@ -18,6 +18,20 @@ export function sortDriveThroughQueue(orders: TakeawayOrder[]): TakeawayOrder[] 
   });
 }
 
+export function formatVehicleTypeLabel(type?: string | null): string {
+  const raw = type?.trim();
+  if (!raw) return '';
+  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+}
+
+export const POS_DRIVE_THROUGH_VEHICLE_TYPES = [
+  { value: 'sedan', label: 'Sedan' },
+  { value: 'hatchback', label: 'Hatchback' },
+  { value: 'suv', label: 'SUV' },
+  { value: 'bike', label: 'Bike' },
+  { value: 'other', label: 'Other' },
+] as const;
+
 export function formatVehicleDescription(order: TakeawayOrder): string {
   const color = order.customer_vehicle_color?.trim();
   const type = order.customer_vehicle_type?.trim();
@@ -49,6 +63,9 @@ export function canMarkDriveThroughReady(order: TakeawayOrder): boolean {
 
 export function canMarkDriveThroughCollected(order: TakeawayOrder): boolean {
   if (order.status === 'picked_up' || order.status === 'completed' || order.status === 'cancelled') {
+    return false;
+  }
+  if (order.payment_status !== 'paid') {
     return false;
   }
   return order.status === 'ready' || order.status === 'ready_for_pickup';

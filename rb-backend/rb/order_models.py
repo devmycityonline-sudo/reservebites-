@@ -491,6 +491,7 @@ class DriveThroughQueue(models.Model):
         READY = 'ready', 'Ready at Lane'
         AT_WINDOW = 'at_window', 'At Window'
         COLLECTED = 'collected', 'Collected'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     branch = models.ForeignKey(
         'rb.Branch', on_delete=models.CASCADE, related_name='drive_through_queue'
