@@ -22,7 +22,7 @@ import {
   type PosPaymentMethod,
 } from '@/types/pos';
 import type { OrderAmendment } from '@/types/order';
-import type { StagedAmendRemove } from '@/lib/posAmend';
+import { isOrderAmendable, type StagedAmendRemove } from '@/lib/posAmend';
 
 type PosOrderPanelProps = {
   subtotal: number;
