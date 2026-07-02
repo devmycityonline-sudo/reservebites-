@@ -361,15 +361,13 @@ def hold_pos_order(*, order: Order, user):
 def recall_pos_order(*, order: Order, user):
     if order.order_source != Order.OrderSource.POS:
         raise ValueError('Only POS orders can be recalled.')
-    if not order.is_held:
-        raise ValueError('Order is not held.')
-    if order.payment_status == Order.PaymentStatus.PAID:
-        raise ValueError('Cannot recall a paid order.')
 
     with transaction.atomic():
         order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
         if not order.is_held:
             raise ValueError('Order is not held.')
+        if order.payment_status == Order.PaymentStatus.PAID:
+            raise ValueError('Cannot recall a paid order.')
         _occupy_dine_in_table(order)
         order.is_held = False
         order.held_at = None
