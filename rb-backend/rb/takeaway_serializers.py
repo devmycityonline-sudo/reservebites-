@@ -351,6 +351,8 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'queue_position',
             'arrived',
             'is_split',
+            'is_held',
+            'held_at',
             'items',
             'status_logs',
             'created_at',

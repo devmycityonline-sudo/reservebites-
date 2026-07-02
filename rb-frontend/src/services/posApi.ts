@@ -27,6 +27,19 @@ export const posApi = {
   createOrder: (payload: CreatePosOrderPayload) =>
     api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/pos/', payload).then(unwrap),
 
+  holdOrder: (orderId: number) =>
+    api.post<ApiEnvelope<TakeawayOrder>>(`/api/orders/pos/${orderId}/hold/`).then(unwrap),
+
+  recallOrder: (orderId: number) =>
+    api.post<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(`/api/orders/pos/${orderId}/recall/`).then(unwrap),
+
+  getHeldOrders: (branchId: number) =>
+    api
+      .get<ApiEnvelope<import('@/types/pos').PosHeldOrder[]>>('/api/orders/pos/held/', {
+        params: { branch: branchId },
+      })
+      .then(unwrap),
+
   generateBill: (orderId: number) =>
     api.post<ApiEnvelope<PosBill>>(`/api/orders/${orderId}/bill/`).then(unwrap),
 

@@ -111,6 +111,8 @@ export interface TakeawayOrder {
   status_logs?: OrderStatusLog[];
   amendments?: OrderAmendment[];
   is_split?: boolean;
+  is_held?: boolean;
+  held_at?: string | null;
   split_stale_after_amend?: boolean;
   created_at: string;
   updated_at: string;

@@ -54,6 +54,21 @@ export interface CreatePosOrderPayload {
   vehicle_color?: string;
   pickup_slot?: string;
   pickup_minutes?: number;
+  hold_on_create?: boolean;
+}
+
+export interface PosHeldOrder {
+  id: number;
+  order_number: string;
+  service_type: PosOrderType;
+  table_number: string;
+  token_number: number | null;
+  customer_vehicle_number: string;
+  delivery_instructions: string;
+  item_count: number;
+  total_amount: string;
+  held_at: string | null;
+  customer_ref: string;
 }
 
 export interface PosBill {

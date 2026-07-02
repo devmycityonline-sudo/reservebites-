@@ -129,6 +129,7 @@ def create_pos_order(
     vehicle_color='',
     pickup_slot='asap',
     pickup_minutes=None,
+    hold_on_create=False,
 ):
     existing = find_existing_idempotent_order(user, idempotency_key)
     if existing:
@@ -239,6 +240,9 @@ def create_pos_order(
             number_of_guests=max(int(guest_count or 1), 1),
             token_number=token_number,
             version=0,
+            is_held=bool(hold_on_create),
+            held_at=timezone.now() if hold_on_create else None,
+            held_by=user if hold_on_create else None,
         )
         for item_data in line_items:
             OrderItem.objects.create(
@@ -257,18 +261,145 @@ def create_pos_order(
 
         log_order_status_change(order, '', initial_status, changed_by=user)
 
-        if table and service_type == Order.ServiceType.DINE_IN:
+        if table and service_type == Order.ServiceType.DINE_IN and not hold_on_create:
             table.status = Table.Status.OCCUPIED
             table.guest_count = max(int(guest_count or 1), 1)
             table.version += 1
             table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
 
-        if service_type == Order.ServiceType.DRIVE_THROUGH:
+        if service_type == Order.ServiceType.DRIVE_THROUGH and not hold_on_create:
             from rb.drive_through_services import create_queue_entry, get_drive_through_settings
 
             create_queue_entry(order, get_drive_through_settings(branch))
 
     return order
+
+
+def _assert_order_holdable(order: Order):
+    if order.order_source != Order.OrderSource.POS:
+        raise ValueError('Only POS orders can be held.')
+    if order.is_held:
+        raise ValueError('Order is already held.')
+    if order.payment_status == Order.PaymentStatus.PAID:
+        raise ValueError('Cannot hold a paid order.')
+    if order.status in {Order.Status.CANCELLED, Order.Status.COMPLETED}:
+        raise ValueError('Cannot hold a closed order.')
+    from rb.order_models import Bill
+
+    bill = Bill.objects.filter(order_id=order.pk).exclude(
+        status__in={Bill.Status.VOIDED, Bill.Status.CANCELLED},
+    ).first()
+    if bill:
+        raise ValueError('Cannot hold an order after a bill has been generated.')
+
+
+def _release_dine_in_table(order: Order):
+    if order.service_type != Order.ServiceType.DINE_IN or not order.table_number:
+        return
+    Table.objects.filter(
+        branch_id=order.branch_id,
+        table_number=order.table_number,
+        is_active=True,
+    ).update(status=Table.Status.AVAILABLE, guest_count=0)
+
+
+def _occupy_dine_in_table(order: Order):
+    if order.service_type != Order.ServiceType.DINE_IN or not order.table_number:
+        return
+    table = Table.objects.filter(
+        branch_id=order.branch_id,
+        table_number=order.table_number,
+        is_active=True,
+    ).first()
+    if table is None:
+        raise ValueError(f'Table {order.table_number} is no longer available.')
+    if table.status == Table.Status.OCCUPIED:
+        active_on_table = (
+            Order.objects.filter(
+                branch_id=order.branch_id,
+                table_number=order.table_number,
+                service_type=Order.ServiceType.DINE_IN,
+                order_source=Order.OrderSource.POS,
+                is_held=False,
+            )
+            .exclude(pk=order.pk)
+            .exclude(status__in={Order.Status.CANCELLED, Order.Status.COMPLETED})
+            .exclude(payment_status=Order.PaymentStatus.PAID)
+            .exists()
+        )
+        if active_on_table:
+            raise ValueError(f'Table {order.table_number} is occupied by another order.')
+    table.status = Table.Status.OCCUPIED
+    table.guest_count = max(int(order.number_of_guests or 1), 1)
+    table.version += 1
+    table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
+
+
+def hold_pos_order(*, order: Order, user):
+    _assert_order_holdable(order)
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
+        _assert_order_holdable(order)
+        order.is_held = True
+        order.held_at = timezone.now()
+        order.held_by = user
+        order.version += 1
+        order.save(
+            update_fields=['is_held', 'held_at', 'held_by', 'version', 'updated_at'],
+        )
+        _release_dine_in_table(order)
+
+    return (
+        Order.objects.filter(pk=order.pk)
+        .select_related('user', 'restaurant', 'branch')
+        .prefetch_related('items', 'status_logs')
+        .first()
+    )
+
+
+def recall_pos_order(*, order: Order, user):
+    if order.order_source != Order.OrderSource.POS:
+        raise ValueError('Only POS orders can be recalled.')
+    if not order.is_held:
+        raise ValueError('Order is not held.')
+    if order.payment_status == Order.PaymentStatus.PAID:
+        raise ValueError('Cannot recall a paid order.')
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
+        if not order.is_held:
+            raise ValueError('Order is not held.')
+        _occupy_dine_in_table(order)
+        order.is_held = False
+        order.held_at = None
+        order.held_by = None
+        order.version += 1
+        order.save(
+            update_fields=['is_held', 'held_at', 'held_by', 'version', 'updated_at'],
+        )
+
+    return (
+        Order.objects.filter(pk=order.pk)
+        .select_related('user', 'restaurant', 'branch')
+        .prefetch_related('items', 'status_logs', 'amendments', 'amendments__amended_by')
+        .first()
+    )
+
+
+def get_held_pos_orders(branch: Branch):
+    return (
+        Order.objects.filter(
+            branch=branch,
+            order_source=Order.OrderSource.POS,
+            is_held=True,
+        )
+        .exclude(status__in={Order.Status.CANCELLED, Order.Status.COMPLETED})
+        .exclude(payment_status=Order.PaymentStatus.PAID)
+        .select_related('user', 'branch')
+        .prefetch_related('items')
+        .order_by('-held_at', '-created_at')
+    )
 
 
 def complete_pos_order(*, order: Order, user, payment_method=None):

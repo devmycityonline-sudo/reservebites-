@@ -9,6 +9,7 @@ import {
 
 
 import type { PosCartItem } from '@/lib/posMenu';
+import { parseDeliveryCustomerFromOrder, type PosOrderDetail } from '@/lib/posSession';
 import type { TakeawayOrder } from '@/types/order';
 import type {
   PosDeliveryCustomer,
@@ -38,6 +39,10 @@ type PosSessionContextValue = {
     order: TakeawayOrder,
     bill: PosBill | null,
     phase: PosSessionPhase,
+  ) => void;
+  restorePosOrder: (
+    detail: PosOrderDetail,
+    options: { table?: Table | null; phase: PosSessionPhase },
   ) => void;
   startTakeawaySession: () => void;
   deliveryCustomer: PosDeliveryCustomer;
@@ -140,6 +145,38 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const restorePosOrder = useCallback(
+    (
+      detail: PosOrderDetail,
+      options: { table?: Table | null; phase: PosSessionPhase },
+    ) => {
+      setOrderTypeRaw(detail.service_type as PosOrderType);
+      setSelectedTable(options.table ?? null);
+      setCart([]);
+      setActiveOrder(detail);
+      setActiveBill(detail.active_bill ?? null);
+      setGuestCount(Math.max(detail.number_of_guests ?? 1, 1));
+      setPhase(options.phase);
+      setSessionStartedAt(new Date(detail.created_at));
+
+      if (detail.service_type === 'delivery') {
+        setDeliveryCustomer(parseDeliveryCustomerFromOrder(detail));
+        setVehicleInfo({ number: '', color: '', type: 'sedan' });
+      } else if (detail.service_type === 'drive_through') {
+        setDeliveryCustomer({ name: '', phone: '', address: '' });
+        setVehicleInfo({
+          number: detail.customer_vehicle_number || '',
+          color: detail.customer_vehicle_color || '',
+          type: detail.customer_vehicle_type || 'sedan',
+        });
+      } else {
+        setDeliveryCustomer({ name: '', phone: '', address: '' });
+        setVehicleInfo({ number: '', color: '', type: 'sedan' });
+      }
+    },
+    [],
+  );
+
   const startTakeawaySession = useCallback(() => {
     setSelectedTable(null);
     setCart([]);
@@ -183,6 +220,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       sessionStartedAt,
       selectTable,
       resumeTableOrder,
+      restorePosOrder,
       startTakeawaySession,
       resetSession,
       setActiveOrder,
@@ -213,6 +251,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       sessionStartedAt,
       selectTable,
       resumeTableOrder,
+      restorePosOrder,
       startTakeawaySession,
       resetSession,
       advancePhase,

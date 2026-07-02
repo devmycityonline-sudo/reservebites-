@@ -10,6 +10,7 @@ import PosSplitBillModal from '@/components/pos/pro/PosSplitBillModal';
 import PosCategoryRail from '@/components/pos/pro/PosCategoryRail';
 import PosDriveThroughQueue from '@/components/pos/pro/PosDriveThroughQueue';
 import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
+import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
 import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
 import PosOrderPanel from '@/components/pos/pro/PosOrderPanel';
@@ -110,6 +111,8 @@ function PosWorkspace() {
   const [orderAmendments, setOrderAmendments] = useState<OrderAmendment[]>([]);
   const [splitBillOpen, setSplitBillOpen] = useState(false);
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
+  const [heldDrawerOpen, setHeldDrawerOpen] = useState(false);
+  const [recallingOrderId, setRecallingOrderId] = useState<number | null>(null);
 
   const isAmendMode = useMemo(
     () =>
@@ -158,6 +161,14 @@ function PosWorkspace() {
     queryFn: () => posApi.getStaffOrders(restaurantId!, branchId!, { page_size: 100 }),
     enabled: Boolean(restaurantId && branchId),
     refetchInterval: 10_000,
+    placeholderData: keepPreviousData,
+  });
+
+  const heldOrdersQuery = useQuery({
+    queryKey: ['pos-held-orders', branchId],
+    queryFn: () => posApi.getHeldOrders(branchId!),
+    enabled: Boolean(branchId),
+    refetchInterval: 15_000,
     placeholderData: keepPreviousData,
   });
 
@@ -224,6 +235,7 @@ function PosWorkspace() {
     (ordersQuery.data?.results ?? []).forEach((order) => {
       if (!order.table_number || !ACTIVE_ORDER_STATUSES.has(order.status)) return;
       if (order.service_type !== 'dine_in') return;
+      if (order.is_held) return;
       const existing = map.get(order.table_number);
       if (!existing || new Date(order.created_at) > new Date(existing.created_at)) {
         map.set(order.table_number, order);
@@ -465,54 +477,123 @@ function PosWorkspace() {
     decrementCartLine(key);
   };
 
-  const sendKitchenMutation = useMutation({
+  const buildCreateOrderPayload = (holdOnCreate = false): import('@/types/pos').CreatePosOrderPayload => {
+    if (!branchId) throw new Error('Branch not configured');
+    if (session.orderType === 'delivery') {
+      const { name, phone, address } = session.deliveryCustomer;
+      if (!name.trim() || !phone.trim() || !address.trim()) {
+        throw new Error('Enter customer name, phone, and delivery address');
+      }
+      if (deliveryFeeNotConfigured) {
+        throw new Error('Delivery fee not configured for this branch — contact admin');
+      }
+    }
+    if (session.orderType === 'drive_through' && !session.vehicleInfo.number.trim()) {
+      throw new Error('Enter vehicle number for drive-through');
+    }
+    return {
+      branch_id: branchId,
+      service_type: session.orderType,
+      items: session.cart.map((line) => ({
+        menu_item_id: line.menu_item_id,
+        ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
+        addon_ids: line.addon_ids,
+        quantity: line.quantity,
+        ...(line.special_instructions?.trim()
+          ? { special_instructions: line.special_instructions.trim() }
+          : {}),
+      })),
+      table_id: session.selectedTable?.id ?? null,
+      table_number: session.selectedTable?.table_number ?? '',
+      guest_count: session.guestCount,
+      idempotency_key: crypto.randomUUID(),
+      hold_on_create: holdOnCreate,
+      ...(session.orderType === 'delivery'
+        ? {
+            customer_name: session.deliveryCustomer.name.trim(),
+            customer_phone: session.deliveryCustomer.phone.trim(),
+            delivery_address_text: session.deliveryCustomer.address.trim(),
+          }
+        : {}),
+      ...(session.orderType === 'drive_through'
+        ? {
+            vehicle_number: session.vehicleInfo.number.trim(),
+            vehicle_color: session.vehicleInfo.color.trim(),
+            vehicle_type: session.vehicleInfo.type || 'sedan',
+            pickup_slot: 'asap',
+          }
+        : {}),
+    };
+  };
+
+  const resetAfterHold = () => {
+    const orderType = session.orderType;
+    session.resetSession();
+    if (POS_AUTO_DRAFT_ORDER_TYPES.includes(orderType)) {
+      session.startTakeawaySession();
+    }
+  };
+
+  const invalidatePosQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-tables', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-held-orders', branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
+  };
+
+  const holdOrderMutation = useMutation({
     mutationFn: async () => {
-      if (!branchId) throw new Error('Branch not configured');
-      if (session.orderType === 'delivery') {
-        const { name, phone, address } = session.deliveryCustomer;
-        if (!name.trim() || !phone.trim() || !address.trim()) {
-          throw new Error('Enter customer name, phone, and delivery address');
-        }
-        if (deliveryFeeNotConfigured) {
-          throw new Error('Delivery fee not configured for this branch — contact admin');
-        }
+      if (session.phase === 'kitchen' && session.activeOrder) {
+        return posApi.holdOrder(session.activeOrder.id);
       }
-      if (session.orderType === 'drive_through' && !session.vehicleInfo.number.trim()) {
-        throw new Error('Enter vehicle number for drive-through');
-      }
-      return posApi.createOrder({
-        branch_id: branchId,
-        service_type: session.orderType,
-        items: session.cart.map((line) => ({
-          menu_item_id: line.menu_item_id,
-          ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
-          addon_ids: line.addon_ids,
-          quantity: line.quantity,
-          ...(line.special_instructions?.trim()
-            ? { special_instructions: line.special_instructions.trim() }
-            : {}),
-        })),
-        table_id: session.selectedTable?.id ?? null,
-        table_number: session.selectedTable?.table_number ?? '',
-        guest_count: session.guestCount,
-        idempotency_key: crypto.randomUUID(),
-        ...(session.orderType === 'delivery'
-          ? {
-              customer_name: session.deliveryCustomer.name.trim(),
-              customer_phone: session.deliveryCustomer.phone.trim(),
-              delivery_address_text: session.deliveryCustomer.address.trim(),
-            }
-          : {}),
-        ...(session.orderType === 'drive_through'
-          ? {
-              vehicle_number: session.vehicleInfo.number.trim(),
-              vehicle_color: session.vehicleInfo.color.trim(),
-              vehicle_type: session.vehicleInfo.type || 'sedan',
-              pickup_slot: 'asap',
-            }
-          : {}),
-      });
+      return posApi.createOrder(buildCreateOrderPayload(true));
     },
+    onSuccess: (order) => {
+      resetAfterHold();
+      setOrderSheetOpen(false);
+      setAmendAdds([]);
+      setAmendRemoves([]);
+      setOrderAmendments([]);
+      toast.success(`Order ${order.order_number} held`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to hold order');
+    },
+  });
+
+  const recallOrderMutation = useMutation({
+    mutationFn: (orderId: number) => posApi.recallOrder(orderId),
+    onMutate: (orderId) => {
+      setRecallingOrderId(orderId);
+    },
+    onSuccess: (detail) => {
+      const bill = detail.active_bill ?? null;
+      const phase = resolvePosResumePhase(detail, bill);
+      const table =
+        detail.service_type === 'dine_in' && detail.table_number
+          ? (tablesQuery.data ?? []).find((entry) => entry.table_number === detail.table_number) ?? null
+          : null;
+      session.restorePosOrder(detail, { table, phase });
+      setOrderAmendments(detail.amendments ?? []);
+      setAmendAdds([]);
+      setAmendRemoves([]);
+      setHeldDrawerOpen(false);
+      setOrderSheetOpen(false);
+      toast.success(`Recalled order ${detail.order_number}`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to recall order');
+    },
+    onSettled: () => {
+      setRecallingOrderId(null);
+    },
+  });
+
+  const sendKitchenMutation = useMutation({
+    mutationFn: async () => posApi.createOrder(buildCreateOrderPayload(false)),
     onSuccess: (order) => {
       session.setCart([]);
       session.setActiveOrder(order);
@@ -735,6 +816,7 @@ function PosWorkspace() {
       onPrintReceipt={handlePrintReceipt}
       onClose={handleClose}
       onCancel={() => setCancelDialogOpen(true)}
+      onHold={() => holdOrderMutation.mutate()}
       onPrintKot={() => {
         if (session.activeOrder) printKot(session.activeOrder, branchName);
       }}
@@ -776,7 +858,8 @@ function PosWorkspace() {
       isSubmitting={
         sendKitchenMutation.isPending ||
         guestCountMutation.isPending ||
-        amendMutation.isPending
+        amendMutation.isPending ||
+        holdOrderMutation.isPending
       }
     />
   );
@@ -793,7 +876,12 @@ function PosWorkspace() {
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
-      <PosTopBar branchName={branchName} staffName={staffName} />
+      <PosTopBar
+        branchName={branchName}
+        staffName={staffName}
+        heldOrderCount={heldOrdersQuery.data?.length ?? 0}
+        onOpenHeldOrders={() => setHeldDrawerOpen(true)}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {session.showTableFloor ? (
@@ -987,6 +1075,15 @@ function PosWorkspace() {
         orderType={session.orderType}
         onConfirm={(reason) => void handleCancelConfirm(reason)}
         isSubmitting={isCancelling}
+      />
+
+      <PosHeldOrdersDrawer
+        open={heldDrawerOpen}
+        onOpenChange={setHeldDrawerOpen}
+        orders={heldOrdersQuery.data ?? []}
+        isLoading={heldOrdersQuery.isLoading}
+        isRecallingId={recallingOrderId}
+        onRecall={(orderId) => recallOrderMutation.mutate(orderId)}
       />
     </div>
   );

@@ -155,6 +155,15 @@ class Order(models.Model):
     customer_vehicle_nickname = models.CharField(max_length=50, blank=True, default='')
     platform_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     is_split = models.BooleanField(default=False)
+    is_held = models.BooleanField(default=False)
+    held_at = models.DateTimeField(null=True, blank=True)
+    held_by = models.ForeignKey(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='held_pos_orders',
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

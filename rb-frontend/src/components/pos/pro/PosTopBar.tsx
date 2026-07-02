@@ -1,4 +1,4 @@
-import { Clock, Coffee, User } from 'lucide-react';
+import { Clock, Coffee, PauseCircle, User } from 'lucide-react';
 
 import { usePosSession } from '@/context/PosSessionContext';
 import { POS_ORANGE, posActivePill } from '@/lib/posTheme';
@@ -9,11 +9,13 @@ import type { PosOrderType } from '@/types/pos';
 type PosTopBarProps = {
   branchName?: string | null;
   staffName?: string | null;
+  heldOrderCount?: number;
+  onOpenHeldOrders?: () => void;
 };
 
 const ORDER_TYPES: PosOrderType[] = ['dine_in', 'takeaway', 'drive_through', 'delivery'];
 
-const PosTopBar = ({ branchName, staffName }: PosTopBarProps) => {
+const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders }: PosTopBarProps) => {
   const { orderType, setOrderType, phase } = usePosSession();
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -32,9 +34,25 @@ const PosTopBar = ({ branchName, staffName }: PosTopBarProps) => {
           </div>
         </div>
 
-        <span className="shrink-0 rounded-full bg-orange-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#FF5722] lg:hidden">
-          {POS_PHASE_LABEL[phase]}
-        </span>
+        <div className="flex items-center gap-2">
+          {onOpenHeldOrders ? (
+            <button
+              type="button"
+              onClick={onOpenHeldOrders}
+              className="relative flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800 lg:hidden"
+            >
+              <PauseCircle className="h-3 w-3" />
+              {heldOrderCount > 0 ? (
+                <span className="inline-flex min-w-[1rem] items-center justify-center rounded-full bg-amber-600 px-1 text-[9px] font-bold text-white">
+                  {heldOrderCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          <span className="shrink-0 rounded-full bg-orange-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#FF5722] lg:hidden">
+            {POS_PHASE_LABEL[phase]}
+          </span>
+        </div>
       </div>
 
       <div className="w-full overflow-x-auto lg:max-w-[50vw] lg:flex-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -62,6 +80,21 @@ const PosTopBar = ({ branchName, staffName }: PosTopBarProps) => {
       </div>
 
       <div className="hidden shrink-0 items-center gap-3 text-xs text-slate-500 lg:flex">
+        {onOpenHeldOrders ? (
+          <button
+            type="button"
+            onClick={onOpenHeldOrders}
+            className="relative flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800 hover:bg-amber-100"
+          >
+            <PauseCircle className="h-3.5 w-3.5" />
+            Held
+            {heldOrderCount > 0 ? (
+              <span className="ml-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-amber-600 px-1 text-[9px] font-bold text-white">
+                {heldOrderCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         <span className="rounded-full bg-orange-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#FF5722]">
           {POS_PHASE_LABEL[phase]}
         </span>

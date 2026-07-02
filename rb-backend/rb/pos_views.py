@@ -13,7 +13,10 @@ from rb.pos_services import (
     cancel_pos_order,
     complete_pos_order,
     create_pos_order,
+    get_held_pos_orders,
     get_pos_drive_through_queue,
+    hold_pos_order,
+    recall_pos_order,
     search_pos_drive_through_orders,
     update_pos_drive_through_status,
     update_pos_order_guest_count,
@@ -47,6 +50,7 @@ class PosOrderCreateSerializer(serializers.Serializer):
     vehicle_color = serializers.CharField(required=False, allow_blank=True, default='')
     pickup_slot = serializers.CharField(required=False, allow_blank=True, default='asap')
     pickup_minutes = serializers.IntegerField(required=False, allow_null=True)
+    hold_on_create = serializers.BooleanField(required=False, default=False)
 
     def validate_items(self, value):
         if not value:
@@ -142,13 +146,15 @@ class PosOrderCreateView(APIView):
                 vehicle_color=serializer.validated_data.get('vehicle_color', ''),
                 pickup_slot=serializer.validated_data.get('pickup_slot', 'asap'),
                 pickup_minutes=serializer.validated_data.get('pickup_minutes'),
+                hold_on_create=serializer.validated_data.get('hold_on_create', False),
             )
         except ValueError as exc:
             return validation_error_response({'detail': str(exc)})
 
-        from rb.pos_services import notify_pos_order_created
+        if not serializer.validated_data.get('hold_on_create'):
+            from rb.pos_services import notify_pos_order_created
 
-        notify_pos_order_created(order)
+            notify_pos_order_created(order)
 
         order = (
             Order.objects.filter(pk=order.pk)
@@ -156,9 +162,10 @@ class PosOrderCreateView(APIView):
             .prefetch_related('items')
             .first()
         )
+        held = serializer.validated_data.get('hold_on_create', False)
         return success_response(
             TakeawayOrderSerializer(order).data,
-            message='Order sent to kitchen',
+            message='Order held' if held else 'Order sent to kitchen',
             status=status.HTTP_201_CREATED,
         )
 
@@ -446,3 +453,119 @@ class PosDriveThroughSearchView(APIView):
         query = request.query_params.get('q', '')
         orders = search_pos_drive_through_orders(branch, query)
         return success_response(DriveThroughQueueOrderSerializer(orders, many=True).data)
+
+
+class PosHeldOrdersListView(APIView):
+    """GET /api/orders/pos/held/?branch=<id> — held POS orders for a branch."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        branch_id = request.query_params.get('branch')
+        if not branch_id:
+            return validation_error_response({'branch': 'This query parameter is required.'})
+
+        branch = get_object_or_404(Branch.objects.select_related('restaurant'), pk=branch_id)
+        try:
+            assert_pos_branch_access(request.user, branch)
+        except PermissionError as exc:
+            return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
+
+        rows = []
+        for order in get_held_pos_orders(branch):
+            from rb.order_models import OrderItem
+
+            item_count = sum(
+                item.quantity
+                for item in order.items.all()
+                if item.item_status != OrderItem.ItemStatus.CANCELLED
+            )
+            if order.service_type == Order.ServiceType.DINE_IN:
+                customer_ref = f'Table {order.table_number}' if order.table_number else 'Dine-in'
+            elif order.service_type == Order.ServiceType.DRIVE_THROUGH:
+                customer_ref = order.customer_vehicle_number or 'Drive-through'
+            elif order.service_type == Order.ServiceType.DELIVERY:
+                customer_ref = (order.delivery_instructions or 'Delivery').split('\n')[0].replace('Customer: ', '')
+            else:
+                customer_ref = f'Token #{order.token_number}' if order.token_number else 'Takeaway'
+
+            rows.append(
+                {
+                    'id': order.id,
+                    'order_number': order.order_number,
+                    'service_type': order.service_type,
+                    'table_number': order.table_number or '',
+                    'token_number': order.token_number,
+                    'customer_vehicle_number': order.customer_vehicle_number or '',
+                    'delivery_instructions': order.delivery_instructions or '',
+                    'item_count': item_count,
+                    'total_amount': str(order.total_amount),
+                    'held_at': order.held_at,
+                    'customer_ref': customer_ref,
+                }
+            )
+
+        return success_response(rows)
+
+
+class PosOrderHoldView(APIView):
+    """POST /api/orders/pos/<pk>/hold/ — park an in-progress POS order."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        order = get_object_or_404(
+            Order.objects.select_related('branch', 'branch__restaurant').prefetch_related('items'),
+            pk=pk,
+            order_source=Order.OrderSource.POS,
+        )
+        try:
+            assert_pos_branch_access(request.user, order.branch)
+        except PermissionError as exc:
+            return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            order = hold_pos_order(order=order, user=request.user)
+        except ValueError as exc:
+            return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(
+            TakeawayOrderSerializer(order).data,
+            message='Order held',
+        )
+
+
+class PosOrderRecallView(APIView):
+    """POST /api/orders/pos/<pk>/recall/ — restore a held POS order to active service."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from rb.bill_services import get_active_bill_for_order
+
+        order = get_object_or_404(
+            Order.objects.select_related('branch', 'branch__restaurant'),
+            pk=pk,
+            order_source=Order.OrderSource.POS,
+        )
+        try:
+            assert_pos_branch_access(request.user, order.branch)
+        except PermissionError as exc:
+            return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            order = recall_pos_order(order=order, user=request.user)
+        except ValueError as exc:
+            return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
+
+        data = TakeawayOrderSerializer(order).data
+        active_bill = get_active_bill_for_order(order)
+        data['active_bill'] = BillSerializer(active_bill).data if active_bill else None
+        from rb.order_amend_serializers import OrderAmendmentSerializer
+
+        data['amendments'] = OrderAmendmentSerializer(order.amendments.all(), many=True).data
+
+        return success_response(
+            data,
+            message='Order recalled',
+        )

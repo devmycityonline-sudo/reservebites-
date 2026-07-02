@@ -103,9 +103,12 @@ from rb.pos_views import (
     OrderGenerateBillView,
     PosDriveThroughQueueView,
     PosDriveThroughSearchView,
+    PosHeldOrdersListView,
     PosOrderCancelView,
     PosOrderCreateView,
+    PosOrderHoldView,
     PosOrderPayView,
+    PosOrderRecallView,
     PosOrderStatusView,
     PosOrderUpdateView,
 )
@@ -787,6 +790,9 @@ urlpatterns = [
     # Customer: Orders
     path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
     path('orders/pos/', PosOrderCreateView.as_view()),
+    path('orders/pos/held/', PosHeldOrdersListView.as_view()),
+    path('orders/pos/<int:pk>/hold/', PosOrderHoldView.as_view()),
+    path('orders/pos/<int:pk>/recall/', PosOrderRecallView.as_view()),
     path('orders/pos/<int:pk>/pay/', PosOrderPayView.as_view()),
     path('orders/<int:pk>/cancel/', PosOrderCancelView.as_view()),
     path('orders/<int:pk>/amend/', PosOrderAmendView.as_view()),

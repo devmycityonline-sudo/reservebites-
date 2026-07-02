@@ -21,3 +21,21 @@ export function resolvePosResumePhase(
   }
   return 'kitchen';
 }
+
+export function parseDeliveryCustomerFromOrder(order: TakeawayOrder): {
+  name: string;
+  phone: string;
+  address: string;
+} {
+  const lines = (order.delivery_instructions || '').split('\n');
+  const read = (prefix: string) =>
+    lines
+      .find((line) => line.startsWith(`${prefix}:`))
+      ?.slice(prefix.length + 1)
+      .trim() ?? '';
+  return {
+    name: read('Customer'),
+    phone: read('Phone'),
+    address: read('Address'),
+  };
+}

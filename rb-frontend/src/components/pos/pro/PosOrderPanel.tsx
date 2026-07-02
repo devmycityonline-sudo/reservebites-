@@ -1,5 +1,5 @@
 import { formatDistanceToNow } from 'date-fns';
-import { Car, CreditCard, MapPin, MessageSquare, Minus, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
+import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
 import { useState } from 'react';
 
 import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
@@ -45,6 +45,7 @@ type PosOrderPanelProps = {
   onPrintReceipt?: () => void;
   onClose: () => void;
   onCancel?: () => void;
+  onHold?: () => void;
   onPrintKot: () => void;
   onReprintAmendKot?: () => void;
   showReprintAmendKot?: boolean;
@@ -98,6 +99,7 @@ const PosOrderPanel = ({
   onPrintReceipt,
   onClose,
   onCancel,
+  onHold,
   onPrintKot,
   onReprintAmendKot,
   showReprintAmendKot,
@@ -171,6 +173,13 @@ const PosOrderPanel = ({
     activeOrder?.status !== 'cancelled' &&
     phase !== 'paid' &&
     Boolean(onSplitBill);
+
+  const canHold =
+    Boolean(onHold) &&
+    !activeBill &&
+    activeOrder?.payment_status !== 'paid' &&
+    ((phase === 'draft' && cart.length > 0) ||
+      (phase === 'kitchen' && Boolean(activeOrder)));
 
   const [amendmentsExpanded, setAmendmentsExpanded] = useState(false);
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
@@ -722,6 +731,18 @@ const PosOrderPanel = ({
             >
               <X className="h-4 w-4" />
               {orderType === 'dine_in' ? 'Close & Release Table' : 'Close & New Order'}
+            </button>
+          ) : null}
+
+          {canHold ? (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={onHold}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+            >
+              <PauseCircle className="h-4 w-4" />
+              Hold Order
             </button>
           ) : null}
 
