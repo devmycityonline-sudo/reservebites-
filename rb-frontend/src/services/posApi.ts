@@ -40,6 +40,19 @@ export const posApi = {
       })
       .then(unwrap),
 
+  applyDiscount: (
+    orderId: number,
+    payload: {
+      type: 'percent' | 'flat';
+      value: number;
+      reason: string;
+      manager_pin?: string;
+    },
+  ) =>
+    api
+      .post<ApiEnvelope<import('@/types/pos').PosBill>>(`/api/orders/pos/${orderId}/discount/`, payload)
+      .then(unwrap),
+
   generateBill: (orderId: number) =>
     api.post<ApiEnvelope<PosBill>>(`/api/orders/${orderId}/bill/`).then(unwrap),
 

@@ -41,7 +41,12 @@ def compute_pos_order_totals(
     delivery_fee: Decimal = Decimal('0'),
     platform_fee: Decimal = Decimal('0'),
 ) -> OrderTotals:
-    """Branch-configured totals: GST applies to (subtotal + service charge)."""
+    """Branch-configured totals with post-tax discount (product decision).
+
+    Calculation order: subtotal → service charge → GST on (subtotal + service
+    charge) → subtract discount → add delivery/platform fees. Discount is
+    applied after tax, not before — do not move discount ahead of GST.
+    """
     service_charge_percent = Decimal(str(getattr(branch, 'pos_service_charge_percent', None) or 0))
     gst_percent, gst_percent_is_default = _resolve_gst_percent(branch)
 

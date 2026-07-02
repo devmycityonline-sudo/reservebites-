@@ -1,5 +1,5 @@
 import { formatDistanceToNow } from 'date-fns';
-import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, User, X } from 'lucide-react';
+import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, Tag, User, X } from 'lucide-react';
 import { useState } from 'react';
 
 import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
@@ -46,6 +46,7 @@ type PosOrderPanelProps = {
   onClose: () => void;
   onCancel?: () => void;
   onHold?: () => void;
+  onDiscount?: () => void;
   onPrintKot: () => void;
   onReprintAmendKot?: () => void;
   showReprintAmendKot?: boolean;
@@ -100,6 +101,7 @@ const PosOrderPanel = ({
   onClose,
   onCancel,
   onHold,
+  onDiscount,
   onPrintKot,
   onReprintAmendKot,
   showReprintAmendKot,
@@ -180,6 +182,13 @@ const PosOrderPanel = ({
     activeOrder?.payment_status !== 'paid' &&
     ((phase === 'draft' && cart.length > 0) ||
       (phase === 'kitchen' && Boolean(activeOrder)));
+
+  const canDiscount =
+    phase === 'billing' &&
+    Boolean(activeBill) &&
+    activeBill?.status === 'unpaid' &&
+    Number(activeBill?.amount_paid ?? 0) === 0 &&
+    Boolean(onDiscount);
 
   const [amendmentsExpanded, setAmendmentsExpanded] = useState(false);
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
@@ -611,12 +620,6 @@ const PosOrderPanel = ({
               GST not configured for this branch
             </p>
           ) : null}
-          {showBillBreakdown && billDiscount > 0 ? (
-            <div className="flex justify-between text-emerald-700">
-              <span>Discount</span>
-              <span>-{formatRupee(billDiscount)}</span>
-            </div>
-          ) : null}
           {(showBillBreakdown ? billDeliveryFee : deliveryFee) >= 0 &&
           (orderType === 'delivery' || (showBillBreakdown ? billDeliveryFee : deliveryFee) > 0) ? (
             <div className="flex justify-between text-slate-600">
@@ -627,6 +630,20 @@ const PosOrderPanel = ({
                   : formatRupee(showBillBreakdown ? billDeliveryFee : deliveryFee)}
               </span>
             </div>
+          ) : null}
+          {showBillBreakdown && billDiscount > 0 ? (
+            <div className="flex justify-between text-emerald-700">
+              <span>
+                Discount
+                {activeBill?.discount_type === 'percent' && activeBill.discount_value
+                  ? ` (${activeBill.discount_value}%)`
+                  : ''}
+              </span>
+              <span>-{formatRupee(billDiscount)}</span>
+            </div>
+          ) : null}
+          {showBillBreakdown && activeBill?.discount_reason ? (
+            <p className="text-[10px] italic text-emerald-700">↳ {activeBill.discount_reason}</p>
           ) : null}
           {deliveryFeeNotConfigured && !showBillBreakdown ? (
             <p className="text-[11px] font-medium text-red-700">
@@ -673,6 +690,18 @@ const PosOrderPanel = ({
             >
               <Receipt className="h-4 w-4" />
               {isGeneratingBill ? 'Generating…' : 'Generate Bill'}
+            </button>
+          ) : null}
+
+          {canDiscount ? (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={onDiscount}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <Tag className="h-4 w-4" />
+              {billDiscount > 0 ? 'Edit Discount' : 'Apply Discount'}
             </button>
           ) : null}
 

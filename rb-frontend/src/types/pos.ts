@@ -87,6 +87,9 @@ export interface PosBill {
   igst_percent: string;
   igst_amount: string;
   discount_amount: string;
+  discount_type?: '' | 'percent' | 'flat';
+  discount_value?: string;
+  discount_reason?: string;
   delivery_fee: string;
   platform_fee: string;
   total: string;

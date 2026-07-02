@@ -306,6 +306,14 @@ class Branch(models.Model):
         choices=[('intra_state', 'Intra State'), ('inter_state', 'Inter State')],
         default='intra_state',
     )
+    # Shared branch manager PIN (hashed). Audit logs record the staff member who
+    # submitted the discount, not which manager typed the shared PIN.
+    pos_manager_pin = models.CharField(max_length=128, blank=True, default='')
+    pos_discount_auto_limit_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('10'),
+    )
     # delivery fee from branch_settings.delivery_fee (stored on branches table)
     delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=40)
     delivery_fee_type = models.CharField(max_length=20, default='flat')

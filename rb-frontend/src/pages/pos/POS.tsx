@@ -9,6 +9,7 @@ import PosCancelOrderDialog from '@/components/pos/pro/PosCancelOrderDialog';
 import PosSplitBillModal from '@/components/pos/pro/PosSplitBillModal';
 import PosCategoryRail from '@/components/pos/pro/PosCategoryRail';
 import PosDriveThroughQueue from '@/components/pos/pro/PosDriveThroughQueue';
+import PosDiscountModal from '@/components/pos/pro/PosDiscountModal';
 import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
 import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
@@ -113,6 +114,7 @@ function PosWorkspace() {
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [heldDrawerOpen, setHeldDrawerOpen] = useState(false);
   const [recallingOrderId, setRecallingOrderId] = useState<number | null>(null);
+  const [discountDialogOpen, setDiscountDialogOpen] = useState(false);
 
   const isAmendMode = useMemo(
     () =>
@@ -196,6 +198,15 @@ function PosWorkspace() {
   }, [branchSettings?.pos_service_charge_percent]);
 
   const gstNotConfigured = session.phase === 'draft' && posGstPercent === null;
+
+  const posDiscountAutoLimitPercent = useMemo(() => {
+    const raw = branchSettings?.pos_discount_auto_limit_percent;
+    if (raw === undefined || raw === null || raw === '') return 10;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : 10;
+  }, [branchSettings?.pos_discount_auto_limit_percent]);
+
+  const branchHasManagerPin = Boolean(branchSettings?.has_pos_manager_pin);
 
   const branchDeliveryFee = useMemo(() => {
     const raw = branchSettings?.delivery_fee;
@@ -592,6 +603,29 @@ function PosWorkspace() {
     },
   });
 
+  const applyDiscountMutation = useMutation({
+    mutationFn: (payload: {
+      type: 'percent' | 'flat';
+      value: number;
+      reason: string;
+      manager_pin?: string;
+    }) => {
+      if (!session.activeOrder) throw new Error('No active order');
+      return posApi.applyDiscount(session.activeOrder.id, payload);
+    },
+    onSuccess: (bill) => {
+      session.setActiveBill(bill);
+      setDiscountDialogOpen(false);
+      toast.success(
+        Number(bill.discount_amount) > 0 ? 'Discount applied' : 'Discount removed',
+      );
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to apply discount');
+    },
+  });
+
   const sendKitchenMutation = useMutation({
     mutationFn: async () => posApi.createOrder(buildCreateOrderPayload(false)),
     onSuccess: (order) => {
@@ -817,6 +851,7 @@ function PosWorkspace() {
       onClose={handleClose}
       onCancel={() => setCancelDialogOpen(true)}
       onHold={() => holdOrderMutation.mutate()}
+      onDiscount={() => setDiscountDialogOpen(true)}
       onPrintKot={() => {
         if (session.activeOrder) printKot(session.activeOrder, branchName);
       }}
@@ -859,7 +894,8 @@ function PosWorkspace() {
         sendKitchenMutation.isPending ||
         guestCountMutation.isPending ||
         amendMutation.isPending ||
-        holdOrderMutation.isPending
+        holdOrderMutation.isPending ||
+        applyDiscountMutation.isPending
       }
     />
   );
@@ -1084,6 +1120,16 @@ function PosWorkspace() {
         isLoading={heldOrdersQuery.isLoading}
         isRecallingId={recallingOrderId}
         onRecall={(orderId) => recallOrderMutation.mutate(orderId)}
+      />
+
+      <PosDiscountModal
+        open={discountDialogOpen}
+        onOpenChange={setDiscountDialogOpen}
+        bill={session.activeBill}
+        autoLimitPercent={posDiscountAutoLimitPercent}
+        hasManagerPin={branchHasManagerPin}
+        isSubmitting={applyDiscountMutation.isPending}
+        onSubmit={(payload) => applyDiscountMutation.mutate(payload)}
       />
     </div>
   );

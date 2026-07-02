@@ -569,3 +569,57 @@ class PosOrderRecallView(APIView):
             data,
             message='Order recalled',
         )
+
+
+class PosOrderDiscountSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=['percent', 'flat'])
+    value = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    reason = serializers.CharField(required=False, allow_blank=True, default='')
+    manager_pin = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class PosOrderDiscountView(APIView):
+    """POST /api/orders/pos/<pk>/discount/ — apply or replace a post-tax bill discount."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from rb.bill_services import get_active_bill_for_order
+        from rb.pos_discount_services import MANAGER_PIN_ERROR, apply_pos_bill_discount
+
+        serializer = PosOrderDiscountSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        order = get_object_or_404(
+            Order.objects.select_related('branch', 'branch__restaurant'),
+            pk=pk,
+            order_source=Order.OrderSource.POS,
+        )
+        try:
+            assert_pos_branch_access(request.user, order.branch)
+        except PermissionError as exc:
+            return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
+
+        bill = get_active_bill_for_order(order)
+        if bill is None:
+            return error_response('Generate a bill before applying a discount.', status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            bill = apply_pos_bill_discount(
+                bill=bill,
+                user=request.user,
+                discount_type=serializer.validated_data['type'],
+                value=serializer.validated_data['value'],
+                reason=serializer.validated_data.get('reason', ''),
+                manager_pin=serializer.validated_data.get('manager_pin', ''),
+            )
+        except PermissionError:
+            return error_response(MANAGER_PIN_ERROR, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(
+            BillSerializer(bill).data,
+            message='Discount updated',
+        )
