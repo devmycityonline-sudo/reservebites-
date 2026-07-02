@@ -1,5 +1,5 @@
 import { formatDistanceToNow } from 'date-fns';
-import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, Tag, User, X } from 'lucide-react';
+import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, Shuffle, Tag, User, X } from 'lucide-react';
 import { useState } from 'react';
 
 import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
@@ -47,6 +47,7 @@ type PosOrderPanelProps = {
   onCancel?: () => void;
   onHold?: () => void;
   onDiscount?: () => void;
+  onTransferTable?: () => void;
   onPrintKot: () => void;
   onReprintAmendKot?: () => void;
   showReprintAmendKot?: boolean;
@@ -102,6 +103,7 @@ const PosOrderPanel = ({
   onCancel,
   onHold,
   onDiscount,
+  onTransferTable,
   onPrintKot,
   onReprintAmendKot,
   showReprintAmendKot,
@@ -189,6 +191,16 @@ const PosOrderPanel = ({
     activeBill?.status === 'unpaid' &&
     Number(activeBill?.amount_paid ?? 0) === 0 &&
     Boolean(onDiscount);
+
+  const canTransferTable =
+    orderType === 'dine_in' &&
+    Boolean(selectedTable) &&
+    Boolean(activeOrder) &&
+    !activeOrder?.is_held &&
+    activeOrder?.payment_status !== 'paid' &&
+    phase !== 'paid' &&
+    phase !== 'draft' &&
+    Boolean(onTransferTable);
 
   const [amendmentsExpanded, setAmendmentsExpanded] = useState(false);
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
@@ -295,6 +307,16 @@ const PosOrderPanel = ({
                   aria-label="Edit guest count"
                 >
                   <Pencil className="h-3 w-3" />
+                </button>
+              ) : null}
+              {canTransferTable ? (
+                <button
+                  type="button"
+                  onClick={onTransferTable}
+                  className="ml-1.5 inline-flex items-center gap-0.5 rounded px-1 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide text-[#FF5722]/80 hover:bg-white"
+                >
+                  <Shuffle className="h-3 w-3" />
+                  Transfer
                 </button>
               ) : null}
             </span>

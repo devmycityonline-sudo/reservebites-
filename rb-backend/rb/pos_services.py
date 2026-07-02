@@ -409,6 +409,99 @@ def complete_pos_order(*, order: Order, user, payment_method=None):
     return order
 
 
+def _table_has_active_pos_order(branch_id, table_number, *, exclude_order_id=None):
+    qs = (
+        Order.objects.filter(
+            branch_id=branch_id,
+            table_number=table_number,
+            service_type=Order.ServiceType.DINE_IN,
+            order_source=Order.OrderSource.POS,
+            is_held=False,
+        )
+        .exclude(status__in={Order.Status.CANCELLED, Order.Status.COMPLETED})
+        .exclude(payment_status=Order.PaymentStatus.PAID)
+    )
+    if exclude_order_id is not None:
+        qs = qs.exclude(pk=exclude_order_id)
+    return qs.exists()
+
+
+def transfer_pos_order_table(*, order: Order, new_table_id: int, user):
+    if order.order_source != Order.OrderSource.POS:
+        raise ValueError('Only POS orders can be transferred.')
+    if order.service_type != Order.ServiceType.DINE_IN:
+        raise ValueError('Table transfer applies to dine-in orders only.')
+    if order.is_held:
+        raise ValueError('Recall the order before transferring tables.')
+    if order.payment_status == Order.PaymentStatus.PAID:
+        raise ValueError('Cannot transfer a paid order.')
+    if order.status in {Order.Status.CANCELLED, Order.Status.COMPLETED}:
+        raise ValueError('Cannot transfer a closed order.')
+    if not (order.table_number or '').strip():
+        raise ValueError('Order is not linked to a table.')
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
+        if order.payment_status == Order.PaymentStatus.PAID:
+            raise ValueError('Cannot transfer a paid order.')
+        if order.is_held:
+            raise ValueError('Recall the order before transferring tables.')
+
+        old_table_number = order.table_number
+        new_table = (
+            Table.objects.select_for_update()
+            .filter(pk=new_table_id, branch_id=order.branch_id, is_active=True)
+            .first()
+        )
+        if new_table is None:
+            raise ValueError('Destination table not found.')
+        if new_table.table_number == old_table_number:
+            raise ValueError('Order is already on this table.')
+        if new_table.status == Table.Status.OCCUPIED or _table_has_active_pos_order(
+            order.branch_id,
+            new_table.table_number,
+        ):
+            raise ValueError(
+                f'Table {new_table.table_number} is occupied by another order.',
+            )
+        if new_table.status != Table.Status.AVAILABLE:
+            raise ValueError(
+                f'Table {new_table.table_number} is not available. '
+                'Choose a free table before transferring.',
+            )
+
+        old_table = (
+            Table.objects.select_for_update()
+            .filter(
+                branch_id=order.branch_id,
+                table_number=old_table_number,
+                is_active=True,
+            )
+            .first()
+        )
+        if old_table is not None:
+            old_table.status = Table.Status.AVAILABLE
+            old_table.guest_count = 0
+            old_table.version += 1
+            old_table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
+
+        order.table_number = new_table.table_number
+        order.version += 1
+        order.save(update_fields=['table_number', 'version', 'updated_at'])
+
+        new_table.status = Table.Status.OCCUPIED
+        new_table.guest_count = max(int(order.number_of_guests or 1), 1)
+        new_table.version += 1
+        new_table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
+
+    return (
+        Order.objects.filter(pk=order.pk)
+        .select_related('user', 'restaurant', 'branch')
+        .prefetch_related('items', 'status_logs', 'amendments', 'amendments__amended_by')
+        .first()
+    )
+
+
 def update_pos_order_guest_count(*, order: Order, guest_count: int, user):
     from rb.order_models import Bill
 

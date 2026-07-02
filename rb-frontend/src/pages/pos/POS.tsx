@@ -15,6 +15,7 @@ import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
 import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
 import PosOrderPanel from '@/components/pos/pro/PosOrderPanel';
+import PosTransferTableModal from '@/components/pos/pro/PosTransferTableModal';
 import PosTableFloor from '@/components/pos/pro/PosTableFloor';
 import PosTopBar from '@/components/pos/pro/PosTopBar';
 import { PosSessionProvider, usePosSession } from '@/context/PosSessionContext';
@@ -51,7 +52,7 @@ import { posApi } from '@/services/posApi';
 import { listTables } from '@/services/tablesService';
 import type { AddToCartPayload } from '@/types/customer';
 import type { MenuItem } from '@/types/menu';
-import type { OrderAmendment, TakeawayOrder } from '@/types/order';
+import type { OrderAmendment, TakeawayOrder, TakeawayOrderListResponse } from '@/types/order';
 import type { PosBill, PosPaymentMethod } from '@/types/pos';
 import { POS_AUTO_DRAFT_ORDER_TYPES } from '@/types/pos';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
@@ -115,6 +116,7 @@ function PosWorkspace() {
   const [heldDrawerOpen, setHeldDrawerOpen] = useState(false);
   const [recallingOrderId, setRecallingOrderId] = useState<number | null>(null);
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false);
+  const [transferDialogOpen, setTransferDialogOpen] = useState(false);
 
   const isAmendMode = useMemo(
     () =>
@@ -626,6 +628,89 @@ function PosWorkspace() {
     },
   });
 
+  const transferTableMutation = useMutation({
+    mutationFn: (newTableId: number) => {
+      if (!session.activeOrder) throw new Error('No active order');
+      return posApi.transferTable(session.activeOrder.id, { new_table_id: newTableId });
+    },
+    onMutate: async (newTableId) => {
+      if (!restaurantId || !branchId || !session.selectedTable || !session.activeOrder) {
+        return {};
+      }
+
+      const tablesKey = ['pos-tables', restaurantId, branchId] as const;
+      const ordersKey = ['pos-staff-orders', restaurantId, branchId] as const;
+      await queryClient.cancelQueries({ queryKey: tablesKey });
+      await queryClient.cancelQueries({ queryKey: ordersKey });
+
+      const previousTables = queryClient.getQueryData<Table[]>(tablesKey);
+      const previousOrders = queryClient.getQueryData<TakeawayOrderListResponse>(ordersKey);
+      const destination = (previousTables ?? []).find((table) => table.id === newTableId);
+      const guestCount = session.activeOrder.number_of_guests ?? session.guestCount;
+
+      if (destination) {
+        queryClient.setQueryData<Table[]>(tablesKey, (old) =>
+          (old ?? []).map((table) => {
+            if (table.id === session.selectedTable!.id) {
+              return { ...table, status: 'available', guest_count: 0 };
+            }
+            if (table.id === newTableId) {
+              return { ...table, status: 'occupied', guest_count: guestCount };
+            }
+            return table;
+          }),
+        );
+
+        queryClient.setQueryData<TakeawayOrderListResponse>(ordersKey, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            results: old.results.map((order) =>
+              order.id === session.activeOrder!.id
+                ? { ...order, table_number: destination.table_number }
+                : order,
+            ),
+          };
+        });
+
+        session.setSelectedTable(destination);
+        session.setActiveOrder({
+          ...session.activeOrder,
+          table_number: destination.table_number,
+        });
+      }
+
+      return { previousTables, previousOrders };
+    },
+    onSuccess: (detail) => {
+      const newTable =
+        (tablesQuery.data ?? []).find((table) => table.table_number === detail.table_number) ??
+        (queryClient.getQueryData<Table[]>(['pos-tables', restaurantId, branchId]) ?? []).find(
+          (table) => table.table_number === detail.table_number,
+        ) ??
+        null;
+      if (newTable) {
+        session.setSelectedTable(newTable);
+      }
+      session.setActiveOrder(detail);
+      if (detail.active_bill) {
+        session.setActiveBill(detail.active_bill);
+      }
+      setTransferDialogOpen(false);
+      toast.success(`Moved to table ${detail.table_number}`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown, _newTableId, context) => {
+      if (context?.previousTables && restaurantId && branchId) {
+        queryClient.setQueryData(['pos-tables', restaurantId, branchId], context.previousTables);
+      }
+      if (context?.previousOrders && restaurantId && branchId) {
+        queryClient.setQueryData(['pos-staff-orders', restaurantId, branchId], context.previousOrders);
+      }
+      toast.error(err instanceof Error ? err.message : 'Failed to transfer table');
+    },
+  });
+
   const sendKitchenMutation = useMutation({
     mutationFn: async () => posApi.createOrder(buildCreateOrderPayload(false)),
     onSuccess: (order) => {
@@ -852,6 +937,7 @@ function PosWorkspace() {
       onCancel={() => setCancelDialogOpen(true)}
       onHold={() => holdOrderMutation.mutate()}
       onDiscount={() => setDiscountDialogOpen(true)}
+      onTransferTable={() => setTransferDialogOpen(true)}
       onPrintKot={() => {
         if (session.activeOrder) printKot(session.activeOrder, branchName);
       }}
@@ -895,7 +981,8 @@ function PosWorkspace() {
         guestCountMutation.isPending ||
         amendMutation.isPending ||
         holdOrderMutation.isPending ||
-        applyDiscountMutation.isPending
+        applyDiscountMutation.isPending ||
+        transferTableMutation.isPending
       }
     />
   );
@@ -1130,6 +1217,15 @@ function PosWorkspace() {
         hasManagerPin={branchHasManagerPin}
         isSubmitting={applyDiscountMutation.isPending}
         onSubmit={(payload) => applyDiscountMutation.mutate(payload)}
+      />
+
+      <PosTransferTableModal
+        open={transferDialogOpen}
+        onOpenChange={setTransferDialogOpen}
+        tables={tablesQuery.data ?? []}
+        currentTableId={session.selectedTable?.id ?? null}
+        isSubmitting={transferTableMutation.isPending}
+        onSelectTable={(table) => transferTableMutation.mutate(table.id)}
       />
     </div>
   );

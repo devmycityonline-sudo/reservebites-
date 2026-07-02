@@ -571,6 +571,55 @@ class PosOrderRecallView(APIView):
         )
 
 
+class PosOrderTransferTableSerializer(serializers.Serializer):
+    new_table_id = serializers.IntegerField(min_value=1)
+
+
+class PosOrderTransferTableView(APIView):
+    """POST /api/orders/pos/<pk>/transfer-table/ — move a dine-in order to another table."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        from rb.bill_services import get_active_bill_for_order
+        from rb.pos_services import transfer_pos_order_table
+
+        serializer = PosOrderTransferTableSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        order = get_object_or_404(
+            Order.objects.select_related('branch', 'branch__restaurant'),
+            pk=pk,
+            order_source=Order.OrderSource.POS,
+        )
+        try:
+            assert_pos_branch_access(request.user, order.branch)
+        except PermissionError as exc:
+            return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            order = transfer_pos_order_table(
+                order=order,
+                new_table_id=serializer.validated_data['new_table_id'],
+                user=request.user,
+            )
+        except ValueError as exc:
+            return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
+
+        data = TakeawayOrderSerializer(order).data
+        active_bill = get_active_bill_for_order(order)
+        data['active_bill'] = BillSerializer(active_bill).data if active_bill else None
+        from rb.order_amend_serializers import OrderAmendmentSerializer
+
+        data['amendments'] = OrderAmendmentSerializer(order.amendments.all(), many=True).data
+
+        return success_response(
+            data,
+            message='Order transferred',
+        )
+
+
 class PosOrderDiscountSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=['percent', 'flat'])
     value = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)

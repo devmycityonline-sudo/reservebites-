@@ -110,6 +110,7 @@ from rb.pos_views import (
     PosOrderHoldView,
     PosOrderPayView,
     PosOrderRecallView,
+    PosOrderTransferTableView,
     PosOrderStatusView,
     PosOrderUpdateView,
 )
@@ -795,6 +796,7 @@ urlpatterns = [
     path('orders/pos/<int:pk>/discount/', PosOrderDiscountView.as_view()),
     path('orders/pos/<int:pk>/hold/', PosOrderHoldView.as_view()),
     path('orders/pos/<int:pk>/recall/', PosOrderRecallView.as_view()),
+    path('orders/pos/<int:pk>/transfer-table/', PosOrderTransferTableView.as_view()),
     path('orders/pos/<int:pk>/pay/', PosOrderPayView.as_view()),
     path('orders/<int:pk>/cancel/', PosOrderCancelView.as_view()),
     path('orders/<int:pk>/amend/', PosOrderAmendView.as_view()),

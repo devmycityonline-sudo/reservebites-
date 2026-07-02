@@ -53,6 +53,14 @@ export const posApi = {
       .post<ApiEnvelope<import('@/types/pos').PosBill>>(`/api/orders/pos/${orderId}/discount/`, payload)
       .then(unwrap),
 
+  transferTable: (orderId: number, payload: { new_table_id: number }) =>
+    api
+      .post<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(
+        `/api/orders/pos/${orderId}/transfer-table/`,
+        payload,
+      )
+      .then(unwrap),
+
   generateBill: (orderId: number) =>
     api.post<ApiEnvelope<PosBill>>(`/api/orders/${orderId}/bill/`).then(unwrap),
 

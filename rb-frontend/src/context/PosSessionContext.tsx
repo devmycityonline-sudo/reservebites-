@@ -34,6 +34,7 @@ type PosSessionContextValue = {
   activeBill: PosBill | null;
   sessionStartedAt: Date | null;
   selectTable: (table: Table | null, guestCount?: number) => void;
+  setSelectedTable: (table: Table | null) => void;
   resumeTableOrder: (
     table: Table,
     order: TakeawayOrder,
@@ -219,6 +220,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       activeBill,
       sessionStartedAt,
       selectTable,
+      setSelectedTable,
       resumeTableOrder,
       restorePosOrder,
       startTakeawaySession,
@@ -250,6 +252,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
       activeBill,
       sessionStartedAt,
       selectTable,
+      setSelectedTable,
       resumeTableOrder,
       restorePosOrder,
       startTakeawaySession,
