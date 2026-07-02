@@ -14,6 +14,7 @@ type PosPaymentSectionProps = {
   bill: PosBill;
   onFullyPaid: (bill: PosBill) => void;
   onPrintReceipt?: () => void;
+  onRazorpayOpenChange?: (open: boolean) => void;
 };
 
 const METHODS: { id: PosBillPaymentMethod; label: string }[] = [
@@ -25,12 +26,17 @@ const METHODS: { id: PosBillPaymentMethod; label: string }[] = [
 
 const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSectionProps) => {
+const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt, onRazorpayOpenChange }: PosPaymentSectionProps) => {
   const queryClient = useQueryClient();
   const [method, setMethod] = useState<PosBillPaymentMethod>('cash');
   const [amount, setAmount] = useState('');
   const [razorpayOpen, setRazorpayOpen] = useState(false);
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+
+  const setRazorpayOpenState = (open: boolean) => {
+    setRazorpayOpen(open);
+    onRazorpayOpenChange?.(open);
+  };
 
   useEffect(() => {
     checkoutPaymentApi
@@ -138,7 +144,7 @@ const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSect
             <button
               type="button"
               disabled={busy || balanceDue <= 0}
-              onClick={() => setRazorpayOpen(true)}
+              onClick={() => setRazorpayOpenState(true)}
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#FF5722]/30 bg-orange-50 py-2.5 text-[11px] font-bold text-[#FF5722] hover:bg-orange-100 disabled:opacity-60"
             >
               <QrCode className="h-4 w-4" />
@@ -227,7 +233,7 @@ const PosPaymentSection = ({ bill, onFullyPaid, onPrintReceipt }: PosPaymentSect
 
       <PosRazorpayModal
         open={razorpayOpen}
-        onOpenChange={setRazorpayOpen}
+        onOpenChange={setRazorpayOpenState}
         bill={bill}
         amount={balanceDue}
         onPaid={() => {

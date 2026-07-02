@@ -9,6 +9,7 @@ import type { MenuItem } from '@/types/menu';
 type PosMenuGridProps = {
   items: MenuItem[];
   qtyByKey: Record<string, number>;
+  highlightedItemId?: number | null;
   onAdd: (item: MenuItem) => void;
   onRemove: (item: MenuItem) => void;
   onCustomize: (item: MenuItem) => void;
@@ -21,6 +22,7 @@ const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const PosMenuGrid = ({
   items,
   qtyByKey,
+  highlightedItemId,
   onAdd,
   onRemove,
   onCustomize,
@@ -59,9 +61,11 @@ const PosMenuGrid = ({
         return (
           <article
             key={item.id}
+            data-pos-menu-item={item.id}
             className={cn(
               'relative flex flex-col overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md',
               qty > 0 ? 'border-[#FF5722] ring-2 ring-[#FF5722]/20' : 'border-slate-100',
+              highlightedItemId === item.id && 'ring-2 ring-amber-400 ring-offset-1',
               soldOut && 'opacity-60',
             )}
           >

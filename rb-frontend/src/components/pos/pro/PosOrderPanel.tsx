@@ -1,6 +1,6 @@
 import { formatDistanceToNow } from 'date-fns';
 import { Car, CreditCard, MapPin, MessageSquare, Minus, PauseCircle, Pencil, Phone, Plus, Printer, Receipt, Send, Shuffle, Tag, User, X } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 
 import PosAmendBasket from '@/components/pos/pro/PosAmendBasket';
 import PosPaymentSection from '@/components/pos/pro/PosPaymentSection';
@@ -67,6 +67,10 @@ type PosOrderPanelProps = {
   activeBill?: PosBill | null;
   isGeneratingBill?: boolean;
   className?: string;
+  cartPanelRef?: RefObject<HTMLElement | null>;
+  focusedCartLineKey?: string | null;
+  onCartLineFocus?: (lineKey: string) => void;
+  onRazorpayOpenChange?: (open: boolean) => void;
 };
 
 const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -123,6 +127,10 @@ const PosOrderPanel = ({
   activeBill,
   isGeneratingBill,
   className,
+  cartPanelRef,
+  focusedCartLineKey,
+  onCartLineFocus,
+  onRazorpayOpenChange,
 }: PosOrderPanelProps) => {
   const {
     phase,
@@ -270,8 +278,10 @@ const PosOrderPanel = ({
 
   return (
     <aside
+      ref={cartPanelRef}
+      tabIndex={-1}
       className={cn(
-        'flex w-full shrink-0 flex-col border-l border-orange-100 bg-white shadow-[-4px_0_24px_rgba(255,87,34,0.06)] lg:w-[280px] xl:w-[300px]',
+        'flex w-full shrink-0 flex-col border-l border-orange-100 bg-white shadow-[-4px_0_24px_rgba(255,87,34,0.06)] lg:w-[280px] xl:w-[300px] outline-none',
         className,
       )}
     >
@@ -456,9 +466,13 @@ const PosOrderPanel = ({
               return (
               <li
                 key={line.lineKey}
+                data-pos-cart-line={line.lineKey}
+                tabIndex={phase === 'draft' && canAddItems ? 0 : -1}
+                onFocus={() => onCartLineFocus?.(line.lineKey)}
                 className={cn(
-                  'rounded-xl border p-2',
+                  'rounded-xl border p-2 outline-none focus:ring-2 focus:ring-[#FF5722]/40',
                   stagedRemove ? 'border-red-100 bg-red-50/50 line-through opacity-70' : 'border-orange-50 bg-orange-50/30',
+                  focusedCartLineKey === line.lineKey && 'ring-2 ring-[#FF5722]/50',
                 )}
               >
                 <div className="flex items-start gap-2">
@@ -742,6 +756,7 @@ const PosOrderPanel = ({
               bill={activeBill}
               onFullyPaid={(bill) => onBillFullyPaid?.(bill)}
               onPrintReceipt={onPrintReceipt}
+              onRazorpayOpenChange={onRazorpayOpenChange}
             />
           ) : canPay ? (
             <>

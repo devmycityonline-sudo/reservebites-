@@ -1,4 +1,4 @@
-import { Clock, Coffee, PauseCircle, User } from 'lucide-react';
+import { Clock, Coffee, HelpCircle, PauseCircle, User } from 'lucide-react';
 
 import { usePosSession } from '@/context/PosSessionContext';
 import { POS_ORANGE, posActivePill } from '@/lib/posTheme';
@@ -11,11 +11,12 @@ type PosTopBarProps = {
   staffName?: string | null;
   heldOrderCount?: number;
   onOpenHeldOrders?: () => void;
+  onOpenShortcutsHelp?: () => void;
 };
 
 const ORDER_TYPES: PosOrderType[] = ['dine_in', 'takeaway', 'drive_through', 'delivery'];
 
-const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders }: PosTopBarProps) => {
+const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders, onOpenShortcutsHelp }: PosTopBarProps) => {
   const { orderType, setOrderType, phase } = usePosSession();
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -35,6 +36,17 @@ const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenShortcutsHelp ? (
+            <button
+              type="button"
+              onClick={onOpenShortcutsHelp}
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-[#FF5722]/40 hover:text-[#FF5722] lg:hidden"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+          ) : null}
           {onOpenHeldOrders ? (
             <button
               type="button"
@@ -80,6 +92,17 @@ const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders
       </div>
 
       <div className="hidden shrink-0 items-center gap-3 text-xs text-slate-500 lg:flex">
+        {onOpenShortcutsHelp ? (
+          <button
+            type="button"
+            onClick={onOpenShortcutsHelp}
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-[#FF5722]/40 hover:text-[#FF5722]"
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+        ) : null}
         {onOpenHeldOrders ? (
           <button
             type="button"

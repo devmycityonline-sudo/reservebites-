@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import PosCategoryRail from '@/components/pos/pro/PosCategoryRail';
 import PosDriveThroughQueue from '@/components/pos/pro/PosDriveThroughQueue';
 import PosDiscountModal from '@/components/pos/pro/PosDiscountModal';
 import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
+import PosKeyboardShortcutsHelp from '@/components/pos/pro/PosKeyboardShortcutsHelp';
 import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
 import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
@@ -22,6 +23,7 @@ import { PosSessionProvider, usePosSession } from '@/context/PosSessionContext';
 import { useBranchContext } from '@/hooks/useBranchContext';
 import { useCancelOrder } from '@/hooks/useCancelOrder';
 import { useStaffBranchIds } from '@/hooks/useStaffBranchContext';
+import { usePosKeyboardShortcuts } from '@/hooks/usePosKeyboardShortcuts';
 import {
   cartLineKey,
   computePosUnitPrice,
@@ -117,6 +119,14 @@ function PosWorkspace() {
   const [recallingOrderId, setRecallingOrderId] = useState<number | null>(null);
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false);
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const [menuHighlightIndex, setMenuHighlightIndex] = useState(-1);
+  const [focusedCartLineKey, setFocusedCartLineKey] = useState<string | null>(null);
+  const [razorpayOpen, setRazorpayOpen] = useState(false);
+
+  const posContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const cartPanelRef = useRef<HTMLElement>(null);
 
   const isAmendMode = useMemo(
     () =>
@@ -242,6 +252,21 @@ function PosWorkspace() {
     if (!q) return items;
     return items.filter((item) => item.name.toLowerCase().includes(q));
   }, [itemsQuery.data, search]);
+
+  const highlightedMenuItemId =
+    menuHighlightIndex >= 0 ? (filteredMenu[menuHighlightIndex]?.id ?? null) : null;
+
+  useEffect(() => {
+    setMenuHighlightIndex(-1);
+  }, [search, categoryId]);
+
+  useEffect(() => {
+    if (highlightedMenuItemId == null) return;
+    const el = posContainerRef.current?.querySelector(
+      `[data-pos-menu-item="${highlightedMenuItemId}"]`,
+    );
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [highlightedMenuItemId]);
 
   const ordersByTable = useMemo(() => {
     const map = new Map<string, TakeawayOrder>();
@@ -455,6 +480,23 @@ function PosWorkspace() {
       if (line.quantity <= 1) return prev.filter((entry) => cartLineKey(entry) !== lineKey);
       return prev.map((entry) =>
         cartLineKey(entry) === lineKey ? { ...entry, quantity: entry.quantity - 1 } : entry,
+      );
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
+  };
+
+  const setCartLineQuantity = (lineKey: string, quantity: number) => {
+    const nextQty = Math.max(1, Math.min(99, Math.floor(quantity)));
+    const apply = (prev: PosCartItem[]) => {
+      const existing = prev.find((line) => cartLineKey(line) === lineKey);
+      if (!existing) return prev;
+      return prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, quantity: nextQty } : line,
       );
     };
 
@@ -912,7 +954,74 @@ function PosWorkspace() {
     await cancelOrder({ orderId: session.activeOrder.id, reason: reason || undefined });
   };
 
-  const renderOrderPanel = (className?: string) => (
+  const keyboardModalActions = useMemo(
+    () => ({
+      closeCustomize: () => setCustomizeItem(null),
+      closeShortcutsHelp: () => setShortcutsHelpOpen(false),
+      closeRemovePicker: () => setRemovePicker(null),
+      closeDiscount: () => setDiscountDialogOpen(false),
+      closeTransfer: () => setTransferDialogOpen(false),
+      closeHeldDrawer: () => setHeldDrawerOpen(false),
+      closeSplitBill: () => setSplitBillOpen(false),
+      closeOrderSheet: () => setOrderSheetOpen(false),
+      closeGuestDialog: () => {
+        setGuestDialogOpen(false);
+        setPendingTable(null);
+      },
+      closeCancelDialog: () => setCancelDialogOpen(false),
+      closeRazorpay: () => setRazorpayOpen(false),
+      openShortcutsHelp: () => setShortcutsHelpOpen(true),
+    }),
+    [],
+  );
+
+  const keyboardModalState = useMemo(
+    () => ({
+      customizeOpen: customizeItem != null,
+      shortcutsHelpOpen,
+      removePickerOpen: removePicker != null,
+      discountOpen: discountDialogOpen,
+      transferOpen: transferDialogOpen,
+      heldDrawerOpen,
+      splitBillOpen,
+      orderSheetOpen,
+      guestDialogOpen,
+      cancelDialogOpen,
+      razorpayOpen,
+    }),
+    [
+      customizeItem,
+      shortcutsHelpOpen,
+      removePicker,
+      discountDialogOpen,
+      transferDialogOpen,
+      heldDrawerOpen,
+      splitBillOpen,
+      orderSheetOpen,
+      guestDialogOpen,
+      cancelDialogOpen,
+      razorpayOpen,
+    ],
+  );
+
+  usePosKeyboardShortcuts({
+    searchInputRef,
+    cartPanelRef,
+    enabled: Boolean(restaurantId && branchId && !needsBranchSelection),
+    modals: keyboardModalState,
+    modalActions: keyboardModalActions,
+    filteredMenu,
+    menuHighlightIndex,
+    setMenuHighlightIndex,
+    canAdjustCartQty: session.phase === 'draft' && session.canAddItems,
+    onAddMenuItem: addMenuItem,
+    onIncrementCartLine: incrementCartLine,
+    onDecrementCartLine: decrementCartLine,
+    onSetCartLineQuantity: setCartLineQuantity,
+    onCartLineFocus: setFocusedCartLineKey,
+  });
+
+  const renderOrderPanel = (className?: string, attachCartRef = false) => (
     <PosOrderPanel
       className={className}
       subtotal={subtotal}
@@ -976,6 +1085,10 @@ function PosWorkspace() {
       onAddItem={incrementCartLine}
       onRemoveItem={decrementCartLine}
       onUpdateLineNote={updateCartLineNote}
+      cartPanelRef={attachCartRef ? cartPanelRef : undefined}
+      focusedCartLineKey={focusedCartLineKey}
+      onCartLineFocus={setFocusedCartLineKey}
+      onRazorpayOpenChange={setRazorpayOpen}
       isSubmitting={
         sendKitchenMutation.isPending ||
         guestCountMutation.isPending ||
@@ -998,12 +1111,13 @@ function PosWorkspace() {
   }
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
+    <div ref={posContainerRef} className="flex h-[100dvh] flex-col overflow-hidden bg-white outline-none">
       <PosTopBar
         branchName={branchName}
         staffName={staffName}
         heldOrderCount={heldOrdersQuery.data?.length ?? 0}
         onOpenHeldOrders={() => setHeldDrawerOpen(true)}
+        onOpenShortcutsHelp={() => setShortcutsHelpOpen(true)}
       />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -1047,9 +1161,10 @@ function PosWorkspace() {
                 <div className="relative w-full max-w-md">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
+                    ref={searchInputRef}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search menu…"
+                    placeholder="Search menu… (F2 or /)"
                     className="h-9 w-full rounded-xl border border-orange-100 pl-8 pr-3 text-sm outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/15"
                   />
                 </div>
@@ -1063,6 +1178,7 @@ function PosWorkspace() {
                 <PosMenuGrid
                   items={filteredMenu}
                   qtyByKey={qtyByKey}
+                  highlightedItemId={highlightedMenuItemId}
                   onAdd={addMenuItem}
                   onCustomize={setCustomizeItem}
                   onRemove={removeMenuItemFromGrid}
@@ -1079,7 +1195,7 @@ function PosWorkspace() {
         )}
 
         {showOrderChrome ? (
-          <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel()}</div>
+          <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel(undefined, !orderSheetOpen)}</div>
         ) : null}
       </div>
 
@@ -1099,7 +1215,7 @@ function PosWorkspace() {
               side="bottom"
               className="flex h-[min(92dvh,820px)] flex-col gap-0 overflow-hidden rounded-t-2xl border-orange-100 p-0 [&>button]:right-3 [&>button]:top-3 [&>button]:z-10"
             >
-              {renderOrderPanel('h-full border-0 shadow-none')}
+              {renderOrderPanel('h-full border-0 shadow-none', orderSheetOpen)}
             </SheetContent>
           </Sheet>
         </>
@@ -1227,6 +1343,8 @@ function PosWorkspace() {
         isSubmitting={transferTableMutation.isPending}
         onSelectTable={(table) => transferTableMutation.mutate(table.id)}
       />
+
+      <PosKeyboardShortcutsHelp open={shortcutsHelpOpen} onOpenChange={setShortcutsHelpOpen} />
     </div>
   );
 }
