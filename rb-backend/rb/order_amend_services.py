@@ -4,8 +4,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
+from rb.order_totals_services import compute_pos_order_totals_from_order
 from rb.pos_services import build_pos_line_items
-from rb.takeaway_services import compute_takeaway_totals, log_order_status_change
+from rb.takeaway_services import log_order_status_change
 
 AMENDABLE_ORDER_STATUSES = {
     Order.Status.PENDING,
@@ -29,21 +30,10 @@ def _active_items(order: Order):
 
 
 def _recalculate_order_totals(order: Order) -> Order:
-    items = list(_active_items(order))
-    line_items = [
-        {
-            'item_total': item.item_total,
-            'quantity': item.quantity,
-            'unit_price': item.unit_price,
-        }
-        for item in items
-    ]
-    subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
-    if order.service_type == Order.ServiceType.DELIVERY:
-        total_amount = subtotal + tax_amount + (order.delivery_fee or Decimal('0'))
-    order.subtotal = subtotal
-    order.tax_amount = tax_amount
-    order.total_amount = total_amount
+    totals = compute_pos_order_totals_from_order(order)
+    order.subtotal = totals.subtotal
+    order.tax_amount = totals.gst_amount
+    order.total_amount = totals.total
     order.version += 1
     order.save(
         update_fields=['subtotal', 'tax_amount', 'total_amount', 'version', 'updated_at'],

@@ -33,6 +33,7 @@ import {
   type PosCartItem,
 } from '@/lib/posMenu';
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
+import { computePosTotals } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
@@ -184,8 +185,6 @@ function PosWorkspace() {
 
   const gstNotConfigured = session.phase === 'draft' && posGstPercent === null;
 
-  const quantizeRupee = (value: number) => Math.round(value * 100) / 100;
-
   const branchDeliveryFee = useMemo(() => {
     const raw = branchSettings?.delivery_fee;
     if (raw === undefined || raw === null || raw === '') return null;
@@ -241,45 +240,76 @@ function PosWorkspace() {
   }, [session.cart]);
 
   const subtotal = useMemo(() => {
-    if (session.phase !== 'draft') {
-      return Number(session.activeOrder?.subtotal ?? 0);
+    if (session.phase === 'draft') {
+      return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
     }
-    return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
-  }, [session.phase, session.cart, session.activeOrder]);
+    if (session.activeBill?.subtotal != null) {
+      return Number(session.activeBill.subtotal);
+    }
+    return Number(session.activeOrder?.subtotal ?? 0);
+  }, [session.phase, session.cart, session.activeOrder, session.activeBill]);
 
   const serviceCharge = useMemo(() => {
-    if (session.phase !== 'draft') {
-      return Number(session.activeBill?.service_charge_amount ?? 0);
+    if (session.activeBill?.service_charge_amount != null) {
+      return Number(session.activeBill.service_charge_amount);
     }
-    return quantizeRupee(subtotal * posServiceChargePercent / 100);
-  }, [session.phase, session.activeBill, subtotal, posServiceChargePercent]);
+    if (session.phase === 'draft' || session.activeOrder) {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+      }).serviceCharge;
+    }
+    return 0;
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
 
   const tax = useMemo(() => {
-    if (session.phase !== 'draft') {
-      return Number(
-        session.activeBill?.gst_amount ?? session.activeOrder?.tax_amount ?? 0,
-      );
+    if (session.activeBill?.gst_amount != null) {
+      return Number(session.activeBill.gst_amount);
     }
-    if (posGstPercent === null) return 0;
-    const taxable = subtotal + serviceCharge;
-    return quantizeRupee(taxable * posGstPercent / 100);
-  }, [session.phase, session.activeBill, session.activeOrder, subtotal, serviceCharge, posGstPercent]);
+    if (session.phase === 'draft') {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+      }).gst;
+    }
+    return Number(session.activeOrder?.tax_amount ?? 0);
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
 
   const deliveryFee = useMemo(() => {
     if (session.orderType !== 'delivery') return 0;
+    if (session.activeBill?.delivery_fee != null) {
+      return Number(session.activeBill.delivery_fee);
+    }
     if (session.phase !== 'draft') {
       return Number(session.activeOrder?.delivery_fee ?? 0);
     }
     return branchDeliveryFee ?? 0;
-  }, [session.orderType, session.phase, session.activeOrder, branchDeliveryFee]);
+  }, [session.orderType, session.phase, session.activeOrder, session.activeBill, branchDeliveryFee]);
 
-  const grandTotal = useMemo(
-    () =>
-      session.phase !== 'draft'
-        ? Number(session.activeOrder?.total_amount ?? session.activeBill?.total ?? 0)
-        : quantizeRupee(subtotal + serviceCharge + tax + deliveryFee),
-    [session.phase, session.activeOrder, session.activeBill, subtotal, serviceCharge, tax, deliveryFee],
-  );
+  const grandTotal = useMemo(() => {
+    if (session.activeBill?.total != null) {
+      return Number(session.activeBill.total);
+    }
+    if (session.phase === 'draft') {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+        deliveryFee,
+      }).total;
+    }
+    return Number(session.activeOrder?.total_amount ?? 0);
+  }, [
+    session.phase,
+    session.activeOrder,
+    session.activeBill,
+    subtotal,
+    posServiceChargePercent,
+    posGstPercent,
+    deliveryFee,
+  ]);
 
   const cartItemCount = useMemo(() => {
     if (session.phase === 'draft') {

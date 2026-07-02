@@ -5,9 +5,9 @@ from django.utils import timezone
 
 from rb.models import Branch, RestaurantStaff, Table, User
 from rb.order_models import Order, OrderItem
+from rb.order_totals_services import compute_pos_order_totals_from_line_items
 from rb.takeaway_services import (
     compute_takeaway_line_item,
-    compute_takeaway_totals,
     default_estimated_ready_at,
     find_existing_idempotent_order,
     generate_takeaway_order_number,
@@ -169,10 +169,15 @@ def create_pos_order(
     elif service_type == Order.ServiceType.DELIVERY:
         from rb.branch_settings_services import get_branch_delivery_fee
 
-        subtotal, tax_amount, _ = compute_takeaway_totals(line_items)
-        # delivery fee from branch_settings.delivery_fee
         delivery_fee = get_branch_delivery_fee(branch)
-        total_amount = subtotal + tax_amount + delivery_fee
+        totals = compute_pos_order_totals_from_line_items(
+            branch,
+            line_items,
+            delivery_fee=delivery_fee,
+        )
+        subtotal = totals.subtotal
+        tax_amount = totals.gst_amount
+        total_amount = totals.total
         estimated_ready = default_estimated_ready_at(35)
         delivery_instructions = '\n'.join(
             [
@@ -182,7 +187,10 @@ def create_pos_order(
             ]
         ).strip()
     else:
-        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+        totals = compute_pos_order_totals_from_line_items(branch, line_items)
+        subtotal = totals.subtotal
+        tax_amount = totals.gst_amount
+        total_amount = totals.total
 
     table = _resolve_table(branch, table_id=table_id, table_number=table_number)
     resolved_table_number = table.table_number if table else (table_number or '').strip()
