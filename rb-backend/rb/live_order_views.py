@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from rb.order_models import Order
-from rb.restaurant_permissions import IsBranchStaffOrOwner, get_branch_for_user
+from rb.restaurant_permissions import IsBranchStaffOrOwnerForOrders, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer
 from rb.utils import success_response
 
@@ -65,7 +65,7 @@ def _apply_live_queue_filter(qs, queue: str):
 class BranchLiveOrdersListView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/live-orders/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForOrders]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)

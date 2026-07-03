@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from rb.delivery_order_services import validate_delivery_status_transition
 from rb.order_models import Order
-from rb.restaurant_permissions import IsBranchStaffOrOwner, get_branch_for_user
+from rb.restaurant_permissions import IsBranchStaffOrOwnerForOrders, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer, TakeawayOrderStatusSerializer
 from rb.takeaway_services import (
     TERMINAL_STATUSES,
@@ -38,7 +38,7 @@ def _get_delivery_order_for_branch(branch, pk):
 class BranchDeliveryOrdersListView(APIView):
     """GET /api/restaurants/my/<rid>/branches/<bid>/delivery-orders/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForOrders]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
@@ -100,7 +100,7 @@ class BranchDeliveryOrdersListView(APIView):
 class DeliveryOrderStatusUpdateView(APIView):
     """PATCH /api/restaurants/my/<rid>/branches/<bid>/delivery-orders/<id>/status/"""
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwner]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForOrders]
 
     @transaction.atomic
     def patch(self, request, restaurant_id, branch_id, pk):

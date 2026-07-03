@@ -231,6 +231,32 @@ export function isFlexibleOperatingHours(value: unknown): value is FlexibleOpera
   return Boolean(mon && Array.isArray(mon.slots));
 }
 
+function isBackendFlexibleOperatingHours(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  return Object.values(raw as Record<string, unknown>).some(
+    (day) => day && typeof day === 'object' && Array.isArray((day as { slots?: unknown }).slots),
+  );
+}
+
+function fromBackendFlexibleOperatingHours(raw: Record<string, unknown>): FlexibleOperatingHours {
+  const result = defaultFlexibleOperatingHours();
+  for (const [key, dayData] of Object.entries(raw)) {
+    const dayKey = DAY_KEY_ALIASES[key.toLowerCase()];
+    if (!dayKey || !dayData || typeof dayData !== 'object') continue;
+    const day = dayData as { is_open?: boolean; slots?: Array<{ id?: string; open?: string; close?: string }> };
+    if (!Array.isArray(day.slots)) continue;
+    result[dayKey] = {
+      is_open: Boolean(day.is_open ?? day.slots.length > 0),
+      slots: day.slots.map((slot) => ({
+        id: slot.id || newSlotId(),
+        open: String(slot.open || '10:00'),
+        close: String(slot.close || '22:00'),
+      })),
+    };
+  }
+  return result;
+}
+
 export function legacyHoursToFlexible(legacy: OperatingHours): FlexibleOperatingHours {
   return DAYS.reduce((acc, day) => {
     const d = legacy[day.key] ?? { is_open: true, open: '10:00', close: '22:00' };
@@ -291,6 +317,9 @@ export function normalizeFlexibleOperatingHours(
 ): FlexibleOperatingHours {
   if (isFlexibleOperatingHours(raw)) return raw;
   if (isSlotOperatingHours(raw)) return slotHoursToFlexible(raw);
+  if (raw && typeof raw === 'object' && isBackendFlexibleOperatingHours(raw)) {
+    return fromBackendFlexibleOperatingHours(raw as Record<string, unknown>);
+  }
   const legacy = normalizeOperatingHours(raw as OperatingHours | null);
   return legacyHoursToFlexible(legacy);
 }
@@ -387,3 +416,34 @@ export const toBackendOperatingHours = (
     }),
     {} as Record<string, OperatingHoursDay>,
   );
+
+export type BackendFlexibleDayHours = {
+  is_open: boolean;
+  slots: { open: string; close: string }[];
+};
+
+export const toBackendFlexibleOperatingHours = (
+  hours: FlexibleOperatingHours,
+): Record<string, BackendFlexibleDayHours> =>
+  DAYS.reduce(
+    (acc, day) => ({
+      ...acc,
+      [BACKEND_DAY_KEYS[day.key]]: {
+        is_open: hours[day.key].is_open,
+        slots: hours[day.key].slots.map(({ open, close }) => ({ open, close })),
+      },
+    }),
+    {} as Record<string, BackendFlexibleDayHours>,
+  );
+
+export function formatFlexibleHoursSummary(
+  raw?: FlexibleOperatingHours | SlotOperatingHours | OperatingHours | Record<string, unknown> | null,
+): string {
+  const hours = normalizeFlexibleOperatingHours(raw);
+  const openDays = DAYS.filter((day) => dayHasOpenFlexibleSlot(hours[day.key]));
+  if (!openDays.length) return 'Closed all week';
+  const sample = hours[openDays[0].key];
+  const slotText = sample.slots.map((slot) => `${slot.open}–${slot.close}`).join(', ');
+  const suffix = openDays.length === 7 ? 'Daily' : `${openDays.length} days/week`;
+  return `${suffix} · ${slotText}${sample.slots.length > 1 ? ' (+more slots)' : ''}`;
+}

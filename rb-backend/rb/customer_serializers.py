@@ -116,6 +116,8 @@ def _restaurant_cover_image(restaurant, request=None):
 
 def _is_branch_open(branch):
     """Check if branch is open now using India local time and operating_hours JSON."""
+    from rb.operating_hours_utils import is_open_now
+
     if not branch or not branch.is_active:
         return False
 
@@ -124,24 +126,7 @@ def _is_branch_open(branch):
         return True
 
     now = timezone.now().astimezone(IST)
-    day_name = now.strftime('%A').lower()
-    hours = hours_map.get(day_name, {})
-    if not hours:
-        return True
-    if not hours.get('is_open'):
-        return False
-
-    open_raw = hours.get('open') or ''
-    close_raw = hours.get('close') or ''
-    if not open_raw or not close_raw:
-        return True
-
-    try:
-        open_t = datetime.time.fromisoformat(open_raw)
-        close_t = datetime.time.fromisoformat(close_raw)
-        return open_t <= now.time() <= close_t
-    except (ValueError, TypeError):
-        return True
+    return is_open_now(hours_map, now)
 
 
 class PublicBranchSerializer(serializers.ModelSerializer):

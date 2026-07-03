@@ -107,8 +107,8 @@ export const useStaffPermission = () => {
       branchName: null,
       staffName: null,
       isAuthenticated: Boolean(getStaffAccessToken()),
-      canAccess: () => true,
-      canAccessPanelModule: () => true,
+      canAccess: () => false,
+      canAccessPanelModule: () => false,
       logout: async () => {},
       refreshFromStorage: () => {},
     };

@@ -1,4 +1,3 @@
-from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -12,60 +11,7 @@ from rb.customer_serializers import (
     PublicMenuCategorySerializer,
     PublicRestaurantBranchCardSerializer,
     PublicRestaurantDetailSerializer,
-    filter_branches_by_service_type,
 )
-
-
-class PublicRestaurantListView(generics.ListAPIView):
-    """
-    GET /api/restaurants/
-    No auth. Returns one card per active branch.
-    Query params: city, search, cuisine, service_type, price_range, pure_veg, is_open
-    """
-    permission_classes = [AllowAny]
-    serializer_class = PublicRestaurantBranchCardSerializer
-
-    def get_queryset(self):
-        from rb.models import Branch
-        from rb.review_display import annotate_branch_review_stats
-
-        qs = Branch.objects.filter(
-            is_active=True,
-            restaurant__is_active=True,
-            restaurant__approval_status='approved',
-        ).select_related('restaurant').prefetch_related('restaurant__branches')
-        qs = annotate_branch_review_stats(qs)
-
-        p = self.request.query_params
-
-        if city := p.get('city'):
-            qs = qs.filter(
-                Q(city__icontains=city) |
-                Q(restaurant__city__icontains=city) |
-                Q(restaurant__locality__icontains=city)
-            )
-
-        if search := p.get('search'):
-            from public_api.search import filter_branches_by_search
-
-            qs = filter_branches_by_search(qs, search.strip())
-
-        if cuisine := p.get('cuisine'):
-            qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)
-
-        if service := p.get('service_type'):
-            qs = filter_branches_by_service_type(qs, service)
-
-        if category := p.get('category'):
-            qs = filter_branches_by_menu_category(qs, category)
-
-        if price_range := p.get('price_range'):
-            qs = qs.filter(restaurant__price_range=price_range)
-
-        if p.get('pure_veg') == 'true':
-            qs = qs.filter(restaurant__cuisine_types__icontains='veg')
-
-        return qs.order_by('restaurant__name', 'name')
 
 
 class PublicRestaurantDetailView(generics.RetrieveAPIView):

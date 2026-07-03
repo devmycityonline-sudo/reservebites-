@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { cartApi } from '@/services/customerApi';
+import { isAdminPath } from '@/lib/auth';
+import { isKioskRoute } from '@/lib/kioskAuth';
 import { offerApi } from '@/services/offerService';
 import { toApiServiceType } from '@/types/offer';
 import { useAuth } from '@/context/AuthContext';
@@ -77,6 +80,9 @@ interface CartContextValue {
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const onKioskRoute = isKioskRoute(pathname);
+  const onAdminRoute = isAdminPath(pathname);
   const { user } = useAuth();
   const [cart, setCart] = useState<CartAPI | null>(null);
   const [mode, setMode] = useState<OrderMode>(null);
@@ -90,6 +96,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fetchCart = useCallback(async () => {
+    if (onKioskRoute || onAdminRoute) {
+      setCart(null);
+      setMode(null);
+      return;
+    }
     if (!user) {
       loadGuestIntoState();
       return;
@@ -113,7 +124,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [user, loadGuestIntoState]);
+  }, [user, loadGuestIntoState, onKioskRoute, onAdminRoute]);
 
   useEffect(() => {
     void fetchCart();

@@ -31,3 +31,8 @@ export function getRestaurantCoverImage(restaurant?: RestaurantImageSource | nul
   }
   return RESTAURANT_PLACEHOLDER;
 }
+
+export function getRestaurantLogoUrl(logo?: string | null): string | null {
+  if (!logo?.trim()) return null;
+  return resolveMediaUrl(logo);
+}

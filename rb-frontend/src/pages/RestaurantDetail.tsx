@@ -40,6 +40,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { useCartContext } from "@/components/cart/CartContext";
+import CartSwitchRestaurantDialog from "@/components/cart/CartSwitchRestaurantDialog";
+import { useCartRestaurantGuard } from "@/hooks/useCartRestaurantGuard";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
@@ -68,6 +70,14 @@ const RestaurantDetail = () => {
   const routerLocation = useLocation();
   const { id: slug } = useParams();
   const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode } = useCartContext();
+  const {
+    ensureCartBranch,
+    switchDialogOpen,
+    switchDialogCurrentName,
+    switchDialogTargetName,
+    confirmSwitchRestaurant,
+    cancelSwitchRestaurant,
+  } = useCartRestaurantGuard();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
@@ -426,13 +436,28 @@ const RestaurantDetail = () => {
     }
   };
 
+  const guardCurrentBranch = async (): Promise<boolean> => {
+    if (!selectedBranchId || !restaurant) return false;
+    return ensureCartBranch({
+      branchId: selectedBranchId,
+      restaurantName: restaurant.name,
+    });
+  };
+
   const handleConfirmCustomize = async (payload: AddToCartPayload) => {
     if (!customizeItem) return;
+    const allowed = await guardCurrentBranch();
+    if (!allowed) return;
     await addToCart(payload, customizeItem, customizeItem.name);
   };
 
-  const handleAddItem = async (item: APIMenuItem) => {
+  const handleAddItem = async (item: APIMenuItem, options?: { skipGuard?: boolean }) => {
     if (!selectedBranchId || !restaurant) return;
+
+    if (!options?.skipGuard) {
+      const allowed = await guardCurrentBranch();
+      if (!allowed) return;
+    }
 
     const payload: AddToCartPayload = {
       branch_id: selectedBranchId,
@@ -447,14 +472,18 @@ const RestaurantDetail = () => {
     await addToCart(payload, item, item.name);
   };
 
-  const openCustomizeOrAdd = (item: APIMenuItem) => {
+  const openCustomizeOrAdd = async (item: APIMenuItem) => {
     if (!selectedBranchId || !restaurant) return;
+
+    const allowed = await guardCurrentBranch();
+    if (!allowed) return;
+
     if (itemNeedsCustomization(item)) {
       setCustomizeItem(item);
       setCustomizeOpen(true);
       return;
     }
-    void handleAddItem(item);
+    void handleAddItem(item, { skipGuard: true });
   };
 
   const handleDecreaseItem = async (menuItemId: number) => {
@@ -757,7 +786,7 @@ const RestaurantDetail = () => {
                                     <Minus className="h-3.5 w-3.5 text-[#f05a28]" />
                                   </button>
                                   <span className="w-4 text-center text-xs font-bold text-[#f05a28]">{qty}</span>
-                                  <button type="button" onClick={() => openCustomizeOrAdd(item)}>
+                                  <button type="button" onClick={() => void openCustomizeOrAdd(item)}>
                                     <Plus className="h-3.5 w-3.5 text-[#f05a28]" />
                                   </button>
                                 </div>
@@ -1050,6 +1079,14 @@ const RestaurantDetail = () => {
         branchId={selectedBranchId}
         serviceType={cartServiceType}
         onConfirm={handleConfirmCustomize}
+      />
+
+      <CartSwitchRestaurantDialog
+        open={switchDialogOpen}
+        currentRestaurantName={switchDialogCurrentName}
+        targetRestaurantName={switchDialogTargetName}
+        onConfirm={() => void confirmSwitchRestaurant()}
+        onCancel={cancelSwitchRestaurant}
       />
       </PageContainer>
 

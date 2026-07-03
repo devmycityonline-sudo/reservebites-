@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,16 +9,21 @@ import PosCancelOrderDialog from '@/components/pos/pro/PosCancelOrderDialog';
 import PosSplitBillModal from '@/components/pos/pro/PosSplitBillModal';
 import PosCategoryRail from '@/components/pos/pro/PosCategoryRail';
 import PosDriveThroughQueue from '@/components/pos/pro/PosDriveThroughQueue';
+import PosDiscountModal from '@/components/pos/pro/PosDiscountModal';
 import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
+import PosKeyboardShortcutsHelp from '@/components/pos/pro/PosKeyboardShortcutsHelp';
+import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
 import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
 import PosOrderPanel from '@/components/pos/pro/PosOrderPanel';
+import PosTransferTableModal from '@/components/pos/pro/PosTransferTableModal';
 import PosTableFloor from '@/components/pos/pro/PosTableFloor';
 import PosTopBar from '@/components/pos/pro/PosTopBar';
 import { PosSessionProvider, usePosSession } from '@/context/PosSessionContext';
 import { useBranchContext } from '@/hooks/useBranchContext';
 import { useCancelOrder } from '@/hooks/useCancelOrder';
 import { useStaffBranchIds } from '@/hooks/useStaffBranchContext';
+import { usePosKeyboardShortcuts } from '@/hooks/usePosKeyboardShortcuts';
 import {
   cartLineKey,
   computePosUnitPrice,
@@ -26,12 +31,15 @@ import {
   itemCartKey,
   menuItemNeedsCustomization,
   menuItemUnitPrice,
+  normalizePosLineNote,
   pickDefaultVariant,
   resolveAddonNames,
   toApiMenuItem,
   type PosCartItem,
 } from '@/lib/posMenu';
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
+import { resolvePosResumePhase } from '@/lib/posSession';
+import { computePosTotals } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
@@ -46,12 +54,11 @@ import { posApi } from '@/services/posApi';
 import { listTables } from '@/services/tablesService';
 import type { AddToCartPayload } from '@/types/customer';
 import type { MenuItem } from '@/types/menu';
-import type { OrderAmendment, TakeawayOrder } from '@/types/order';
+import type { OrderAmendment, TakeawayOrder, TakeawayOrderListResponse } from '@/types/order';
 import type { PosBill, PosPaymentMethod } from '@/types/pos';
 import { POS_AUTO_DRAFT_ORDER_TYPES } from '@/types/pos';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import { randomUUID } from '@/lib/uuid';
 import type { Table } from '@/types/table';
 
 function usePosIds() {
@@ -108,6 +115,18 @@ function PosWorkspace() {
   const [orderAmendments, setOrderAmendments] = useState<OrderAmendment[]>([]);
   const [splitBillOpen, setSplitBillOpen] = useState(false);
   const [orderSheetOpen, setOrderSheetOpen] = useState(false);
+  const [heldDrawerOpen, setHeldDrawerOpen] = useState(false);
+  const [recallingOrderId, setRecallingOrderId] = useState<number | null>(null);
+  const [discountDialogOpen, setDiscountDialogOpen] = useState(false);
+  const [transferDialogOpen, setTransferDialogOpen] = useState(false);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const [menuHighlightIndex, setMenuHighlightIndex] = useState(-1);
+  const [focusedCartLineKey, setFocusedCartLineKey] = useState<string | null>(null);
+  const [razorpayOpen, setRazorpayOpen] = useState(false);
+
+  const posContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const cartPanelRef = useRef<HTMLElement>(null);
 
   const isAmendMode = useMemo(
     () =>
@@ -159,6 +178,14 @@ function PosWorkspace() {
     placeholderData: keepPreviousData,
   });
 
+  const heldOrdersQuery = useQuery({
+    queryKey: ['pos-held-orders', branchId],
+    queryFn: () => posApi.getHeldOrders(branchId!),
+    enabled: Boolean(branchId),
+    refetchInterval: 15_000,
+    placeholderData: keepPreviousData,
+  });
+
   const branchSettingsQuery = useQuery({
     queryKey: ['branch-settings', restaurantId, branchId],
     queryFn: () => branchSettingsApi.get(restaurantId!, branchId!),
@@ -166,11 +193,44 @@ function PosWorkspace() {
     staleTime: 60_000,
   });
 
-  // delivery fee from branch_settings.delivery_fee
-  const branchDeliveryFee = useMemo(
-    () => Number(branchSettingsQuery.data?.delivery_fee ?? 40),
-    [branchSettingsQuery.data?.delivery_fee],
-  );
+  const branchSettings = branchSettingsQuery.data;
+
+  const posGstPercent = useMemo(() => {
+    const raw = branchSettings?.pos_gst_percent;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [branchSettings?.pos_gst_percent]);
+
+  const posServiceChargePercent = useMemo(() => {
+    const raw = branchSettings?.pos_service_charge_percent;
+    if (raw === undefined || raw === null || raw === '') return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [branchSettings?.pos_service_charge_percent]);
+
+  const gstNotConfigured = session.phase === 'draft' && posGstPercent === null;
+
+  const posDiscountAutoLimitPercent = useMemo(() => {
+    const raw = branchSettings?.pos_discount_auto_limit_percent;
+    if (raw === undefined || raw === null || raw === '') return 10;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : 10;
+  }, [branchSettings?.pos_discount_auto_limit_percent]);
+
+  const branchHasManagerPin = Boolean(branchSettings?.has_pos_manager_pin);
+
+  const branchDeliveryFee = useMemo(() => {
+    const raw = branchSettings?.delivery_fee;
+    if (raw === undefined || raw === null || raw === '') return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [branchSettings?.delivery_fee]);
+
+  const deliveryFeeNotConfigured =
+    session.orderType === 'delivery' &&
+    session.phase === 'draft' &&
+    branchDeliveryFee === null;
 
   const activeCategories = useMemo(() => {
     const active = (categoriesQuery.data ?? []).filter((c) => c.is_active);
@@ -193,11 +253,27 @@ function PosWorkspace() {
     return items.filter((item) => item.name.toLowerCase().includes(q));
   }, [itemsQuery.data, search]);
 
+  const highlightedMenuItemId =
+    menuHighlightIndex >= 0 ? (filteredMenu[menuHighlightIndex]?.id ?? null) : null;
+
+  useEffect(() => {
+    setMenuHighlightIndex(-1);
+  }, [search, categoryId]);
+
+  useEffect(() => {
+    if (highlightedMenuItemId == null) return;
+    const el = posContainerRef.current?.querySelector(
+      `[data-pos-menu-item="${highlightedMenuItemId}"]`,
+    );
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [highlightedMenuItemId]);
+
   const ordersByTable = useMemo(() => {
     const map = new Map<string, TakeawayOrder>();
     (ordersQuery.data?.results ?? []).forEach((order) => {
       if (!order.table_number || !ACTIVE_ORDER_STATUSES.has(order.status)) return;
       if (order.service_type !== 'dine_in') return;
+      if (order.is_held) return;
       const existing = map.get(order.table_number);
       if (!existing || new Date(order.created_at) > new Date(existing.created_at)) {
         map.set(order.table_number, order);
@@ -215,35 +291,76 @@ function PosWorkspace() {
   }, [session.cart]);
 
   const subtotal = useMemo(() => {
-    if (session.phase !== 'draft') {
-      return Number(session.activeOrder?.subtotal ?? 0);
+    if (session.phase === 'draft') {
+      return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
     }
-    return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
-  }, [session.phase, session.cart, session.activeOrder]);
+    if (session.activeBill?.subtotal != null) {
+      return Number(session.activeBill.subtotal);
+    }
+    return Number(session.activeOrder?.subtotal ?? 0);
+  }, [session.phase, session.cart, session.activeOrder, session.activeBill]);
 
-  const tax = useMemo(
-    () =>
-      session.phase !== 'draft'
-        ? Number(session.activeOrder?.tax_amount ?? 0)
-        : Math.round(subtotal * 0.05),
-    [session.phase, session.activeOrder, subtotal],
-  );
+  const serviceCharge = useMemo(() => {
+    if (session.activeBill?.service_charge_amount != null) {
+      return Number(session.activeBill.service_charge_amount);
+    }
+    if (session.phase === 'draft' || session.activeOrder) {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+      }).serviceCharge;
+    }
+    return 0;
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
+
+  const tax = useMemo(() => {
+    if (session.activeBill?.gst_amount != null) {
+      return Number(session.activeBill.gst_amount);
+    }
+    if (session.phase === 'draft') {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+      }).gst;
+    }
+    return Number(session.activeOrder?.tax_amount ?? 0);
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
 
   const deliveryFee = useMemo(() => {
     if (session.orderType !== 'delivery') return 0;
+    if (session.activeBill?.delivery_fee != null) {
+      return Number(session.activeBill.delivery_fee);
+    }
     if (session.phase !== 'draft') {
       return Number(session.activeOrder?.delivery_fee ?? 0);
     }
-    return branchDeliveryFee;
-  }, [session.orderType, session.phase, session.activeOrder, branchDeliveryFee]);
+    return branchDeliveryFee ?? 0;
+  }, [session.orderType, session.phase, session.activeOrder, session.activeBill, branchDeliveryFee]);
 
-  const grandTotal = useMemo(
-    () =>
-      session.phase !== 'draft'
-        ? Number(session.activeOrder?.total_amount ?? 0)
-        : subtotal + tax + deliveryFee,
-    [session.phase, session.activeOrder, subtotal, tax, deliveryFee],
-  );
+  const grandTotal = useMemo(() => {
+    if (session.activeBill?.total != null) {
+      return Number(session.activeBill.total);
+    }
+    if (session.phase === 'draft') {
+      return computePosTotals({
+        subtotal,
+        serviceChargePercent: posServiceChargePercent,
+        gstPercent: posGstPercent,
+        deliveryFee,
+      }).total;
+    }
+    return Number(session.activeOrder?.total_amount ?? 0);
+  }, [
+    session.phase,
+    session.activeOrder,
+    session.activeBill,
+    subtotal,
+    posServiceChargePercent,
+    posGstPercent,
+    deliveryFee,
+  ]);
 
   const cartItemCount = useMemo(() => {
     if (session.phase === 'draft') {
@@ -282,7 +399,12 @@ function PosWorkspace() {
     if (!session.canAddItems || !item.is_available) return;
     const variantId = payload.variant_id ?? null;
     const addonIds = payload.selected_addons ?? [];
-    const key = itemCartKey(item.id, variantId, addonIds);
+    const key = cartLineKey({
+      menu_item_id: item.id,
+      variant_id: variantId,
+      addon_ids: addonIds,
+      special_instructions: '',
+    });
     const variant = variantId ? item.variants.find((entry) => entry.id === variantId) : null;
     const unitPrice = computePosUnitPrice(item, variantId, addonIds);
     const addonNames = resolveAddonNames(item, addonIds);
@@ -308,6 +430,7 @@ function PosWorkspace() {
           addon_names: addonNames,
           quantity: payload.quantity,
           unit_price: unitPrice,
+          special_instructions: '',
         },
       ];
     };
@@ -334,101 +457,304 @@ function PosWorkspace() {
     });
   };
 
-  const incrementCartLine = (lineRef: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => {
-    const key = itemCartKey(lineRef.menu_item_id, lineRef.variant_id, lineRef.addon_ids);
-    session.setCart((prev) => {
-      const existing = prev.find((line) => cartLineKey(line) === key);
-      if (existing) {
-        return prev.map((line) =>
-          cartLineKey(line) === key ? { ...line, quantity: line.quantity + 1 } : line,
-        );
-      }
-      const item = (itemsQuery.data ?? []).find((entry) => entry.id === lineRef.menu_item_id);
-      if (item && !menuItemNeedsCustomization(item)) {
-        const variant = pickDefaultVariant(item);
-        const unitPrice = menuItemUnitPrice(item);
-        return [
-          ...prev,
-          {
-            menu_item_id: item.id,
-            name: item.name,
-            image: item.image,
-            variant_id: variant?.id ?? null,
-            variant_name: variant?.name ?? null,
-            addon_ids: [],
-            addon_names: [],
-            quantity: 1,
-            unit_price: unitPrice,
-          },
-        ];
-      }
-      return prev;
-    });
+  const incrementCartLine = (lineKey: string) => {
+    const apply = (prev: PosCartItem[]) => {
+      const existing = prev.find((line) => cartLineKey(line) === lineKey);
+      if (!existing) return prev;
+      return prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, quantity: line.quantity + 1 } : line,
+      );
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
   };
 
-  const decrementCartLine = (lineRef: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) => {
-    const key = itemCartKey(lineRef.menu_item_id, lineRef.variant_id, lineRef.addon_ids);
-    session.setCart((prev) => {
-      const line = prev.find((entry) => cartLineKey(entry) === key);
+  const decrementCartLine = (lineKey: string) => {
+    const apply = (prev: PosCartItem[]) => {
+      const line = prev.find((entry) => cartLineKey(entry) === lineKey);
       if (!line) return prev;
-      if (line.quantity <= 1) return prev.filter((entry) => cartLineKey(entry) !== key);
+      if (line.quantity <= 1) return prev.filter((entry) => cartLineKey(entry) !== lineKey);
       return prev.map((entry) =>
-        cartLineKey(entry) === key ? { ...entry, quantity: entry.quantity - 1 } : entry,
+        cartLineKey(entry) === lineKey ? { ...entry, quantity: entry.quantity - 1 } : entry,
       );
-    });
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
+  };
+
+  const setCartLineQuantity = (lineKey: string, quantity: number) => {
+    const nextQty = Math.max(1, Math.min(99, Math.floor(quantity)));
+    const apply = (prev: PosCartItem[]) => {
+      const existing = prev.find((line) => cartLineKey(line) === lineKey);
+      if (!existing) return prev;
+      return prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, quantity: nextQty } : line,
+      );
+    };
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
+  };
+
+  const updateCartLineNote = (lineKey: string, note: string) => {
+    const trimmed = normalizePosLineNote(note);
+    const apply = (prev: PosCartItem[]) =>
+      prev.map((line) =>
+        cartLineKey(line) === lineKey ? { ...line, special_instructions: trimmed } : line,
+      );
+
+    if (isAmendMode) {
+      setAmendAdds(apply);
+      return;
+    }
+    session.setCart(apply);
   };
 
   const removeMenuItemFromGrid = (item: MenuItem) => {
     const variant = pickDefaultVariant(item);
-    decrementCartLine({
+    const key = cartLineKey({
       menu_item_id: item.id,
       variant_id: variant?.id ?? null,
       addon_ids: [],
+      special_instructions: '',
     });
+    decrementCartLine(key);
   };
 
-  const sendKitchenMutation = useMutation({
+  const buildCreateOrderPayload = (holdOnCreate = false): import('@/types/pos').CreatePosOrderPayload => {
+    if (!branchId) throw new Error('Branch not configured');
+    if (session.orderType === 'delivery') {
+      const { name, phone, address } = session.deliveryCustomer;
+      if (!name.trim() || !phone.trim() || !address.trim()) {
+        throw new Error('Enter customer name, phone, and delivery address');
+      }
+      if (deliveryFeeNotConfigured) {
+        throw new Error('Delivery fee not configured for this branch — contact admin');
+      }
+    }
+    if (session.orderType === 'drive_through' && !session.vehicleInfo.number.trim()) {
+      throw new Error('Enter vehicle number for drive-through');
+    }
+    return {
+      branch_id: branchId,
+      service_type: session.orderType,
+      items: session.cart.map((line) => ({
+        menu_item_id: line.menu_item_id,
+        ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
+        addon_ids: line.addon_ids,
+        quantity: line.quantity,
+        ...(line.special_instructions?.trim()
+          ? { special_instructions: line.special_instructions.trim() }
+          : {}),
+      })),
+      table_id: session.selectedTable?.id ?? null,
+      table_number: session.selectedTable?.table_number ?? '',
+      guest_count: session.guestCount,
+      idempotency_key: crypto.randomUUID(),
+      hold_on_create: holdOnCreate,
+      ...(session.orderType === 'delivery'
+        ? {
+            customer_name: session.deliveryCustomer.name.trim(),
+            customer_phone: session.deliveryCustomer.phone.trim(),
+            delivery_address_text: session.deliveryCustomer.address.trim(),
+          }
+        : {}),
+      ...(session.orderType === 'drive_through'
+        ? {
+            vehicle_number: session.vehicleInfo.number.trim(),
+            vehicle_color: session.vehicleInfo.color.trim(),
+            vehicle_type: session.vehicleInfo.type || 'sedan',
+            pickup_slot: 'asap',
+          }
+        : {}),
+    };
+  };
+
+  const resetAfterHold = () => {
+    const orderType = session.orderType;
+    session.resetSession();
+    if (POS_AUTO_DRAFT_ORDER_TYPES.includes(orderType)) {
+      session.startTakeawaySession();
+    }
+  };
+
+  const invalidatePosQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-tables', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-held-orders', branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
+  };
+
+  const holdOrderMutation = useMutation({
     mutationFn: async () => {
-      if (!branchId) throw new Error('Branch not configured');
-      if (session.orderType === 'delivery') {
-        const { name, phone, address } = session.deliveryCustomer;
-        if (!name.trim() || !phone.trim() || !address.trim()) {
-          throw new Error('Enter customer name, phone, and delivery address');
-        }
+      if (session.phase === 'kitchen' && session.activeOrder) {
+        return posApi.holdOrder(session.activeOrder.id);
       }
-      if (session.orderType === 'drive_through' && !session.vehicleInfo.number.trim()) {
-        throw new Error('Enter vehicle number for drive-through');
-      }
-      return posApi.createOrder({
-        branch_id: branchId,
-        service_type: session.orderType,
-        items: session.cart.map((line) => ({
-          menu_item_id: line.menu_item_id,
-          ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
-          addon_ids: line.addon_ids,
-          quantity: line.quantity,
-        })),
-        table_id: session.selectedTable?.id ?? null,
-        table_number: session.selectedTable?.table_number ?? '',
-        guest_count: session.guestCount,
-        idempotency_key: randomUUID(),
-        ...(session.orderType === 'delivery'
-          ? {
-              customer_name: session.deliveryCustomer.name.trim(),
-              customer_phone: session.deliveryCustomer.phone.trim(),
-              delivery_address_text: session.deliveryCustomer.address.trim(),
-            }
-          : {}),
-        ...(session.orderType === 'drive_through'
-          ? {
-              vehicle_number: session.vehicleInfo.number.trim(),
-              vehicle_color: session.vehicleInfo.color.trim(),
-              vehicle_type: 'sedan',
-              pickup_slot: 'asap',
-            }
-          : {}),
-      });
+      return posApi.createOrder(buildCreateOrderPayload(true));
     },
+    onSuccess: (order) => {
+      resetAfterHold();
+      setOrderSheetOpen(false);
+      setAmendAdds([]);
+      setAmendRemoves([]);
+      setOrderAmendments([]);
+      toast.success(`Order ${order.order_number} held`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to hold order');
+    },
+  });
+
+  const recallOrderMutation = useMutation({
+    mutationFn: (orderId: number) => posApi.recallOrder(orderId),
+    onMutate: (orderId) => {
+      setRecallingOrderId(orderId);
+    },
+    onSuccess: (detail) => {
+      const bill = detail.active_bill ?? null;
+      const phase = resolvePosResumePhase(detail, bill);
+      const table =
+        detail.service_type === 'dine_in' && detail.table_number
+          ? (tablesQuery.data ?? []).find((entry) => entry.table_number === detail.table_number) ?? null
+          : null;
+      session.restorePosOrder(detail, { table, phase });
+      setOrderAmendments(detail.amendments ?? []);
+      setAmendAdds([]);
+      setAmendRemoves([]);
+      setHeldDrawerOpen(false);
+      setOrderSheetOpen(false);
+      toast.success(`Recalled order ${detail.order_number}`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to recall order');
+    },
+    onSettled: () => {
+      setRecallingOrderId(null);
+    },
+  });
+
+  const applyDiscountMutation = useMutation({
+    mutationFn: (payload: {
+      type: 'percent' | 'flat';
+      value: number;
+      reason: string;
+      manager_pin?: string;
+    }) => {
+      if (!session.activeOrder) throw new Error('No active order');
+      return posApi.applyDiscount(session.activeOrder.id, payload);
+    },
+    onSuccess: (bill) => {
+      session.setActiveBill(bill);
+      setDiscountDialogOpen(false);
+      toast.success(
+        Number(bill.discount_amount) > 0 ? 'Discount applied' : 'Discount removed',
+      );
+      invalidatePosQueries();
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to apply discount');
+    },
+  });
+
+  const transferTableMutation = useMutation({
+    mutationFn: (newTableId: number) => {
+      if (!session.activeOrder) throw new Error('No active order');
+      return posApi.transferTable(session.activeOrder.id, { new_table_id: newTableId });
+    },
+    onMutate: async (newTableId) => {
+      if (!restaurantId || !branchId || !session.selectedTable || !session.activeOrder) {
+        return {};
+      }
+
+      const tablesKey = ['pos-tables', restaurantId, branchId] as const;
+      const ordersKey = ['pos-staff-orders', restaurantId, branchId] as const;
+      await queryClient.cancelQueries({ queryKey: tablesKey });
+      await queryClient.cancelQueries({ queryKey: ordersKey });
+
+      const previousTables = queryClient.getQueryData<Table[]>(tablesKey);
+      const previousOrders = queryClient.getQueryData<TakeawayOrderListResponse>(ordersKey);
+      const destination = (previousTables ?? []).find((table) => table.id === newTableId);
+      const guestCount = session.activeOrder.number_of_guests ?? session.guestCount;
+
+      if (destination) {
+        queryClient.setQueryData<Table[]>(tablesKey, (old) =>
+          (old ?? []).map((table) => {
+            if (table.id === session.selectedTable!.id) {
+              return { ...table, status: 'available', guest_count: 0 };
+            }
+            if (table.id === newTableId) {
+              return { ...table, status: 'occupied', guest_count: guestCount };
+            }
+            return table;
+          }),
+        );
+
+        queryClient.setQueryData<TakeawayOrderListResponse>(ordersKey, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            results: old.results.map((order) =>
+              order.id === session.activeOrder!.id
+                ? { ...order, table_number: destination.table_number }
+                : order,
+            ),
+          };
+        });
+
+        session.setSelectedTable(destination);
+        session.setActiveOrder({
+          ...session.activeOrder,
+          table_number: destination.table_number,
+        });
+      }
+
+      return { previousTables, previousOrders };
+    },
+    onSuccess: (detail) => {
+      const newTable =
+        (tablesQuery.data ?? []).find((table) => table.table_number === detail.table_number) ??
+        (queryClient.getQueryData<Table[]>(['pos-tables', restaurantId, branchId]) ?? []).find(
+          (table) => table.table_number === detail.table_number,
+        ) ??
+        null;
+      if (newTable) {
+        session.setSelectedTable(newTable);
+      }
+      session.setActiveOrder(detail);
+      if (detail.active_bill) {
+        session.setActiveBill(detail.active_bill);
+      }
+      setTransferDialogOpen(false);
+      toast.success(`Moved to table ${detail.table_number}`);
+      invalidatePosQueries();
+    },
+    onError: (err: unknown, _newTableId, context) => {
+      if (context?.previousTables && restaurantId && branchId) {
+        queryClient.setQueryData(['pos-tables', restaurantId, branchId], context.previousTables);
+      }
+      if (context?.previousOrders && restaurantId && branchId) {
+        queryClient.setQueryData(['pos-staff-orders', restaurantId, branchId], context.previousOrders);
+      }
+      toast.error(err instanceof Error ? err.message : 'Failed to transfer table');
+    },
+  });
+
+  const sendKitchenMutation = useMutation({
+    mutationFn: async () => posApi.createOrder(buildCreateOrderPayload(false)),
     onSuccess: (order) => {
       session.setCart([]);
       session.setActiveOrder(order);
@@ -472,6 +798,9 @@ function PosWorkspace() {
           ...(line.variant_id != null ? { variant_id: line.variant_id } : {}),
           addon_ids: line.addon_ids,
           quantity: line.quantity,
+          ...(line.special_instructions?.trim()
+            ? { special_instructions: line.special_instructions.trim() }
+            : {}),
         })),
         remove_items: amendRemoves.map((line) => ({
           order_item_id: line.order_item_id,
@@ -575,13 +904,21 @@ function PosWorkspace() {
     },
   });
 
-  const handleTableSelect = (table: Table) => {
+  const handleTableSelect = async (table: Table) => {
     const existing = ordersByTable.get(table.table_number);
     if (existing && table.status === 'occupied') {
-      session.selectTable(table, existing.number_of_guests ?? 1);
-      session.setActiveOrder(existing);
-      session.advancePhase(existing.payment_status === 'paid' ? 'paid' : 'kitchen');
-      toast.message(`Resumed order ${existing.order_number}`);
+      try {
+        const detail = await posApi.getOrder(existing.id);
+        const bill = detail.active_bill ?? null;
+        const phase = resolvePosResumePhase(detail, bill);
+        session.resumeTableOrder(table, detail, bill, phase);
+        setOrderAmendments(detail.amendments ?? []);
+        setAmendAdds([]);
+        setAmendRemoves([]);
+        toast.message(`Resumed order ${detail.order_number}`);
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : 'Failed to resume order');
+      }
       return;
     }
     if (table.status === 'available' || table.status === 'reserved') {
@@ -617,12 +954,86 @@ function PosWorkspace() {
     await cancelOrder({ orderId: session.activeOrder.id, reason: reason || undefined });
   };
 
-  const renderOrderPanel = (className?: string) => (
+  const keyboardModalActions = useMemo(
+    () => ({
+      closeCustomize: () => setCustomizeItem(null),
+      closeShortcutsHelp: () => setShortcutsHelpOpen(false),
+      closeRemovePicker: () => setRemovePicker(null),
+      closeDiscount: () => setDiscountDialogOpen(false),
+      closeTransfer: () => setTransferDialogOpen(false),
+      closeHeldDrawer: () => setHeldDrawerOpen(false),
+      closeSplitBill: () => setSplitBillOpen(false),
+      closeOrderSheet: () => setOrderSheetOpen(false),
+      closeGuestDialog: () => {
+        setGuestDialogOpen(false);
+        setPendingTable(null);
+      },
+      closeCancelDialog: () => setCancelDialogOpen(false),
+      closeRazorpay: () => setRazorpayOpen(false),
+      openShortcutsHelp: () => setShortcutsHelpOpen(true),
+    }),
+    [],
+  );
+
+  const keyboardModalState = useMemo(
+    () => ({
+      customizeOpen: customizeItem != null,
+      shortcutsHelpOpen,
+      removePickerOpen: removePicker != null,
+      discountOpen: discountDialogOpen,
+      transferOpen: transferDialogOpen,
+      heldDrawerOpen,
+      splitBillOpen,
+      orderSheetOpen,
+      guestDialogOpen,
+      cancelDialogOpen,
+      razorpayOpen,
+    }),
+    [
+      customizeItem,
+      shortcutsHelpOpen,
+      removePicker,
+      discountDialogOpen,
+      transferDialogOpen,
+      heldDrawerOpen,
+      splitBillOpen,
+      orderSheetOpen,
+      guestDialogOpen,
+      cancelDialogOpen,
+      razorpayOpen,
+    ],
+  );
+
+  usePosKeyboardShortcuts({
+    searchInputRef,
+    cartPanelRef,
+    enabled: Boolean(restaurantId && branchId && !needsBranchSelection),
+    modals: keyboardModalState,
+    modalActions: keyboardModalActions,
+    filteredMenu,
+    menuHighlightIndex,
+    setMenuHighlightIndex,
+    canAdjustCartQty: session.phase === 'draft' && session.canAddItems,
+    onAddMenuItem: addMenuItem,
+    onIncrementCartLine: incrementCartLine,
+    onDecrementCartLine: decrementCartLine,
+    onSetCartLineQuantity: setCartLineQuantity,
+    onCartLineFocus: setFocusedCartLineKey,
+  });
+
+  const renderOrderPanel = (className?: string, attachCartRef = false) => (
     <PosOrderPanel
       className={className}
       subtotal={subtotal}
       tax={tax}
+      serviceCharge={serviceCharge}
+      serviceChargePercent={posServiceChargePercent}
+      gstPercent={posGstPercent}
+      gstNotConfigured={gstNotConfigured}
       deliveryFee={deliveryFee}
+      deliveryFeeNotConfigured={deliveryFeeNotConfigured}
+      checkoutBlocked={deliveryFeeNotConfigured}
+      checkoutBlockMessage="Delivery fee not configured for this branch — contact admin"
       grandTotal={grandTotal}
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
@@ -633,6 +1044,9 @@ function PosWorkspace() {
       onPrintReceipt={handlePrintReceipt}
       onClose={handleClose}
       onCancel={() => setCancelDialogOpen(true)}
+      onHold={() => holdOrderMutation.mutate()}
+      onDiscount={() => setDiscountDialogOpen(true)}
+      onTransferTable={() => setTransferDialogOpen(true)}
       onPrintKot={() => {
         if (session.activeOrder) printKot(session.activeOrder, branchName);
       }}
@@ -670,27 +1084,41 @@ function PosWorkspace() {
       }}
       onAddItem={incrementCartLine}
       onRemoveItem={decrementCartLine}
+      onUpdateLineNote={updateCartLineNote}
+      cartPanelRef={attachCartRef ? cartPanelRef : undefined}
+      focusedCartLineKey={focusedCartLineKey}
+      onCartLineFocus={setFocusedCartLineKey}
+      onRazorpayOpenChange={setRazorpayOpen}
       isSubmitting={
         sendKitchenMutation.isPending ||
         guestCountMutation.isPending ||
-        amendMutation.isPending
+        amendMutation.isPending ||
+        holdOrderMutation.isPending ||
+        applyDiscountMutation.isPending ||
+        transferTableMutation.isPending
       }
     />
   );
 
   if (needsBranchSelection || !branchId || !restaurantId) {
-                      return (
+    return (
       <div className="flex h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 text-sm text-slate-600">
         {needsBranchSelection
           ? 'Select a branch before using POS.'
           : 'Restaurant or branch not configured.'}
-                            </div>
+      </div>
     );
   }
 
-                        return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
-      <PosTopBar branchName={branchName} staffName={staffName} />
+  return (
+    <div ref={posContainerRef} className="flex h-[100dvh] flex-col overflow-hidden bg-white outline-none">
+      <PosTopBar
+        branchName={branchName}
+        staffName={staffName}
+        heldOrderCount={heldOrdersQuery.data?.length ?? 0}
+        onOpenHeldOrders={() => setHeldDrawerOpen(true)}
+        onOpenShortcutsHelp={() => setShortcutsHelpOpen(true)}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {session.showTableFloor ? (
@@ -701,7 +1129,7 @@ function PosWorkspace() {
               onSelectTable={handleTableSelect}
               isLoading={tablesQuery.isLoading && (tablesQuery.data ?? []).length === 0}
             />
-                            </div>
+          </div>
         ) : session.showDriveThroughQueue ? (
           <div className="min-h-0 min-w-0 flex-1">
             <PosDriveThroughQueue
@@ -709,7 +1137,7 @@ function PosWorkspace() {
               branchId={branchId}
               onNewOrder={() => session.startTakeawaySession()}
             />
-                            </div>
+          </div>
         ) : session.showMenu ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
             <PosCategoryRail
@@ -732,14 +1160,15 @@ function PosWorkspace() {
               <div className="shrink-0 border-b border-orange-100 bg-white px-3 py-2">
                 <div className="relative w-full max-w-md">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={search}
+                  <input
+                    ref={searchInputRef}
+                    value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search menu…"
+                    placeholder="Search menu… (F2 or /)"
                     className="h-9 w-full rounded-xl border border-orange-100 pl-8 pr-3 text-sm outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/15"
                   />
-              </div>
                 </div>
+              </div>
               <div
                 className={cn(
                   'min-h-0 flex-1 overflow-y-auto bg-white',
@@ -749,25 +1178,26 @@ function PosWorkspace() {
                 <PosMenuGrid
                   items={filteredMenu}
                   qtyByKey={qtyByKey}
+                  highlightedItemId={highlightedMenuItemId}
                   onAdd={addMenuItem}
                   onCustomize={setCustomizeItem}
                   onRemove={removeMenuItemFromGrid}
                   disabled={!session.canAddItems}
                   isLoading={itemsQuery.isLoading && (itemsQuery.data ?? []).length === 0}
                 />
-                          </div>
+              </div>
             </main>
-                        </div>
+          </div>
         ) : (
           <div className="flex flex-1 items-center justify-center px-4 text-center text-sm text-slate-500">
             Select order type to continue
-                </div>
-              )}
+          </div>
+        )}
 
         {showOrderChrome ? (
-          <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel()}</div>
-              ) : null}
-                  </div>
+          <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel(undefined, !orderSheetOpen)}</div>
+        ) : null}
+      </div>
 
       {showOrderChrome ? (
         <>
@@ -778,14 +1208,14 @@ function PosWorkspace() {
               orderLabel={session.activeOrder?.order_number ?? null}
               phase={session.phase}
               onOpen={() => setOrderSheetOpen(true)}
-                          />
-                        ) : null}
+            />
+          ) : null}
           <Sheet open={orderSheetOpen} onOpenChange={setOrderSheetOpen}>
             <SheetContent
               side="bottom"
               className="flex h-[min(92dvh,820px)] flex-col gap-0 overflow-hidden rounded-t-2xl border-orange-100 p-0 [&>button]:right-3 [&>button]:top-3 [&>button]:z-10"
             >
-              {renderOrderPanel('h-full border-0 shadow-none')}
+              {renderOrderPanel('h-full border-0 shadow-none', orderSheetOpen)}
             </SheetContent>
           </Sheet>
         </>
@@ -885,7 +1315,37 @@ function PosWorkspace() {
         onConfirm={(reason) => void handleCancelConfirm(reason)}
         isSubmitting={isCancelling}
       />
-              </div>
+
+      <PosHeldOrdersDrawer
+        open={heldDrawerOpen}
+        onOpenChange={setHeldDrawerOpen}
+        orders={heldOrdersQuery.data ?? []}
+        isLoading={heldOrdersQuery.isLoading}
+        isRecallingId={recallingOrderId}
+        onRecall={(orderId) => recallOrderMutation.mutate(orderId)}
+      />
+
+      <PosDiscountModal
+        open={discountDialogOpen}
+        onOpenChange={setDiscountDialogOpen}
+        bill={session.activeBill}
+        autoLimitPercent={posDiscountAutoLimitPercent}
+        hasManagerPin={branchHasManagerPin}
+        isSubmitting={applyDiscountMutation.isPending}
+        onSubmit={(payload) => applyDiscountMutation.mutate(payload)}
+      />
+
+      <PosTransferTableModal
+        open={transferDialogOpen}
+        onOpenChange={setTransferDialogOpen}
+        tables={tablesQuery.data ?? []}
+        currentTableId={session.selectedTable?.id ?? null}
+        isSubmitting={transferTableMutation.isPending}
+        onSelectTable={(table) => transferTableMutation.mutate(table.id)}
+      />
+
+      <PosKeyboardShortcutsHelp open={shortcutsHelpOpen} onOpenChange={setShortcutsHelpOpen} />
+    </div>
   );
 }
 

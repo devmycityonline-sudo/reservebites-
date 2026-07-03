@@ -267,10 +267,10 @@ class PublicTakeawayListingTests(APITestCase):
         self.client = APIClient()
 
     def test_takeaway_listing_uses_accepts_takeaway_not_restaurant_service_types(self):
-        response = self.client.get('/api/discover/restaurants/', {'service_type': 'takeaway'})
+        response = self.client.get('/api/public/restaurants/', {'service_type': 'takeaway'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
-        names = [row['name'] for row in response.data]
+        self.assertIn('results', response.data)
+        names = [row['name'] for row in response.data['results']]
         self.assertIn('bitess', names)
 
 

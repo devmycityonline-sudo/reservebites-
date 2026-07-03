@@ -29,6 +29,12 @@ MOCK_PAYMENT_LINK = {
     'order_id': 'order_pos_rzp_123',
 }
 
+MOCK_PAYMENT_LINK_NO_ORDER = {
+    'payment_link_id': 'plink_pos_no_order',
+    'short_url': 'https://rzp.io/i/pos-no-order',
+    'order_id': '',
+}
+
 
 def _mark_session_paid(session, payment_id='pay_pos_test_1'):
     session.status = CustomerCheckoutPaymentSession.Status.PAID
@@ -56,6 +62,15 @@ def _patch_sync_paid(func):
 def _patch_sync_pending(func):
     func = patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_pending)(func)
     func = patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_pending)(func)
+    return func
+
+
+def _patch_sync_raises(func):
+    def _sync_error(session):
+        raise ConnectionError('Razorpay unreachable')
+
+    func = patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_error)(func)
+    func = patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_error)(func)
     return func
 
 
@@ -133,6 +148,22 @@ class PosRazorpayPaymentTests(APITestCase):
         self.bill.refresh_from_db()
         self.assertEqual(self.bill.status, Bill.Status.UNPAID)
         self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 0)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK_NO_ORDER)
+    def test_pos_initiate_succeeds_when_razorpay_omits_order_id(self, _mock_link):
+        """Razorpay payment-link create often returns no order_id until the customer pays."""
+        response = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': self.bill.id,
+            'payment_method': 'upi',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['payment_link_url'], MOCK_PAYMENT_LINK_NO_ORDER['short_url'])
+        self.assertEqual(response.data['razorpay_order_id'], '')
+
+        session = CustomerCheckoutPaymentSession.objects.get(id=response.data['session_id'])
+        self.assertEqual(session.checkout_payload.get('payment_link_id'), 'plink_pos_no_order')
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
@@ -294,3 +325,94 @@ class PosRazorpayPaymentTests(APITestCase):
             'session_id': delivery_session.id,
         }, format='json')
         self.assertEqual(delivery_verify_pending.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
+    @_patch_sync_paid
+    def test_partial_razorpay_then_cash_completes_bill(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+        partial = (self.bill.total / Decimal('2')).quantize(Decimal('0.01'))
+        initiate = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': self.bill.id,
+            'payment_method': 'upi',
+            'amount': str(partial),
+        }, format='json')
+        self.assertEqual(initiate.status_code, status.HTTP_201_CREATED)
+
+        poll = self.client.get(self._status_url(initiate.data['session_id']))
+        self.assertEqual(poll.status_code, status.HTTP_200_OK)
+        self.assertTrue(poll.data['paid'])
+
+        self.bill.refresh_from_db()
+        self.assertEqual(self.bill.status, Bill.Status.UNPAID)
+        self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 1)
+        upi_payment = BillPayment.objects.get(bill=self.bill)
+        self.assertEqual(upi_payment.method, 'upi')
+        self.assertEqual(upi_payment.amount, partial)
+
+        remainder = self.bill.total - partial
+        cash = self.client.post(
+            f'/api/bills/{self.bill.id}/payments/',
+            {'amount': str(remainder), 'method': 'cash'},
+            format='json',
+        )
+        self.assertEqual(cash.status_code, status.HTTP_201_CREATED)
+        self.bill.refresh_from_db()
+        self.assertEqual(self.bill.status, Bill.Status.PAID)
+        self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 2)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
+    @_patch_sync_raises
+    def test_status_poll_network_error_leaves_bill_unpaid(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+        initiate = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': self.bill.id,
+            'payment_method': 'upi',
+        }, format='json')
+        session_id = initiate.data['session_id']
+
+        response = self.client.get(self._status_url(session_id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['paid'])
+        self.assertEqual(response.data['status'], CustomerCheckoutPaymentSession.Status.PENDING)
+
+        self.bill.refresh_from_db()
+        self.assertEqual(self.bill.status, Bill.Status.UNPAID)
+        self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 0)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
+    def test_split_bill_voids_main_bill_for_razorpay(self, _mock_link):
+        from rb.split_bill_services import create_split_bills
+
+        dine_line = build_pos_line_items(
+            self.branch.id,
+            [{'menu_item_id': self.menu_item.id, 'quantity': 2, 'addon_ids': []}],
+        )
+        dine_order = create_pos_order(
+            user=self.owner,
+            branch=self.branch,
+            service_type=Order.ServiceType.DINE_IN,
+            line_items=dine_line,
+            idempotency_key=str(uuid.uuid4()),
+            table_number='T-1',
+        )
+        dine_bill, _ = generate_order_bill(dine_order)
+        items = list(dine_order.items.filter(item_status='active'))
+        create_split_bills(
+            order=dine_order,
+            splits=[
+                {'label': 'Guest A', 'items': [{'order_item_id': items[0].id, 'quantity': 1}]},
+                {'label': 'Guest B', 'items': [{'order_item_id': items[0].id, 'quantity': 1}]},
+            ],
+        )
+        dine_bill.refresh_from_db()
+        self.assertEqual(dine_bill.status, Bill.Status.VOIDED)
+
+        response = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': dine_bill.id,
+            'payment_method': 'upi',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

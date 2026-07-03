@@ -141,3 +141,64 @@ class PublicSearchTests(TestCase):
         branch = qs.first()
         self.assertTrue(hasattr(branch, 'review_avg'))
         self.assertTrue(hasattr(branch, 'review_count'))
+
+    def test_menu_item_search_returns_dish_without_restaurant_name_match(self):
+        """Dish-only search: term matches menu item name, not any restaurant name."""
+        xyzzy_category = MenuCategory.objects.create(
+            branch=self.other_branch,
+            name='Beverages',
+            slug='beverages',
+            is_active=True,
+            is_disabled_by_admin=False,
+        )
+        MenuItem.objects.create(
+            category=xyzzy_category,
+            branch=self.other_branch,
+            name='MARBella Smoothie',
+            slug='marbella-smoothie',
+            description='Fruit blend',
+            base_price='149.00',
+            food_type='veg',
+            is_active=True,
+            is_available=True,
+        )
+
+        response = self.client.get('/api/public/menu-items/search/', {'q': 'MAR'})
+        self.assertEqual(response.status_code, 200)
+        self.assertGreaterEqual(response.data['total'], 1)
+
+        marbella = next(
+            (row for row in response.data['results'] if row['name'] == 'MARBella Smoothie'),
+            None,
+        )
+        self.assertIsNotNone(marbella)
+        self.assertEqual(marbella['restaurant_slug'], 'spice-garden-search')
+        self.assertEqual(marbella['branch_id'], self.other_branch.id)
+        self.assertEqual(marbella['food_type'], 'veg')
+        self.assertEqual(marbella['price'], '149.00')
+        self.assertFalse(marbella['needs_customization'])
+
+    def test_menu_item_search_marks_customizable_items(self):
+        from menu.models import MenuItemVariant
+
+        MenuItemVariant.objects.create(
+            item=self.margherita,
+            name='Large',
+            price='399.00',
+            is_default=False,
+            is_active=True,
+        )
+
+        response = self.client.get('/api/public/menu-items/search/', {'q': 'margherita'})
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data['results'] if item['name'] == 'Margherita Pizza')
+        self.assertTrue(row['needs_customization'])
+
+    def test_menu_item_search_excludes_unavailable_items(self):
+        self.margherita.is_available = False
+        self.margherita.save(update_fields=['is_available'])
+
+        response = self.client.get('/api/public/menu-items/search/', {'q': 'margherita'})
+        self.assertEqual(response.status_code, 200)
+        names = {row['name'] for row in response.data['results']}
+        self.assertNotIn('Margherita Pizza', names)

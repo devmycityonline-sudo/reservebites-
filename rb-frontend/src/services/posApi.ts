@@ -7,7 +7,6 @@ import type {
   CreatePosOrderPayload,
   PosBill,
   PosBillPaymentMethod,
-  PosPayOrderPayload,
 } from '@/types/pos';
 
 type ApiEnvelope<T> = {
@@ -28,8 +27,39 @@ export const posApi = {
   createOrder: (payload: CreatePosOrderPayload) =>
     api.post<ApiEnvelope<TakeawayOrder>>('/api/orders/pos/', payload).then(unwrap),
 
-  payOrder: (orderId: number, payload: PosPayOrderPayload) =>
-    api.post<ApiEnvelope<TakeawayOrder>>(`/api/orders/pos/${orderId}/pay/`, payload).then(unwrap),
+  holdOrder: (orderId: number) =>
+    api.post<ApiEnvelope<TakeawayOrder>>(`/api/orders/pos/${orderId}/hold/`).then(unwrap),
+
+  recallOrder: (orderId: number) =>
+    api.post<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(`/api/orders/pos/${orderId}/recall/`).then(unwrap),
+
+  getHeldOrders: (branchId: number) =>
+    api
+      .get<ApiEnvelope<import('@/types/pos').PosHeldOrder[]>>('/api/orders/pos/held/', {
+        params: { branch: branchId },
+      })
+      .then(unwrap),
+
+  applyDiscount: (
+    orderId: number,
+    payload: {
+      type: 'percent' | 'flat';
+      value: number;
+      reason: string;
+      manager_pin?: string;
+    },
+  ) =>
+    api
+      .post<ApiEnvelope<import('@/types/pos').PosBill>>(`/api/orders/pos/${orderId}/discount/`, payload)
+      .then(unwrap),
+
+  transferTable: (orderId: number, payload: { new_table_id: number }) =>
+    api
+      .post<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(
+        `/api/orders/pos/${orderId}/transfer-table/`,
+        payload,
+      )
+      .then(unwrap),
 
   generateBill: (orderId: number) =>
     api.post<ApiEnvelope<PosBill>>(`/api/orders/${orderId}/bill/`).then(unwrap),
@@ -96,7 +126,7 @@ export const posApi = {
       .then(unwrap),
 
   getOrder: (orderId: number) =>
-    api.get<ApiEnvelope<TakeawayOrder & { amendments?: import('@/types/order').OrderAmendment[]; is_split?: boolean; split_stale_after_amend?: boolean }>>(`/api/orders/${orderId}/`).then(unwrap),
+    api.get<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(`/api/orders/${orderId}/`).then(unwrap),
 
   amendOrder: (orderId: number, payload: import('@/types/pos').AmendOrderPayload) =>
     api.post<ApiEnvelope<import('@/types/pos').AmendOrderResponse>>(`/api/orders/${orderId}/amend/`, payload).then(unwrap),

@@ -27,6 +27,7 @@ export interface PosDeliveryCustomer {
 export interface PosVehicleInfo {
   number: string;
   color: string;
+  type: string;
 }
 
 export interface CreatePosOrderPayload {
@@ -53,10 +54,21 @@ export interface CreatePosOrderPayload {
   vehicle_color?: string;
   pickup_slot?: string;
   pickup_minutes?: number;
+  hold_on_create?: boolean;
 }
 
-export interface PosPayOrderPayload {
-  payment_method: 'cash' | 'card' | 'upi' | 'online';
+export interface PosHeldOrder {
+  id: number;
+  order_number: string;
+  service_type: PosOrderType;
+  table_number: string;
+  token_number: number | null;
+  customer_vehicle_number: string;
+  delivery_instructions: string;
+  item_count: number;
+  total_amount: string;
+  held_at: string | null;
+  customer_ref: string;
 }
 
 export interface PosBill {
@@ -75,6 +87,9 @@ export interface PosBill {
   igst_percent: string;
   igst_amount: string;
   discount_amount: string;
+  discount_type?: '' | 'percent' | 'flat';
+  discount_value?: string;
+  discount_reason?: string;
   delivery_fee: string;
   platform_fee: string;
   total: string;

@@ -118,9 +118,14 @@ from rb.pos_views import (
     OrderGenerateBillView,
     PosDriveThroughQueueView,
     PosDriveThroughSearchView,
+    PosHeldOrdersListView,
     PosOrderCancelView,
     PosOrderCreateView,
+    PosOrderDiscountView,
+    PosOrderHoldView,
     PosOrderPayView,
+    PosOrderRecallView,
+    PosOrderTransferTableView,
     PosOrderStatusView,
     PosOrderUpdateView,
 )
@@ -162,7 +167,6 @@ from rb.customer_views import (
     PlaceOrderView,
     PublicBranchMenuView,
     PublicRestaurantDetailView,
-    PublicRestaurantListView,
 )
 from rb.owner_views import (
     MediaProxyView,
@@ -795,8 +799,7 @@ urlpatterns = [
     path('platform/banners/', PublicPlatformBannerListView.as_view()),
     path('platform/offers/', PublicPlatformOfferListView.as_view()),
 
-    # Customer: Public restaurant endpoints
-    path('discover/restaurants/', PublicRestaurantListView.as_view()),
+    # Customer: Public restaurant endpoints (legacy detail/menu; listing uses public_api)
     path('restaurants/', CatalogRestaurantListCreateView.as_view()),
     path('restaurants/<slug:slug>/deals/', PublicRestaurantDealListView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
@@ -824,6 +827,11 @@ urlpatterns = [
     # Customer: Orders
     path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
     path('orders/pos/', PosOrderCreateView.as_view()),
+    path('orders/pos/held/', PosHeldOrdersListView.as_view()),
+    path('orders/pos/<int:pk>/discount/', PosOrderDiscountView.as_view()),
+    path('orders/pos/<int:pk>/hold/', PosOrderHoldView.as_view()),
+    path('orders/pos/<int:pk>/recall/', PosOrderRecallView.as_view()),
+    path('orders/pos/<int:pk>/transfer-table/', PosOrderTransferTableView.as_view()),
     path('orders/pos/<int:pk>/pay/', PosOrderPayView.as_view()),
     path('orders/<int:pk>/cancel/', PosOrderCancelView.as_view()),
     path('orders/<int:pk>/amend/', PosOrderAmendView.as_view()),

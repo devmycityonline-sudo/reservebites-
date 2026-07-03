@@ -13,7 +13,7 @@ from rb.models import Branch, Restaurant, RestaurantDraft, RestaurantStaff
 from rb.order_models import Order
 from rb.owner_views import restaurant_cover_url
 from rb.area_admin_utils import get_area_admin_for_restaurant
-from rb.permissions import IsAdminOrAreaAdmin, get_restaurant_queryset_for_admin
+from rb.permissions import IsAdminOrAreaAdmin, get_draft_queryset_for_admin, get_restaurant_queryset_for_admin
 
 User = get_user_model()
 
@@ -77,7 +77,8 @@ class AdminIncompleteDraftsView(APIView):
 
     def get(self, request):
         drafts = (
-            RestaurantDraft.objects.select_related('owner')
+            get_draft_queryset_for_admin(request.user)
+            .select_related('owner')
             .defer('data')
             .order_by('-updated_at')
         )
@@ -102,9 +103,13 @@ class AdminIncompleteDraftDetailView(APIView):
     permission_classes = [IsAdminOrAreaAdmin]
 
     def get(self, request, pk):
-        try:
-            d = RestaurantDraft.objects.select_related('owner').get(pk=pk)
-        except RestaurantDraft.DoesNotExist:
+        d = (
+            get_draft_queryset_for_admin(request.user)
+            .select_related('owner')
+            .filter(pk=pk)
+            .first()
+        )
+        if d is None:
             return Response({'detail': 'Draft not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         return Response({

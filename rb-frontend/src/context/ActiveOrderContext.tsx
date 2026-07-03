@@ -7,10 +7,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import { useAuth } from '@/context/AuthContext';
+
 import { useCheckoutPaymentReconciliation } from '@/hooks/useCheckoutPaymentReconciliation';
 import { useOrderStatusLiveUpdates } from '@/hooks/useOrderStatusLiveUpdates';
+
+import { isAdminPath } from '@/lib/auth';
+import { isKioskRoute } from '@/lib/kioskAuth';
 import { ordersApi, type ActiveOrder } from '@/services/ordersApi';
 
 interface ActiveOrderContextType {
@@ -34,14 +39,16 @@ function isActiveOrderPayload(data: unknown): data is ActiveOrder {
 }
 
 export function ActiveOrderProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const onKioskRoute = isKioskRoute(pathname);
+  const onAdminRoute = isAdminPath(pathname);
   const { isAuthenticated } = useAuth();
   useCheckoutPaymentReconciliation();
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
-  const [pollInterval, setPollInterval] = useState<number | false>(30_000);
   const [fetchFailures, setFetchFailures] = useState(0);
 
   const fetchActiveOrder = useCallback(async () => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || onKioskRoute || onAdminRoute) {
       setActiveOrder(null);
       setFetchFailures(0);
       return;
@@ -58,7 +65,7 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
       setActiveOrder(null);
       setFetchFailures((count) => Math.min(count + 1, 4));
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, onKioskRoute, onAdminRoute]);
 
   const { pollIntervalMs } = useOrderStatusLiveUpdates({
     orderIds: activeOrder?.id ? [activeOrder.id] : [],
@@ -83,11 +90,8 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
   }, [fetchFailures, isAuthenticated, pollIntervalMs]);
 
   useEffect(() => {
-    setPollInterval(effectivePollInterval);
-  }, [effectivePollInterval]);
-
-  useEffect(() => {
     void fetchActiveOrder();
+
     if (!isAuthenticated || !effectivePollInterval) return;
     const interval = window.setInterval(() => void fetchActiveOrder(), effectivePollInterval);
     return () => window.clearInterval(interval);

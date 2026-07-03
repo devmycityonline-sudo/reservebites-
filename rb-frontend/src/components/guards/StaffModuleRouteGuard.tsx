@@ -7,6 +7,7 @@ const ROUTE_PERMISSIONS: Record<string, keyof StaffPermissions> = {
   '/restaurant-staff/live-orders': 'kds',
   '/restaurant-staff/menu': 'menu',
   '/restaurant-staff/tables': 'tables',
+  '/restaurant-staff/walkin': 'tables',
   '/restaurant-staff/reservations': 'reservations',
   '/restaurant-staff/takeaway': 'takeaway',
   '/restaurant-staff/orders': 'orders',

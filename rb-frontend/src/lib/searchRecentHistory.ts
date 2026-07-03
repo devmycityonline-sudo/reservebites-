@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'rb_recent_searches';
-const MAX_RECENT = 6;
+const MAX_RECENT = 8;
 
 function normalize(term: string): string {
   return term.trim().replace(/\s+/g, ' ');

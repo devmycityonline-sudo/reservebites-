@@ -22,6 +22,8 @@ export type BranchSettings = {
   pos_service_charge_percent: string;
   pos_gst_percent: string;
   pos_gst_mode: 'intra_state' | 'inter_state';
+  pos_discount_auto_limit_percent: string;
+  has_pos_manager_pin: boolean;
 };
 
 export const branchSettingsApi = {
@@ -32,7 +34,16 @@ export const branchSettingsApi = {
       )
       .then(unwrap),
 
-  update: (restaurantId: number, branchId: number, payload: Partial<Pick<BranchSettings, 'delivery_fee' | 'delivery_fee_type'>>) =>
+  update: (
+    restaurantId: number,
+    branchId: number,
+    payload: Partial<
+      Pick<
+        BranchSettings,
+        'delivery_fee' | 'delivery_fee_type' | 'pos_discount_auto_limit_percent'
+      >
+    > & { pos_manager_pin?: string },
+  ) =>
     api
       .patch<ApiEnvelope<BranchSettings>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/settings/`,

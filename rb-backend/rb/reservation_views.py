@@ -17,12 +17,43 @@ from rb.reservation_serializers import (
     TimeSlotSerializer,
     _reservation_overlaps,
 )
+from rb.permissions import get_branch_queryset_for_admin
 from rb.restaurant_permissions import (
     IsBranchStaffOrOwnerForReservations,
     get_branch_for_user,
     user_owns_branch,
 )
 from rb.utils import error_response, success_response, validation_error_response
+
+
+def _get_branch_for_time_slot_access(request, restaurant_id, branch_id):
+    """
+    Resolve branch for owner/staff time-slot CRUD.
+    Out-of-area area admins get 404 (same pattern as admin draft/restaurant endpoints).
+    """
+    if user_owns_branch(request.user, restaurant_id, branch_id):
+        branch = Branch.objects.filter(pk=branch_id, restaurant_id=restaurant_id).first()
+        if branch is None:
+            return None, error_response('Branch not found.', status.HTTP_404_NOT_FOUND)
+        return branch, None
+
+    if request.user.role == User.Role.SUPER_ADMIN:
+        branch = Branch.objects.filter(pk=branch_id, restaurant_id=restaurant_id).first()
+        if branch is None:
+            return None, error_response('Branch not found.', status.HTTP_404_NOT_FOUND)
+        return branch, None
+
+    if request.user.role == User.Role.AREA_ADMIN:
+        branch = (
+            get_branch_queryset_for_admin(request.user)
+            .filter(pk=branch_id, restaurant_id=restaurant_id)
+            .first()
+        )
+        if branch is None:
+            return None, error_response('Branch not found.', status.HTTP_404_NOT_FOUND)
+        return branch, None
+
+    return None, error_response('Access denied.', 403)
 
 
 class PublicAvailableTablesView(APIView):
@@ -278,19 +309,18 @@ class BranchTimeSlotListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, restaurant_id, branch_id):
-        if not user_owns_branch(request.user, restaurant_id, branch_id):
-            if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-                return error_response('Access denied.', 403)
+        branch, err = _get_branch_for_time_slot_access(request, restaurant_id, branch_id)
+        if err:
+            return err
 
-        slots = TimeSlot.objects.filter(branch_id=branch_id)
+        slots = TimeSlot.objects.filter(branch=branch)
         return success_response(TimeSlotSerializer(slots, many=True).data)
 
     def post(self, request, restaurant_id, branch_id):
-        if not user_owns_branch(request.user, restaurant_id, branch_id):
-            if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-                return error_response('Access denied.', 403)
+        branch, err = _get_branch_for_time_slot_access(request, restaurant_id, branch_id)
+        if err:
+            return err
 
-        branch = get_object_or_404(Branch, pk=branch_id, restaurant_id=restaurant_id)
         serializer = TimeSlotSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -304,10 +334,10 @@ class BranchTimeSlotDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def _get_slot(self, request, restaurant_id, branch_id, pk):
-        if not user_owns_branch(request.user, restaurant_id, branch_id):
-            if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
-                return None, error_response('Access denied.', 403)
-        slot = TimeSlot.objects.filter(pk=pk, branch_id=branch_id, branch__restaurant_id=restaurant_id).first()
+        branch, err = _get_branch_for_time_slot_access(request, restaurant_id, branch_id)
+        if err:
+            return None, err
+        slot = TimeSlot.objects.filter(pk=pk, branch=branch).first()
         if slot is None:
             return None, error_response('Time slot not found.', status.HTTP_404_NOT_FOUND)
         return slot, None

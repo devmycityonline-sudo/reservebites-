@@ -88,6 +88,11 @@ ACTIVE_QUEUE_STATUSES = {
     DriveThroughQueue.Status.AT_WINDOW,
 }
 
+TERMINAL_QUEUE_STATUSES = {
+    DriveThroughQueue.Status.COLLECTED,
+    DriveThroughQueue.Status.CANCELLED,
+}
+
 
 def _avg_prep_minutes(settings_obj):
     return max(settings_obj.asap_prep_minutes, settings_obj.min_pickup_minutes)
@@ -100,7 +105,7 @@ def next_queue_position(branch):
 
     last = (
         DriveThroughQueue.objects.filter(branch=branch)
-        .exclude(status=DriveThroughQueue.Status.COLLECTED)
+        .exclude(status__in=TERMINAL_QUEUE_STATUSES)
         .aggregate(max_pos=Max('queue_position'))['max_pos']
     )
     return (last or 0) + 1
@@ -127,7 +132,7 @@ def compact_queue_positions(branch):
 
     entries = list(
         DriveThroughQueue.objects.filter(branch=branch)
-        .exclude(status=DriveThroughQueue.Status.COLLECTED)
+        .exclude(status__in=TERMINAL_QUEUE_STATUSES)
         .order_by('queue_position')
     )
     for idx, entry in enumerate(entries, start=1):
@@ -151,7 +156,7 @@ def get_queue_status_for_order(branch, order_number):
             branch=branch,
             queue_position__lt=entry.queue_position,
         )
-        .exclude(status=DriveThroughQueue.Status.COLLECTED)
+        .exclude(status__in=TERMINAL_QUEUE_STATUSES)
         .count()
     )
     settings_obj = get_drive_through_settings(branch)
@@ -174,7 +179,7 @@ def sync_queue_status_from_order(order, queue_status):
     if not entry:
         return None
     entry.status = queue_status
-    if queue_status == DriveThroughQueue.Status.COLLECTED:
+    if queue_status in TERMINAL_QUEUE_STATUSES:
         entry.save(update_fields=['status', 'updated_at'])
         compact_queue_positions(order.branch)
     else:

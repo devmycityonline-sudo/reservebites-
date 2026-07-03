@@ -64,6 +64,7 @@ export function printPosBillReceipt(
     ${Number(bill.service_charge_amount) > 0 ? `<tr><td>Service charge</td><td align="right">₹${Number(bill.service_charge_amount).toLocaleString('en-IN')}</td></tr>` : ''}
     <tr><td>GST</td><td align="right">₹${Number(bill.gst_amount).toLocaleString('en-IN')}</td></tr>
     ${deliveryFee > 0 || order.service_type === 'delivery' ? `<tr><td>Delivery Fee</td><td align="right">₹${deliveryFee.toLocaleString('en-IN')}</td></tr>` : ''}
+    ${Number(bill.discount_amount) > 0 ? `<tr><td>Discount${bill.discount_type === 'percent' && bill.discount_value ? ` (${bill.discount_value}%)` : ''}${bill.discount_reason ? ` — ${bill.discount_reason}` : ''}</td><td align="right">-₹${Number(bill.discount_amount).toLocaleString('en-IN')}</td></tr>` : ''}
     <tr class="total"><td>Grand Total</td><td align="right">₹${Number(bill.total).toLocaleString('en-IN')}</td></tr>
   </table>
   <div class="paid-banner">PAID ✓</div>

@@ -22,10 +22,15 @@ import {
   filterActiveKdsOrders,
   mergeKdsQueueOrders,
   stabilizeKdsQueue,
+  KDS_CHANNEL_FILTERS,
+  kdsNextStatusForOrder,
+  kdsRequiresPrepMinutes,
+  matchesKdsChannelFilter,
   type StaffKdsColumnKey,
   type ClubbedKdsDish,
   type StaffKdsTableFilter,
   type StaffKdsViewMode,
+  type KdsChannelFilter,
 } from "@/components/kds-staff/staffKdsUtils";
 import { resolveAcceptPrepMinutes } from "@/components/orders/OrderAcceptPrepSelector";
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
@@ -57,10 +62,11 @@ const playNewOrderChime = () => {
 };
 
 const RestaurantStaffLiveOrders = () => {
-  const panel = useStaffPanelProps("Live Orders / KDS");
+  const panel = useStaffPanelProps("Kitchen KDS");
   const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [channelFilter, setChannelFilter] = useState<KdsChannelFilter>("all");
   const [viewMode, setViewMode] = useState<StaffKdsViewMode>(readStaffKdsViewMode);
   const [tableFilter, setTableFilter] = useState<StaffKdsTableFilter>("all");
   const [openOrder, setOpenOrder] = useState<TakeawayOrder | null>(null);
@@ -121,15 +127,17 @@ const RestaurantStaffLiveOrders = () => {
     const term = search.toLowerCase().trim();
     return queueOrders.filter((order) => {
       if (!columnKeyForStatus(order.status)) return false;
+      if (!matchesKdsChannelFilter(order, channelFilter)) return false;
       if (!term) return true;
       return (
         order.order_number.toLowerCase().includes(term) ||
         (order.table_number ?? "").toLowerCase().includes(term) ||
         String(order.token_number ?? "").includes(term) ||
-        (order.kiosk_name ?? "").toLowerCase().includes(term)
+        (order.kiosk_name ?? "").toLowerCase().includes(term) ||
+        order.service_type.toLowerCase().includes(term)
       );
     });
-  }, [queueOrders, search]);
+  }, [queueOrders, search, channelFilter]);
 
   const ordersByColumn = useMemo(() => {
     const map = {
@@ -157,19 +165,19 @@ const RestaurantStaffLiveOrders = () => {
     }
     const newOrders = activeOrders.filter((o) => !seenOrderIdsRef.current.has(o.id));
     if (newOrders.length > 0) {
-      toast.success(`${newOrders.length} new dine-in order${newOrders.length > 1 ? "s" : ""}`);
+      toast.success(`${newOrders.length} new kitchen order${newOrders.length > 1 ? "s" : ""}`);
       if (soundOn) playNewOrderChime();
     }
     seenOrderIdsRef.current = currentIds;
   }, [activeOrders, soundOn]);
 
   const handleAdvance = async (order: TakeawayOrder) => {
-    const column = staffKdsColumns.find((c) => c.key === columnKeyForStatus(order.status));
-    if (!column?.nextStatus || !restaurantId || !branchId) return;
+    const nextStatus = kdsNextStatusForOrder(order);
+    if (!nextStatus || !restaurantId || !branchId) return;
 
-    const isAccept = column.nextStatus === "accepted";
-    const prepMinutes = isAccept ? resolveAcceptPrepMinutes(order.id, prepState) : null;
-    if (isAccept && !prepMinutes) {
+    const needsPrep = kdsRequiresPrepMinutes(order);
+    const prepMinutes = needsPrep ? resolveAcceptPrepMinutes(order.id, prepState) : null;
+    if (needsPrep && !prepMinutes) {
       toast.error("Select a prep time before accepting");
       return;
     }
@@ -177,7 +185,7 @@ const RestaurantStaffLiveOrders = () => {
     setBusyOrderId(order.id);
     try {
       await kdsApi.updateOrderStatus(restaurantId, branchId, order.id, {
-        status: column.nextStatus,
+        status: nextStatus,
         version: order.version,
         ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
       });
@@ -231,9 +239,32 @@ const RestaurantStaffLiveOrders = () => {
                 <p className="hidden items-center gap-1.5 rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-orange-600 sm:inline-flex">
                   <Sparkles className="h-3 w-3" /> KDS
                 </p>
-                <h1 className="truncate text-lg font-semibold text-slate-900 sm:text-xl">
-                  Live Orders / KDS
-                </h1>
+                <div className="min-w-0">
+                  <h1 className="truncate text-lg font-semibold text-slate-900 sm:text-xl">
+                    Kitchen KDS
+                  </h1>
+                  <p className="mt-0.5 hidden text-xs text-slate-500 sm:block">
+                    All orders needing prep for this branch — dine-in, delivery, and takeaway.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex w-full flex-wrap gap-1.5 sm:w-auto">
+                {KDS_CHANNEL_FILTERS.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => setChannelFilter(chip.key)}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                      channelFilter === chip.key
+                        ? "bg-[#f05a28] text-white shadow-sm"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-orange-200 hover:text-slate-900",
+                    )}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
               </div>
 
               <div className="relative min-w-[140px] flex-1">

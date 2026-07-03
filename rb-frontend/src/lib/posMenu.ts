@@ -136,10 +136,16 @@ export type PosCartItem = {
   addon_names?: string[];
   quantity: number;
   unit_price: number;
+  special_instructions?: string;
 };
 
-export function cartLineKey(line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids'>) {
-  return itemCartKey(line.menu_item_id, line.variant_id, line.addon_ids);
+export function normalizePosLineNote(note?: string): string {
+  return (note ?? '').trim();
+}
+
+export function cartLineKey(line: Pick<PosCartItem, 'menu_item_id' | 'variant_id' | 'addon_ids' | 'special_instructions'>) {
+  const note = normalizePosLineNote(line.special_instructions);
+  return `${itemCartKey(line.menu_item_id, line.variant_id, line.addon_ids)}|${note}`;
 }
 
 export type PosOrderStatusChip = 'pending' | 'preparing' | 'ready' | 'served';

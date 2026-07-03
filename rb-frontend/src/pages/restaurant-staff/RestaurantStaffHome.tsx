@@ -21,7 +21,7 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 
 const modules = [
-  { key: "kds", panelKey: "live_orders", label: "Live Orders", path: "/restaurant-staff/live-orders", icon: AudioLines, accent: "from-orange-100 to-orange-50" },
+  { key: "kds", panelKey: "live_orders", label: "Kitchen KDS", path: "/restaurant-staff/live-orders", icon: AudioLines, accent: "from-orange-100 to-orange-50" },
   { key: "menu", panelKey: "menu_management", label: "Menu", path: "/restaurant-staff/menu", icon: SquareMenu, accent: "from-sky-100 to-sky-50" },
   { key: "tables", panelKey: "table_management", label: "Tables", path: "/restaurant-staff/tables", icon: TableProperties, accent: "from-violet-100 to-violet-50" },
   { key: "reservations", panelKey: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList, accent: "from-emerald-100 to-emerald-50" },

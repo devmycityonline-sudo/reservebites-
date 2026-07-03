@@ -10,6 +10,7 @@ import {
   driveThroughStatusLabel,
   formatItemsSummary,
   formatVehicleDescription,
+  formatVehicleTypeLabel,
   sortDriveThroughQueue,
 } from '@/lib/driveThroughQueue';
 import { posPrimaryBtn } from '@/lib/posTheme';
@@ -77,7 +78,14 @@ const DriveThroughOrderCard = ({
           </div>
 
           <p className="mt-2 text-xl font-black tracking-wide text-[#FF5722]">{vehicleNumber}</p>
-          <p className="text-sm text-slate-600">{formatVehicleDescription(order)}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {order.customer_vehicle_type?.trim() ? (
+              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-800">
+                {formatVehicleTypeLabel(order.customer_vehicle_type)}
+              </span>
+            ) : null}
+            <p className="text-sm text-slate-600">{formatVehicleDescription(order)}</p>
+          </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
             <span>{order.customer_name || 'Walk-in'}</span>

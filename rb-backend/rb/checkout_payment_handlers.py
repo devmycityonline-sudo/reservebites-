@@ -120,6 +120,8 @@ def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, 
             Bill.objects.select_related('order', 'order__branch', 'order__branch__restaurant'),
             pk=bill_id,
         )
+        if bill.status in {Bill.Status.VOIDED, Bill.Status.CANCELLED}:
+            raise serializers.ValidationError({'bill_id': 'This bill is no longer active.'})
         try:
             assert_pos_branch_access(request.user, bill.order.branch)
         except PermissionError as exc:

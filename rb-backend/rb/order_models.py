@@ -159,6 +159,15 @@ class Order(models.Model):
     customer_vehicle_nickname = models.CharField(max_length=50, blank=True, default='')
     platform_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     is_split = models.BooleanField(default=False)
+    is_held = models.BooleanField(default=False)
+    held_at = models.DateTimeField(null=True, blank=True)
+    held_by = models.ForeignKey(
+        'rb.User',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='held_pos_orders',
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -236,6 +245,9 @@ class Bill(models.Model):
     gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     gst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_type = models.CharField(max_length=10, blank=True, default='')
+    discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_reason = models.CharField(max_length=255, blank=True, default='')
     delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=10, decimal_places=2)
     amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
@@ -513,6 +525,7 @@ class DriveThroughQueue(models.Model):
         READY = 'ready', 'Ready at Lane'
         AT_WINDOW = 'at_window', 'At Window'
         COLLECTED = 'collected', 'Collected'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     branch = models.ForeignKey(
         'rb.Branch', on_delete=models.CASCADE, related_name='drive_through_queue'

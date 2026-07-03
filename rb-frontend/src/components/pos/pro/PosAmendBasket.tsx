@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Minus, Plus, Send, Trash2, X } from 'lucide-react';
+import { Loader2, MessageSquare, Minus, Plus, Send, Trash2, X } from 'lucide-react';
 
 import type { PosCartItem } from '@/lib/posMenu';
+import { cartLineKey } from '@/lib/posMenu';
 import { posPrimaryBtn } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
 import type { StagedAmendRemove } from '@/lib/posAmend';
@@ -11,22 +12,86 @@ type PosAmendBasketProps = {
   removes: StagedAmendRemove[];
   onDiscard: () => void;
   onSend: () => void;
+  onUpdateLineNote?: (lineKey: string, note: string) => void;
   isSubmitting?: boolean;
 };
 
-const PosAmendBasket = ({ adds, removes, onDiscard, onSend, isSubmitting }: PosAmendBasketProps) => {
+const PosAmendBasket = ({ adds, removes, onDiscard, onSend, onUpdateLineNote, isSubmitting }: PosAmendBasketProps) => {
+  const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState('');
+
   if (adds.length === 0 && removes.length === 0) return null;
 
   return (
     <div className="shrink-0 border-t border-amber-200 bg-amber-50/80 p-3">
       <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Amend basket</p>
       <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto text-xs">
-        {adds.map((line) => (
-          <li key={`add-${line.menu_item_id}-${line.variant_id}-${line.addon_ids.join('-')}`} className="text-emerald-800">
-            + {line.quantity}× {line.name}
-            {line.variant_name ? ` (${line.variant_name})` : ''}
-          </li>
-        ))}
+        {adds.map((line) => {
+          const key = cartLineKey(line);
+          const lineNote = line.special_instructions?.trim() ?? '';
+          const isEditing = editingNoteKey === key;
+          return (
+            <li key={`add-${key}`} className="text-emerald-800">
+              <div className="flex items-start justify-between gap-2">
+                <span>
+                  + {line.quantity}× {line.name}
+                  {line.variant_name ? ` (${line.variant_name})` : ''}
+                </span>
+                {onUpdateLineNote ? (
+                  <button
+                    type="button"
+                    title={lineNote ? 'Edit note' : 'Add note'}
+                    onClick={() => {
+                      setEditingNoteKey(key);
+                      setDraftNote(lineNote);
+                    }}
+                    className="shrink-0 rounded border border-emerald-200 p-0.5 text-emerald-700"
+                  >
+                    <MessageSquare className="h-3 w-3" />
+                  </button>
+                ) : null}
+              </div>
+              {lineNote && !isEditing ? (
+                <p className="pl-2 text-[10px] italic text-emerald-700">↳ {lineNote}</p>
+              ) : null}
+              {isEditing ? (
+                <div className="mt-1 space-y-1 pl-2">
+                  <input
+                    value={draftNote}
+                    onChange={(e) => setDraftNote(e.target.value)}
+                    placeholder="Item note"
+                    maxLength={500}
+                    className="h-7 w-full rounded border border-amber-200 px-2 text-[11px]"
+                    autoFocus
+                  />
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateLineNote?.(key, draftNote);
+                        setEditingNoteKey(null);
+                        setDraftNote('');
+                      }}
+                      className="rounded bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNoteKey(null);
+                        setDraftNote('');
+                      }}
+                      className="rounded border border-amber-200 px-2 py-0.5 text-[10px] text-amber-900"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
         {removes.map((line) => (
           <li key={`rm-${line.order_item_id}`} className="text-red-700 line-through">
             − {line.quantity}× {line.name}

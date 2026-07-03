@@ -466,3 +466,99 @@ class StaffManagementTests(APITestCase):
             f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/drive-through/queue/'
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_without_orders_permission_denied_delivery_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_delivery_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Delivery',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/delivery-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_without_orders_permission_denied_live_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='no_live_orders_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='No Live Orders',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/live-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_with_orders_permission_can_list_delivery_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='delivery_orders_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Delivery Orders Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'orders': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/delivery-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('results', response.data['data'])
+
+    def test_staff_with_orders_permission_can_list_live_orders(self):
+        staff_user = UserModel.objects.create_user(
+            username='live_orders_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Live Orders Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'orders': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/live-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+
+    def test_owner_can_list_delivery_orders_without_staff_permissions(self):
+        response = self.client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/delivery-orders/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)

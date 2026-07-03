@@ -16,7 +16,15 @@ const OWNER_RESTAURANT_PREFIXES = [
 ];
 
 export function isAdminPath(pathname: string): boolean {
-  return pathname.startsWith('/admin');
+  return pathname.startsWith('/admin') && !pathname.startsWith('/admin/login');
+}
+
+export function isAdminPanelRole(role?: string | null): boolean {
+  return role === 'super_admin' || role === 'area_admin';
+}
+
+export function isSuperAdminRole(role?: string | null, isSuperAdminFlag?: boolean): boolean {
+  return role === 'super_admin' || isSuperAdminFlag === true;
 }
 
 export function isOwnerPortalPath(pathname: string): boolean {
@@ -161,7 +169,12 @@ export const getPreferredSessionRole = (): SessionRole | null => {
   if (typeof window === 'undefined') return null;
 
   const { pathname } = window.location;
-  if (isAdminPath(pathname)) return 'super_admin';
+  if (isAdminPath(pathname)) {
+    const adminUser = getAdminUser();
+    if (adminUser?.role === 'area_admin') return 'area_admin';
+    if (adminUser?.role === 'super_admin') return 'super_admin';
+    return 'super_admin';
+  }
   if (isOwnerPortalPath(pathname)) return 'restaurant_owner';
   if (isDeliveryAgentPath(pathname)) return 'delivery_agent';
   if (isCustomerPath(pathname)) return 'customer';

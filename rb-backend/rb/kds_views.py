@@ -12,6 +12,7 @@ from rb.models import Notification
 from rb.order_models import Order, OrderItem
 from rb.restaurant_permissions import IsBranchStaffOrOwnerForKds, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer, TakeawayOrderStatusSerializer
+from rb.delivery_order_services import validate_delivery_status_transition
 from rb.takeaway_services import (
     QUEUE_STATUSES,
     TERMINAL_STATUSES,
@@ -19,6 +20,12 @@ from rb.takeaway_services import (
     normalize_staff_target_status,
     notify_order_ready_to_customer,
     validate_takeaway_status_transition,
+)
+
+KDS_SERVICE_TYPES = (
+    Order.ServiceType.DINE_IN,
+    Order.ServiceType.DELIVERY,
+    Order.ServiceType.TAKEAWAY,
 )
 from rb.utils import error_response, success_response, validation_error_response
 
@@ -84,9 +91,9 @@ def _kds_orders_for_branch(branch):
     return (
         Order.objects.filter(
             branch=branch,
-            service_type=Order.ServiceType.DINE_IN,
+            service_type__in=KDS_SERVICE_TYPES,
         )
-        .select_related('user', 'restaurant', 'branch', 'kiosk')
+        .select_related('user', 'restaurant', 'branch', 'kiosk', 'delivery_address')
         .prefetch_related('items', 'status_logs')
     )
 
@@ -95,11 +102,30 @@ def _get_kds_order_for_branch(branch, pk):
     order = Order.objects.filter(
         pk=pk,
         branch=branch,
-        service_type=Order.ServiceType.DINE_IN,
+        service_type__in=KDS_SERVICE_TYPES,
     ).first()
     if order is None:
         return None, error_response('Order not found.', status=status.HTTP_404_NOT_FOUND)
     return order, None
+
+
+def _normalize_kds_target_status(order, status_value):
+    """Map staff KDS action aliases to canonical statuses per service type."""
+    if order.service_type == Order.ServiceType.DELIVERY:
+        if status_value in (Order.Status.ACCEPTED, 'accepted'):
+            return Order.Status.CONFIRMED
+        aliases = {
+            'ready_for_pickup': Order.Status.READY,
+        }
+        return aliases.get(status_value, status_value)
+
+    return normalize_staff_target_status(status_value)
+
+
+def _validate_kds_status_transition(order, current_status, new_status):
+    if order.service_type == Order.ServiceType.DELIVERY:
+        return validate_delivery_status_transition(current_status, new_status)
+    return validate_takeaway_status_transition(current_status, new_status)
 
 
 class KdsQueueView(APIView):
@@ -170,7 +196,7 @@ class KdsOrderStatusView(APIView):
             .filter(
                 pk=pk,
                 branch=branch,
-                service_type=Order.ServiceType.DINE_IN,
+                service_type__in=KDS_SERVICE_TYPES,
             )
             .select_related('user', 'restaurant', 'branch', 'kiosk')
             .first()
@@ -183,7 +209,7 @@ class KdsOrderStatusView(APIView):
             return validation_error_response(serializer.errors)
 
         submitted_version = serializer.validated_data['version']
-        new_status = normalize_staff_target_status(serializer.validated_data['status'])
+        new_status = _normalize_kds_target_status(order, serializer.validated_data['status'])
 
         if submitted_version != order.version:
             return error_response(
@@ -194,7 +220,7 @@ class KdsOrderStatusView(APIView):
         if order.status in TERMINAL_STATUSES:
             return error_response(f'Cannot update order with status: {order.status}.', 400)
 
-        if not validate_takeaway_status_transition(order.status, new_status):
+        if not _validate_kds_status_transition(order, order.status, new_status):
             return error_response(
                 f"Cannot move order from '{order.status}' to '{new_status}'.",
                 400,

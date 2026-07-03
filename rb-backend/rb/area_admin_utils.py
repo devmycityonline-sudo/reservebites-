@@ -1,6 +1,6 @@
 from django.db.models import Q
 
-from rb.models import AreaAdmin, Restaurant
+from rb.models import AreaAdmin, Branch, Restaurant, RestaurantDraft
 
 
 def _normalize_location(value):
@@ -81,3 +81,40 @@ def get_area_admin_for_restaurant(restaurant):
 
 def restaurant_queryset_for_area_admin(area_admin: AreaAdmin):
     return Restaurant.objects.filter(build_area_admin_location_filter(area_admin))
+
+
+def build_area_admin_draft_filter(area_admin: AreaAdmin) -> Q:
+    """ORM filter for RestaurantDraft JSON city/state matching area admin coverage."""
+    city_q = Q()
+    for city in area_admin.cities or []:
+        normalized = (city or '').strip()
+        if normalized:
+            city_q |= Q(data__city__iexact=normalized)
+
+    state_q = Q()
+    for state in area_admin.states or []:
+        normalized = (state or '').strip()
+        if normalized:
+            state_q |= Q(data__state__iexact=normalized)
+
+    city_match = city_q if city_q else Q(pk__in=[])
+    state_match = state_q if state_q else Q(pk__in=[])
+
+    if city_q and state_q:
+        return city_match | state_match
+    if city_q:
+        return city_match
+    if state_q:
+        return state_match
+    return Q(pk__in=[])
+
+
+def draft_queryset_for_area_admin(area_admin: AreaAdmin):
+    return RestaurantDraft.objects.filter(build_area_admin_draft_filter(area_admin))
+
+
+def branch_queryset_for_area_admin(area_admin: AreaAdmin):
+    """Branches whose parent restaurant falls within the area admin's coverage."""
+    return Branch.objects.filter(
+        restaurant__in=restaurant_queryset_for_area_admin(area_admin)
+    )

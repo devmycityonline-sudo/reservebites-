@@ -151,6 +151,7 @@ type PanelLayoutProps = {
   role: PanelRole;
   brand: string;
   profileName: string;
+  profileRole?: string;
   navItems?: PanelNavItem[];
   pageTitle?: string;
   topbarLeft?: React.ReactNode;
@@ -174,6 +175,7 @@ const PanelLayout = ({
   role,
   brand,
   profileName,
+  profileRole,
   navItems: navItemsOverride,
   pageTitle,
   topbarLeft,
@@ -521,7 +523,12 @@ const PanelLayout = ({
                   <Avatar className="h-8 w-8">
                     <AvatarFallback className="bg-orange-100 text-sm font-bold text-orange-700">{profileName.slice(0, 1)}</AvatarFallback>
                   </Avatar>
-                  <p className="hidden text-sm font-medium text-gray-700 sm:block">{profileName}</p>
+                  <div className="hidden text-left sm:block">
+                    <p className="text-sm font-medium text-gray-700">{profileName}</p>
+                    {profileRole ? (
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{profileRole}</p>
+                    ) : null}
+                  </div>
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">

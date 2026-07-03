@@ -13,10 +13,13 @@ import type { TakeawayOrder } from "@/types/order";
 
 import {
   formatStaffCurrency,
+  getOrderChannelBadge,
   getOrderTypeTag,
   getOrderTypeTagClass,
-  getTableBadgeLabel,
   getTokenOrOrderLabel,
+  kdsActionLabelForOrder,
+  kdsNextStatusForOrder,
+  kdsRequiresPrepMinutes,
   staffKdsColumns,
   type StaffKdsColumnKey,
 } from "./staffKdsUtils";
@@ -83,10 +86,12 @@ const StaffKdsKanbanView = ({
                 </div>
               ) : (
                 orders.map((order) => {
-                  const tableLabel = getTableBadgeLabel(order.table_number);
+                  const channelBadge = getOrderChannelBadge(order);
                   const readyLabel = getEstimatedReadyLabel(order);
                   const isBusy = busyOrderId === order.id;
-                  const isPending = column.key === "pending";
+                  const nextStatus = kdsNextStatusForOrder(order);
+                  const actionLabel = kdsActionLabelForOrder(order);
+                  const needsPrep = kdsRequiresPrepMinutes(order);
 
                   return (
                     <article
@@ -106,14 +111,15 @@ const StaffKdsKanbanView = ({
                           <p className="text-[13px] font-bold text-slate-900">
                             {getTokenOrOrderLabel(order)}
                           </p>
-                          {tableLabel ? (
-                            <Badge
-                              variant="outline"
-                              className="shrink-0 border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600"
-                            >
-                              {tableLabel}
-                            </Badge>
-                          ) : null}
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "shrink-0 text-[10px] font-semibold",
+                              getOrderTypeTagClass(order),
+                            )}
+                          >
+                            {channelBadge}
+                          </Badge>
                         </div>
 
                         <div className="mt-1 flex items-center justify-between gap-2">
@@ -155,9 +161,9 @@ const StaffKdsKanbanView = ({
                         </div>
                       </button>
 
-                      {column.nextStatus ? (
+                      {nextStatus ? (
                         <div className="space-y-2 border-t border-slate-100 px-3 py-2">
-                          {isPending ? (
+                          {needsPrep ? (
                             <OrderAcceptPrepSelector
                               orderId={order.id}
                               state={prepState}
@@ -174,14 +180,14 @@ const StaffKdsKanbanView = ({
                               column.actionClass,
                             )}
                             disabled={
-                              isBusy || (isPending && !resolveAcceptPrepMinutes(order.id, prepState))
+                              isBusy || (needsPrep && !resolveAcceptPrepMinutes(order.id, prepState))
                             }
                             onClick={() => onAdvance(order)}
                           >
                             {isBusy ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              column.actionLabel
+                              actionLabel
                             )}
                           </Button>
                         </div>

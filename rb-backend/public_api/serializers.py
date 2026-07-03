@@ -7,6 +7,7 @@ from rb.customer_serializers import (
     PublicRestaurantDetailSerializer,
     _is_branch_open,
 )
+from rb.review_display import read_avg_rating, read_review_count
 
 
 class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
@@ -128,3 +129,73 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
     def get_items(self, obj):
         items = obj.items.filter(is_active=True, is_available=True).order_by('sort_order', 'id')
         return PublicMenuItemSerializer(items, many=True, context=self.context).data
+
+
+class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
+    """Dish card for global menu search results."""
+
+    discounted_price = serializers.ReadOnlyField()
+    price = serializers.SerializerMethodField()
+    needs_customization = serializers.SerializerMethodField()
+    restaurant_id = serializers.IntegerField(source='branch.restaurant_id', read_only=True)
+    restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
+    restaurant_slug = serializers.CharField(source='branch.restaurant.slug', read_only=True)
+    restaurant_logo = serializers.CharField(source='branch.restaurant.logo', read_only=True)
+    restaurant_avg_rating = serializers.SerializerMethodField()
+    restaurant_review_count = serializers.SerializerMethodField()
+    branch_id = serializers.IntegerField(source='branch.id', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
+
+    class Meta:
+        model = MenuItem
+        fields = [
+            'id',
+            'name',
+            'slug',
+            'description',
+            'image',
+            'food_type',
+            'base_price',
+            'discount_percent',
+            'discounted_price',
+            'price',
+            'prep_time_minutes',
+            'needs_customization',
+            'restaurant_id',
+            'restaurant_name',
+            'restaurant_slug',
+            'restaurant_logo',
+            'restaurant_avg_rating',
+            'restaurant_review_count',
+            'branch_id',
+            'branch_name',
+            'category_name',
+        ]
+
+    def get_price(self, obj):
+        return str(obj.discounted_price)
+
+    def get_needs_customization(self, obj):
+        active_variants = [variant for variant in obj.variants.all() if variant.is_active]
+        if active_variants:
+            return True
+        for group in obj.addon_groups.all():
+            if not group.is_active:
+                continue
+            if any(option.is_active for option in group.options.all()):
+                return True
+        return False
+
+    def get_restaurant_avg_rating(self, obj):
+        count = self.get_restaurant_review_count(obj)
+        if count <= 0:
+            return None
+        if hasattr(obj, 'restaurant_avg_rating') and obj.restaurant_avg_rating is not None:
+            return round(float(obj.restaurant_avg_rating), 1)
+        return read_avg_rating(obj.branch)
+
+    def get_restaurant_review_count(self, obj):
+        if hasattr(obj, 'restaurant_review_count'):
+            return int(obj.restaurant_review_count or 0)
+        return read_review_count(obj.branch)

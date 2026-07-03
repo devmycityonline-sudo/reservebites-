@@ -6,6 +6,14 @@ import type { KitchenItemStatus, TakeawayOrder, TakeawayOrderItem, TakeawayOrder
 export type StaffKdsColumnKey = "pending" | "accepted" | "preparing" | "ready";
 export type StaffKdsViewMode = "kanban" | "table";
 export type StaffKdsTableFilter = "all" | StaffKdsColumnKey;
+export type KdsChannelFilter = "all" | "dine_in" | "delivery" | "takeaway";
+
+export const KDS_CHANNEL_FILTERS: { key: KdsChannelFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "dine_in", label: "Dine-in" },
+  { key: "delivery", label: "Delivery" },
+  { key: "takeaway", label: "Takeaway" },
+];
 
 export const STAFF_KDS_VIEW_STORAGE_KEY = "kds-staff-view";
 
@@ -105,12 +113,20 @@ export const getTokenOrOrderLabel = (order: TakeawayOrder) => {
 };
 
 export const getOrderTypeTag = (order: TakeawayOrder) => {
+  if (order.service_type === "delivery") return "Delivery";
+  if (order.service_type === "takeaway") return "Takeaway";
   if (order.order_source === "app" && order.service_type === "dine_in") return "QR Order";
   if (order.kiosk_name || order.order_source === "kiosk") return "Kiosk";
   return "Dine-in";
 };
 
 export const getOrderTypeTagClass = (order: TakeawayOrder) => {
+  if (order.service_type === "delivery") {
+    return "border-orange-200 bg-orange-50 text-orange-700";
+  }
+  if (order.service_type === "takeaway") {
+    return "border-amber-200 bg-amber-50 text-amber-700";
+  }
   if (order.order_source === "app" && order.service_type === "dine_in") {
     return "border-teal-200 bg-teal-50 text-teal-700";
   }
@@ -118,6 +134,60 @@ export const getOrderTypeTagClass = (order: TakeawayOrder) => {
     return "border-violet-200 bg-violet-50 text-violet-700";
   }
   return "border-blue-200 bg-blue-50 text-blue-700";
+};
+
+/** Primary channel badge for card header (table number when dine-in). */
+export const getOrderChannelBadge = (order: TakeawayOrder): string => {
+  if (order.service_type === "dine_in") {
+    const table = getTableBadgeLabel(order.table_number);
+    return table ? `Dine-in — ${table}` : "Dine-in";
+  }
+  if (order.service_type === "delivery") return "Delivery";
+  if (order.service_type === "takeaway") return "Takeaway";
+  return getOrderTypeTag(order);
+};
+
+export const matchesKdsChannelFilter = (
+  order: TakeawayOrder,
+  filter: KdsChannelFilter,
+): boolean => {
+  if (filter === "all") return true;
+  return order.service_type === filter;
+};
+
+export const kdsNextStatusForOrder = (order: TakeawayOrder): TakeawayOrderStatus | null => {
+  const columnKey = columnKeyForStatus(order.status);
+  if (!columnKey) return null;
+
+  if (order.service_type === "delivery") {
+    if (columnKey === "pending") return "confirmed";
+    if (columnKey === "accepted") return "preparing";
+    if (columnKey === "preparing") return "ready";
+    return null;
+  }
+
+  const column = staffKdsColumns.find((c) => c.key === columnKey);
+  return column?.nextStatus ?? null;
+};
+
+export const kdsActionLabelForOrder = (order: TakeawayOrder): string => {
+  const next = kdsNextStatusForOrder(order);
+  if (!next) return "—";
+
+  if (order.service_type === "delivery") {
+    if (next === "confirmed") return "Accept Order";
+    if (next === "preparing") return "Start Preparing";
+    if (next === "ready") return "Mark Ready";
+  }
+
+  const columnKey = columnKeyForStatus(order.status);
+  const column = staffKdsColumns.find((c) => c.key === columnKey);
+  return column?.actionLabel ?? "—";
+};
+
+export const kdsRequiresPrepMinutes = (order: TakeawayOrder): boolean => {
+  const next = kdsNextStatusForOrder(order);
+  return next === "accepted" || next === "confirmed";
 };
 
 export const formatStaffCurrency = (amount: string | number) =>
@@ -262,8 +332,13 @@ export const buildKdsTableGroups = (orders: TakeawayOrder[]): KdsTableGroup[] =>
   const byTable = new Map<string, TakeawayOrder[]>();
 
   orders.forEach((order) => {
-    const tableNumber = order.table_number?.trim() || "";
-    const bucket = tableNumber || "__no_table__";
+    let bucket: string;
+    if (order.service_type === "dine_in") {
+      const tableNumber = order.table_number?.trim() || "";
+      bucket = tableNumber || "__no_table__";
+    } else {
+      bucket = `__${order.service_type}__${order.id}`;
+    }
     const list = byTable.get(bucket) ?? [];
     list.push(order);
     byTable.set(bucket, list);
@@ -271,11 +346,23 @@ export const buildKdsTableGroups = (orders: TakeawayOrder[]): KdsTableGroup[] =>
 
   return Array.from(byTable.entries())
     .map(([bucket, tableOrders]) => {
-      const tableNumber = bucket === "__no_table__" ? "" : bucket;
+      const first = tableOrders[0];
+      const tableNumber =
+        first.service_type === "dine_in" && bucket !== "__no_table__" ? bucket : "";
       const allItems = tableOrders.flatMap((order) => order.items);
+      let displayLabel = "No table";
+      if (tableNumber) {
+        displayLabel = getTableBadgeLabel(tableNumber) ?? tableNumber;
+      } else if (first.service_type === "delivery") {
+        displayLabel = `Delivery — #${first.order_number}`;
+      } else if (first.service_type === "takeaway") {
+        displayLabel = first.token_number != null
+          ? `Takeaway — Token #${first.token_number}`
+          : `Takeaway — #${first.order_number}`;
+      }
       return {
         tableNumber,
-        displayLabel: tableNumber ? getTableBadgeLabel(tableNumber) ?? tableNumber : "No table",
+        displayLabel,
         orders: tableOrders,
         dishes: clubOrderItems(allItems),
       };

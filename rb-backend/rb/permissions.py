@@ -1,7 +1,11 @@
 from rest_framework.permissions import BasePermission
 
-from rb.area_admin_utils import restaurant_queryset_for_area_admin
-from rb.models import AreaAdmin, Restaurant, User
+from rb.area_admin_utils import (
+    branch_queryset_for_area_admin,
+    draft_queryset_for_area_admin,
+    restaurant_queryset_for_area_admin,
+)
+from rb.models import AreaAdmin, Branch, Restaurant, RestaurantDraft, User
 
 
 class IsStaffMember(BasePermission):
@@ -49,3 +53,27 @@ def get_restaurant_queryset_for_admin(user):
             return Restaurant.objects.none()
         return restaurant_queryset_for_area_admin(area_admin)
     return Restaurant.objects.none()
+
+
+def get_draft_queryset_for_admin(user):
+    if user.role == User.Role.SUPER_ADMIN:
+        return RestaurantDraft.objects.all()
+    if user.role == User.Role.AREA_ADMIN:
+        try:
+            area_admin = user.area_admin_profile
+        except AreaAdmin.DoesNotExist:
+            return RestaurantDraft.objects.none()
+        return draft_queryset_for_area_admin(area_admin)
+    return RestaurantDraft.objects.none()
+
+
+def get_branch_queryset_for_admin(user):
+    if user.role == User.Role.SUPER_ADMIN:
+        return Branch.objects.all()
+    if user.role == User.Role.AREA_ADMIN:
+        try:
+            area_admin = user.area_admin_profile
+        except AreaAdmin.DoesNotExist:
+            return Branch.objects.none()
+        return branch_queryset_for_area_admin(area_admin)
+    return Branch.objects.none()

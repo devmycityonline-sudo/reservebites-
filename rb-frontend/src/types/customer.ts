@@ -283,6 +283,36 @@ export interface PublicSearchMatch {
   matched_menu_items: Array<{ id: number; name: string }>;
 }
 
+export interface MenuItemSearchResult {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  image: string;
+  food_type: FoodType;
+  base_price: string;
+  discount_percent: string;
+  discounted_price: string;
+  price: string;
+  prep_time_minutes: number | null;
+  needs_customization: boolean;
+  restaurant_id: number;
+  restaurant_name: string;
+  restaurant_slug: string;
+  restaurant_logo: string;
+  restaurant_avg_rating: number | null;
+  restaurant_review_count: number;
+  branch_id: number;
+  branch_name: string;
+  category_name: string;
+}
+
+export interface MenuItemSearchResponse {
+  results: MenuItemSearchResult[];
+  total: number;
+  q: string;
+}
+
 // ── Delivery Agent ────────────────────────────────────────────────────────
 
 export type AgentApprovalStatus = 'pending' | 'approved' | 'rejected';

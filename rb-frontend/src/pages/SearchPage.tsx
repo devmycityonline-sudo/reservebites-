@@ -1,23 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import SearchResults from "@/components/search/SearchResults";
+import CartSwitchRestaurantDialog from "@/components/cart/CartSwitchRestaurantDialog";
+import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useLocation2 } from "@/components/location/LocationContext";
 import { Search as SearchIcon, TrendingUp, Clock, X } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { publicApi } from "@/services/customerApi";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDishSearchCart } from "@/hooks/useDishSearchCart";
 import {
   clearRecentSearches,
   loadRecentSearches,
   recordRecentSearch,
   removeRecentSearch,
 } from "@/lib/searchRecentHistory";
-import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
+import type { MenuItemSearchResult, RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 
 const MIN_SEARCH_LENGTH = 2;
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 300;
 
 function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -36,8 +39,13 @@ const SearchPage = () => {
   );
   const [activeCuisine, setActiveCuisine] = useState<string | null>(initialCuisine);
   const [results, setResults] = useState<CustomerRestaurantCard[]>([]);
+  const [dishResults, setDishResults] = useState<MenuItemSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const [chipFocusIndex, setChipFocusIndex] = useState(-1);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const chipButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const debouncedInput = useDebouncedValue(inputValue.trim(), DEBOUNCE_MS);
   const city = location?.city?.trim() || undefined;
@@ -95,6 +103,7 @@ const SearchPage = () => {
 
   const resultsLabel = activeCuisine ?? committedQuery;
   const showResults = Boolean(fetchParams);
+  const showDishResults = Boolean(committedQuery.length >= MIN_SEARCH_LENGTH && !activeCuisine);
 
   const suggestionsQuery = useQuery({
     queryKey: ["search-suggestions", city ?? ""],
@@ -106,9 +115,29 @@ const SearchPage = () => {
   const popularNearYou = suggestionsQuery.data?.popular_near_you ?? [];
   const exploreCuisines = suggestionsQuery.data?.explore_cuisines ?? [];
 
+  const {
+    getQuantity,
+    addDish,
+    increaseDish,
+    decreaseDish,
+    actionLoadingId,
+    customizeItem,
+    customizeOpen,
+    setCustomizeOpen,
+    confirmCustomize,
+    customizeBranchId,
+    switchDialogOpen,
+    switchDialogCurrentName,
+    switchDialogTargetName,
+    confirmSwitchRestaurant,
+    cancelSwitchRestaurant,
+    serviceType,
+  } = useDishSearchCart();
+
   useEffect(() => {
     if (!fetchParams) {
       setResults([]);
+      setDishResults([]);
       setLoading(false);
       return;
     }
@@ -116,16 +145,21 @@ const SearchPage = () => {
     const controller = new AbortController();
     setLoading(true);
 
-    publicApi
-      .getPublicRestaurants(fetchParams, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) {
-          setResults(res.data);
-        }
+    const restaurantsPromise = publicApi.getPublicRestaurants(fetchParams, controller.signal);
+    const dishesPromise = showDishResults
+      ? publicApi.searchMenuItems({ q: committedQuery, city, limit: 20 }, controller.signal)
+      : Promise.resolve({ results: [], total: 0, q: committedQuery });
+
+    Promise.all([restaurantsPromise, dishesPromise])
+      .then(([restaurantRes, dishRes]) => {
+        if (controller.signal.aborted) return;
+        setResults(restaurantRes.data);
+        setDishResults(dishRes.results);
       })
       .catch((error: unknown) => {
         if (isAbortError(error) || controller.signal.aborted) return;
         setResults([]);
+        setDishResults([]);
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -136,7 +170,7 @@ const SearchPage = () => {
     return () => {
       controller.abort();
     };
-  }, [fetchParams]);
+  }, [fetchParams, committedQuery, city, showDishResults]);
 
   const applyTextSearch = (nextQuery: string) => {
     const trimmed = nextQuery.trim();
@@ -163,6 +197,7 @@ const SearchPage = () => {
     setInputValue("");
     setCommittedQuery("");
     setResults([]);
+    setDishResults([]);
     setLoading(false);
     setSearchParams({});
   };
@@ -173,12 +208,70 @@ const SearchPage = () => {
     if (!value.trim()) {
       setCommittedQuery("");
       setResults([]);
+      setDishResults([]);
       setLoading(false);
       setSearchParams({});
     }
   };
 
+  const handleRemoveRecent = (term: string) => {
+    setRecentSearches(removeRecentSearch(term));
+  };
+
+  const handleClearRecent = () => {
+    clearRecentSearches();
+    setRecentSearches([]);
+  };
+
+  const quickSelectChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onSelect: () => void }> = [];
+    recentSearches.forEach((term) => {
+      chips.push({ key: `recent-${term}`, label: term, onSelect: () => applyTextSearch(term) });
+    });
+    popularNearYou.forEach((term) => {
+      chips.push({ key: `popular-${term}`, label: term, onSelect: () => applyTextSearch(term) });
+    });
+    exploreCuisines.forEach((cuisine) => {
+      chips.push({ key: `cuisine-${cuisine}`, label: cuisine, onSelect: () => applyCuisineFilter(cuisine) });
+    });
+    return chips;
+  }, [recentSearches, popularNearYou, exploreCuisines]);
+
+  useEffect(() => {
+    chipButtonRefs.current = chipButtonRefs.current.slice(0, quickSelectChips.length);
+  }, [quickSelectChips.length]);
+
+  useEffect(() => {
+    if (chipFocusIndex < 0) return;
+    chipButtonRefs.current[chipFocusIndex]?.focus();
+  }, [chipFocusIndex]);
+
+  useEffect(() => {
+    if (showResults) setChipFocusIndex(-1);
+  }, [showResults]);
+
+  const registerChipRef = (index: number) => (node: HTMLButtonElement | null) => {
+    chipButtonRefs.current[index] = node;
+  };
+
+  let chipIndex = 0;
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      clearSearch();
+      searchInputRef.current?.focus();
+      return;
+    }
+
+    if (!showResults && quickSelectChips.length > 0) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setChipFocusIndex(0);
+        return;
+      }
+    }
+
     if (event.key !== "Enter") return;
     event.preventDefault();
 
@@ -197,13 +290,37 @@ const SearchPage = () => {
     }
   };
 
-  const handleRemoveRecent = (term: string) => {
-    setRecentSearches(removeRecentSearch(term));
-  };
-
-  const handleClearRecent = () => {
-    clearRecentSearches();
-    setRecentSearches([]);
+  const handleChipKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    onSelect: () => void,
+  ) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setChipFocusIndex(-1);
+      searchInputRef.current?.focus();
+      return;
+    }
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = Math.min(index + 1, quickSelectChips.length - 1);
+      setChipFocusIndex(next);
+      return;
+    }
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (index === 0) {
+        setChipFocusIndex(-1);
+        searchInputRef.current?.focus();
+        return;
+      }
+      setChipFocusIndex(index - 1);
+    }
   };
 
   return (
@@ -212,6 +329,7 @@ const SearchPage = () => {
         <div className="relative mb-6">
           <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
           <input
+            ref={searchInputRef}
             type="text"
             value={inputValue}
             onChange={(e) => handleInputChange(e.target.value)}
@@ -219,6 +337,7 @@ const SearchPage = () => {
             placeholder="Search for restaurants, cuisines, dishes..."
             className="w-full h-12 pl-12 pr-10 rounded-xl bg-card border text-base focus:outline-none focus:ring-2 focus:ring-primary/30"
             autoFocus
+            aria-label="Search restaurants and dishes"
           />
           {(inputValue || activeCuisine) && (
             <button
@@ -248,11 +367,16 @@ const SearchPage = () => {
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {recentSearches.map((term) => (
+                  {recentSearches.map((term) => {
+                    const currentIndex = chipIndex;
+                    chipIndex += 1;
+                    return (
                     <span key={term} className="inline-flex items-center gap-1 rounded-full bg-accent pl-4 pr-1 py-1">
                       <button
                         type="button"
+                        ref={registerChipRef(currentIndex)}
                         onClick={() => applyTextSearch(term)}
+                        onKeyDown={(e) => handleChipKeyDown(e, currentIndex, () => applyTextSearch(term))}
                         className="text-sm font-medium text-accent-foreground hover:text-primary"
                       >
                         {term}
@@ -266,7 +390,8 @@ const SearchPage = () => {
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </span>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -280,16 +405,22 @@ const SearchPage = () => {
                   ) : null}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {popularNearYou.map((term) => (
+                  {popularNearYou.map((term) => {
+                    const currentIndex = chipIndex;
+                    chipIndex += 1;
+                    return (
                     <button
                       key={term}
                       type="button"
+                      ref={registerChipRef(currentIndex)}
                       onClick={() => applyTextSearch(term)}
+                      onKeyDown={(e) => handleChipKeyDown(e, currentIndex, () => applyTextSearch(term))}
                       className="px-4 py-2 rounded-full bg-accent text-accent-foreground text-sm font-medium hover:bg-primary/10 transition-colors"
                     >
                       {term}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -303,11 +434,16 @@ const SearchPage = () => {
                   ) : null}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {exploreCuisines.map((cuisine) => (
+                  {exploreCuisines.map((cuisine) => {
+                    const currentIndex = chipIndex;
+                    chipIndex += 1;
+                    return (
                     <button
                       key={cuisine}
                       type="button"
+                      ref={registerChipRef(currentIndex)}
                       onClick={() => applyCuisineFilter(cuisine)}
+                      onKeyDown={(e) => handleChipKeyDown(e, currentIndex, () => applyCuisineFilter(cuisine))}
                       className={`px-3 py-1.5 rounded-full border text-sm font-medium transition-colors ${
                         activeCuisine?.toLowerCase() === cuisine.toLowerCase()
                           ? "bg-primary text-primary-foreground border-primary"
@@ -316,7 +452,8 @@ const SearchPage = () => {
                     >
                       {cuisine}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -326,9 +463,36 @@ const SearchPage = () => {
         <SearchResults
           visible={showResults}
           loading={loading}
-          isRefetching={loading && results.length > 0}
+          isRefetching={loading && (results.length > 0 || dishResults.length > 0)}
           results={results}
+          dishResults={dishResults}
           queryLabel={resultsLabel}
+          showDishes={showDishResults}
+          cuisineSuggestions={exploreCuisines}
+          onCuisineSuggestion={applyCuisineFilter}
+          getDishQuantity={getQuantity}
+          onDishAdd={addDish}
+          onDishIncrease={increaseDish}
+          onDishDecrease={decreaseDish}
+          dishActionLoadingId={actionLoadingId}
+        />
+
+        <CartSwitchRestaurantDialog
+          open={switchDialogOpen}
+          currentRestaurantName={switchDialogCurrentName}
+          targetRestaurantName={switchDialogTargetName}
+          onConfirm={() => void confirmSwitchRestaurant()}
+          onCancel={cancelSwitchRestaurant}
+        />
+
+        <MenuItemCustomizeSheet
+          item={customizeItem}
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          branchId={customizeBranchId}
+          serviceType={serviceType}
+          onConfirm={confirmCustomize}
+          confirmLabel="Add to cart"
         />
       </PageContainer>
     </AppLayout>

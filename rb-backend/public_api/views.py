@@ -4,9 +4,11 @@ from rest_framework.views import APIView
 
 from public_api.serializers import (
     PublicMenuCategorySerializer,
+    PublicMenuItemSearchResultSerializer,
     PublicRestaurantDetailPublicSerializer,
     PublicRestaurantListSerializer,
 )
+from public_api.menu_search import search_public_menu_items
 from public_api.services import (
     apply_public_restaurant_filters,
     build_search_match_metadata,
@@ -73,6 +75,35 @@ class PublicSearchSuggestionsView(APIView):
     def get(self, request):
         city = request.query_params.get('city')
         return Response(get_search_suggestions(city))
+
+
+class PublicMenuItemSearchView(APIView):
+    """GET /api/public/menu-items/search/?q= — dish results across approved restaurants."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        q = (request.query_params.get('q') or request.query_params.get('search') or '').strip()
+        if len(q) < 2:
+            return Response({'results': [], 'total': 0, 'q': q})
+
+        try:
+            limit = min(50, max(1, int(request.query_params.get('limit', 20))))
+        except (TypeError, ValueError):
+            limit = 20
+
+        city = (request.query_params.get('city') or '').strip() or None
+        items = list(search_public_menu_items(q, city=city, limit=limit))
+        serializer = PublicMenuItemSearchResultSerializer(
+            items,
+            many=True,
+            context={'request': request},
+        )
+        return Response({
+            'results': serializer.data,
+            'total': len(serializer.data),
+            'q': q,
+        })
 
 
 class PublicRestaurantDetailView(APIView):

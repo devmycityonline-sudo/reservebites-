@@ -1,0 +1,1582 @@
+{
+  "INF-01": {
+    "jul01": 0.95,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "Django rb_backend; JWT/CORS/MySQL settings",
+    "whats_pending": "Prod secrets hardening",
+    "api": "/api/*",
+    "notes": ""
+  },
+  "INF-02": {
+    "jul01": 0.93,
+    "backend": "N/A",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "React 18 + Vite; React Router; Tailwind; TanStack Query",
+    "whats_pending": "Frontend E2E suite",
+    "api": "App.tsx routes",
+    "notes": ""
+  },
+  "INF-03": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "MySQL; rb/menu/inventory/public_api apps migrated",
+    "whats_pending": "Prod backup runbook",
+    "api": "",
+    "notes": ""
+  },
+  "INF-04": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Partial",
+    "whats_done": "Postman collection exists",
+    "whats_pending": "OpenAPI/Swagger UI",
+    "api": "Postman collection",
+    "notes": ""
+  },
+  "INF-05": {
+    "jul01": 0.6,
+    "backend": "Partial",
+    "frontend": "Not Started",
+    "overall": "Partial",
+    "whats_done": "137 backend test methods (kiosk, takeaway, staff, payments, POS, public_api)",
+    "whats_pending": "Frontend E2E; manual Razorpay E2E",
+    "api": "rb/tests_*.py",
+    "notes": "1 frontend test file"
+  },
+  "INF-06": {
+    "jul01": 0.05,
+    "backend": "Not Started",
+    "frontend": "Not Started",
+    "overall": "Not Started",
+    "whats_done": "Local dev only",
+    "whats_pending": "CI/CD; staging/prod deploy; monitoring",
+    "api": "",
+    "notes": "No .github/workflows"
+  },
+  "INF-07": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "rb/utils.py standardized responses; media upload paths",
+    "whats_pending": "Envelope on every legacy endpoint",
+    "api": "",
+    "notes": ""
+  },
+  "INF-08": {
+    "jul01": 0.88,
+    "backend": "N/A",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "axios JWT interceptors; domain services (customerApi, adminPlatformService, menuService)",
+    "whats_pending": "Unify restaurantApi vs publicApi",
+    "api": "src/services/*",
+    "notes": ""
+  },
+  "AUTH-01": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Customer OTP register/login; AuthModal UX",
+    "whats_pending": "SMS OTP channel",
+    "api": "/api/auth/customer/*",
+    "notes": ""
+  },
+  "AUTH-02": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "GoogleAuthView; GoogleCallback.tsx",
+    "whats_pending": "Google button UX polish",
+    "api": "/api/auth/customer/google/",
+    "notes": ""
+  },
+  "AUTH-03": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Owner OTP; RestaurantRegister OtpGate",
+    "whats_pending": "",
+    "api": "/api/auth/owner/*",
+    "notes": ""
+  },
+  "AUTH-04": {
+    "jul01": 0.92,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "RestaurantLoginView; RestaurantLogin + StaffLogin",
+    "whats_pending": "",
+    "api": "/api/auth/login/restaurant/, /staff/",
+    "notes": ""
+  },
+  "AUTH-05": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Admin OTP login; AdminLogin.tsx",
+    "whats_pending": "",
+    "api": "/api/auth/login/admin/",
+    "notes": ""
+  },
+  "AUTH-06": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Delivery login; DeliveryAgentLoginPage + portal OTP",
+    "whats_pending": "",
+    "api": "/api/auth/login/delivery/",
+    "notes": ""
+  },
+  "AUTH-07": {
+    "jul01": 0.92,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "JWT access+refresh; logout blacklist; axios refresh",
+    "whats_pending": "Shorter prod token lifetimes",
+    "api": "/api/auth/logout/, /token/refresh/",
+    "notes": ""
+  },
+  "AUTH-08": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "MeView; AuthContext bootstrap",
+    "whats_pending": "",
+    "api": "/api/auth/me/",
+    "notes": ""
+  },
+  "AUTH-09": {
+    "jul01": 0.88,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Admin/Owner/Delivery/Staff/Pos route guards",
+    "whats_pending": "Customer route guards for /profile /orders",
+    "api": "",
+    "notes": "DRF permission_classes per view"
+  },
+  "AUTH-10": {
+    "jul01": 0.7,
+    "backend": "N/A",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Login/Signup/OTP pages exist; routes redirect to /",
+    "whats_pending": "Remove standalone auth pages",
+    "api": "",
+    "notes": "AuthModal is primary"
+  },
+  "CUST-01": {
+    "jul01": 0.82,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Index.tsx hero + trending via publicApi",
+    "whats_pending": "CuisineChips uses mock cuisines",
+    "api": "/api/public/restaurants/",
+    "notes": ""
+  },
+  "CUST-02": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "RestaurantListing \u2192 publicApi",
+    "whats_pending": "Legacy /api/discover/ still on server",
+    "api": "/api/public/restaurants/",
+    "notes": "Dual discovery stack"
+  },
+  "CUST-03": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "SearchPage + CategoryPage \u2192 publicApi",
+    "whats_pending": "Search relevance tuning",
+    "api": "/api/public/restaurants/",
+    "notes": ""
+  },
+  "CUST-04": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "RestaurantDetail \u2192 publicApi detail + branch menu",
+    "whats_pending": "TableOrderPage uses legacy restaurantApi",
+    "api": "/api/public/restaurants/<slug>/",
+    "notes": ""
+  },
+  "CUST-05": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Delivery.tsx \u2192 useServiceRestaurants('delivery')",
+    "whats_pending": "Zone geofencing partial",
+    "api": "/api/public/restaurants/?order_mode=delivery",
+    "notes": ""
+  },
+  "CUST-06": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Takeaway.tsx \u2192 useServiceRestaurants('takeaway')",
+    "whats_pending": "",
+    "api": "/api/public/restaurants/?order_mode=takeaway",
+    "notes": ""
+  },
+  "CUST-07": {
+    "jul01": 0.45,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "DineIn.tsx browse via publicApi",
+    "whats_pending": "DineCollection.tsx uses mockData",
+    "api": "/api/public/restaurants/",
+    "notes": "No collections API"
+  },
+  "CUST-08": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "DriveThrough + RestaurantDriveThrough live",
+    "whats_pending": "Cart service_type gap for drive-through",
+    "api": "/api/public/restaurants/",
+    "notes": ""
+  },
+  "CUST-09": {
+    "jul01": 0.62,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "RestaurantReserve.tsx \u2192 live reservation APIs",
+    "whats_pending": "DineIn TableBookingWizard uses setTimeout mock",
+    "api": "/api/reservations/create/",
+    "notes": "Two parallel booking UIs"
+  },
+  "CUST-10": {
+    "jul01": 0.65,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "CartContext \u2192 cartApi; Cart.tsx UI",
+    "whats_pending": "Cart.tsx menu via legacy restaurantApi; service_type delivery/dine_in only",
+    "api": "/api/cart/*",
+    "notes": "ORD-02 gap"
+  },
+  "CUST-11": {
+    "jul01": 0.7,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Checkout COD + Razorpay; address picker",
+    "whats_pending": "Manual Razorpay E2E; checkout edge cases",
+    "api": "/api/orders/place/, /api/checkout/payments/*",
+    "notes": ""
+  },
+  "CUST-12": {
+    "jul01": 0.8,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OrderHistory + OrderDetail live",
+    "whats_pending": "Unified order type display polish",
+    "api": "/api/orders/my/",
+    "notes": ""
+  },
+  "CUST-13": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "OrderTracking polls orderApi",
+    "whats_pending": "Live map; WebSocket updates",
+    "api": "/api/orders/track/<order_number>/",
+    "notes": ""
+  },
+  "CUST-14": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Reservations.tsx \u2192 useMyReservations + cancel",
+    "whats_pending": "Email confirmation in prod",
+    "api": "/api/reservations/my/",
+    "notes": ""
+  },
+  "CUST-15": {
+    "jul01": 0.2,
+    "backend": "Not Started",
+    "frontend": "Partial",
+    "overall": "Not Started",
+    "whats_done": "SavedRestaurants.tsx UI shell",
+    "whats_pending": "Favorites API + wire off mockData",
+    "api": "",
+    "notes": "imports @/data/mockData"
+  },
+  "CUST-16": {
+    "jul01": 0.25,
+    "backend": "Not Started",
+    "frontend": "Partial",
+    "overall": "Not Started",
+    "whats_done": "Onboarding.tsx city + cuisine UI",
+    "whats_pending": "Persist preferences to profile API",
+    "api": "",
+    "notes": "Local state only"
+  },
+  "CUST-17": {
+    "jul01": 0.7,
+    "backend": "Partial",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "LocationContext + geoService; city filter",
+    "whats_pending": "Reverse geocode accuracy",
+    "api": "city param on public API",
+    "notes": ""
+  },
+  "CUST-18": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "public_api: list/detail/menu + 4 tests",
+    "whats_pending": "Migrate Cart + TableOrder off legacy discover",
+    "api": "/api/public/*",
+    "notes": "Legacy /api/discover/ active"
+  },
+  "PROF-01": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "ProfileView GET/PATCH; Profile.tsx",
+    "whats_pending": "Avatar upload",
+    "api": "/api/profile/",
+    "notes": ""
+  },
+  "PROF-02": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Customer address CRUD + set-default",
+    "whats_pending": "Map pin drag precision",
+    "api": "/api/profile/addresses/",
+    "notes": ""
+  },
+  "PROF-03": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "loyalty_points + tier on CustomerProfile",
+    "whats_pending": "Points accrual/redemption rules",
+    "api": "/api/profile/, /api/auth/me/",
+    "notes": ""
+  },
+  "PART-01": {
+    "jul01": 0.9,
+    "backend": "N/A",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "RestaurantHome partner landing",
+    "whats_pending": "CMS-driven content",
+    "api": "/restaurant",
+    "notes": ""
+  },
+  "PART-02": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantRegister multi-step; OwnerRegisterView",
+    "whats_pending": "Document upload edge cases",
+    "api": "/api/owner/register/",
+    "notes": ""
+  },
+  "PART-03": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantDraft APIs; resume in register",
+    "whats_pending": "Cross-device draft sync",
+    "api": "/api/restaurant/drafts/",
+    "notes": ""
+  },
+  "PART-04": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "OtpGate; owner OTP before registration",
+    "whats_pending": "",
+    "api": "/api/auth/owner/send-otp/",
+    "notes": ""
+  },
+  "PART-05": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantApplicationStatus; registration status API",
+    "whats_pending": "Push/email on status change",
+    "api": "/api/owner/registration-status/",
+    "notes": ""
+  },
+  "PART-06": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Application view by token; RestaurantApplicationView",
+    "whats_pending": "Token expiry UX",
+    "api": "/api/owner/application-view/<token>/",
+    "notes": ""
+  },
+  "PART-07": {
+    "jul01": 0.8,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Rejected application resubmit via register",
+    "whats_pending": "Explicit resubmit API docs",
+    "api": "/api/owner/register/",
+    "notes": ""
+  },
+  "PART-08": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "RestaurantLogin owner OTP",
+    "whats_pending": "",
+    "api": "/api/auth/login/restaurant/",
+    "notes": ""
+  },
+  "PART-09": {
+    "jul01": 0.6,
+    "backend": "N/A",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "/partner/* redirects to /restaurant-panel/*",
+    "whats_pending": "Remove dead partner components",
+    "api": "",
+    "notes": "LEG-01 overlap"
+  },
+  "ADM-APP-01": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Pending restaurants list API; AdminRestaurants pending tab",
+    "whats_pending": "Bulk approve",
+    "api": "/api/admin/restaurants/pending/",
+    "notes": ""
+  },
+  "ADM-APP-02": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Application detail API; ApplicationReadOnlyPanel",
+    "whats_pending": "Document preview perf",
+    "api": "/api/admin/restaurants/<id>/detail/",
+    "notes": ""
+  },
+  "ADM-APP-03": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Approve API + email/in-app notification",
+    "whats_pending": "",
+    "api": "/api/admin/restaurants/<id>/approve/",
+    "notes": ""
+  },
+  "ADM-APP-04": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Reject API with reason + notifications",
+    "whats_pending": "",
+    "api": "/api/admin/restaurants/<id>/reject/",
+    "notes": ""
+  },
+  "ADM-APP-05": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "IsAdminOrAreaAdmin + area scoping",
+    "whats_pending": "Area scoping on all admin lists",
+    "api": "area_admin_utils",
+    "notes": ""
+  },
+  "AREA-01": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "AreaAdmin CRUD; AdminAreaAdmins.tsx",
+    "whats_pending": "Auto-assign area on approve",
+    "api": "/api/admin/area-admins/",
+    "notes": ""
+  },
+  "AREA-02": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Area admin role + scoped queryset",
+    "whats_pending": "Dedicated area-admin dashboard",
+    "api": "Admin routes with filtering",
+    "notes": ""
+  },
+  "RBAC-01": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Permission CRUD; AdminPermissions.tsx",
+    "whats_pending": "Seed default permission catalog",
+    "api": "/api/permissions/",
+    "notes": ""
+  },
+  "RBAC-02": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Role CRUD + assign-permissions; AdminRoles.tsx",
+    "whats_pending": "Role templates per panel",
+    "api": "/api/roles/",
+    "notes": ""
+  },
+  "RBAC-03": {
+    "jul01": 0.45,
+    "backend": "Partial",
+    "frontend": "N/A",
+    "overall": "Partial",
+    "whats_done": "AdminPermissionsMeView; IsSuperAdmin on key views",
+    "whats_pending": "Granular permission on all API views",
+    "api": "/api/admin/permissions/me/",
+    "notes": "Many endpoints role-only"
+  },
+  "RBAC-04": {
+    "jul01": 0.8,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "StaffPermissionContext + StaffModuleRouteGuard",
+    "whats_pending": "Server-side staff permission enforcement",
+    "api": "Staff JWT permissions",
+    "notes": ""
+  },
+  "OWN-REST-01": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "OwnerRestaurantListView; OwnerRestaurantsManagement",
+    "whats_pending": "",
+    "api": "/api/restaurants/my/",
+    "notes": ""
+  },
+  "OWN-REST-02": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerRestaurantDetail + image upload",
+    "whats_pending": "Gallery management UX",
+    "api": "/api/restaurants/my/<id>/",
+    "notes": ""
+  },
+  "OWN-REST-03": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerRestaurantStatsView; OwnerDashboard stats",
+    "whats_pending": "Real-time stat refresh",
+    "api": "/api/restaurants/my/<id>/stats/",
+    "notes": ""
+  },
+  "OWN-REST-04": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Branch CRUD APIs + UI",
+    "whats_pending": "",
+    "api": "/api/restaurants/my/<rid>/branches/",
+    "notes": ""
+  },
+  "OWN-REST-05": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "set_primary + toggle_active branch actions",
+    "whats_pending": "",
+    "api": "/branches/<id>/set_primary/",
+    "notes": ""
+  },
+  "OWN-REST-06": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerPanelContext branch switch; localStorage",
+    "whats_pending": "Dedicated post-login branch picker",
+    "api": "/api/restaurants/my/<rid>/branches/",
+    "notes": ""
+  },
+  "OWN-REST-07": {
+    "jul01": 0.82,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerPanelLayout; OwnerDashboard hub",
+    "whats_pending": "Per-branch deep-link dashboard",
+    "api": "/restaurant-panel",
+    "notes": ""
+  },
+  "MENU-01": {
+    "jul01": 0.92,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Menu category CRUD + reorder",
+    "whats_pending": "",
+    "api": "/api/menu/branches/<id>/categories/",
+    "notes": ""
+  },
+  "MENU-02": {
+    "jul01": 0.92,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "MenuItem CRUD with food_type, pricing",
+    "whats_pending": "",
+    "api": "/api/menu/branches/<id>/items/",
+    "notes": ""
+  },
+  "MENU-03": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "MenuItemVariant CRUD",
+    "whats_pending": "Variant UX in customize sheet",
+    "api": "/api/menu/items/<id>/variants/",
+    "notes": ""
+  },
+  "MENU-04": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "AddOnGroup + AddOnOption CRUD",
+    "whats_pending": "",
+    "api": "/api/menu/items/<id>/addon-groups/",
+    "notes": ""
+  },
+  "MENU-05": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "MenuItemImageUploadView; owner upload UI",
+    "whats_pending": "Client-side image compression",
+    "api": "/api/menu/.../upload-image/",
+    "notes": ""
+  },
+  "MENU-06": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Toggle item availability",
+    "whats_pending": "",
+    "api": "PATCH item is_available",
+    "notes": ""
+  },
+  "MENU-07": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Category disable/enable; banned_words validation",
+    "whats_pending": "Admin UI to disable categories",
+    "api": "/api/menu/.../categories/disable|enable/",
+    "notes": ""
+  },
+  "MENU-08": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "public_api branch menu + legacy duplicate",
+    "whats_pending": "Migrate Cart off legacy; single public path",
+    "api": "/api/public/branches/<id>/menu/",
+    "notes": ""
+  },
+  "MENU-09": {
+    "jul01": 0.1,
+    "backend": "Not Started",
+    "frontend": "Not Started",
+    "overall": "Not Started",
+    "whats_done": "",
+    "whats_pending": "CSV menu import endpoint + owner UI",
+    "api": "",
+    "notes": "No csv/import"
+  },
+  "MENU-10": {
+    "jul01": 0.75,
+    "backend": "Partial",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Category drag reorder API; item sort_order",
+    "whats_pending": "Drag-and-drop item reorder UI",
+    "api": "/api/menu/.../categories/reorder/",
+    "notes": ""
+  },
+  "OWN-OPS-01": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerDashboard KPIs, charts, polling",
+    "whats_pending": "WebSocket live updates",
+    "api": "/api/restaurants/my/<id>/stats/",
+    "notes": ""
+  },
+  "OWN-OPS-02": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerLiveOrders + BranchLiveOrdersListView",
+    "whats_pending": "KDS drag-drop parity",
+    "api": "/api/.../live-orders/",
+    "notes": ""
+  },
+  "OWN-OPS-03": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "OwnerMenuManagement full CRUD",
+    "whats_pending": "CSV import (MENU-09)",
+    "api": "/api/menu/*",
+    "notes": ""
+  },
+  "OWN-OPS-04": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerTables + floors/tables/merge/QR APIs",
+    "whats_pending": "Floor plan visual designer polish",
+    "api": "/api/.../floors/, /tables/",
+    "notes": "tests_table.py, tests_floor.py"
+  },
+  "OWN-OPS-05": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerReservations + branch reservation APIs",
+    "whats_pending": "Auto-confirm rules",
+    "api": "/api/.../reservations/",
+    "notes": ""
+  },
+  "OWN-OPS-06": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerPickup + takeaway queue APIs",
+    "whats_pending": "",
+    "api": "/api/.../takeaway/orders/",
+    "notes": ""
+  },
+  "OWN-OPS-07": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerAnalytics \u2192 OwnerAnalyticsView",
+    "whats_pending": "Export CSV",
+    "api": "/api/restaurants/my/<id>/analytics/",
+    "notes": ""
+  },
+  "OWN-OPS-08": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerReviews + list/reply APIs",
+    "whats_pending": "Customer submit review from order flow",
+    "api": "/api/restaurants/my/<id>/reviews/",
+    "notes": ""
+  },
+  "OWN-OPS-09": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerOffers + deals module",
+    "whats_pending": "Offer analytics",
+    "api": "/api/offers/, /api/.../deals/",
+    "notes": "tests_offers.py"
+  },
+  "OWN-OPS-10": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerStaffManagement + staff CRUD APIs",
+    "whats_pending": "Bulk staff import",
+    "api": "/api/restaurants/my/<id>/staff/",
+    "notes": "tests_staff.py"
+  },
+  "OWN-OPS-11": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerSettings + RestaurantSettingsView",
+    "whats_pending": "",
+    "api": "/api/restaurants/my/<id>/settings/",
+    "notes": ""
+  },
+  "OWN-OPS-12": {
+    "jul01": 0.85,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerAddMenuItem, AddTable, AddStaff, OfferForm routes",
+    "whats_pending": "add-category route polish",
+    "api": "Various /api/menu/, /tables/, /staff/",
+    "notes": ""
+  },
+  "OWN-OPS-13": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "NotificationListView; panel notification bell",
+    "whats_pending": "Real-time push; mark-read UX",
+    "api": "/api/notifications/",
+    "notes": ""
+  },
+  "STAFF-01": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "StaffPortalLoginView + StaffLoginInfoView",
+    "whats_pending": "",
+    "api": "/api/auth/login/staff/",
+    "notes": ""
+  },
+  "STAFF-02": {
+    "jul01": 0.82,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffHome landing",
+    "whats_pending": "Staff-specific KPIs from API",
+    "api": "",
+    "notes": ""
+  },
+  "STAFF-03": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffLiveOrders + KdsQueueView",
+    "whats_pending": "Drag-drop KDS polish",
+    "api": "/api/.../kds/queue/",
+    "notes": ""
+  },
+  "STAFF-04": {
+    "jul01": 0.8,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffMenuManagement",
+    "whats_pending": "Permission-gated edit vs view-only",
+    "api": "/api/menu/branches/<id>/items/",
+    "notes": ""
+  },
+  "STAFF-05": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffTables + table status APIs",
+    "whats_pending": "",
+    "api": "/api/.../tables/<id>/status/",
+    "notes": ""
+  },
+  "STAFF-06": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffReservations panel",
+    "whats_pending": "",
+    "api": "/api/.../reservations/",
+    "notes": ""
+  },
+  "STAFF-07": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "RestaurantStaffTakeaway + status APIs",
+    "whats_pending": "",
+    "api": "/api/.../takeaway/orders/<id>/status/",
+    "notes": ""
+  },
+  "STAFF-08": {
+    "jul01": 0.8,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "StaffModuleRouteGuard + StaffPermissionContext",
+    "whats_pending": "Server-side permission enforcement",
+    "api": "Staff JWT permissions",
+    "notes": ""
+  },
+  "ADM-01": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "Admin OTP login; AdminRequireAuth",
+    "whats_pending": "",
+    "api": "/api/auth/login/admin/",
+    "notes": ""
+  },
+  "ADM-02": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminDashboard \u2192 adminPlatformApi.dashboard(); live KPIs",
+    "whats_pending": "Deeper drill-downs",
+    "api": "/api/admin/dashboard/",
+    "notes": "Live API"
+  },
+  "ADM-03": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminUsers list/detail; block; role change",
+    "whats_pending": "Bulk user ops",
+    "api": "/api/admin/users/",
+    "notes": "Live API"
+  },
+  "ADM-04": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminRestaurants pending + all tabs live",
+    "whats_pending": "Bulk suspend/activate",
+    "api": "/api/admin/restaurants/",
+    "notes": "Live API"
+  },
+  "ADM-05": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminRestaurantDetail + incomplete draft detail",
+    "whats_pending": "",
+    "api": "/api/admin/restaurants/<id>/",
+    "notes": "Live API"
+  },
+  "ADM-06": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminRestaurants branches tab live",
+    "whats_pending": "",
+    "api": "/api/admin/branches/",
+    "notes": "Route /admin/restaurants/branches"
+  },
+  "ADM-07": {
+    "jul01": 0.15,
+    "backend": "Partial",
+    "frontend": "Not Started",
+    "overall": "Not Started",
+    "whats_done": "AdminAddRestaurant.tsx UI exists",
+    "whats_pending": "Wire to API; add App.tsx route",
+    "api": "/api/restaurants/ catalog",
+    "notes": "ORPHAN \u2014 not in App.tsx"
+  },
+  "ADM-08": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminOrders live list + detail + filters",
+    "whats_pending": "Bulk actions; export",
+    "api": "/api/admin/orders/",
+    "notes": "Live API"
+  },
+  "ADM-09": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminFinancials + Settlements + DeliveryEarnings live",
+    "whats_pending": "Payout automation UI",
+    "api": "/api/admin/financials/",
+    "notes": "Live API"
+  },
+  "ADM-10": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminAgents + AdminAddDeliveryAgent live",
+    "whats_pending": "Unify legacy vs portal agent lists",
+    "api": "/api/admin/delivery-agents/",
+    "notes": "Live API"
+  },
+  "ADM-11": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminMarketing banners/offers CRUD",
+    "whats_pending": "Campaign scheduling",
+    "api": "/api/admin/marketing/",
+    "notes": "Live API"
+  },
+  "ADM-12": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminAnalytics charts live",
+    "whats_pending": "Custom date ranges",
+    "api": "/api/admin/analytics/",
+    "notes": "Live API"
+  },
+  "ADM-13": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminSupport tickets list/detail/reply",
+    "whats_pending": "SLA tracking",
+    "api": "/api/admin/support/tickets/",
+    "notes": "Live API"
+  },
+  "ADM-14": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminSettings load/save live",
+    "whats_pending": "More platform config fields",
+    "api": "/api/admin/settings/",
+    "notes": "Live API"
+  },
+  "ADM-15": {
+    "jul01": 0.35,
+    "backend": "Partial",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "20+ routed admin pages on live APIs",
+    "whats_pending": "Wire/remove orphans: Coupons, Queue, Tables, FoodItems, AddRestaurant",
+    "api": "",
+    "notes": "Orphans not in App.tsx"
+  },
+  "DEL-01": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Delivery agent OTP + password login",
+    "whats_pending": "",
+    "api": "/api/delivery-agent/send-otp/",
+    "notes": ""
+  },
+  "DEL-02": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "DeliveryAgentHome: accept, status updates",
+    "whats_pending": "Real-time order push",
+    "api": "/api/delivery/orders/available/",
+    "notes": ""
+  },
+  "DEL-03": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "DeliveryAgentHistory.tsx",
+    "whats_pending": "Filter/search polish",
+    "api": "/api/delivery/orders/my/",
+    "notes": ""
+  },
+  "DEL-04": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "DeliveryAgentEarnings + payout APIs",
+    "whats_pending": "",
+    "api": "/api/delivery/earnings/*",
+    "notes": ""
+  },
+  "DEL-05": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "DeliveryAgentProfile + portal me endpoint",
+    "whats_pending": "Document re-upload",
+    "api": "/api/delivery/profile/",
+    "notes": ""
+  },
+  "DEL-06": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AgentAvailableOrders, accept, status; admin pricing",
+    "whats_pending": "Auto-dispatch; zone assignment; push",
+    "api": "/api/delivery/orders/available/",
+    "notes": "Manual accept today"
+  },
+  "ORD-01": {
+    "jul01": 0.92,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "Order, OrderItem, Bill, SplitBill models; 6 channels",
+    "whats_pending": "Admin order polish",
+    "api": "order_models.py; /api/orders/*",
+    "notes": ""
+  },
+  "ORD-02": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "CartView/Add/Update/Clear; CartContext sync",
+    "whats_pending": "Extend service_type for takeaway/drive-through",
+    "api": "/api/cart/",
+    "notes": "service_type delivery/dine_in only"
+  },
+  "ORD-03": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "PlaceOrder + channel-specific create (takeaway, drive, POS, kiosk)",
+    "whats_pending": "Idempotency on all channels",
+    "api": "/api/orders/place/, /takeaway/, /pos/",
+    "notes": ""
+  },
+  "ORD-04": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Status workflow all channels; PosOrderStatusView",
+    "whats_pending": "WebSocket real-time updates",
+    "api": "/api/orders/<id>/status/",
+    "notes": ""
+  },
+  "ORD-05": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OrderListView + CustomerMyOrdersView",
+    "whats_pending": "",
+    "api": "/api/orders/, /api/orders/my/",
+    "notes": ""
+  },
+  "ORD-06": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Owner live orders + delivery order lists",
+    "whats_pending": "",
+    "api": "/api/.../live-orders/",
+    "notes": ""
+  },
+  "ORD-07": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminOrderListView; AdminOrders.tsx live",
+    "whats_pending": "Bulk actions; export",
+    "api": "/api/admin/orders/",
+    "notes": ""
+  },
+  "ORD-08": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "TrackOrderView; OrderTracking polling",
+    "whats_pending": "Live map; WebSocket",
+    "api": "/api/orders/track/<order_number>/",
+    "notes": ""
+  },
+  "ORD-09": {
+    "jul01": 0.61,
+    "backend": "Partial",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "NEW_ORDER in-app on all 6 paths; tests enforce count=1",
+    "whats_pending": "Push notifications; SMS",
+    "api": "/api/notifications/",
+    "notes": "tests_payment_regression"
+  },
+  "PAY-01": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Razorpay checkout + kiosk + POS; webhook",
+    "whats_pending": "Manual E2E with live Razorpay keys",
+    "api": "/api/checkout/payments/*",
+    "notes": "137 backend tests"
+  },
+  "PAY-02": {
+    "jul01": 0.65,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Checkout COD/UPI; openRazorpayCheckout",
+    "whats_pending": "Manual Razorpay widget E2E",
+    "api": "/api/checkout/payments/initiate/",
+    "notes": ""
+  },
+  "PAY-03": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Settlement APIs; OwnerSettlementListView",
+    "whats_pending": "Automated weekly bank transfer",
+    "api": "/api/admin/settlements/, /api/owner/settlements/",
+    "notes": "tests_settlements.py"
+  },
+  "PAY-04": {
+    "jul01": 0.75,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "POS split bills, cash/card, PosRazorpayModal",
+    "whats_pending": "Hardware payment terminal",
+    "api": "/api/orders/pos/<id>/pay/",
+    "notes": "tests_pos_razorpay.py"
+  },
+  "PAY-05": {
+    "jul01": 0.8,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Kiosk Razorpay QR/card/cash",
+    "whats_pending": "Manual E2E",
+    "api": "/api/kiosk/payments/initiate/",
+    "notes": "tests_kiosk.py"
+  },
+  "RES-01": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "Reservation, TimeSlot, Table models",
+    "whats_pending": "",
+    "api": "reservation_views.py",
+    "notes": "tests_reservation.py"
+  },
+  "RES-02": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "CustomerReservationCreateView; RestaurantReserve wizard",
+    "whats_pending": "Wire TableBookingWizard to same API",
+    "api": "/api/reservations/create/",
+    "notes": ""
+  },
+  "RES-03": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Walk-in queue: join/status/cancel/seat APIs + pages",
+    "whats_pending": "Discover walk-in from restaurant detail",
+    "api": "/api/walkin/<branch_id>/join/",
+    "notes": ""
+  },
+  "RES-04": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerReservations + BranchReservationUpdateView",
+    "whats_pending": "",
+    "api": "/api/.../reservations/<id>/",
+    "notes": ""
+  },
+  "RES-05": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Staff reservations panel",
+    "whats_pending": "",
+    "api": "branch reservation endpoints",
+    "notes": ""
+  },
+  "RES-06": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminBookings \u2192 useAdminReservations live",
+    "whats_pending": "Export",
+    "api": "/api/admin/reservations/",
+    "notes": "Routed /admin/bookings"
+  },
+  "POS-01": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "POS.tsx full counter; PosOrderCreateView, amend, splits",
+    "whats_pending": "Hardware printer; manual Razorpay E2E",
+    "api": "/api/orders/pos/",
+    "notes": ""
+  },
+  "POS-02": {
+    "jul01": 0.85,
+    "backend": "N/A",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "PosTopBar, PosLeftZone, PosAccessGuard",
+    "whats_pending": "",
+    "api": "components/pos/pro/",
+    "notes": ""
+  },
+  "POS-03": {
+    "jul01": 0.7,
+    "backend": "Partial",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Browser printKot, printPosBillReceipt",
+    "whats_pending": "ESC/POS hardware printer",
+    "api": "/api/orders/<id>/bill/",
+    "notes": "window.print"
+  },
+  "KIOSK-01": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "6-screen Kiosk.tsx; KioskSetup activation",
+    "whats_pending": "Idle timeout branding",
+    "api": "/api/kiosk/activate/",
+    "notes": "/kiosk route"
+  },
+  "KIOSK-02": {
+    "jul01": 0.9,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "KioskMenuView; kioskApi.getMenu",
+    "whats_pending": "",
+    "api": "/api/kiosk/menu/",
+    "notes": "16 kiosk tests"
+  },
+  "KIOSK-03": {
+    "jul01": 0.82,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "KioskPaymentInitiateView; Razorpay QR poll",
+    "whats_pending": "Manual E2E with live keys",
+    "api": "/api/kiosk/payments/initiate/",
+    "notes": ""
+  },
+  "EMAIL-01": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Partial",
+    "whats_done": "email_service.py branded templates (OTP, approval, reservation)",
+    "whats_pending": "Prod SMTP monitoring",
+    "api": "rb/templates/emails/",
+    "notes": ""
+  },
+  "EMAIL-02": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "N/A",
+    "overall": "Done",
+    "whats_done": "email_role_utils validate_email_for_portal",
+    "whats_pending": "",
+    "api": "register/OTP serializers",
+    "notes": ""
+  },
+  "NOTIF-01": {
+    "jul01": 0.72,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Notification model + list/mark-read; panel bells",
+    "whats_pending": "Customer in-app notifications",
+    "api": "/api/notifications/",
+    "notes": ""
+  },
+  "NOTIF-02": {
+    "jul01": 0.05,
+    "backend": "Not Started",
+    "frontend": "Not Started",
+    "overall": "Not Started",
+    "whats_done": "",
+    "whats_pending": "FCM/APNs web/mobile push",
+    "api": "",
+    "notes": ""
+  },
+  "REV-01": {
+    "jul01": 0.8,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "RestaurantReview model in order_models.py",
+    "whats_pending": "Customer submit review API + UI",
+    "api": "",
+    "notes": "Owner list/reply only"
+  },
+  "REV-02": {
+    "jul01": 0.85,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "OwnerReviews.tsx + list/reply APIs",
+    "whats_pending": "Review moderation",
+    "api": "/api/restaurants/my/<id>/reviews/",
+    "notes": ""
+  },
+  "MKT-01": {
+    "jul01": 0.88,
+    "backend": "Done",
+    "frontend": "Done",
+    "overall": "Partial",
+    "whats_done": "Offer CRUD + validate; OwnerOffers + offerApi",
+    "whats_pending": "Platform-wide offer at checkout",
+    "api": "/api/offers/",
+    "notes": ""
+  },
+  "MKT-02": {
+    "jul01": 0.78,
+    "backend": "Done",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "AdminMarketing + AdminAddOfferBanner live",
+    "whats_pending": "A/B testing",
+    "api": "/api/admin/marketing/banners/",
+    "notes": "Live API"
+  },
+  "MKT-03": {
+    "jul01": 0.15,
+    "backend": "Not Started",
+    "frontend": "Partial",
+    "overall": "Not Started",
+    "whats_done": "AdminCoupons.tsx hardcoded mock data",
+    "whats_pending": "Backend coupon model + App.tsx route",
+    "api": "",
+    "notes": "ORPHAN \u2014 not in App.tsx"
+  },
+  "LEG-01": {
+    "jul01": 0.4,
+    "backend": "N/A",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "/partner/* \u2192 /restaurant-panel/* redirects",
+    "whats_pending": "Delete dead partner page files",
+    "api": "",
+    "notes": ""
+  },
+  "LEG-02": {
+    "jul01": 0.5,
+    "backend": "N/A",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "Login/Signup/OTP routes redirect to /",
+    "whats_pending": "Remove Login.tsx Signup.tsx dead code",
+    "api": "",
+    "notes": "AuthModal replaces"
+  },
+  "LEG-03": {
+    "jul01": 0.45,
+    "backend": "N/A",
+    "frontend": "Partial",
+    "overall": "Partial",
+    "whats_done": "RestaurantRegisterDetails exists; routes redirected",
+    "whats_pending": "Delete legacy registration components",
+    "api": "",
+    "notes": ""
+  },
+  "LEG-04": {
+    "jul01": 0.3,
+    "backend": "Partial",
+    "frontend": "N/A",
+    "overall": "Not Started",
+    "whats_done": "OwnerApplicationsView class exists unused",
+    "whats_pending": "Remove or route dead view",
+    "api": "",
+    "notes": "Not in urlpatterns"
+  },
+  "LEG-05": {
+    "jul01": 0.2,
+    "backend": "N/A",
+    "frontend": "Not Started",
+    "overall": "Not Started",
+    "whats_done": "partnerRegisterService.ts exists",
+    "whats_pending": "Delete; superseded by ownerRegisterService",
+    "api": "",
+    "notes": "Zero imports"
+  }
+}

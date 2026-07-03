@@ -31,13 +31,13 @@ export interface StaffPermissions {
 }
 
 export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
-  orders: true,
+  orders: false,
   menu: false,
-  tables: true,
-  reservations: true,
-  takeaway: true,
+  tables: false,
+  reservations: false,
+  takeaway: false,
   pos: false,
-  kds: true,
+  kds: false,
   inventory: false,
 };
 

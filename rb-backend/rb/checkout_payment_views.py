@@ -119,12 +119,13 @@ class CheckoutPaymentInitiateView(APIView):
                     reference=session.reference,
                     description=f'POS bill #{checkout_payload.get("bill_id")}',
                 )
-                if not link or not link.get('order_id'):
+                if not link or not link.get('short_url') or not link.get('payment_link_id'):
                     raise RuntimeError('payment link failed')
                 attach_razorpay_order_to_session(
                     session,
-                    razorpay_order_id=link['order_id'],
+                    razorpay_order_id=link.get('order_id') or '',
                     payment_link_url=link.get('short_url') or '',
+                    payment_link_id=link.get('payment_link_id') or '',
                 )
             else:
                 razorpay_order_id = create_razorpay_order(
@@ -233,10 +234,8 @@ class CheckoutPaymentStatusView(APIView):
         if session is None:
             return Response({'detail': 'Payment session not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        updated = reconcile_checkout_session(session, request=request)
-        session = updated if updated is not None else session
-        if updated is None:
-            session.refresh_from_db()
+        if session.status == CustomerCheckoutPaymentSession.Status.PENDING:
+            session, _ = sync_checkout_payment_session_status(session)
 
         order_data = None
         if session.order_id:

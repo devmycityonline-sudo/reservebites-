@@ -13,6 +13,7 @@ import type {
   PaginatedRestaurants,
   PublicRestaurantListItem,
   PaginatedPublicRestaurantReviews,
+  MenuItemSearchResponse,
 } from '@/types/customer';
 
 function mapPublicListItemToCard(item: PublicRestaurantListItem): RestaurantCard {
@@ -75,6 +76,14 @@ export const publicApi = {
         params: city ? { city } : undefined,
         signal,
       })
+      .then((res) => res.data),
+
+  searchMenuItems: (
+    params: { q: string; city?: string; limit?: number },
+    signal?: AbortSignal,
+  ) =>
+    api
+      .get<MenuItemSearchResponse>('/api/public/menu-items/search/', { params, signal })
       .then((res) => res.data),
 };
 
