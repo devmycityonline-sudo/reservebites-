@@ -1,4 +1,5 @@
 import api from '@/lib/axios';
+import { postMultipart } from '@/lib/multipartUpload';
 import type {
   DeliveryAgentAdminDetail,
   DeliveryAgentLoginResponse,
@@ -15,7 +16,7 @@ export const deliveryAgentPortalApi = {
     api.post<{ detail: string; email: string }>('/api/delivery-agent/register/verify-email/', { email, otp }),
 
   register: (formData: FormData) =>
-    api.post<DeliveryAgentLoginResponse & { detail: string }>('/api/delivery-agent/register/', formData),
+    postMultipart<DeliveryAgentLoginResponse & { detail: string }>('/api/delivery-agent/register/', formData),
 
   sendOtp: (email: string) =>
     api.post<{ detail: string }>('/api/delivery-agent/send-otp/', { email }),
@@ -26,9 +27,10 @@ export const deliveryAgentPortalApi = {
   me: () => api.get<DeliveryAgentSelfProfile>('/api/delivery-agent/me/'),
 
   resubmitApplication: (formData: FormData) =>
-    api.patch<{ agent: DeliveryAgentSelfProfile; detail: string }>(
+    postMultipart<{ agent: DeliveryAgentSelfProfile; detail: string }>(
       '/api/delivery-agent/application/resubmit/',
       formData,
+      'PATCH',
     ),
 
   setAvailability: (is_available: boolean) =>

@@ -16,6 +16,8 @@ import {
 
   getAdminUser,
 
+  getAdminAccessToken,
+
   getCustomerRefreshToken,
 
   getDeliveryAgentRefreshToken,
@@ -25,6 +27,8 @@ import {
   getUser,
 
   isAdminPath,
+
+  isAdminPanelRole,
 
   isDeliveryAgentPath,
 
@@ -39,6 +43,7 @@ import {
 } from '@/lib/auth';
 
 import { refreshAccessToken } from '@/lib/tokenRefresh';
+import { isKioskRoute } from '@/lib/kioskAuth';
 
 import type { AuthUser } from '@/types/auth';
 
@@ -79,11 +84,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
 
   useEffect(() => {
-
+    if (isKioskRoute(location.pathname)) {
+      setUserState(null);
+      setIsLoading(false);
+      return;
+    }
+    if (isAdminPath(location.pathname)) {
+      setUserState(getAdminUser());
+      setIsLoading(false);
+      return;
+    }
     setUserState(getUser());
-
     setIsLoading(false);
-
   }, [location.pathname]);
 
 
@@ -92,6 +104,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const path = location.pathname;
 
     const refreshForPath = () => {
+      if (isKioskRoute(path)) {
+        return;
+      }
 
       if (isAdminPath(path)) {
 
@@ -163,6 +178,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (role) clearAuth(role);
 
+      return;
+    }
+
+    if (isAdminPanelRole(nextUser.role)) {
+      const access = getAdminAccessToken();
+      const refresh = getAdminRefreshToken();
+      if (access && refresh) {
+        saveAuth(access, refresh, nextUser);
+      }
     }
 
   }, [user?.role]);
@@ -257,7 +281,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       user,
 
-      isAuthenticated: Boolean(user),
+      isAuthenticated:
+        Boolean(user) ||
+        (isAdminPath(location.pathname) && Boolean(getAdminAccessToken() && getAdminUser())),
 
       isLoading,
 
@@ -269,7 +295,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     }),
 
-    [user, isLoading, login, logout, setUser],
+    [user, isLoading, login, logout, setUser, location.pathname],
 
   );
 

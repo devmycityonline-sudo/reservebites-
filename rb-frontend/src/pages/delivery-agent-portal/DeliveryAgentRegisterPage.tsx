@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, Loader2, Mail, Upload
 import { toast } from 'sonner';
 
 import { deliveryAgentPortalApi } from '@/services/deliveryAgentPortalApi';
+import { appendUploadFile, isUploadableFile, type MultipartHttpError } from '@/lib/multipartUpload';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,6 +64,18 @@ const emptyForm = (): FormState => ({
   emergency_contact_name: '',   emergency_contact_phone: '',
 });
 
+type UploadField = 'profile_photo' | 'aadhar_document' | 'pan_document' | 'driving_license_document' | 'rc_document';
+
+type UploadedFiles = Record<UploadField, File | null>;
+
+const emptyUploads = (): UploadedFiles => ({
+  profile_photo: null,
+  aadhar_document: null,
+  pan_document: null,
+  driving_license_document: null,
+  rc_document: null,
+});
+
 type ExistingDocs = {
   profile_photo?: string | null;
   aadhar_document?: string | null;
@@ -94,20 +107,14 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
   const [sendingEmailOtp, setSendingEmailOtp] = useState(false);
   const [verifyingEmail, setVerifyingEmail] = useState(false);
 
-  const profilePhotoRef = useRef<File | null>(null);
-  const aadharDocRef = useRef<File | null>(null);
-  const panDocRef = useRef<File | null>(null);
-  const licenseDocRef = useRef<File | null>(null);
-  const rcDocRef = useRef<File | null>(null);
+  const uploadedFilesRef = useRef<UploadedFiles>(emptyUploads());
 
-  const setFileField = (
-    key: 'profile_photo' | 'aadhar_document' | 'pan_document' | 'driving_license_document' | 'rc_document',
-    file: File | null,
-    ref: React.MutableRefObject<File | null>,
-  ) => {
-    ref.current = file;
+  const setFileField = (key: UploadField, file: File | null) => {
+    uploadedFilesRef.current[key] = file;
     set(key, file);
   };
+
+  const getUpload = (key: UploadField) => uploadedFilesRef.current[key] ?? form[key];
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((p) => ({ ...p, [key]: value }));
@@ -176,6 +183,7 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
           emergency_contact_name: data.emergency_contact_name || '',
           emergency_contact_phone: data.emergency_contact_phone || '',
         });
+        uploadedFilesRef.current = emptyUploads();
         setEmailVerified(true);
       } catch {
         toast.error('Could not load your application');
@@ -248,12 +256,16 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
     }
     if (i === 2) {
       if (!/^\d{12}$/.test(form.aadhar_number)) e.aadhar_number = '12 digits';
-      if (!form.aadhar_document && !existingDocs.aadhar_document) e.aadhar_document = 'Upload Aadhar';
+      if (!isUploadableFile(getUpload('aadhar_document')) && !existingDocs.aadhar_document) {
+        e.aadhar_document = 'Upload Aadhar (JPG/PNG image)';
+      }
       if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(form.pan_number)) e.pan_number = 'Invalid PAN';
-      if (!form.pan_document && !existingDocs.pan_document) e.pan_document = 'Upload PAN';
+      if (!isUploadableFile(getUpload('pan_document')) && !existingDocs.pan_document) {
+        e.pan_document = 'Upload PAN (JPG/PNG image)';
+      }
       if (!form.driving_license_number.trim()) e.driving_license_number = 'Required';
-      if (!form.driving_license_document && !existingDocs.driving_license_document) {
-        e.driving_license_document = 'Upload license';
+      if (!isUploadableFile(getUpload('driving_license_document')) && !existingDocs.driving_license_document) {
+        e.driving_license_document = 'Upload license (JPG/PNG image)';
       }
     }
     if (i === 3) {
@@ -279,11 +291,6 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
 
   const buildFormData = () => {
     const areas = form.preferred_areas.split(',').map((a) => a.trim()).filter(Boolean);
-    const profilePhoto = profilePhotoRef.current;
-    const aadharDoc = aadharDocRef.current;
-    const panDoc = panDocRef.current;
-    const licenseDoc = licenseDocRef.current;
-    const rcDoc = rcDocRef.current;
 
     const fd = new FormData();
     fd.append('name', form.name.trim());
@@ -292,7 +299,7 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
     if (form.alternate_phone) fd.append('alternate_phone', form.alternate_phone);
     fd.append('date_of_birth', form.date_of_birth);
     fd.append('gender', form.gender);
-    if (profilePhoto instanceof File) fd.append('profile_photo', profilePhoto);
+    appendUploadFile(fd, 'profile_photo', getUpload('profile_photo'));
     fd.append('city', form.city.trim());
     fd.append('area', form.area.trim());
     fd.append('address_line', form.address_line.trim());
@@ -300,14 +307,25 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
     fd.append('preferred_areas', JSON.stringify(areas.length ? areas : [form.area.trim()]));
     fd.append('availability_type', form.availability_type);
     fd.append('aadhar_number', form.aadhar_number);
-    if (aadharDoc instanceof File) fd.append('aadhar_document', aadharDoc);
+
+    const requireAadhar = !isResubmit || !existingDocs.aadhar_document;
+    const requirePan = !isResubmit || !existingDocs.pan_document;
+    const requireLicense = !isResubmit || !existingDocs.driving_license_document;
+
+    if (!appendUploadFile(fd, 'aadhar_document', getUpload('aadhar_document')) && requireAadhar) {
+      throw new Error('Aadhar document missing — go back to Documents and upload again.');
+    }
     fd.append('pan_number', form.pan_number.toUpperCase());
-    if (panDoc instanceof File) fd.append('pan_document', panDoc);
+    if (!appendUploadFile(fd, 'pan_document', getUpload('pan_document')) && requirePan) {
+      throw new Error('PAN document missing — go back to Documents and upload again.');
+    }
     fd.append('driving_license_number', form.driving_license_number.trim());
-    if (licenseDoc instanceof File) fd.append('driving_license_document', licenseDoc);
+    if (!appendUploadFile(fd, 'driving_license_document', getUpload('driving_license_document')) && requireLicense) {
+      throw new Error('Driving license missing — go back to Documents and upload again.');
+    }
     fd.append('vehicle_type', form.vehicle_type);
     fd.append('vehicle_number', form.vehicle_number.trim().toUpperCase());
-    if (rcDoc instanceof File) fd.append('rc_document', rcDoc);
+    appendUploadFile(fd, 'rc_document', getUpload('rc_document'));
     fd.append('account_holder_name', form.account_holder_name.trim());
     fd.append('account_number', form.account_number.trim());
     fd.append('ifsc_code', form.ifsc_code.toUpperCase());
@@ -332,7 +350,15 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
       return;
     }
 
-    const fd = buildFormData();
+    let fd: FormData;
+    try {
+      fd = buildFormData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Please re-upload your documents';
+      toast.error(msg);
+      setStep(2);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -350,12 +376,24 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
       toast.success('Application submitted! Admin is reviewing your profile.');
       navigate('/delivery-agent/dashboard', { replace: true });
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.data) {
+      const multipartErr = err as MultipartHttpError;
+      if (multipartErr.response?.data) {
+        const data = multipartErr.response.data as Record<string, string[] | string>;
+        const msg = typeof data.message === 'string' ? data.message
+          : typeof data.error === 'string' ? data.error
+          : typeof data.detail === 'string' ? data.detail
+          : Object.entries(data).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ');
+        toast.error(msg || (isResubmit ? 'Resubmit failed' : 'Registration failed'));
+      } else if (axios.isAxiosError(err) && err.response?.data) {
         const data = err.response.data as Record<string, string[] | string>;
         const msg = typeof data.detail === 'string' ? data.detail
           : Object.entries(data).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ');
         toast.error(msg || (isResubmit ? 'Resubmit failed' : 'Registration failed'));
-      } else toast.error(isResubmit ? 'Resubmit failed' : 'Registration failed');
+      } else if (err instanceof Error && err.message) {
+        toast.error(err.message);
+      } else {
+        toast.error(isResubmit ? 'Resubmit failed' : 'Registration failed');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -492,7 +530,7 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
                   </Select>
                 </Field>
               </div>
-              <FileField label="Profile photo (optional)" file={form.profile_photo} existingUrl={existingDocs.profile_photo} onChange={(f) => setFileField('profile_photo', f, profilePhotoRef)} />
+              <FileField label="Profile photo (optional)" file={form.profile_photo} existingUrl={existingDocs.profile_photo} onChange={(f) => setFileField('profile_photo', f)} />
             </div>
           )}
 
@@ -533,15 +571,15 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
               <Field label="Aadhar number" error={errors.aadhar_number}>
                 <Input value={form.aadhar_number} onChange={(e) => set('aadhar_number', e.target.value.replace(/\D/g, '').slice(0, 12))} className={fc(errors.aadhar_number)} placeholder="12 digits" />
               </Field>
-              <FileField label="Aadhar card (front)" error={errors.aadhar_document} file={form.aadhar_document} existingUrl={existingDocs.aadhar_document} onChange={(f) => setFileField('aadhar_document', f, aadharDocRef)} required />
+              <FileField label="Aadhar card (front)" error={errors.aadhar_document} file={form.aadhar_document} existingUrl={existingDocs.aadhar_document} onChange={(f) => setFileField('aadhar_document', f)} required />
               <Field label="PAN number" error={errors.pan_number}>
                 <Input value={form.pan_number} onChange={(e) => set('pan_number', e.target.value.toUpperCase().slice(0, 10))} className={fc(errors.pan_number)} placeholder="ABCDE1234F" />
               </Field>
-              <FileField label="PAN card" error={errors.pan_document} file={form.pan_document} existingUrl={existingDocs.pan_document} onChange={(f) => setFileField('pan_document', f, panDocRef)} required />
+              <FileField label="PAN card" error={errors.pan_document} file={form.pan_document} existingUrl={existingDocs.pan_document} onChange={(f) => setFileField('pan_document', f)} required />
               <Field label="Driving license number" error={errors.driving_license_number}>
                 <Input value={form.driving_license_number} onChange={(e) => set('driving_license_number', e.target.value)} className={fc(errors.driving_license_number)} />
               </Field>
-              <FileField label="Driving license" error={errors.driving_license_document} file={form.driving_license_document} existingUrl={existingDocs.driving_license_document} onChange={(f) => setFileField('driving_license_document', f, licenseDocRef)} required />
+              <FileField label="Driving license" error={errors.driving_license_document} file={form.driving_license_document} existingUrl={existingDocs.driving_license_document} onChange={(f) => setFileField('driving_license_document', f)} required />
             </div>
           )}
 
@@ -561,7 +599,7 @@ const DeliveryAgentRegisterPage = ({ mode = 'register' }: DeliveryAgentRegisterP
               <Field label="Vehicle number plate" error={errors.vehicle_number}>
                 <Input value={form.vehicle_number} onChange={(e) => set('vehicle_number', e.target.value.toUpperCase())} className={fc(errors.vehicle_number)} placeholder="GJ01AB1234" />
               </Field>
-              <FileField label="RC book (optional)" file={form.rc_document} existingUrl={existingDocs.rc_document} onChange={(f) => setFileField('rc_document', f, rcDocRef)} />
+              <FileField label="RC book (optional)" file={form.rc_document} existingUrl={existingDocs.rc_document} onChange={(f) => setFileField('rc_document', f)} />
             </div>
           )}
 
@@ -659,9 +697,9 @@ const FileField = ({
     <label className={cn('flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-4 text-sm text-gray-600', error && 'border-red-400')}>
       <Upload className="h-5 w-5 shrink-0 text-[#E23744]" />
       <span className="truncate">
-        {file ? file.name : existingUrl ? 'Document on file — tap to replace' : 'Tap to upload image'}
+        {file ? file.name : existingUrl ? 'Document on file — tap to replace' : 'Tap to upload JPG or PNG'}
       </span>
-      <input type="file" accept="image/*,.pdf" className="hidden" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
+      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
     </label>
     {existingUrl && !file ? (
       <a href={existingUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-medium text-[#E23744] hover:underline">

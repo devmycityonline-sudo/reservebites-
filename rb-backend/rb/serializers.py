@@ -961,6 +961,8 @@ class OwnerRegisterSerializer(serializers.Serializer):
         return restaurant
 
 
+
+
 def _send_registration_submitted_emails_by_id(restaurant_id):
     try:
         restaurant = Restaurant.objects.select_related('owner').get(pk=restaurant_id)

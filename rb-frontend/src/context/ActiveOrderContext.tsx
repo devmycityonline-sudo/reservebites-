@@ -6,8 +6,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import { useAuth } from '@/context/AuthContext';
+import { isAdminPath } from '@/lib/auth';
+import { isKioskRoute } from '@/lib/kioskAuth';
 import { ordersApi, type ActiveOrder } from '@/services/ordersApi';
 
 interface ActiveOrderContextType {
@@ -31,11 +34,14 @@ function isActiveOrderPayload(data: unknown): data is ActiveOrder {
 }
 
 export function ActiveOrderProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const onKioskRoute = isKioskRoute(pathname);
+  const onAdminRoute = isAdminPath(pathname);
   const { isAuthenticated } = useAuth();
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
 
   const fetchActiveOrder = useCallback(async () => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || onKioskRoute || onAdminRoute) {
       setActiveOrder(null);
       return;
     }
@@ -49,14 +55,14 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
     } catch {
       setActiveOrder(null);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, onKioskRoute, onAdminRoute]);
 
   useEffect(() => {
     void fetchActiveOrder();
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || onKioskRoute || onAdminRoute) return;
     const interval = window.setInterval(() => void fetchActiveOrder(), 30_000);
     return () => window.clearInterval(interval);
-  }, [fetchActiveOrder, isAuthenticated]);
+  }, [fetchActiveOrder, isAuthenticated, onKioskRoute, onAdminRoute]);
 
   return (
     <ActiveOrderContext.Provider

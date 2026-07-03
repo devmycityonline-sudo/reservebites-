@@ -1,6 +1,7 @@
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -55,6 +56,7 @@ class DeliveryAgentRegisterVerifyEmailView(APIView):
 
 class DeliveryAgentRegisterView(APIView):
     permission_classes = [AllowAny]
+    parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
         serializer = DeliveryAgentRegisterSerializer(
@@ -103,6 +105,7 @@ class DeliveryAgentMeView(APIView):
 
 class DeliveryAgentApplicationResubmitView(APIView):
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
 
     def patch(self, request):
         agent = _get_agent_for_user(request.user)

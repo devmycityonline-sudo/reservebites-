@@ -84,11 +84,7 @@ import { refreshAccessToken } from '@/lib/tokenRefresh';
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
-const api = axios.create({
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+const api = axios.create();
 
 api.interceptors.request.use((config) => {
   const pathname = window.location.pathname;
@@ -122,7 +118,24 @@ api.interceptors.request.use((config) => {
   const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (config.data instanceof FormData) {
-    delete config.headers['Content-Type'];
+    if (typeof config.headers.delete === 'function') {
+      config.headers.delete('Content-Type');
+      config.headers.delete('content-type');
+    } else {
+      delete config.headers['Content-Type'];
+      delete config.headers['content-type'];
+    }
+  } else if (
+    config.data !== undefined &&
+    config.data !== null &&
+    typeof config.data !== 'string' &&
+    !ArrayBuffer.isView(config.data)
+  ) {
+    if (typeof config.headers.set === 'function') {
+      config.headers.set('Content-Type', 'application/json');
+    } else {
+      config.headers['Content-Type'] = 'application/json';
+    }
   }
   return config;
 });

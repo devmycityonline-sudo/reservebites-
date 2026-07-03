@@ -158,12 +158,12 @@ const DeliveryRegister = () => {
       .map((part) => part.trim())
       .filter(Boolean);
 
-    const profilePhoto = profilePhotoRef.current;
-    const aadharDoc = aadharDocRef.current;
-    const panDoc = panDocRef.current;
-    const licenseDoc = licenseDocRef.current;
-    const rcDoc = rcDocRef.current;
-    const insuranceDoc = insuranceDocRef.current;
+    const profilePhoto = profilePhotoRef.current ?? form.profile_photo;
+    const aadharDoc = aadharDocRef.current ?? form.aadhar_document;
+    const panDoc = panDocRef.current ?? form.pan_document;
+    const licenseDoc = licenseDocRef.current ?? form.driving_license_document;
+    const rcDoc = rcDocRef.current ?? form.rc_document;
+    const insuranceDoc = insuranceDocRef.current ?? form.insurance_document;
 
     const formData = new FormData();
     formData.append('name', form.full_name.trim());

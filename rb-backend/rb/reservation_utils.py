@@ -39,6 +39,8 @@ def _parse_time(value):
 
 def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
     """Build bookable slots from branch/restaurant operating_hours when no TimeSlot rows exist."""
+    from rb.operating_hours_utils import iter_day_intervals
+
     weekday = reservation_date.weekday()
     day_key = WEEKDAY_KEYS[weekday]
 
@@ -47,33 +49,22 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
         hours_map = branch.restaurant.operating_hours or {}
 
     day_hours = hours_map.get(day_key) or {}
-    if day_hours and not day_hours.get('is_open', True):
-        return []
-
-    open_t = _parse_time(day_hours.get('open')) or datetime.time(11, 0)
-    close_t = _parse_time(day_hours.get('close')) or datetime.time(22, 0)
+    intervals = iter_day_intervals(day_hours, reservation_date, interval_minutes)
 
     slots = []
-    cursor = datetime.datetime.combine(reservation_date, open_t)
-    end = datetime.datetime.combine(reservation_date, close_t)
-    virtual_id = -1
-
-    while cursor + datetime.timedelta(minutes=interval_minutes) <= end:
-        slot_end = cursor + datetime.timedelta(minutes=interval_minutes)
+    for virtual_id, start_t, end_t in intervals:
         slots.append(
             {
                 'id': virtual_id,
                 'day_of_week': weekday,
                 'day_name': WEEKDAY_LABELS[weekday],
-                'start_time': cursor.time().strftime('%H:%M:%S'),
-                'end_time': slot_end.time().strftime('%H:%M:%S'),
+                'start_time': start_t.strftime('%H:%M:%S'),
+                'end_time': end_t.strftime('%H:%M:%S'),
                 'slot_duration_minutes': interval_minutes,
                 'max_capacity': 50,
                 'is_active': True,
             }
         )
-        virtual_id -= 1
-        cursor = slot_end
 
     now = timezone.localtime()
     if reservation_date == now.date():

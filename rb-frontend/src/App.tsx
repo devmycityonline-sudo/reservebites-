@@ -88,6 +88,7 @@ import OwnerSettings from "./pages/restaurant-panel/OwnerSettings";
 import OwnerSettlements from "./pages/restaurant-panel/OwnerSettlements";
 import OwnerStaffManagement from "./pages/restaurant-panel/OwnerStaffManagement";
 import OwnerRestaurantsManagement from "./pages/restaurant-panel/OwnerRestaurantsManagement";
+import OwnerBranchForm from "./pages/restaurant-panel/OwnerBranchForm";
 import OwnerAddMenuItem from "./pages/restaurant-panel/OwnerAddMenuItem";
 import OwnerAddTable from "./pages/restaurant-panel/OwnerAddTable";
 import OwnerAddStaff from "./pages/restaurant-panel/OwnerAddStaff";
@@ -280,6 +281,8 @@ const App = () => {
               <Route element={<OwnerRequireAuth />}>
                 <Route path="/restaurant-panel" element={<OwnerDashboard />} />
                 <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
+                <Route path="/restaurant-panel/branches/add" element={<OwnerBranchForm />} />
+                <Route path="/restaurant-panel/branches/:branchId/edit" element={<OwnerBranchForm />} />
                 <Route path="/restaurant-panel/restaurants" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
@@ -313,6 +316,8 @@ const App = () => {
 
               <Route path="/restaurant-panel" element={<OwnerDashboard />} />
               <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
+              <Route path="/restaurant-panel/branches/add" element={<OwnerBranchForm />} />
+              <Route path="/restaurant-panel/branches/:branchId/edit" element={<OwnerBranchForm />} />
               <Route path="/restaurant-panel/restaurants" element={<Navigate to="/restaurant-panel/branches" replace />} />
               <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
               <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />

@@ -38,3 +38,8 @@ export function logoutKiosk(): void {
 export function isKioskAuthenticated(): boolean {
   return Boolean(getKioskToken());
 }
+
+/** True on /kiosk and /kiosk/setup — customer cart/auth must not run here. */
+export function isKioskRoute(pathname: string): boolean {
+  return pathname === "/kiosk" || pathname.startsWith("/kiosk/");
+}

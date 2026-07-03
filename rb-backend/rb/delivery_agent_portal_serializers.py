@@ -28,12 +28,28 @@ from rb.serializers import (
 EMAIL_VERIFIED_CACHE_PREFIX = 'delivery_agent_email_verified:'
 EMAIL_VERIFIED_CACHE_TTL = 1800
 
+MULTIPART_FILE_KEYS = frozenset({
+    'profile_photo',
+    'aadhar_document',
+    'pan_document',
+    'driving_license_document',
+    'id_proof',
+    'rc_document',
+    'insurance_document',
+})
+
 
 def merge_multipart_request_data(request):
     """Combine POST fields and uploaded files for DRF serializer binding."""
-    payload = request.data.copy()
-    for key, uploaded in request.FILES.items():
-        payload[key] = uploaded
+    payload = {
+        key: request.data[key]
+        for key in request.data
+        if key not in MULTIPART_FILE_KEYS
+    }
+    for key in MULTIPART_FILE_KEYS:
+        upload = request.FILES.get(key)
+        if upload is not None:
+            payload[key] = upload
     return payload
 
 
@@ -172,6 +188,11 @@ class DeliveryAgentRegisterVerifyEmailSerializer(serializers.Serializer):
 
 class DeliveryAgentRegisterSerializer(serializers.ModelSerializer):
     preferred_areas = serializers.CharField(required=False, allow_blank=True, default='[]')
+    profile_photo = serializers.ImageField(required=False, allow_null=True)
+    aadhar_document = serializers.ImageField(required=False, allow_null=True)
+    pan_document = serializers.ImageField(required=False, allow_null=True)
+    driving_license_document = serializers.ImageField(required=False, allow_null=True)
+    rc_document = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
         model = DeliveryAgent

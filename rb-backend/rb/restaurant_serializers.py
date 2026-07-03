@@ -463,3 +463,14 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
         if not name:
             raise serializers.ValidationError('Branch name is required.')
         return name
+
+    def validate_operating_hours(self, value):
+        if value is None:
+            return value
+        from rb.operating_hours_utils import validate_operating_hours_payload
+
+        try:
+            return validate_operating_hours_payload(value)
+        except ValueError as exc:
+            detail = exc.args[0] if exc.args else 'Invalid operating hours.'
+            raise serializers.ValidationError(detail) from exc
