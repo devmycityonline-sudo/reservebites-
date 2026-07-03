@@ -32,6 +32,7 @@ type LiveOrdersKanbanViewProps = {
     status: TakeawayOrderStatus,
     options?: { rejectionReason?: string; prepMinutes?: number },
   ) => void;
+  onAdvanceOrder?: (order: TakeawayOrder) => void | Promise<void>;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
 
@@ -47,6 +48,7 @@ const LiveOrdersKanbanView = ({
   onSelectPrepCustom,
   onPrepCustomChange,
   onStatus,
+  onAdvanceOrder,
   onSelectOrder,
 }: LiveOrdersKanbanViewProps) => {
   return (
@@ -185,6 +187,7 @@ const LiveOrdersKanbanView = ({
                           onSelectPrepCustom={onSelectPrepCustom}
                           onPrepCustomChange={onPrepCustomChange}
                           onStatus={onStatus}
+                          onAdvanceOrder={onAdvanceOrder}
                         />
                       </div>
                     </article>

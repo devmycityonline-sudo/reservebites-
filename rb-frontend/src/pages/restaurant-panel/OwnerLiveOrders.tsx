@@ -5,14 +5,28 @@ import {
   BellRing,
   ChefHat,
   Clock,
+  LayoutGrid,
+  List,
   Loader2,
   MapPin,
   Package,
+  Search,
+  Table2,
   UtensilsCrossed,
   UserRound,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+
+import LiveOrdersKanbanView from "@/components/live-orders/LiveOrdersKanbanView";
+import LiveOrdersTableView from "@/components/live-orders/LiveOrdersTableView";
+import {
+  orderMatchesSearch,
+  readOwnerLiveViewMode,
+  OWNER_LIVE_VIEW_STORAGE_KEY,
+  type OwnerLiveViewMode,
+  type TableStatusFilter,
+} from "@/components/live-orders/liveOrderKdsUtils";
 
 import OrderAcceptPrepSelector, {
   resolveAcceptPrepMinutes,
@@ -22,6 +36,7 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { formatOrderItemsList } from "@/lib/orderItems";
@@ -77,11 +92,20 @@ const playChime = () => {
   }
 };
 
+const viewModes: { key: OwnerLiveViewMode; label: string; icon: typeof LayoutGrid }[] = [
+  { key: "cards", label: "Cards", icon: LayoutGrid },
+  { key: "kanban", label: "Board", icon: List },
+  { key: "table", label: "Table", icon: Table2 },
+];
+
 const OwnerLiveOrders = () => {
   const { restaurantId, branchId } = useBranchContext();
   const queryClient = useQueryClient();
   const [serviceChannel, setServiceChannel] = useState<ServiceChannel>("delivery");
   const [activeTab, setActiveTab] = useState<TabKey>("new");
+  const [viewMode, setViewMode] = useState<OwnerLiveViewMode>(readOwnerLiveViewMode);
+  const [tableStatusFilter, setTableStatusFilter] = useState<TableStatusFilter>("all");
+  const [search, setSearch] = useState("");
   const [soundOn, setSoundOn] = useState(true);
   const [selected, setSelected] = useState<TakeawayOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
@@ -93,6 +117,14 @@ const OwnerLiveOrders = () => {
     [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
   );
   const prevPendingCount = useRef(0);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OWNER_LIVE_VIEW_STORAGE_KEY, viewMode);
+    } catch {
+      // ignore
+    }
+  }, [viewMode]);
 
   const enabled = Boolean(restaurantId && branchId);
 
@@ -149,7 +181,15 @@ const OwnerLiveOrders = () => {
     return map;
   }, [serviceChannel, queueQueries, channelOrders]);
 
-  const orders = tabData[activeTab] ?? [];
+  const filteredTabData = useMemo(() => {
+    const map = {} as Record<TabKey, TakeawayOrder[]>;
+    tabs.forEach((tab) => {
+      map[tab.key] = (tabData[tab.key] ?? []).filter((order) => orderMatchesSearch(order, search));
+    });
+    return map;
+  }, [tabData, search]);
+
+  const orders = filteredTabData[activeTab] ?? [];
   const isLoading =
     serviceChannel === "delivery"
       ? queueQueries.some((q) => q.isLoading)
@@ -171,13 +211,21 @@ const OwnerLiveOrders = () => {
     () =>
       tabs.reduce(
         (acc, tab) => {
-          acc[tab.key] = tabData[tab.key]?.length ?? 0;
+          acc[tab.key] = filteredTabData[tab.key]?.length ?? 0;
           return acc;
         },
         {} as Record<TabKey, number>,
       ),
-    [tabData],
+    [filteredTabData],
   );
+
+  const highlightedStat: TabKey | null =
+    viewMode === "table" &&
+    (tableStatusFilter === "all" || tableStatusFilter === "cancelled")
+      ? null
+      : viewMode === "table"
+        ? (tableStatusFilter as TabKey)
+        : activeTab;
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
@@ -195,12 +243,32 @@ const OwnerLiveOrders = () => {
     prevPendingCount.current = pending;
   }, [tabData.new, soundOn]);
 
+  const handleDriveThroughAction = async (order: TakeawayOrder, action: string) => {
+    if (!restaurantId || !branchId) return;
+    setUpdatingId(order.id);
+    try {
+      await driveThroughApi.queueAction(restaurantId, branchId, order.id, action);
+      toast.success("Order updated");
+      setSelected(null);
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   const handleStatus = async (
     order: TakeawayOrder,
     status: TakeawayOrderStatus,
     options?: { rejectionReason?: string; prepMinutes?: number },
   ) => {
     if (!restaurantId || !branchId) return;
+
+    if (serviceChannel === "drive_through" && status === "rejected") {
+      await handleDriveThroughAction(order, "reject");
+      return;
+    }
 
     const needsPrep = status === "accepted" || status === "confirmed";
     const prepMinutes = options?.prepMinutes ?? (needsPrep ? resolveAcceptPrepMinutes(order.id, prepState) : null);
@@ -233,21 +301,6 @@ const OwnerLiveOrders = () => {
         });
       }
       toast.success(status === "rejected" ? "Order rejected" : "Order updated");
-      setSelected(null);
-      invalidate();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Update failed");
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleDriveThroughAction = async (order: TakeawayOrder, action: string) => {
-    if (!restaurantId || !branchId) return;
-    setUpdatingId(order.id);
-    try {
-      await driveThroughApi.queueAction(restaurantId, branchId, order.id, action);
-      toast.success("Order updated");
       setSelected(null);
       invalidate();
     } catch (err) {
@@ -328,6 +381,34 @@ const OwnerLiveOrders = () => {
     return action ? { type: "status" as const, status: action.status, label: action.label } : null;
   };
 
+  const handleAdvanceOrder = async (order: TakeawayOrder) => {
+    if (order.status === "pending" && serviceChannel === "drive_through") {
+      await handleDriveThroughAction(order, "accept");
+      return;
+    }
+    const cardAction = resolveCardAction(order);
+    if (!cardAction) return;
+    if (cardAction.type === "drive_action") {
+      await handleDriveThroughAction(order, cardAction.action);
+    } else {
+      await handleStatus(order, cardAction.status);
+    }
+  };
+
+  const handleStatClick = (tab: TabKey) => {
+    setActiveTab(tab);
+    if (viewMode === "table") {
+      setTableStatusFilter(tab);
+    }
+  };
+
+  const handleViewModeChange = (mode: OwnerLiveViewMode) => {
+    setViewMode(mode);
+    if (mode === "table") {
+      setTableStatusFilter(activeTab);
+    }
+  };
+
   if (!restaurantId || !branchId) {
     return (
       <OwnerPanelLayout>
@@ -358,10 +439,43 @@ const OwnerLiveOrders = () => {
             </div>
             <p className="mt-0.5 text-sm text-slate-500">{channelSubtitle[serviceChannel]}</p>
           </div>
-          <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
-            <BellRing className="mr-2 h-4 w-4" />
-            {soundOn ? "Sound On" : "Sound Off"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+              {viewModes.map((mode) => {
+                const Icon = mode.icon;
+                return (
+                  <button
+                    key={mode.key}
+                    type="button"
+                    onClick={() => handleViewModeChange(mode.key)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all sm:px-3",
+                      viewMode === mode.key
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900",
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+            <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
+              <BellRing className="mr-2 h-4 w-4" />
+              {soundOn ? "Sound On" : "Sound Off"}
+            </Button>
+          </div>
+        </div>
+
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input
+            placeholder="Search order #, customer, phone, table..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-10 rounded-xl border-slate-200 bg-white pl-9"
+          />
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -374,6 +488,7 @@ const OwnerLiveOrders = () => {
               onClick={() => {
                 setServiceChannel(channel.key);
                 setActiveTab("new");
+                setTableStatusFilter("new");
                 setSelected(null);
               }}
             >
@@ -391,10 +506,10 @@ const OwnerLiveOrders = () => {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => handleStatClick(tab.key)}
                 className={cn(
                   "rounded-2xl border p-4 text-left transition-all",
-                  activeTab === tab.key
+                  highlightedStat === tab.key
                     ? "border-[#f05a28] bg-orange-50/80 shadow-sm ring-1 ring-[#f05a28]/20"
                     : "border-slate-100 bg-white hover:border-orange-200 hover:bg-orange-50/30",
                 )}
@@ -403,13 +518,13 @@ const OwnerLiveOrders = () => {
                   <Icon
                     className={cn(
                       "h-5 w-5",
-                      activeTab === tab.key ? "text-[#f05a28]" : "text-slate-400",
+                      highlightedStat === tab.key ? "text-[#f05a28]" : "text-slate-400",
                     )}
                   />
                   <span
                     className={cn(
                       "text-2xl font-bold",
-                      activeTab === tab.key ? "text-[#f05a28]" : "text-slate-800",
+                      highlightedStat === tab.key ? "text-[#f05a28]" : "text-slate-800",
                     )}
                   >
                     {count}
@@ -428,12 +543,41 @@ const OwnerLiveOrders = () => {
           </div>
         ) : isError ? (
           <p className="py-10 text-center text-red-600">Failed to load orders</p>
+        ) : viewMode === "kanban" ? (
+          <div className="min-h-[420px]">
+            <LiveOrdersKanbanView
+              tabData={filteredTabData}
+              updatingId={updatingId}
+              prepState={prepState}
+              onSelectPrepPreset={prepSelectorHandlers.onSelectPreset}
+              onSelectPrepCustom={prepSelectorHandlers.onSelectCustom}
+              onPrepCustomChange={prepSelectorHandlers.onCustomChange}
+              onStatus={handleStatus}
+              onAdvanceOrder={handleAdvanceOrder}
+              onSelectOrder={setSelected}
+            />
+          </div>
+        ) : viewMode === "table" ? (
+          <div className="min-h-[420px]">
+            <LiveOrdersTableView
+              tabData={filteredTabData}
+              statusFilter={tableStatusFilter}
+              onStatusFilterChange={setTableStatusFilter}
+              updatingId={updatingId}
+              onAdvanceOrder={handleAdvanceOrder}
+              onSelectOrder={setSelected}
+            />
+          </div>
         ) : orders.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-14 text-center">
             <ChefHat className="mx-auto mb-3 h-12 w-12 text-slate-200" />
-            <p className="font-medium text-slate-600">No {activeTab} orders</p>
+            <p className="font-medium text-slate-600">
+              {search.trim() ? "No orders match your search" : `No ${activeTab} orders`}
+            </p>
             <p className="mt-1 text-sm text-slate-400">
-              New {SERVICE_CHANNELS.find((c) => c.key === serviceChannel)?.label.toLowerCase()} orders will appear here automatically
+              {search.trim()
+                ? "Try a different search term or clear the filter"
+                : `New ${SERVICE_CHANNELS.find((c) => c.key === serviceChannel)?.label.toLowerCase()} orders will appear here automatically`}
             </p>
           </div>
         ) : (

@@ -6,9 +6,33 @@ import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
 export type KdsQueueKey = "new" | "preparing" | "ready" | "completed";
 export type KdsViewMode = "kanban" | "table";
+export type OwnerLiveViewMode = "cards" | KdsViewMode;
 export type TableStatusFilter = "all" | KdsQueueKey | "cancelled";
 
 export const KDS_VIEW_STORAGE_KEY = "rb-kds-view-mode";
+export const OWNER_LIVE_VIEW_STORAGE_KEY = "rb-owner-live-view-mode";
+
+export function readOwnerLiveViewMode(): OwnerLiveViewMode {
+  try {
+    const value = localStorage.getItem(OWNER_LIVE_VIEW_STORAGE_KEY);
+    if (value === "cards" || value === "kanban" || value === "table") return value;
+  } catch {
+    // ignore
+  }
+  return "cards";
+}
+
+export function orderMatchesSearch(order: TakeawayOrder, term: string): boolean {
+  const q = term.toLowerCase().trim();
+  if (!q) return true;
+  return (
+    order.order_number.toLowerCase().includes(q) ||
+    order.customer_name.toLowerCase().includes(q) ||
+    (order.customer_phone ?? "").includes(q) ||
+    (order.table_number ?? "").toLowerCase().includes(q) ||
+    String(order.token_number ?? "").includes(q)
+  );
+}
 
 export const kdsQueues: {
   key: KdsQueueKey;

@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import type { TakeawayOrder } from "@/types/order";
 
 import {
   formatCurrency,
@@ -34,7 +34,7 @@ type LiveOrdersTableViewProps = {
   statusFilter: TableStatusFilter;
   onStatusFilterChange: (filter: TableStatusFilter) => void;
   updatingId: number | null;
-  onStatus: (order: TakeawayOrder, status: TakeawayOrderStatus, rejectionReason?: string) => void;
+  onAdvanceOrder: (order: TakeawayOrder) => void | Promise<void>;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
 
@@ -43,7 +43,7 @@ const LiveOrdersTableView = ({
   statusFilter,
   onStatusFilterChange,
   updatingId,
-  onStatus,
+  onAdvanceOrder,
   onSelectOrder,
 }: LiveOrdersTableViewProps) => {
   const allOrders = (Object.values(tabData) as TakeawayOrder[][])
@@ -83,8 +83,8 @@ const LiveOrdersTableView = ({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full table-fixed text-sm">
+      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <colgroup>
             <col className="w-[152px]" />
             <col className="w-[124px]" />
@@ -201,7 +201,7 @@ const LiveOrdersTableView = ({
                           size="sm"
                           className="h-7 px-2 text-xs font-semibold text-[#f05a28] hover:bg-orange-50"
                           disabled={isUpdating}
-                          onClick={() => void onStatus(order, action.status)}
+                          onClick={() => void onAdvanceOrder(order)}
                         >
                           {isUpdating ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
