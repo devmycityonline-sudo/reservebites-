@@ -51,10 +51,15 @@ def _void_unpaid_bill(order: Order) -> bool:
 
 
 def _format_kot_line(item: OrderItem, quantity: int) -> dict:
+    unit_total = item.unit_price + (item.addons_total or Decimal('0'))
+    line_total = _quantize(unit_total * Decimal(quantity))
     return {
         'menu_item_name': item.menu_item_name,
         'variant_name': item.variant_name or '',
         'quantity': quantity,
+        'unit_price': str(item.unit_price),
+        'addons_total': str(item.addons_total or Decimal('0')),
+        'item_total': str(line_total),
         'selected_addons': item.addons_snapshot or [],
         'special_instructions': item.special_instructions or '',
     }

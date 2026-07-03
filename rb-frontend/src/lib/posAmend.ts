@@ -23,6 +23,9 @@ export type AmendKotLine = {
   menu_item_name: string;
   variant_name?: string;
   quantity: number;
+  unit_price?: string;
+  addons_total?: string;
+  item_total?: string;
   selected_addons?: { name: string; price?: string }[];
   special_instructions?: string;
 };
