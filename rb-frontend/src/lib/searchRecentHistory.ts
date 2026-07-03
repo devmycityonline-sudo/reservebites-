@@ -1,5 +1,8 @@
 const STORAGE_KEY = 'rb_recent_searches';
-const MAX_RECENT = 8;
+
+/** Maximum recent search terms persisted in localStorage. */
+export const MAX_RECENT_SEARCHES = 8;
+const MAX_RECENT = MAX_RECENT_SEARCHES;
 
 function normalize(term: string): string {
   return term.trim().replace(/\s+/g, ' ');

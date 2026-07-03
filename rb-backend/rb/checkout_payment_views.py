@@ -26,6 +26,7 @@ from rb.kiosk_razorpay import (
     create_razorpay_payment_link,
     get_razorpay_key_id,
     razorpay_configured,
+    sync_checkout_payment_session_status,
     verify_razorpay_payment_signature,
 )
 from rb.checkout_reconciliation import (
@@ -234,11 +235,14 @@ class CheckoutPaymentStatusView(APIView):
         if session is None:
             return Response({'detail': 'Payment session not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if session.status == CustomerCheckoutPaymentSession.Status.PENDING:
-            session, _ = sync_checkout_payment_session_status(session)
-
         order_data = None
-        if session.order_id:
+        if session.status == CustomerCheckoutPaymentSession.Status.PENDING:
+            if session.order_type == CheckoutOrderType.POS:
+                order_data, session = finalize_pos_session_if_paid(session, request)
+            else:
+                session, _ = sync_checkout_payment_session_status(session)
+
+        if order_data is None and session.order_id:
             order_data = _serializer_for_order_type(session.order_type)(session.order).data
 
         return Response({

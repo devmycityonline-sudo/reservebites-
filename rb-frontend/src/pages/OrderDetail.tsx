@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderReviewActions from "@/components/orders/OrderReviewActions";
+import ReorderButton from "@/components/orders/ReorderButton";
 import {
   canCustomerCancel,
   deliveryTimelineSteps,
@@ -280,6 +281,7 @@ const OrderDetail = () => {
         ) : null}
 
         <div className="flex flex-wrap gap-2">
+          {order.items.length > 0 ? <ReorderButton order={order} size="default" /> : null}
           {canCustomerCancel(order.status) ? (
             <Button
               variant="outline"

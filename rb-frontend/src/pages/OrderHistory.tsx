@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderReviewActions from "@/components/orders/OrderReviewActions";
+import ReorderButton from "@/components/orders/ReorderButton";
 import { canCustomerCancel, getOrderStatusDisplay, getOrderStatusHeadline } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -296,8 +297,11 @@ const OrderHistory = () => {
                       </div>
                     </Link>
 
-                    {(canCancel || trackable || showReviewActions) && (
+                    {(canCancel || trackable || showReviewActions || order.items.length > 0) && (
                       <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-5 py-3">
+                        {order.items.length > 0 ? (
+                          <ReorderButton order={order} />
+                        ) : null}
                         {canCancel ? (
                           <Button
                             variant="outline"

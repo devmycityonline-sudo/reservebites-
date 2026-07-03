@@ -58,7 +58,7 @@ class KdsQueueScopeTests(APITestCase):
             restaurant=self.restaurant,
             branch=self.branch,
             is_active=True,
-            permissions={'kds': True, 'takeaway': True},
+            permissions={'kds': True, 'takeaway': True, 'orders': True},
         )
 
         staff_token = RefreshToken.for_user(self.staff_user)

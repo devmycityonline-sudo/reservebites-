@@ -53,25 +53,28 @@ def _sync_pending(session):
 
 
 def _patch_sync_paid(func):
-    """Patch sync where status view and finalize each import it."""
-    func = patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_paid)(func)
-    func = patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_paid)(func)
-    return func
+    """Patch Razorpay poll used by finalize_pos_session_if_paid and non-POS status sync."""
+    return patch(
+        'rb.kiosk_razorpay.sync_checkout_payment_session_status',
+        side_effect=_sync_paid,
+    )(func)
 
 
 def _patch_sync_pending(func):
-    func = patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_pending)(func)
-    func = patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_pending)(func)
-    return func
+    return patch(
+        'rb.kiosk_razorpay.sync_checkout_payment_session_status',
+        side_effect=_sync_pending,
+    )(func)
 
 
 def _patch_sync_raises(func):
     def _sync_error(session):
         raise ConnectionError('Razorpay unreachable')
 
-    func = patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_error)(func)
-    func = patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_error)(func)
-    return func
+    return patch(
+        'rb.kiosk_razorpay.sync_checkout_payment_session_status',
+        side_effect=_sync_error,
+    )(func)
 
 
 class PosRazorpayPaymentTests(APITestCase):
@@ -168,7 +171,7 @@ class PosRazorpayPaymentTests(APITestCase):
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
     @_patch_sync_paid
-    def test_status_poll_records_bill_payment_once(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+    def test_status_poll_records_bill_payment_once(self, _mock_sync, _mock_link):
         initiate = self.client.post(self.initiate_url, {
             'order_type': CheckoutOrderType.POS,
             'bill_id': self.bill.id,
@@ -194,7 +197,7 @@ class PosRazorpayPaymentTests(APITestCase):
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
     @_patch_sync_pending
-    def test_status_poll_pending_leaves_bill_unpaid(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+    def test_status_poll_pending_leaves_bill_unpaid(self, _mock_sync, _mock_link):
         initiate = self.client.post(self.initiate_url, {
             'order_type': CheckoutOrderType.POS,
             'bill_id': self.bill.id,
@@ -263,9 +266,9 @@ class PosRazorpayPaymentTests(APITestCase):
         }, format='json')
         self.assertEqual(pending_verify.status_code, status.HTTP_402_PAYMENT_REQUIRED)
 
-        with (
-            patch('rb.checkout_payment_views.sync_checkout_payment_session_status', side_effect=_sync_paid),
-            patch('rb.kiosk_razorpay.sync_checkout_payment_session_status', side_effect=_sync_paid),
+        with patch(
+            'rb.kiosk_razorpay.sync_checkout_payment_session_status',
+            side_effect=_sync_paid,
         ):
             paid_verify = self.client.post(self.verify_url, {'session_id': session_id}, format='json')
         self.assertEqual(paid_verify.status_code, status.HTTP_200_OK)
@@ -329,7 +332,7 @@ class PosRazorpayPaymentTests(APITestCase):
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
     @_patch_sync_paid
-    def test_partial_razorpay_then_cash_completes_bill(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+    def test_partial_razorpay_then_cash_completes_bill(self, _mock_sync, _mock_link):
         partial = (self.bill.total / Decimal('2')).quantize(Decimal('0.01'))
         initiate = self.client.post(self.initiate_url, {
             'order_type': CheckoutOrderType.POS,
@@ -364,7 +367,7 @@ class PosRazorpayPaymentTests(APITestCase):
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
     @_patch_sync_raises
-    def test_status_poll_network_error_leaves_bill_unpaid(self, _mock_sync_kiosk, _mock_sync_view, _mock_link):
+    def test_status_poll_network_error_leaves_bill_unpaid(self, _mock_sync, _mock_link):
         initiate = self.client.post(self.initiate_url, {
             'order_type': CheckoutOrderType.POS,
             'bill_id': self.bill.id,

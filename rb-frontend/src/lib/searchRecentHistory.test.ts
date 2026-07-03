@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  MAX_RECENT_SEARCHES,
   clearRecentSearches,
   loadRecentSearches,
   recordRecentSearch,
@@ -30,6 +31,10 @@ describe("searchRecentHistory", () => {
     vi.stubGlobal("localStorage", createStorage());
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("stores distinct recent terms most-recent-first", () => {
     recordRecentSearch("Pizza");
     recordRecentSearch("Biryani");
@@ -39,11 +44,14 @@ describe("searchRecentHistory", () => {
   });
 
   it("caps history length", () => {
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < MAX_RECENT_SEARCHES + 2; index += 1) {
       recordRecentSearch(`term-${index}`);
     }
-    expect(loadRecentSearches()).toHaveLength(6);
-    expect(loadRecentSearches()[0]).toBe("term-7");
+    const recent = loadRecentSearches();
+    expect(recent).toHaveLength(MAX_RECENT_SEARCHES);
+    expect(recent[0]).toBe(`term-${MAX_RECENT_SEARCHES + 1}`);
+    expect(recent).not.toContain("term-0");
+    expect(recent).not.toContain("term-1");
   });
 
   it("removes individual entries and clears all", () => {
