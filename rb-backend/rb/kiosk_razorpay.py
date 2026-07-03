@@ -114,9 +114,56 @@ def create_razorpay_payment_link(*, amount: Decimal, reference: str, description
     }
 
 
+def sync_checkout_payment_link_session_status(session) -> tuple[object, str | None]:
+    """Poll Razorpay payment-link status for POS QR payments."""
+    from rb.order_models import CustomerCheckoutPaymentSession
+
+    if session.status == CustomerCheckoutPaymentSession.Status.PAID:
+        return session, session.razorpay_payment_id or None
+
+    payment_link_id = (session.checkout_payload or {}).get('payment_link_id')
+    if not payment_link_id or not razorpay_configured():
+        return session, None
+
+    response = requests.get(
+        f'{RAZORPAY_API}/payment_links/{payment_link_id}',
+        auth=_auth(),
+        timeout=15,
+    )
+    if response.status_code != 200:
+        return session, None
+
+    payload = response.json()
+    if payload.get('status') != 'paid':
+        return session, None
+
+    payment_id = ''
+    payments = payload.get('payments') or []
+    if payments:
+        first = payments[0]
+        if isinstance(first, str):
+            payment_id = first
+        elif isinstance(first, dict):
+            payment_id = first.get('payment_id') or first.get('id') or ''
+
+    order_id = (payload.get('order_id') or '').strip()
+    now = timezone.now()
+    session.status = CustomerCheckoutPaymentSession.Status.PAID
+    session.paid_at = now
+    session.razorpay_payment_id = payment_id
+    if order_id:
+        session.razorpay_order_id = order_id
+    session.save(update_fields=['status', 'paid_at', 'razorpay_payment_id', 'razorpay_order_id'])
+    return session, payment_id or None
+
+
 def sync_checkout_payment_session_status(session) -> tuple[object, str | None]:
     """Poll Razorpay for a customer checkout session. Returns (session, payment_id)."""
     from rb.order_models import CustomerCheckoutPaymentSession
+
+    payment_link_id = (session.checkout_payload or {}).get('payment_link_id')
+    if payment_link_id:
+        return sync_checkout_payment_link_session_status(session)
 
     if session.status == CustomerCheckoutPaymentSession.Status.PAID:
         return session, session.razorpay_payment_id or None

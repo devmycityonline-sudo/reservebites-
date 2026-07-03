@@ -66,14 +66,17 @@ def get_checkout_session_for_user(user, session_id) -> CustomerCheckoutPaymentSe
 def attach_razorpay_order_to_session(
     session: CustomerCheckoutPaymentSession,
     *,
-    razorpay_order_id: str,
+    razorpay_order_id: str = '',
     payment_link_url: str = '',
+    payment_link_id: str = '',
 ) -> CustomerCheckoutPaymentSession:
-    session.razorpay_order_id = razorpay_order_id
+    session.razorpay_order_id = razorpay_order_id or ''
+    payload = dict(session.checkout_payload or {})
     if payment_link_url:
-        payload = dict(session.checkout_payload or {})
         payload['payment_link_url'] = payment_link_url
-        session.checkout_payload = payload
+    if payment_link_id:
+        payload['payment_link_id'] = payment_link_id
+    session.checkout_payload = payload
     session.save(update_fields=['razorpay_order_id', 'checkout_payload'])
     return session
 

@@ -29,6 +29,12 @@ MOCK_PAYMENT_LINK = {
     'order_id': 'order_pos_rzp_123',
 }
 
+MOCK_PAYMENT_LINK_NO_ORDER = {
+    'payment_link_id': 'plink_pos_no_order',
+    'short_url': 'https://rzp.io/i/pos-no-order',
+    'order_id': '',
+}
+
 
 def _mark_session_paid(session, payment_id='pay_pos_test_1'):
     session.status = CustomerCheckoutPaymentSession.Status.PAID
@@ -143,6 +149,22 @@ class PosRazorpayPaymentTests(APITestCase):
         self.bill.refresh_from_db()
         self.assertEqual(self.bill.status, Bill.Status.UNPAID)
         self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 0)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK_NO_ORDER)
+    def test_pos_initiate_succeeds_when_razorpay_omits_order_id(self, _mock_link):
+        """Razorpay payment-link create often returns no order_id until the customer pays."""
+        response = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': self.bill.id,
+            'payment_method': 'upi',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['payment_link_url'], MOCK_PAYMENT_LINK_NO_ORDER['short_url'])
+        self.assertEqual(response.data['razorpay_order_id'], '')
+
+        session = CustomerCheckoutPaymentSession.objects.get(id=response.data['session_id'])
+        self.assertEqual(session.checkout_payload.get('payment_link_id'), 'plink_pos_no_order')
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
