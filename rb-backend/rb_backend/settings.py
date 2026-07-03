@@ -193,6 +193,7 @@ CORS_ALLOWED_ORIGINS = [
     'http://192.168.1.22:5173',
     'http://192.168.1.22:8080',
     'http://192.168.1.22:8000',
+    'http://127.0.0.1:8081',
 ]
 
 _extra_cors = os.getenv('CORS_ALLOWED_ORIGINS', '')
