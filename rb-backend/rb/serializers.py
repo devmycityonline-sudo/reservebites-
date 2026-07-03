@@ -1,6 +1,5 @@
 import json
 import logging
-import random
 import re
 import string
 
@@ -23,6 +22,7 @@ from rb.auth_utils import (
 )
 from rb.area_admin_utils import get_area_admin_for_restaurant
 from rb.email_service import send_branded_email
+from rb.otp_delivery import deliver_otp_email, generate_otp_code
 from rb.email_role_utils import (
     assert_user_matches_portal,
     email_registered_message,
@@ -74,13 +74,24 @@ def _lock_otp_for_use(otp_record):
     return locked
 
 
-def build_login_response(user):
+def _customer_verify_is_new_user(user):
+    """True only for accounts created within 24h that have not finished onboarding."""
+    profile, _ = CustomerProfile.objects.get_or_create(user=user)
+    grace = timezone.timedelta(hours=24)
+    recently_created = (timezone.now() - user.created_at) <= grace
+    cuisines = profile.cuisine_preferences or []
+    onboarding_incomplete = not (profile.preferred_city or '').strip() or not cuisines
+    return recently_created and onboarding_incomplete
+
+
+def build_login_response(user, *, is_new_user=False):
     assert_user_account_active(user)
     refresh = RefreshToken.for_user(user)
     return {
         'access': str(refresh.access_token),
         'refresh': str(refresh),
         'user': build_auth_user_response(user),
+        'is_new_user': is_new_user,
     }
 
 
@@ -194,7 +205,7 @@ class SendOTPSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         email = validated_data['email'].lower().strip()
-        otp_code = ''.join(random.choices(string.digits, k=6))
+        otp_code = generate_otp_code()
         expires_at = timezone.now() + timezone.timedelta(minutes=10)
 
         # Invalidate older unused OTPs so only the latest email code is valid.
@@ -210,15 +221,11 @@ class SendOTPSerializer(serializers.Serializer):
         recipient_name = user.full_name if user else email.split('@')[0]
 
         try:
-            send_branded_email(
+            deliver_otp_email(
+                email=email,
+                otp_code=otp_code,
                 subject=f'{otp_code} is your ReserveBites verification code',
-                template_name='otp',
-                context={
-                    'otp_code': otp_code,
-                    'expiry_minutes': 10,
-                    'recipient_name': recipient_name,
-                },
-                recipient_list=[email],
+                recipient_name=recipient_name,
             )
         except Exception as exc:
             otp_record.delete()
@@ -276,10 +283,15 @@ class VerifyOTPSerializer(serializers.Serializer):
                     role=User.Role.CUSTOMER,
                     auth_provider=User.AuthProvider.EMAIL_OTP,
                 )
+                is_new_user = True
+            elif self.context.get('portal_role') == User.Role.CUSTOMER:
+                is_new_user = _customer_verify_is_new_user(user)
+            else:
+                is_new_user = False
 
             assert_user_matches_portal(user, User.Role.CUSTOMER)
 
-            response = build_login_response(user)
+            response = build_login_response(user, is_new_user=is_new_user)
 
             locked_otp.is_used = True
             locked_otp.save(update_fields=['is_used'])
@@ -336,6 +348,7 @@ class GoogleAuthSerializer(serializers.Serializer):
             raise serializers.ValidationError({'id_token': 'Email not provided by Google.'})
 
         user = get_user_by_email(email)
+        is_new_user = user is None
         if user:
             if not user.google_id:
                 user.google_id = validated_data['google_id']
@@ -355,7 +368,7 @@ class GoogleAuthSerializer(serializers.Serializer):
                 google_id=validated_data['google_id'],
             )
 
-        return build_login_response(user)
+        return build_login_response(user, is_new_user=is_new_user)
 
 
 class StaffLoginSerializer(serializers.Serializer):
@@ -500,32 +513,85 @@ class CustomerVehicleSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class ProfileUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ['full_name', 'phone']
+class ProfileUpdateSerializer(serializers.Serializer):
+    full_name = serializers.CharField(required=False, max_length=150)
+    phone = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=20)
+    preferred_city = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
+    cuisine_preferences = serializers.ListField(
+        child=serializers.CharField(max_length=100),
+        required=False,
+    )
 
     def validate_phone(self, value):
         if value is None:
             return ''
         return value.strip()
 
+    def save(self, **kwargs):
+        user = kwargs['user']
+        validated_data = getattr(self, 'validated_data', {})
+
+        user_updates = []
+        if 'full_name' in validated_data:
+            user.full_name = validated_data['full_name']
+            user_updates.append('full_name')
+        if 'phone' in validated_data:
+            user.phone = validated_data['phone']
+            user_updates.append('phone')
+        if user_updates:
+            user.save(update_fields=user_updates)
+
+        profile_updates = []
+        profile, _ = CustomerProfile.objects.get_or_create(user=user)
+        if 'preferred_city' in validated_data:
+            profile.preferred_city = validated_data['preferred_city']
+            profile_updates.append('preferred_city')
+        if 'date_of_birth' in validated_data:
+            profile.date_of_birth = validated_data['date_of_birth']
+            profile_updates.append('date_of_birth')
+        if 'cuisine_preferences' in validated_data:
+            profile.cuisine_preferences = validated_data['cuisine_preferences']
+            profile_updates.append('cuisine_preferences')
+        if profile_updates:
+            profile.save(update_fields=[*profile_updates, 'updated_at'])
+
+        return user
+
 
 class ProfileSerializer(serializers.Serializer):
     user = serializers.SerializerMethodField()
     loyalty = serializers.SerializerMethodField()
     addresses = serializers.SerializerMethodField()
+    preferred_city = serializers.SerializerMethodField()
+    cuisine_preferences = serializers.SerializerMethodField()
+    date_of_birth = serializers.SerializerMethodField()
 
     def get_user(self, obj):
         return build_auth_user_response(obj['user'])
 
+    def get_preferred_city(self, obj):
+        return obj['profile'].preferred_city or ''
+
+    def get_cuisine_preferences(self, obj):
+        return obj['profile'].cuisine_preferences or []
+
+    def get_date_of_birth(self, obj):
+        dob = obj['profile'].date_of_birth
+        return dob.isoformat() if dob else None
+
     def get_loyalty(self, obj):
+        from rb.loyalty_services import resolve_tier_for_lifetime_points
+
         profile = obj['profile']
         tier = profile.loyalty_tier
+        tier_config = resolve_tier_for_lifetime_points(profile.lifetime_points_earned)
         return {
             'points': profile.loyalty_points,
-            'tier': tier,
-            'tier_label': tier.label,
+            'lifetime_points_earned': profile.lifetime_points_earned,
+            'tier': tier.value if hasattr(tier, 'value') else str(tier),
+            'tier_label': tier.label if hasattr(tier, 'label') else str(tier),
+            'tier_perks': tier_config.perks if tier_config else [],
         }
 
     def get_addresses(self, obj):

@@ -1,5 +1,9 @@
+import hashlib
+import hmac
+import json
 import uuid
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from rest_framework import status
@@ -8,10 +12,25 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from menu.models import MenuCategory, MenuItem
 from rb.kiosk_auth import generate_qr_secret, issue_kiosk_token
-from rb.models import Branch, Kiosk, Restaurant, User
+from rb.models import Branch, Kiosk, KioskPaymentSession, Restaurant, User
 from rb.order_models import Order
 
 UserModel = get_user_model()
+
+RAZORPAY_ENV = {
+    'RAZORPAY_KEY_ID': 'rzp_test_key',
+    'RAZORPAY_KEY_SECRET': 'rzp_test_secret',
+    'RAZORPAY_WEBHOOK_SECRET': 'whsec_kiosk_test',
+}
+
+
+def _payment_signature(order_id: str, payment_id: str, secret: str) -> str:
+    body = f'{order_id}|{payment_id}'
+    return hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def _webhook_signature(body: bytes, secret: str) -> str:
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
 class KioskPhase2Mixin:
@@ -287,12 +306,17 @@ class KioskPaymentTests(KioskPhase2Mixin, APITestCase):
         self.menu_item = self._create_menu_item(self.branch, price='200.00')
         self.device = self._kiosk_client(self.kiosk)
 
-    def test_payment_config_returns_upi(self):
-        response = self.device.get('/api/kiosk/payments/config/')
+    def test_payment_config_returns_razorpay_flags(self):
+        with patch.dict('os.environ', RAZORPAY_ENV, clear=False):
+            response = self.device.get('/api/kiosk/payments/config/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['data']['upi_vpa'], 'merchant@upi')
+        self.assertTrue(response.data['data']['razorpay_enabled'])
+        self.assertEqual(response.data['data']['razorpay_key_id'], 'rzp_test_key')
+        self.assertTrue(response.data['data']['webhook_secret_configured'])
 
-    def test_upi_payment_session_and_order(self):
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.kiosk_payment_views.create_razorpay_order', return_value='order_kiosk_upi')
+    def test_acknowledge_rejects_upi_session(self, _mock_create_order):
         initiate = self.device.post(
             '/api/kiosk/payments/initiate/',
             {'amount': '210.00', 'payment_method': 'upi'},
@@ -300,15 +324,44 @@ class KioskPaymentTests(KioskPhase2Mixin, APITestCase):
         )
         self.assertEqual(initiate.status_code, status.HTTP_201_CREATED)
         session_id = initiate.data['data']['id']
-        self.assertTrue(initiate.data['data']['upi_uri'].startswith('upi://pay?'))
+        self.assertEqual(initiate.data['data']['upi_uri'], '')
+        self.assertTrue(initiate.data['data']['razorpay_enabled'])
 
         ack = self.device.post(
             f'/api/kiosk/payments/{session_id}/acknowledge/',
             {},
             format='json',
         )
-        self.assertEqual(ack.status_code, status.HTTP_200_OK)
-        self.assertEqual(ack.data['data']['status'], 'paid')
+        self.assertEqual(ack.status_code, status.HTTP_400_BAD_REQUEST)
+        session = KioskPaymentSession.objects.get(id=session_id)
+        self.assertEqual(session.status, KioskPaymentSession.Status.PENDING)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.kiosk_payment_views.create_razorpay_order', return_value='order_kiosk_verify')
+    def test_verify_marks_session_paid_and_allows_order(self, _mock_create_order):
+        initiate = self.device.post(
+            '/api/kiosk/payments/initiate/',
+            {'amount': '210.00', 'payment_method': 'upi'},
+            format='json',
+        )
+        session_id = initiate.data['data']['id']
+        payment_id = 'pay_kiosk_verify'
+        signature = _payment_signature(
+            'order_kiosk_verify',
+            payment_id,
+            RAZORPAY_ENV['RAZORPAY_KEY_SECRET'],
+        )
+        verify = self.device.post(
+            f'/api/kiosk/payments/{session_id}/verify/',
+            {
+                'razorpay_order_id': 'order_kiosk_verify',
+                'razorpay_payment_id': payment_id,
+                'razorpay_signature': signature,
+            },
+            format='json',
+        )
+        self.assertEqual(verify.status_code, status.HTTP_200_OK)
+        self.assertEqual(verify.data['data']['status'], 'paid')
 
         order_payload = self._order_payload(
             self.menu_item,
@@ -318,8 +371,93 @@ class KioskPaymentTests(KioskPhase2Mixin, APITestCase):
         order_res = self.device.post('/api/kiosk/orders/', order_payload, format='json')
         self.assertEqual(order_res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(order_res.data['data']['payment_status'], 'paid')
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.kiosk_payment_views.create_razorpay_order', return_value='order_kiosk_webhook')
+    def test_webhook_marks_session_paid_idempotently(self, _mock_create_order):
+        initiate = self.device.post(
+            '/api/kiosk/payments/initiate/',
+            {'amount': '210.00', 'payment_method': 'card'},
+            format='json',
+        )
+        session_id = initiate.data['data']['id']
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': 'pay_webhook_kiosk',
+                        'order_id': 'order_kiosk_webhook',
+                    }
+                }
+            },
+        }).encode()
+        signature = _webhook_signature(body, RAZORPAY_ENV['RAZORPAY_WEBHOOK_SECRET'])
+        client = APIClient()
+        first = client.post(
+            '/api/kiosk/payments/razorpay/webhook/',
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertTrue(first.data['data']['handled'])
+
+        session = KioskPaymentSession.objects.get(id=session_id)
+        self.assertEqual(session.status, KioskPaymentSession.Status.PAID)
+        self.assertEqual(session.razorpay_payment_id, 'pay_webhook_kiosk')
+
+        second = client.post(
+            '/api/kiosk/payments/razorpay/webhook/',
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        self.assertTrue(second.data['data']['handled'])
+        self.assertEqual(
+            KioskPaymentSession.objects.filter(
+                id=session_id,
+                status=KioskPaymentSession.Status.PAID,
+            ).count(),
+            1,
+        )
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.kiosk_payment_views.create_razorpay_order', return_value='order_kiosk_poll')
+    @patch('rb.kiosk_razorpay.requests.get')
+    def test_poll_sync_marks_session_paid_from_razorpay_order(self, mock_get, _mock_create_order):
+        initiate = self.device.post(
+            '/api/kiosk/payments/initiate/',
+            {'amount': '210.00', 'payment_method': 'upi'},
+            format='json',
+        )
+        session_id = initiate.data['data']['id']
+
+        class MockResponse:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+
+            def json(self):
+                return self._payload
+
+        mock_get.side_effect = [
+            MockResponse(200, {'status': 'paid'}),
+            MockResponse(200, {'items': [{'id': 'pay_poll_kiosk'}]}),
+        ]
+
+        detail = self.device.get(f'/api/kiosk/payments/{session_id}/')
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail.data['data']['status'], 'paid')
+        self.assertEqual(detail.data['data']['razorpay_payment_id'], 'pay_poll_kiosk')
+
+    def test_cash_order_without_payment_session(self):
+        order_payload = self._order_payload(self.menu_item, payment_method='cash')
+        order_res = self.device.post('/api/kiosk/orders/', order_payload, format='json')
+        self.assertEqual(order_res.status_code, status.HTTP_201_CREATED)
         order = Order.objects.get(id=order_res.data['data']['id'])
-        self.assertEqual(order.payment_method, 'upi')
+        self.assertEqual(order.payment_method, 'cash')
 
     def test_digital_order_requires_payment_session(self):
         payload = self._order_payload(self.menu_item, payment_method='card')
@@ -395,7 +533,7 @@ class KioskKdsQueueTests(KioskPhase2Mixin, APITestCase):
 
         status_res = self.staff_client.patch(
             f'{self.kds_base}/orders/{order_id}/status/',
-            {'status': 'accepted', 'version': 0},
+            {'status': 'accepted', 'version': 0, 'prep_minutes': 15},
             format='json',
         )
         self.assertEqual(status_res.status_code, status.HTTP_200_OK)

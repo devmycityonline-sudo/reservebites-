@@ -27,8 +27,9 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
-import { orderApi, restaurantApi } from "@/services/customerApi";
+import { orderApi, publicApi } from "@/services/customerApi";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
+import { randomUUID } from "@/lib/uuid";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail } from "@/types/customer";
 
 const MENU_IMAGE_FALLBACKS = [
@@ -113,6 +114,14 @@ function TableOrderContent() {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  const getIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = randomUUID();
+    }
+    return idempotencyKeyRef.current;
+  };
 
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const menuTopRef = useRef<HTMLDivElement | null>(null);
@@ -131,8 +140,8 @@ function TableOrderContent() {
     setMenuError(null);
     try {
       const [detailRes, menuRes] = await Promise.all([
-        restaurantApi.detail(restaurantSlug),
-        restaurantApi.branchMenu(restaurantSlug, branchId),
+        publicApi.getPublicRestaurantDetail(restaurantSlug),
+        publicApi.getPublicBranchMenu(branchId),
       ]);
       setRestaurant(detailRes.data);
       const visibleMenu = filterMenuCategoriesWithItems(menuRes.data);
@@ -282,11 +291,13 @@ function TableOrderContent() {
     try {
       setPlacingOrder(true);
       const res = await orderApi.place({
+        idempotency_key: getIdempotencyKey(),
         service_type: "dine_in",
         payment_method: "cash",
         table_number: String(tableCtx.tableNumber),
         number_of_guests: tableCtx.guestCount,
       });
+      idempotencyKeyRef.current = null;
       await clearCart();
       refreshActiveOrder();
       setPlacedOrderNumber(res.data.order_number);

@@ -20,6 +20,13 @@ export type AdminUserListItem = {
 };
 
 export type AdminUserDetail = AdminUserListItem & {
+  loyalty?: {
+    points_balance: number;
+    lifetime_points_earned: number;
+    tier: string;
+    tier_label: string;
+    tier_perks: string[];
+  };
   recent_orders: Array<{
     id: number;
     order_number: string;

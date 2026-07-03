@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getAccessToken } from '@/lib/auth';
+import {
+  buildOrderStatusWebSocketUrl,
+  parseOrderStatusWsMessage,
+  subscribeOrderStatusLiveUpdates,
+} from '@/lib/orderStatusWebSocket';
+
+vi.mock('@/lib/auth', () => ({
+  getAccessToken: vi.fn(() => 'test-token'),
+}));
+
+vi.mock('@/lib/apiConfig', () => ({
+  getApiBaseUrl: () => 'http://localhost:8000',
+}));
+
+describe('orderStatusWebSocket', () => {
+  beforeEach(() => {
+    vi.mocked(getAccessToken).mockReturnValue('test-token');
+  });
+
+  it('builds websocket url with jwt query param', () => {
+    expect(buildOrderStatusWebSocketUrl(42, 'abc')).toBe(
+      'ws://localhost:8000/ws/orders/42/?token=abc',
+    );
+  });
+
+  it('parses valid status payloads', () => {
+    const payload = parseOrderStatusWsMessage(
+      JSON.stringify({
+        type: 'order.status_update',
+        order_id: 1,
+        order_number: 'RB123',
+        status: 'preparing',
+        updated_at: '2026-01-01T00:00:00Z',
+      }),
+    );
+    expect(payload?.status).toBe('preparing');
+  });
+
+  it('falls back to polling when websocket construction fails', () => {
+    const onFallback = vi.fn();
+    vi.stubGlobal(
+      'WebSocket',
+      class BrokenWebSocket {
+        constructor() {
+          throw new Error('ws unavailable');
+        }
+      },
+    );
+
+    const result = subscribeOrderStatusLiveUpdates({
+      orderIds: [9],
+      enabled: true,
+      onUpdate: vi.fn(),
+      onFallback,
+    });
+
+    expect(result.usePollingFallback).toBe(true);
+    expect(onFallback).toHaveBeenCalled();
+    result.close();
+  });
+
+  it('falls back to polling when websocket errors after connect', async () => {
+    const onFallback = vi.fn();
+
+    vi.stubGlobal(
+      'WebSocket',
+      class MockWebSocket {
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onclose: (() => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        readyState = 1;
+
+        constructor() {
+          queueMicrotask(() => {
+            this.onopen?.();
+            this.onerror?.();
+          });
+        }
+
+        close() {
+          this.onclose?.();
+        }
+      },
+    );
+
+    const result = subscribeOrderStatusLiveUpdates({
+      orderIds: [11],
+      enabled: true,
+      onUpdate: vi.fn(),
+      onFallback,
+    });
+
+    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+
+    expect(onFallback).toHaveBeenCalled();
+    result.close();
+  });
+});

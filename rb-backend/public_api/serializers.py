@@ -15,12 +15,14 @@ class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
     cuisine_tags = serializers.JSONField(source='restaurant.cuisine_types', read_only=True)
     supported_order_modes = serializers.SerializerMethodField()
     is_open = serializers.SerializerMethodField()
+    search_match = serializers.SerializerMethodField()
 
     class Meta(PublicRestaurantBranchCardSerializer.Meta):
         fields = PublicRestaurantBranchCardSerializer.Meta.fields + [
             'cuisine_tags',
             'supported_order_modes',
             'is_open',
+            'search_match',
         ]
 
     def get_supported_order_modes(self, obj):
@@ -31,6 +33,10 @@ class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
 
     def get_is_open(self, obj):
         return _is_branch_open(obj)
+
+    def get_search_match(self, obj):
+        matches = self.context.get('search_matches') or {}
+        return matches.get(obj.id)
 
 
 class PublicRestaurantDetailPublicSerializer(PublicRestaurantDetailSerializer):

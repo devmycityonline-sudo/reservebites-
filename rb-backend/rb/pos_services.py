@@ -101,8 +101,10 @@ def notify_pos_order_created(order: Order):
         create_kiosk_order_notifications(order)
     elif order.service_type == Order.ServiceType.DRIVE_THROUGH:
         from rb.drive_through_services import notify_drive_through_new_order
+        from rb.takeaway_services import create_takeaway_order_notifications
 
         notify_drive_through_new_order(order)
+        create_takeaway_order_notifications(order)
     else:
         from rb.takeaway_services import create_takeaway_order_notifications
 
@@ -198,8 +200,8 @@ def create_pos_order(
 
         token_number = allocate_takeaway_token_number(branch)
 
+    order_number = generate_takeaway_order_number(branch)
     with transaction.atomic():
-        order_number = generate_takeaway_order_number(branch)
         order = Order.objects.create(
             order_number=order_number,
             user=user,

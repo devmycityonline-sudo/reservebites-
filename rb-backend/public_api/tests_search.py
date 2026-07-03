@@ -1,0 +1,143 @@
+from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from menu.models import MenuCategory, MenuItem
+from public_api.search import (
+    build_boolean_fulltext_query,
+    filter_branches_by_search,
+    search_sql_uses_fulltext,
+)
+from public_api.services import apply_public_restaurant_filters, public_branch_queryset
+from rb.models import Branch, Restaurant
+
+User = get_user_model()
+
+
+class PublicSearchTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username='search-owner',
+            email='search-owner@test.com',
+            password='pass12345',
+            role='restaurant_owner',
+        )
+        self.italian_place = Restaurant.objects.create(
+            owner=self.owner,
+            name='Trattoria Roma',
+            slug='trattoria-roma',
+            is_active=True,
+            approval_status='approved',
+            cuisine_types=['Italian', 'Continental'],
+            city='Mumbai',
+            locality='Bandra',
+        )
+        self.italian_branch = Branch.objects.create(
+            restaurant=self.italian_place,
+            name='Bandra Outlet',
+            branch_code='trattoria-bandra',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        self.category = MenuCategory.objects.create(
+            branch=self.italian_branch,
+            name='Pizzas',
+            slug='pizzas',
+            is_active=True,
+            is_disabled_by_admin=False,
+        )
+        self.margherita = MenuItem.objects.create(
+            category=self.category,
+            branch=self.italian_branch,
+            name='Margherita Pizza',
+            slug='margherita-pizza',
+            description='Classic cheese pizza with basil',
+            tags=['veg', 'classic'],
+            base_price='299.00',
+            is_active=True,
+            is_available=True,
+        )
+        self.other_restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Spice Garden',
+            slug='spice-garden-search',
+            is_active=True,
+            approval_status='approved',
+            cuisine_types=['North Indian'],
+            city='Mumbai',
+        )
+        self.other_branch = Branch.objects.create(
+            restaurant=self.other_restaurant,
+            name='Main Branch',
+            branch_code='spice-garden-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+
+    def test_exact_restaurant_name_search_still_works(self):
+        response = self.client.get('/api/public/restaurants/', {'search': 'Spice Garden'})
+        self.assertEqual(response.status_code, 200)
+        slugs = {row['slug'] for row in response.data['results']}
+        self.assertIn('spice-garden-search', slugs)
+
+    def test_dish_search_returns_restaurant_with_matching_menu_item(self):
+        response = self.client.get('/api/public/restaurants/', {'search': 'margherita'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['total'], 1)
+        row = response.data['results'][0]
+        self.assertEqual(row['slug'], 'trattoria-roma')
+        self.assertIsNotNone(row.get('search_match'))
+        self.assertIn('dish', row['search_match']['match_types'])
+        self.assertEqual(row['search_match']['matched_menu_items'][0]['name'], 'Margherita Pizza')
+
+    def test_typo_search_finds_near_miss_menu_item(self):
+        response = self.client.get('/api/public/restaurants/', {'search': 'margrita'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['total'], 1)
+        row = response.data['results'][0]
+        self.assertEqual(row['slug'], 'trattoria-roma')
+        self.assertIn('fuzzy_dish', row['search_match']['match_types'])
+
+    def test_pizza_synonym_matches_italian_tagged_restaurant(self):
+        response = self.client.get('/api/public/restaurants/', {'search': 'pizza'})
+        self.assertEqual(response.status_code, 200)
+        slugs = {row['slug'] for row in response.data['results']}
+        self.assertIn('trattoria-roma', slugs)
+
+    def test_fulltext_query_is_used_for_three_char_terms(self):
+        ft_query = build_boolean_fulltext_query('margherita')
+        self.assertTrue(ft_query)
+
+        qs = filter_branches_by_search(public_branch_queryset(), 'margherita')
+        sql = str(qs.query)
+        self.assertTrue(search_sql_uses_fulltext(sql))
+
+    def test_fulltext_indexes_exist(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW INDEX FROM restaurants WHERE Key_name = 'ft_restaurants_name_locality'")
+            self.assertTrue(cursor.fetchone())
+            cursor.execute("SHOW INDEX FROM branches WHERE Key_name = 'ft_branches_name'")
+            self.assertTrue(cursor.fetchone())
+            cursor.execute("SHOW INDEX FROM menu_items WHERE Key_name = 'ft_menu_items_name_desc'")
+            self.assertTrue(cursor.fetchone())
+            cursor.execute("SHOW INDEX FROM menu_items WHERE Key_name = 'idx_menu_items_name'")
+            self.assertTrue(cursor.fetchone())
+
+    def test_inactive_menu_items_do_not_match(self):
+        self.margherita.is_available = False
+        self.margherita.save(update_fields=['is_available'])
+
+        response = self.client.get('/api/public/restaurants/', {'search': 'margherita'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['total'], 0)
+
+    def test_apply_public_restaurant_filters_composes_with_review_annotations(self):
+        qs = apply_public_restaurant_filters(public_branch_queryset(), {'search': 'margherita'})
+        self.assertEqual(qs.count(), 1)
+        branch = qs.first()
+        self.assertTrue(hasattr(branch, 'review_avg'))
+        self.assertTrue(hasattr(branch, 'review_count'))

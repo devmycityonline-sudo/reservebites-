@@ -62,6 +62,7 @@ class CustomerRegisterView(PublicAuthAPIView):
             'full_name': user.full_name,
             'phone': user.phone,
             'role': user.role,
+            'is_new_user': True,
         }, status=status.HTTP_201_CREATED)
 
 
@@ -335,13 +336,12 @@ class ProfileView(APIView):
 
     def patch(self, request):
         serializer = ProfileUpdateSerializer(
-            request.user,
             data=request.data,
             partial=True,
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save()
+        serializer.save(user=request.user)
         profile = _get_or_create_customer_profile(request.user)
         addresses = CustomerAddress.objects.filter(user=request.user)
         return Response(ProfileSerializer({

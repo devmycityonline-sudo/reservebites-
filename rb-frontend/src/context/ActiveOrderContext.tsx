@@ -3,11 +3,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
 
 import { useAuth } from '@/context/AuthContext';
+import { useCheckoutPaymentReconciliation } from '@/hooks/useCheckoutPaymentReconciliation';
+import { useOrderStatusLiveUpdates } from '@/hooks/useOrderStatusLiveUpdates';
 import { ordersApi, type ActiveOrder } from '@/services/ordersApi';
 
 interface ActiveOrderContextType {
@@ -32,11 +35,15 @@ function isActiveOrderPayload(data: unknown): data is ActiveOrder {
 
 export function ActiveOrderProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
+  useCheckoutPaymentReconciliation();
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
+  const [pollInterval, setPollInterval] = useState<number | false>(30_000);
+  const [fetchFailures, setFetchFailures] = useState(0);
 
   const fetchActiveOrder = useCallback(async () => {
     if (!isAuthenticated) {
       setActiveOrder(null);
+      setFetchFailures(0);
       return;
     }
     try {
@@ -46,17 +53,45 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
       } else {
         setActiveOrder(null);
       }
+      setFetchFailures(0);
     } catch {
       setActiveOrder(null);
+      setFetchFailures((count) => Math.min(count + 1, 4));
     }
   }, [isAuthenticated]);
 
+  const { pollIntervalMs } = useOrderStatusLiveUpdates({
+    orderIds: activeOrder?.id ? [activeOrder.id] : [],
+    enabled: Boolean(isAuthenticated && activeOrder?.id),
+    pollIntervalMs: 30_000,
+    onUpdate: (payload) => {
+      setActiveOrder((current) => {
+        if (!current || current.id !== payload.order_id) return current;
+        return {
+          ...current,
+          status: payload.status,
+        };
+      });
+    },
+  });
+
+  const effectivePollInterval = useMemo(() => {
+    if (!isAuthenticated) return false;
+    const base = pollIntervalMs || 30_000;
+    if (fetchFailures === 0) return base;
+    return Math.min(base * 2 ** fetchFailures, 120_000);
+  }, [fetchFailures, isAuthenticated, pollIntervalMs]);
+
+  useEffect(() => {
+    setPollInterval(effectivePollInterval);
+  }, [effectivePollInterval]);
+
   useEffect(() => {
     void fetchActiveOrder();
-    if (!isAuthenticated) return;
-    const interval = window.setInterval(() => void fetchActiveOrder(), 30_000);
+    if (!isAuthenticated || !effectivePollInterval) return;
+    const interval = window.setInterval(() => void fetchActiveOrder(), effectivePollInterval);
     return () => window.clearInterval(interval);
-  }, [fetchActiveOrder, isAuthenticated]);
+  }, [fetchActiveOrder, effectivePollInterval, isAuthenticated]);
 
   return (
     <ActiveOrderContext.Provider

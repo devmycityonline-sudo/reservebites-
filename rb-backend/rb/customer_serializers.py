@@ -9,6 +9,7 @@ from rest_framework import serializers
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
 from rb.models import Branch, CustomerAddress, Restaurant, Table
 from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
+from rb.review_display import read_avg_rating, read_review_count
 
 from rb.branch_settings_services import get_branch_delivery_fee
 GST_RATE = Decimal('0.05')
@@ -163,6 +164,7 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
     primary_branch = serializers.SerializerMethodField()
     is_open_now = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
     branch_count = serializers.SerializerMethodField()
 
@@ -172,7 +174,7 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
             'id', 'name', 'slug', 'logo', 'banner', 'cover_image',
             'cuisine_types', 'service_types', 'price_range',
             'avg_cost_for_two', 'city', 'locality',
-            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating',
+            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
         ]
 
     def get_cover_image(self, obj):
@@ -192,7 +194,10 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
         return _is_branch_open(branch) if branch else False
 
     def get_avg_rating(self, obj):
-        return 4.0
+        return read_avg_rating(obj)
+
+    def get_review_count(self, obj):
+        return read_review_count(obj)
 
     def _get_primary_branch(self, obj):
         branches = list(obj.branches.all())
@@ -223,6 +228,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     branch_count = serializers.SerializerMethodField()
     is_open_now = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
@@ -232,7 +238,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'avg_cost_for_two', 'city', 'locality',
             'branch_id', 'branch_name', 'branch_city', 'branch_address',
             'accepts_takeaway',
-            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating',
+            'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
         ]
 
     def get_cover_image(self, obj):
@@ -254,13 +260,37 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
         return _is_branch_open(obj)
 
     def get_avg_rating(self, obj):
-        return 4.0
+        return read_avg_rating(obj)
+
+    def get_review_count(self, obj):
+        return read_review_count(obj)
+
+
+def get_primary_branch_for_restaurant(restaurant):
+    branches = list(restaurant.branches.all())
+    primary = next((b for b in branches if b.is_primary and b.is_active), None)
+    return primary or next((b for b in branches if b.is_active), None)
+
+
+class RestaurantFavoriteAddSerializer(serializers.Serializer):
+    restaurant_id = serializers.IntegerField()
+
+    def validate_restaurant_id(self, value):
+        try:
+            return Restaurant.objects.get(
+                id=value,
+                is_active=True,
+                approval_status='approved',
+            )
+        except Restaurant.DoesNotExist:
+            raise serializers.ValidationError('Restaurant not found.')
 
 
 class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
     """Full detail for restaurant page."""
     branches = PublicBranchSerializer(many=True)
     avg_rating = serializers.SerializerMethodField()
+    review_count = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
 
     class Meta:
@@ -272,14 +302,17 @@ class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
             'operating_hours', 'seating_capacity', 'seating_type',
             'delivery_radius_km', 'delivery_type',
             'restaurant_gallery', 'food_gallery', 'menu_gallery',
-            'branches', 'avg_rating',
+            'branches', 'avg_rating', 'review_count',
         ]
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj, self.context.get('request'))
 
     def get_avg_rating(self, obj):
-        return 4.0
+        return read_avg_rating(obj)
+
+    def get_review_count(self, obj):
+        return read_review_count(obj)
 
 
 class PublicAddOnOptionSerializer(serializers.ModelSerializer):
@@ -436,7 +469,10 @@ class AddToCartSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, default=1)
     selected_addons = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
-    service_type = serializers.ChoiceField(choices=['delivery', 'dine_in'], default='delivery')
+    service_type = serializers.ChoiceField(
+        choices=['delivery', 'dine_in', 'takeaway', 'drive_through'],
+        default='delivery',
+    )
 
     def validate(self, attrs):
         try:
@@ -519,6 +555,7 @@ class OrderStatusLogSerializer(serializers.ModelSerializer):
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     status_logs = OrderStatusLogSerializer(many=True, read_only=True)
+    estimated_loyalty_points = serializers.SerializerMethodField()
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
@@ -537,7 +574,8 @@ class OrderSerializer(serializers.ModelSerializer):
             'restaurant', 'restaurant_name', 'restaurant_logo',
             'branch', 'branch_name', 'branch_address',
             'service_type', 'status', 'payment_status', 'payment_method',
-            'subtotal', 'discount_amount', 'delivery_fee', 'tax_amount', 'total_amount',
+            'subtotal', 'discount_amount', 'loyalty_points_redeemed', 'loyalty_discount_amount',
+            'delivery_fee', 'tax_amount', 'total_amount',
             'delivery_address', 'delivery_address_label', 'delivery_address_text',
             'delivery_instructions', 'estimated_delivery_minutes',
             'table_number', 'number_of_guests',
@@ -545,8 +583,15 @@ class OrderSerializer(serializers.ModelSerializer):
             'delivery_agent_assigned', 'delivery_agent_name', 'delivery_agent_phone',
             'delivery_agent_vehicle', 'assigned_at', 'picked_up_at', 'delivered_at',
             'cancelled_reason', 'rejection_reason',
-            'items', 'status_logs', 'created_at', 'updated_at',
+            'items', 'status_logs', 'estimated_loyalty_points', 'created_at', 'updated_at',
         ]
+
+    def get_estimated_loyalty_points(self, obj):
+        if not obj.user_id:
+            return 0
+        from rb.loyalty_services import estimate_points_for_order
+
+        return estimate_points_for_order(obj, obj.user)
 
     def get_branch_address(self, obj):
         branch = obj.branch
@@ -586,10 +631,12 @@ class OrderSerializer(serializers.ModelSerializer):
 
 
 class PlaceOrderSerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=64)
     service_type = serializers.ChoiceField(choices=['delivery', 'dine_in'])
     payment_method = serializers.CharField(default='cash')
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
     offer_code = serializers.CharField(required=False, allow_blank=True, default='')
+    loyalty_points_to_redeem = serializers.IntegerField(required=False, min_value=0, default=0)
 
     delivery_address_id = serializers.IntegerField(required=False, allow_null=True)
     delivery_instructions = serializers.CharField(required=False, allow_blank=True, default='')
@@ -639,8 +686,13 @@ class PlaceOrderSerializer(serializers.Serializer):
     def validate(self, attrs):
         from rb.offer_models import Offer
         from rb.offer_services import validate_offer_for_checkout
+        from rb.takeaway_services import find_existing_idempotent_order
 
         user = self.context['request'].user
+        existing = find_existing_idempotent_order(user, attrs.get('idempotency_key'))
+        if existing:
+            attrs['existing_order'] = existing
+            return attrs
 
         try:
             cart = Cart.objects.prefetch_related(
@@ -671,6 +723,8 @@ class PlaceOrderSerializer(serializers.Serializer):
         attrs['offer'] = None
         attrs['offer_discount'] = Decimal('0')
         attrs['offer_free_delivery'] = False
+        attrs['loyalty_points_to_redeem'] = int(attrs.get('loyalty_points_to_redeem') or 0)
+        attrs['loyalty_discount'] = Decimal('0')
 
         if offer_code:
             offer = Offer.objects.filter(
@@ -711,6 +765,29 @@ class PlaceOrderSerializer(serializers.Serializer):
             attrs['offer'] = offer
             attrs['offer_discount'] = result['discount_amount']
             attrs['offer_free_delivery'] = result['free_delivery']
+
+        subtotal, _ = self._build_order_items_data(cart)
+        delivery_fee = (
+            get_branch_delivery_fee(cart.branch)
+            if attrs['service_type'] == 'delivery'
+            else Decimal('0')
+        )
+        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
+        payable = subtotal + delivery_fee + tax_amount - attrs['offer_discount']
+        if payable < 0:
+            payable = Decimal('0')
+
+        if attrs['loyalty_points_to_redeem'] > 0:
+            from rb.loyalty_services import LoyaltyRedemptionError, validate_loyalty_redemption
+
+            try:
+                attrs['loyalty_discount'] = validate_loyalty_redemption(
+                    user,
+                    attrs['loyalty_points_to_redeem'],
+                    payable,
+                )
+            except LoyaltyRedemptionError as exc:
+                raise serializers.ValidationError({'loyalty_points_to_redeem': exc.message}) from exc
 
         attrs['cart'] = cart
 
@@ -767,13 +844,18 @@ class PlaceOrderSerializer(serializers.Serializer):
         )
         tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        total_amount = subtotal + delivery_fee + tax_amount - discount_amount
+        loyalty_discount = validated_data.get('loyalty_discount', Decimal('0'))
+        loyalty_points = validated_data.get('loyalty_points_to_redeem', 0)
+        total_amount = subtotal + delivery_fee + tax_amount - discount_amount - loyalty_discount
         if total_amount < 0:
             total_amount = Decimal('0')
         return total_amount
 
     def create(self, validated_data):
         from django.db import transaction
+
+        if validated_data.get('existing_order'):
+            return validated_data['existing_order']
 
         user = self.context['request'].user
         cart = validated_data['cart']
@@ -788,7 +870,9 @@ class PlaceOrderSerializer(serializers.Serializer):
         )
         tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        total_amount = subtotal + delivery_fee + tax_amount - discount_amount
+        loyalty_discount = validated_data.get('loyalty_discount', Decimal('0'))
+        loyalty_points = validated_data.get('loyalty_points_to_redeem', 0)
+        total_amount = subtotal + delivery_fee + tax_amount - discount_amount - loyalty_discount
         if total_amount < 0:
             total_amount = Decimal('0')
 
@@ -796,6 +880,7 @@ class PlaceOrderSerializer(serializers.Serializer):
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         send_notifications = self.context.get('send_notifications', True)
 
+        from rb.loyalty_services import redeem_loyalty_points
         from rb.takeaway_services import (
             allocate_dine_in_token_number,
             create_customer_app_order_notifications,
@@ -816,6 +901,8 @@ class PlaceOrderSerializer(serializers.Serializer):
                 service_type=service_type,
                 subtotal=subtotal,
                 discount_amount=discount_amount,
+                loyalty_points_redeemed=loyalty_points,
+                loyalty_discount_amount=loyalty_discount,
                 delivery_fee=delivery_fee,
                 tax_amount=tax_amount,
                 total_amount=total_amount,
@@ -827,6 +914,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 number_of_guests=validated_data.get('number_of_guests'),
                 special_instructions=validated_data.get('special_instructions', ''),
                 token_number=token_number,
+                idempotency_key=validated_data['idempotency_key'],
             )
             for item_data in order_items_data:
                 OrderItem.objects.create(order=order, **item_data)
@@ -839,6 +927,14 @@ class PlaceOrderSerializer(serializers.Serializer):
                 OfferRedemption.objects.create(offer=offer, user=user, order=order)
                 Offer.objects.filter(pk=offer.pk).update(
                     total_used_count=F('total_used_count') + 1,
+                )
+
+            if loyalty_points > 0:
+                redeem_loyalty_points(
+                    user,
+                    points_to_redeem=loyalty_points,
+                    idempotency_key=validated_data['idempotency_key'],
+                    order=order,
                 )
 
             cart.items.all().delete()

@@ -13,6 +13,7 @@ import AdminRequireAuth from "@/components/auth/AdminRequireAuth";
 import AdminRequirePermission from "@/components/auth/AdminRequirePermission";
 import AdminRequireSuperAdmin from "@/components/auth/AdminRequireSuperAdmin";
 import DeliveryRequireAuth from "@/components/auth/DeliveryRequireAuth";
+import CustomerRequireAuth from "@/components/auth/CustomerRequireAuth";
 import OwnerRequireAuth from "@/components/auth/OwnerRequireAuth";
 import { OwnerPanelProvider } from "@/context/OwnerPanelContext";
 import PosAccessGuard from "@/components/auth/PosAccessGuard";
@@ -31,6 +32,7 @@ import OrderHistory from "./pages/OrderHistory";
 import OrderDetail from "./pages/OrderDetail";
 import Reservations from "./pages/Reservations";
 import Profile from "./pages/Profile";
+import MyReviews from "./pages/MyReviews";
 import SavedRestaurants from "./pages/SavedRestaurants";
 import Delivery from "./pages/Delivery";
 import Takeaway from "./pages/Takeaway";
@@ -113,6 +115,7 @@ import AdminDeliveryAgentDetail from "./pages/admin/AdminDeliveryAgentDetail";
 import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminLoyalty from "./pages/admin/AdminLoyalty";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
 import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
 import AdminIncompleteDraftDetail from "./pages/admin/AdminIncompleteDraftDetail";
@@ -211,12 +214,13 @@ const App = () => {
               <Route path="/restaurant/:id/drive-through" element={<RestaurantDriveThrough />} />
               <Route path="/cart" element={<Cart />} />
               <Route path="/order-tracking/:id" element={<OrderTracking />} />
-              <Route path="/orders" element={<OrderHistory />} />
-              <Route path="/orders/:id" element={<OrderDetail />} />
-              <Route path="/reservations" element={<Reservations />} />
+              <Route path="/orders" element={<CustomerRequireAuth><OrderHistory /></CustomerRequireAuth>} />
+              <Route path="/orders/:id" element={<CustomerRequireAuth><OrderDetail /></CustomerRequireAuth>} />
+              <Route path="/reservations" element={<CustomerRequireAuth><Reservations /></CustomerRequireAuth>} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
               <Route path="/saved" element={<SavedRestaurants />} />
-              <Route path="/onboarding" element={<Onboarding />} />
+              <Route path="/onboarding" element={<CustomerRequireAuth><Onboarding /></CustomerRequireAuth>} />
               <Route path="/delivery" element={<Delivery />} />
               <Route path="/takeaway" element={<Takeaway />} />
               <Route path="/dine-in" element={<DineIn />} />
@@ -367,6 +371,7 @@ const App = () => {
                 <Route element={<AdminRequireSuperAdmin />}>
                   <Route path="/admin" element={<AdminDashboard />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
+                  <Route path="/admin/loyalty" element={<AdminLoyalty />} />
                   <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
                   <Route path="/admin/categories" element={<AdminCategories />} />
                   <Route path="/admin/roles" element={<AdminRoles />} />

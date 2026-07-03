@@ -1,9 +1,11 @@
 import hashlib
 import hmac
+import json
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -17,12 +19,17 @@ User = get_user_model()
 RAZORPAY_ENV = {
     'RAZORPAY_KEY_ID': 'rzp_test_key',
     'RAZORPAY_KEY_SECRET': 'rzp_test_secret',
+    'RAZORPAY_WEBHOOK_SECRET': 'whsec_checkout_test',
 }
 
 
 def _payment_signature(order_id: str, payment_id: str, secret: str) -> str:
     body = f'{order_id}|{payment_id}'
     return hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def _webhook_signature(body: bytes, secret: str) -> str:
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
 class CheckoutPaymentTests(APITestCase):
@@ -84,9 +91,13 @@ class CheckoutPaymentTests(APITestCase):
         self.config_url = '/api/checkout/payments/config/'
         self.initiate_url = '/api/checkout/payments/initiate/'
         self.verify_url = '/api/checkout/payments/verify/'
+        self.status_url = '/api/checkout/payments/{session_id}/status/'
+        self.webhook_url = '/api/kiosk/payments/razorpay/webhook/'
+        self.idempotency_key = 'delivery-dine-in-test-key'
 
     def test_direct_place_blocks_online_payment_method(self):
         response = self.client.post(self.place_url, {
+            'idempotency_key': self.idempotency_key,
             'service_type': 'delivery',
             'payment_method': 'upi',
             'delivery_address_id': self.address.id,
@@ -119,6 +130,7 @@ class CheckoutPaymentTests(APITestCase):
 
     def test_cod_place_still_works(self):
         response = self.client.post(self.place_url, {
+            'idempotency_key': self.idempotency_key,
             'service_type': 'delivery',
             'payment_method': 'cod',
             'delivery_address_id': self.address.id,
@@ -127,14 +139,39 @@ class CheckoutPaymentTests(APITestCase):
         order = Order.objects.get(order_number=response.data['order_number'])
         self.assertEqual(order.payment_method, 'cod')
         self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+        self.assertEqual(order.idempotency_key, self.idempotency_key)
         self.assertTrue(
             Notification.objects.filter(user=self.owner, message__icontains=order.order_number).exists()
+        )
+
+    def test_cod_duplicate_idempotency_key_returns_same_order(self):
+        payload = {
+            'idempotency_key': 'cod-dup-key-001',
+            'service_type': 'delivery',
+            'payment_method': 'cod',
+            'delivery_address_id': self.address.id,
+        }
+        first = self.client.post(self.place_url, payload, format='json')
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        # Rebuild cart for second attempt (first order clears cart items/branch).
+        cart = Cart.objects.get(user=self.customer)
+        cart.branch = self.branch
+        cart.service_type = 'delivery'
+        cart.save(update_fields=['branch', 'service_type', 'updated_at'])
+        CartItem.objects.create(cart=cart, menu_item=self.menu_item, quantity=1)
+        second = self.client.post(self.place_url, payload, format='json')
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(first.data['order_number'], second.data['order_number'])
+        self.assertEqual(
+            Order.objects.filter(user=self.customer, idempotency_key='cod-dup-key-001').count(),
+            1,
         )
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_test123')
     def test_initiate_creates_pending_session(self, _mock_create_order):
         response = self.client.post(self.initiate_url, {
+            'idempotency_key': 'upi-initiate-key-001',
             'service_type': 'delivery',
             'payment_method': 'upi',
             'delivery_address_id': self.address.id,
@@ -147,8 +184,32 @@ class CheckoutPaymentTests(APITestCase):
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_test123')
+    def test_initiate_rejects_duplicate_idempotency_after_order_placed(self, _mock_create_order):
+        self.client.post(self.place_url, {
+            'idempotency_key': 'upi-dup-after-cod',
+            'service_type': 'delivery',
+            'payment_method': 'cod',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        cart = Cart.objects.get(user=self.customer)
+        cart.branch = self.branch
+        cart.service_type = 'delivery'
+        cart.save(update_fields=['branch', 'service_type', 'updated_at'])
+        CartItem.objects.create(cart=cart, menu_item=self.menu_item, quantity=1)
+        response = self.client.post(self.initiate_url, {
+            'idempotency_key': 'upi-dup-after-cod',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('idempotency_key', response.data)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_test123')
     def test_verify_rejects_bad_signature(self, _mock_create_order):
         initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'upi-verify-bad-sig',
             'service_type': 'delivery',
             'payment_method': 'upi',
             'delivery_address_id': self.address.id,
@@ -167,6 +228,7 @@ class CheckoutPaymentTests(APITestCase):
     @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_test123')
     def test_verify_success_places_paid_order_and_notifies(self, _mock_create_order):
         initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'upi-verify-success',
             'service_type': 'dine_in',
             'payment_method': 'upi',
             'table_number': 'T1',
@@ -203,3 +265,201 @@ class CheckoutPaymentTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['razorpay_enabled'])
         self.assertEqual(response.data['razorpay_key_id'], 'rzp_test_key')
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_delivery_webhook')
+    def test_webhook_places_delivery_order_from_checkout_session(self, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-webhook-key',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        self.assertEqual(initiate.status_code, status.HTTP_201_CREATED)
+        session_id = initiate.data['session_id']
+
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': 'pay_delivery_webhook',
+                        'order_id': 'order_delivery_webhook',
+                    }
+                }
+            },
+        }).encode()
+        signature = _webhook_signature(body, RAZORPAY_ENV['RAZORPAY_WEBHOOK_SECRET'])
+        webhook_client = APIClient()
+        response = webhook_client.post(
+            self.webhook_url,
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['data']['handled'])
+
+        session = CustomerCheckoutPaymentSession.objects.get(id=session_id)
+        self.assertEqual(session.status, CustomerCheckoutPaymentSession.Status.PAID)
+        self.assertIsNotNone(session.order_id)
+        order = Order.objects.get(pk=session.order_id)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+        self.assertEqual(order.idempotency_key, 'delivery-webhook-key')
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_verify_then_webhook')
+    def test_webhook_does_not_duplicate_order_after_verify(self, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-verify-webhook-dup',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        payment_id = 'pay_verify_first'
+        signature = _payment_signature(
+            'order_verify_then_webhook',
+            payment_id,
+            RAZORPAY_ENV['RAZORPAY_KEY_SECRET'],
+        )
+        verify = self.client.post(self.verify_url, {
+            'session_id': initiate.data['session_id'],
+            'razorpay_order_id': 'order_verify_then_webhook',
+            'razorpay_payment_id': payment_id,
+            'razorpay_signature': signature,
+        }, format='json')
+        self.assertEqual(verify.status_code, status.HTTP_201_CREATED)
+        order_count = Order.objects.filter(user=self.customer).count()
+
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': payment_id,
+                        'order_id': 'order_verify_then_webhook',
+                    }
+                }
+            },
+        }).encode()
+        webhook_client = APIClient()
+        response = webhook_client.post(
+            self.webhook_url,
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=_webhook_signature(body, RAZORPAY_ENV['RAZORPAY_WEBHOOK_SECRET']),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['data']['handled'])
+        self.assertEqual(Order.objects.filter(user=self.customer).count(), order_count)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_webhook_twice')
+    def test_webhook_duplicate_delivery_is_idempotent(self, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-webhook-twice',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': 'pay_webhook_twice',
+                        'order_id': 'order_webhook_twice',
+                    }
+                }
+            },
+        }).encode()
+        signature = _webhook_signature(body, RAZORPAY_ENV['RAZORPAY_WEBHOOK_SECRET'])
+        webhook_client = APIClient()
+        first = webhook_client.post(
+            self.webhook_url,
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        second = webhook_client.post(
+            self.webhook_url,
+            data=body,
+            content_type='application/json',
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        self.assertTrue(first.data['data']['handled'])
+        self.assertTrue(second.data['data']['handled'])
+        self.assertEqual(
+            Order.objects.filter(user=self.customer, idempotency_key='delivery-webhook-twice').count(),
+            1,
+        )
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_status_recovery')
+    def test_status_endpoint_fulfills_paid_delivery_session(self, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-status-recovery',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        session = CustomerCheckoutPaymentSession.objects.get(id=initiate.data['session_id'])
+        session.status = CustomerCheckoutPaymentSession.Status.PAID
+        session.razorpay_payment_id = 'pay_status_recovery'
+        session.save(update_fields=['status', 'razorpay_payment_id'])
+
+        response = self.client.get(self.status_url.format(session_id=session.id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['paid'])
+        self.assertIsNotNone(response.data['order'])
+        session.refresh_from_db()
+        self.assertIsNotNone(session.order_id)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_reconcile_api')
+    def test_reconcile_endpoint_fulfills_paid_session_without_order(self, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-reconcile-api',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        session = CustomerCheckoutPaymentSession.objects.get(id=initiate.data['session_id'])
+        session.status = CustomerCheckoutPaymentSession.Status.PAID
+        session.razorpay_payment_id = 'pay_reconcile_api'
+        session.save(update_fields=['status', 'razorpay_payment_id'])
+
+        response = self.client.post('/api/checkout/payments/reconcile/', {
+            'session_id': str(session.id),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['reconciled'][0]['order']['order_number'][:2], 'RB')
+        session.refresh_from_db()
+        self.assertIsNotNone(session.order_id)
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_reconcile_service')
+    @patch('rb.checkout_reconciliation.sync_checkout_payment_session_status')
+    def test_reconcile_service_syncs_pending_then_places_order(self, mock_sync, _mock_create_order):
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'reconcile-service-key',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        session = CustomerCheckoutPaymentSession.objects.get(id=initiate.data['session_id'])
+        paid_session = CustomerCheckoutPaymentSession.objects.get(pk=session.pk)
+        paid_session.status = CustomerCheckoutPaymentSession.Status.PAID
+        paid_session.razorpay_payment_id = 'pay_reconcile_service'
+        paid_session.save(update_fields=['status', 'razorpay_payment_id'])
+        mock_sync.return_value = (paid_session, 'pay_reconcile_service')
+
+        from rb.checkout_reconciliation import reconcile_checkout_session
+        from rb.checkout_payment_handlers import build_checkout_request_for_user
+
+        updated = reconcile_checkout_session(session, request=build_checkout_request_for_user(self.customer))
+        self.assertIsNotNone(updated)
+        self.assertIsNotNone(updated.order_id)
+        order = Order.objects.get(pk=updated.order_id)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)

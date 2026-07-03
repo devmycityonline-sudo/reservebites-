@@ -1,4 +1,5 @@
 import type { RestaurantCard } from "@/types/customer";
+import { restaurantRatingValue } from "@/lib/restaurantRating";
 
 export type BasicFilterId = "all" | "rating" | "veg" | "fast" | "budget" | "open" | "offers";
 export type SortId = "relevance" | "rating" | "fastest" | "costLow";
@@ -12,7 +13,7 @@ export function applyBasicRestaurantFilter(
   return restaurants.filter((restaurant) => {
     switch (filter) {
       case "rating":
-        return restaurant.avg_rating >= 4;
+        return restaurantRatingValue(restaurant.avg_rating) >= 4;
       case "veg":
         return restaurant.cuisine_types.some((cuisine) => cuisine.toLowerCase().includes("veg"));
       case "budget":
@@ -37,7 +38,9 @@ export function sortServiceRestaurants(
 
   switch (sortBy) {
     case "rating":
-      sorted.sort((a, b) => b.avg_rating - a.avg_rating);
+      sorted.sort(
+        (a, b) => restaurantRatingValue(b.avg_rating) - restaurantRatingValue(a.avg_rating),
+      );
       break;
     case "costLow":
       sorted.sort((a, b) => (a.avg_cost_for_two ?? 0) - (b.avg_cost_for_two ?? 0));

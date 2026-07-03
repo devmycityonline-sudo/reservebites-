@@ -41,7 +41,16 @@ export interface CheckoutPaymentStatusResponse {
   payment_link_url?: string;
   razorpay_order_id?: string;
   amount?: string;
-  order?: TakeawayOrder;
+  order?: OrderAPI | TakeawayOrder;
+}
+
+export interface CheckoutPaymentReconcileResponse {
+  reconciled: Array<{
+    session_id: string;
+    reference: string;
+    order: OrderAPI | TakeawayOrder | null;
+  }>;
+  count: number;
 }
 
 type InitiatePayload =
@@ -61,4 +70,9 @@ export const checkoutPaymentApi = {
 
   status: (sessionId: string) =>
     api.get<CheckoutPaymentStatusResponse>(`/api/checkout/payments/${sessionId}/status/`),
+
+  reconcile: (sessionId?: string) =>
+    api.post<CheckoutPaymentReconcileResponse>('/api/checkout/payments/reconcile/', {
+      ...(sessionId ? { session_id: sessionId } : {}),
+    }),
 };

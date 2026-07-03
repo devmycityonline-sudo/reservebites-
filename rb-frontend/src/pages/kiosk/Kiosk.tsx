@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { 
   ShoppingBag, 
@@ -33,11 +33,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
+import { randomUUID } from "@/lib/uuid";
 import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
 import { printKioskCustomerTicket } from "@/utils/printReceipt";
-import { QRCodeSVG } from "qrcode.react";
 
 // Types
 interface MenuItem extends KioskMenuItem {}
@@ -206,6 +207,7 @@ export default function KioskApp() {
   const [placedOrder, setPlacedOrder] = useState<KioskOrderResponse | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [paymentSession, setPaymentSession] = useState<KioskPaymentSession | null>(null);
+  const digitalPaymentCompletedRef = useRef(false);
   const [deviceOnline, setDeviceOnline] = useState(true);
   const [lastHeartbeat, setLastHeartbeat] = useState<Date | null>(null);
 
@@ -418,7 +420,7 @@ export default function KioskApp() {
         quantity: item.qty,
       })),
       payment_method: paymentMap[method],
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: randomUUID(),
       ...(paymentSessionId ? { payment_session_id: paymentSessionId } : {}),
     });
     if (!data.success || !data.data) {
@@ -448,38 +450,77 @@ export default function KioskApp() {
     }
 
     setIsProcessingPayment(true);
+    digitalPaymentCompletedRef.current = false;
     try {
-      const paymentMethod = method === "qr" ? "upi" : "card";
+      const paymentMethodApi = method === "qr" ? "upi" : "card";
       const { data } = await kioskApi.initiatePayment({
         amount: orderTotalForPayment.toFixed(2),
-        payment_method: paymentMethod,
+        payment_method: paymentMethodApi,
       });
       if (!data.success || !data.data) {
         throw new Error("Payment initiation failed");
       }
-      setPaymentSession(data.data);
+      const session = data.data;
+      if (
+        !session.razorpay_enabled ||
+        !session.razorpay_order_id ||
+        !session.razorpay_key_id ||
+        !session.amount_paise
+      ) {
+        throw new Error("Online payments are not available on this kiosk.");
+      }
+
+      setPaymentSession(session);
       setIsProcessingPayment(false);
+
+      await openRazorpayCheckout({
+        key: session.razorpay_key_id,
+        amount: session.amount_paise,
+        currency: session.currency || "INR",
+        name: session.merchant_name || "ReserveBites",
+        description: `Kiosk order ${session.reference}`,
+        order_id: session.razorpay_order_id,
+        theme: { color: "#E8612C" },
+        handler: async (response) => {
+          if (digitalPaymentCompletedRef.current) return;
+          digitalPaymentCompletedRef.current = true;
+          setIsProcessingPayment(true);
+          setOrderError(null);
+          try {
+            const verify = await kioskApi.verifyPayment(session.id, {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            if (!verify.data.success) {
+              throw new Error("Payment verification failed");
+            }
+            await placeOrder(method, session.id);
+          } catch {
+            digitalPaymentCompletedRef.current = false;
+            setIsProcessingPayment(false);
+            setPaymentSession(null);
+            setPaymentMethod(null);
+            setOrderError("Payment could not be confirmed. Please try again or pay at the counter.");
+            triggerToast("Payment verification failed.");
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            if (digitalPaymentCompletedRef.current) return;
+            setPaymentSession(null);
+            setPaymentMethod(null);
+            setIsProcessingPayment(false);
+            triggerToast("Payment cancelled. Choose another method or pay with cash.");
+          },
+        },
+      });
     } catch {
       setIsProcessingPayment(false);
+      setPaymentSession(null);
+      setPaymentMethod(null);
       setOrderError("Could not start payment. Please try cash or ask staff for help.");
       triggerToast("Payment setup failed.");
-    }
-  };
-
-  const handleConfirmDigitalPayment = async () => {
-    if (!paymentSession || !paymentMethod) return;
-    setIsProcessingPayment(true);
-    setOrderError(null);
-    try {
-      const ack = await kioskApi.acknowledgePayment(paymentSession.id);
-      if (!ack.data.success) {
-        throw new Error("Payment confirmation failed");
-      }
-      await placeOrder(paymentMethod, paymentSession.id);
-    } catch {
-      setIsProcessingPayment(false);
-      setOrderError("Payment could not be confirmed. Please try again or pay at the counter.");
-      triggerToast("Payment confirmation failed.");
     }
   };
 
@@ -507,9 +548,18 @@ export default function KioskApp() {
       try {
         const { data } = await kioskApi.getPaymentSession(paymentSession.id);
         if (data.success && data.data?.status === "paid" && paymentMethod) {
+          if (digitalPaymentCompletedRef.current) return;
+          digitalPaymentCompletedRef.current = true;
           window.clearInterval(interval);
           setIsProcessingPayment(true);
-          await placeOrder(paymentMethod, paymentSession.id);
+          try {
+            await placeOrder(paymentMethod, paymentSession.id);
+          } catch {
+            digitalPaymentCompletedRef.current = false;
+            setIsProcessingPayment(false);
+            setOrderError("Payment was received but the order could not be placed. Please ask staff for help.");
+            triggerToast("Order placement failed.");
+          }
         }
       } catch {
         // keep polling
@@ -1227,45 +1277,33 @@ export default function KioskApp() {
             {/* Digital payment QR / terminal overlay */}
             {paymentSession && (
               <div className="absolute inset-0 bg-white/98 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-8 overflow-y-auto">
-                <h3 className="text-3xl font-black text-[#1A1A1A] mb-2">
-                  {paymentSession.payment_method === "upi" ? "Scan to Pay" : "Pay at Terminal"}
-                </h3>
+                <h3 className="text-3xl font-black text-[#1A1A1A] mb-2">Complete Payment</h3>
                 <p className="text-gray-500 text-center mb-6 max-w-md">
+                  Use the Razorpay window to pay {formatCurrency(Number(paymentSession.amount))}.
                   {paymentSession.payment_method === "upi"
-                    ? `Scan with any UPI app and pay ${formatCurrency(Number(paymentSession.amount))} to ${paymentSession.merchant_name}`
-                    : `Use the card terminal with reference ${paymentSession.reference}`}
+                    ? " UPI, cards, and other methods are supported."
+                    : " Card and other online methods are supported."}
                 </p>
 
-                {paymentSession.payment_method === "upi" && paymentSession.upi_uri ? (
-                  <div className="rounded-3xl border-2 border-orange-100 bg-white p-6 shadow-lg mb-6">
-                    <QRCodeSVG value={paymentSession.upi_uri} size={220} />
-                    <p className="mt-3 text-center text-xs font-mono text-gray-500">{paymentSession.upi_vpa}</p>
-                  </div>
-                ) : (
-                  <div className="mb-6 rounded-3xl border-2 border-dashed border-orange-200 bg-orange-50 px-10 py-8 text-center">
-                    <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Payment Reference</p>
-                    <p className="mt-2 text-4xl font-black text-[#E8612C]">{paymentSession.reference}</p>
-                    <p className="mt-3 text-2xl font-black text-[#1A1A1A]">{formatCurrency(Number(paymentSession.amount))}</p>
-                  </div>
-                )}
+                <div className="mb-6 rounded-3xl border-2 border-orange-100 bg-orange-50 px-10 py-8 text-center max-w-md">
+                  <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Payment Reference</p>
+                  <p className="mt-2 text-3xl font-black text-[#E8612C]">{paymentSession.reference}</p>
+                  <p className="mt-3 text-2xl font-black text-[#1A1A1A]">
+                    {formatCurrency(Number(paymentSession.amount))}
+                  </p>
+                  <p className="mt-4 text-sm text-gray-600">
+                    Waiting for Razorpay to confirm your payment…
+                  </p>
+                </div>
 
-                <button
-                  onClick={handleConfirmDigitalPayment}
-                  disabled={isProcessingPayment}
-                  className="w-full max-w-md bg-[#E8612C] hover:bg-orange-600 disabled:opacity-60 text-white py-4 rounded-2xl font-black text-lg shadow-lg transition"
-                >
-                  {isProcessingPayment ? "Confirming..." : paymentSession.razorpay_enabled ? "I've Completed Payment" : "I've Completed Payment"}
-                </button>
-                {paymentSession.razorpay_enabled ? (
-                  <p className="mt-3 text-center text-sm text-gray-500">Payment will auto-confirm when Razorpay receives funds</p>
-                ) : null}
                 <button
                   onClick={() => {
                     setPaymentSession(null);
                     setPaymentMethod(null);
                     setOrderError(null);
+                    setIsProcessingPayment(false);
                   }}
-                  className="mt-4 text-sm font-semibold text-gray-500 hover:text-gray-700"
+                  className="mt-2 text-sm font-semibold text-gray-500 hover:text-gray-700"
                 >
                   Choose a different method
                 </button>

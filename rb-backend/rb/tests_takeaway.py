@@ -190,7 +190,7 @@ class TakeawayOrderTests(TakeawayOrderTestMixin, APITestCase):
         status_url = f'{self.queue_url}{order_id}/status/'
         ok = self.owner_client.patch(
             status_url,
-            {'status': 'confirmed', 'version': 0},
+            {'status': 'confirmed', 'version': 0, 'prep_minutes': 15},
             format='json',
         )
         self.assertEqual(ok.status_code, status.HTTP_200_OK)
@@ -228,9 +228,12 @@ class TakeawayOrderTests(TakeawayOrderTestMixin, APITestCase):
         flow = ['confirmed', 'preparing', 'ready_for_pickup', 'completed']
         version = 0
         for next_status in flow:
+            payload = {'status': next_status, 'version': version}
+            if next_status in ('confirmed', 'accepted'):
+                payload['prep_minutes'] = 15
             response = self.owner_client.patch(
                 status_url,
-                {'status': next_status, 'version': version},
+                payload,
                 format='json',
             )
             self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
@@ -264,10 +267,10 @@ class PublicTakeawayListingTests(APITestCase):
         self.client = APIClient()
 
     def test_takeaway_listing_uses_accepts_takeaway_not_restaurant_service_types(self):
-        response = self.client.get('/api/restaurants/', {'service_type': 'takeaway'})
+        response = self.client.get('/api/discover/restaurants/', {'service_type': 'takeaway'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        payload = response.data['data'] if isinstance(response.data, dict) else response.data
-        names = [row['name'] for row in payload]
+        self.assertIsInstance(response.data, list)
+        names = [row['name'] for row in response.data]
         self.assertIn('bitess', names)
 
 
@@ -307,6 +310,9 @@ class TakeawayOrderNumberConcurrencyTests(TakeawayOrderTestMixin, TransactionTes
         self.auth_header = f'Bearer {token.access_token}'
 
     def _place_one(self):
+        from django.db import close_old_connections
+
+        close_old_connections()
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=self.auth_header)
         payload = self._order_payload(self.branch, self.menu_item)
@@ -325,6 +331,25 @@ class TakeawayOrderNumberConcurrencyTests(TakeawayOrderTestMixin, TransactionTes
             OrderNumberSequence.objects.filter(branch=self.branch).count(),
             1,
         )
+
+    def test_concurrent_cold_start_order_numbers(self):
+        """First-ever orders at a branch with no OrderNumberSequence row yet."""
+        self.assertEqual(OrderNumberSequence.objects.filter(branch=self.branch).count(), 0)
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            futures = [executor.submit(self._place_one) for _ in range(8)]
+            responses = [f.result() for f in as_completed(futures)]
+
+        for response in responses:
+            self.assertEqual(
+                response.status_code,
+                status.HTTP_201_CREATED,
+                getattr(response, 'data', response.content),
+            )
+
+        numbers = [r.data['data']['order_number'] for r in responses]
+        self.assertEqual(len(set(numbers)), 8)
+        self.assertEqual(OrderNumberSequence.objects.filter(branch=self.branch).count(), 1)
 
 
 class TakeawayModuleSpecTests(TakeawayOrderTestMixin, APITestCase):
@@ -429,11 +454,14 @@ class TakeawayModuleSpecTests(TakeawayOrderTestMixin, APITestCase):
             f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}'
             f'/takeaway/orders/{order_id}/status/'
         )
-        self.owner_client.patch(
+        accept = self.owner_client.patch(
             status_url,
-            {'status': 'accepted', 'version': 0},
+            {'status': 'accepted', 'version': 0, 'prep_minutes': 15},
             format='json',
         )
+        self.assertEqual(accept.status_code, status.HTTP_200_OK)
+        order = Order.objects.get(pk=order_id)
+        self.assertEqual(order.status, Order.Status.ACCEPTED)
         cancel = self.client.patch(f'/api/orders/my/{order_id}/cancel/', format='json')
         self.assertEqual(cancel.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -492,3 +520,5 @@ class TakeawayModuleSpecTests(TakeawayOrderTestMixin, APITestCase):
         self.assertEqual(track.status_code, status.HTTP_200_OK)
         self.assertEqual(track.data['data']['order_number'], order_number)
         self.assertNotIn('customer_name', track.data['data'])
+        self.assertIn('items', track.data['data'])
+        self.assertIn('status_logs', track.data['data'])

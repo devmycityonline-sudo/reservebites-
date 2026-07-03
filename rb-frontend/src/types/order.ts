@@ -70,6 +70,9 @@ export interface TakeawayOrder {
   subtotal: string;
   tax_amount: string;
   discount_amount: string;
+  loyalty_points_redeemed?: number;
+  loyalty_discount_amount?: string;
+  estimated_loyalty_points?: number;
   delivery_fee?: string;
   total_amount: string;
   payment_status: PaymentStatus;
@@ -111,6 +114,8 @@ export interface TakeawayOrder {
   status_logs?: OrderStatusLog[];
   amendments?: OrderAmendment[];
   is_split?: boolean;
+  has_review?: boolean;
+  review_rating?: number | null;
   split_stale_after_amend?: boolean;
   created_at: string;
   updated_at: string;
@@ -139,6 +144,7 @@ export interface TakeawaySettings {
   avg_prep_time_minutes: number;
   pickup_instructions: string | null;
   created_at?: string;
+  estimated_loyalty_points?: number;
   updated_at?: string;
 }
 
@@ -195,9 +201,19 @@ export interface UpdateTakeawayStatusPayload {
 }
 
 export interface OrderTrackData {
+  id: number;
   order_number: string;
   service_type?: string;
   status: TakeawayOrderStatus;
+  payment_status?: string;
+  payment_method?: string;
+  subtotal?: string;
+  discount_amount?: string;
+  delivery_fee?: string;
+  tax_amount?: string;
+  total_amount?: string;
+  delivery_instructions?: string;
+  estimated_delivery_minutes?: number | null;
   estimated_ready_time: string | null;
   scheduled_pickup_time: string | null;
   pickup_slot?: string;
@@ -213,10 +229,23 @@ export interface OrderTrackData {
   orders_ahead?: number;
   estimated_wait_minutes?: number;
   arrived?: boolean;
+  restaurant_name?: string;
+  restaurant_logo?: string | null;
+  delivery_address_text?: string;
+  delivery_agent_name?: string;
+  delivery_agent_phone?: string;
+  delivery_agent_vehicle?: string;
+  items?: TakeawayOrderItem[];
+  status_logs?: Array<{
+    old_status: string;
+    new_status: string;
+    changed_at: string;
+  }>;
   branch_name: string;
   branch_address: string;
   rejection_reason?: string;
   cancelled_reason?: string;
+  created_at?: string;
   updated_at: string;
 }
 

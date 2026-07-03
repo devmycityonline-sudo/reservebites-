@@ -9,11 +9,28 @@ from public_api.serializers import (
 )
 from public_api.services import (
     apply_public_restaurant_filters,
+    build_search_match_metadata,
     get_public_branch_menu,
     paginate_queryset,
     public_branch_queryset,
     public_restaurant_queryset,
 )
+from public_api.suggestions import get_search_suggestions
+from rb.order_models import RestaurantReview
+from rb.review_display import rating_summary_for_restaurant
+
+
+def serialize_public_review(review):
+    customer_name = review.customer_name
+    if not customer_name:
+        customer_name = review.customer.full_name or review.customer.username or 'Customer'
+    return {
+        'id': review.id,
+        'rating': review.rating,
+        'comment': review.comment,
+        'customer_name': customer_name,
+        'created_at': review.created_at.isoformat(),
+    }
 
 
 class PublicRestaurantListView(APIView):
@@ -25,12 +42,18 @@ class PublicRestaurantListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        search_term = (request.query_params.get('search') or '').strip()
         qs = apply_public_restaurant_filters(public_branch_queryset(), request.query_params)
         page_qs, page, page_size, total = paginate_queryset(request, qs)
+        search_matches = (
+            build_search_match_metadata(page_qs, search_term)
+            if search_term
+            else {}
+        )
         serializer = PublicRestaurantListSerializer(
             page_qs,
             many=True,
-            context={'request': request},
+            context={'request': request, 'search_matches': search_matches},
         )
         total_pages = (total + page_size - 1) // page_size if page_size else 0
         return Response({
@@ -40,6 +63,16 @@ class PublicRestaurantListView(APIView):
             'total': total,
             'total_pages': total_pages,
         })
+
+
+class PublicSearchSuggestionsView(APIView):
+    """GET /api/public/search/suggestions/?city= — cuisines + popular dishes for pre-search UI."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        city = request.query_params.get('city')
+        return Response(get_search_suggestions(city))
 
 
 class PublicRestaurantDetailView(APIView):
@@ -57,6 +90,42 @@ class PublicRestaurantDetailView(APIView):
             context={'request': request},
         )
         return Response(serializer.data)
+
+
+class PublicRestaurantReviewsView(APIView):
+    """GET /api/public/restaurants/<restaurant_id>/reviews/ — public, paginated review list."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, restaurant_id):
+        restaurant = public_restaurant_queryset().filter(id=restaurant_id).first()
+        if not restaurant:
+            return Response({'detail': 'Not found.'}, status=404)
+
+        qs = RestaurantReview.objects.filter(restaurant_id=restaurant_id).select_related('customer')
+        branch_id = request.query_params.get('branch_id')
+        branch_filter = None
+        if branch_id:
+            try:
+                branch_filter = int(branch_id)
+            except (TypeError, ValueError):
+                return Response({'detail': 'branch_id must be an integer.'}, status=400)
+            qs = qs.filter(branch_id=branch_filter)
+
+        qs = qs.order_by('-created_at')
+        page_qs, page, page_size, total = paginate_queryset(request, qs, default_size=10)
+        total_pages = (total + page_size - 1) // page_size if page_size else 0
+        summary = rating_summary_for_restaurant(restaurant_id, branch_id=branch_filter)
+
+        return Response({
+            'results': [serialize_public_review(review) for review in page_qs],
+            'avg_rating': summary['avg_rating'],
+            'review_count': summary['review_count'],
+            'page': page,
+            'page_size': page_size,
+            'total': total,
+            'total_pages': total_pages,
+        })
 
 
 class PublicBranchMenuView(APIView):

@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import { toast } from "sonner";
 import dineOutImage from "@/assets/dine_out.png";
 import AppLayout from "@/components/layout/AppLayout";
-import TableBookingWizard from "@/components/flows/TableBookingWizard";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,8 +36,13 @@ import {
   useMarketplaceOffers,
 } from "@/hooks/useMarketplaceOffers";
 import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
+import {
+  buildRestaurantReservePath,
+  resolveBookingScanTarget,
+} from "@/lib/qrBookingRedirect";
 import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { formatRestaurantRatingSummary, restaurantRatingValue } from "@/lib/restaurantRating";
 import type { RestaurantCard } from "@/types/customer";
 
 const dishImageFallbacks = [
@@ -198,10 +203,6 @@ const DineIn = () => {
     setIsScanDialogOpen(true);
   };
 
-  const [isBookingWizardOpen, setIsBookingWizardOpen] = useState(false);
-  const [bookingWizardRestaurantId, setBookingWizardRestaurantId] = useState<string | null>(null);
-  const [bookingWizardFromScan, setBookingWizardFromScan] = useState<boolean>(false);
-
   const handleScanQrMenu = () => {
     setScanPurpose("menu");
     setIsScanDialogOpen(true);
@@ -278,11 +279,24 @@ const DineIn = () => {
     handleDetectedCode(code);
   };
 
-  const openBookingWizard = (restaurantId: string | null, fromScan: boolean = false) => {
-    setBookingWizardRestaurantId(restaurantId);
-    setBookingWizardFromScan(fromScan);
-    setIsBookingWizardOpen(true);
-  };
+  const navigateToBookingReserve = useCallback(
+    async (code: string) => {
+      setIsScanDialogOpen(false);
+      try {
+        const target = await resolveBookingScanTarget(code, dineInRestaurantsList);
+        if (!target) {
+          toast.error(
+            "Could not identify restaurant from this code. Try Advance Booking or open a restaurant and tap Reserve.",
+          );
+          return;
+        }
+        navigate(buildRestaurantReservePath(target.slug, target.branchId));
+      } catch {
+        toast.error("Could not load restaurant from QR code. Please try again.");
+      }
+    },
+    [dineInRestaurantsList, navigate],
+  );
 
   const handleDetectedCode = (code: string) => {
     const cleaned = code.trim();
@@ -292,8 +306,7 @@ const DineIn = () => {
     stopScan();
 
     if (scanPurpose === "booking") {
-      setIsScanDialogOpen(false);
-      openBookingWizard(restaurantId, true);
+      void navigateToBookingReserve(cleaned);
     }
     if (scanPurpose === "menu") {
       setIsScanDialogOpen(false);
@@ -308,13 +321,7 @@ const DineIn = () => {
 
   const handleScanActionNavigate = () => {
     if (!scanResult) return;
-    // assume scanResult contains restaurant id or a URL like "restaurant:3"
-    let id = scanResult;
-    const match = scanResult.match(/\d+/);
-    if (match) id = match[0];
-
-    setIsScanDialogOpen(false);
-    openBookingWizard(id, true);
+    void navigateToBookingReserve(scanResult);
   };
 
   const filteredRestaurants = useMemo(() => {
@@ -323,7 +330,9 @@ const DineIn = () => {
         appliedFilters.cuisines.length === 0 ||
         appliedFilters.cuisines.some((selectedCuisine) => restaurant.cuisine_types.includes(selectedCuisine));
 
-      const ratingPass = appliedFilters.ratingMin === null || restaurant.avg_rating >= appliedFilters.ratingMin;
+      const ratingPass =
+        appliedFilters.ratingMin === null ||
+        restaurantRatingValue(restaurant.avg_rating) >= appliedFilters.ratingMin;
 
       const cost = restaurant.avg_cost_for_two ?? 0;
       const costPass = (() => {
@@ -357,13 +366,13 @@ const DineIn = () => {
           case "business":
             return cost >= 800;
           case "celebration":
-            return restaurant.avg_rating >= 4.4;
+            return restaurantRatingValue(restaurant.avg_rating) >= 4.4;
           case "outdoor":
             return /outdoor|rooftop|patio/i.test(restaurant.branch_name);
           case "luxury":
             return cost >= 900;
           case "birthday":
-            return restaurant.avg_rating >= 4.3;
+            return restaurantRatingValue(restaurant.avg_rating) >= 4.3;
           default:
             return true;
         }
@@ -375,13 +384,13 @@ const DineIn = () => {
     return [...base].sort((a, b) => {
       switch (appliedFilters.sortBy) {
         case "rating_desc":
-          return b.avg_rating - a.avg_rating;
+          return restaurantRatingValue(b.avg_rating) - restaurantRatingValue(a.avg_rating);
         case "cost_asc":
           return (a.avg_cost_for_two ?? 0) - (b.avg_cost_for_two ?? 0);
         case "cost_desc":
           return (b.avg_cost_for_two ?? 0) - (a.avg_cost_for_two ?? 0);
         default:
-          return b.avg_rating - a.avg_rating;
+          return restaurantRatingValue(b.avg_rating) - restaurantRatingValue(a.avg_rating);
       }
     });
   }, [activeVibe, appliedFilters, dineInRestaurantsList, offerIds]);
@@ -488,7 +497,10 @@ const DineIn = () => {
                       <p className="font-medium text-sm truncate">{restaurant.name}</p>
                       <p className="text-xs text-muted-foreground truncate">{getRestaurantBranchLabel(restaurant)}</p>
                       <p className="text-xs text-muted-foreground truncate">
-                        {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two • {restaurant.avg_rating}★
+                        {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two
+                        {formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).hasReviews
+                          ? ` • ${formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).avgText}★`
+                          : ""}
                       </p>
                     </div>
                   </button>
@@ -940,7 +952,7 @@ const DineIn = () => {
               <div className="grid gap-3">
                 <p className="text-sm">Scanned: <span className="font-medium">{scanResult}</span></p>
                 <div className="grid grid-cols-2 gap-2">
-                  <button onClick={handleScanActionNavigate} className="px-3 py-2 rounded-md bg-[#f05a28] text-white">Start booking wizard</button>
+                  <button onClick={handleScanActionNavigate} className="px-3 py-2 rounded-md bg-[#f05a28] text-white">Book a table</button>
                   <button onClick={() => { setIsScanDialogOpen(false); navigate(`/restaurant/${scanResult}`); }} className="px-3 py-2 rounded-md border">View restaurant</button>
                 </div>
               </div>
@@ -949,19 +961,6 @@ const DineIn = () => {
         </DialogContent>
       </Dialog>
 
-      <TableBookingWizard
-        open={isBookingWizardOpen}
-        onOpenChange={(open) => {
-          setIsBookingWizardOpen(open);
-          if (!open) {
-            setBookingWizardRestaurantId(null);
-            setBookingWizardFromScan(false);
-          }
-        }}
-        restaurants={[]}
-        initialRestaurantId={bookingWizardRestaurantId}
-        fromScan={bookingWizardFromScan}
-      />
     </AppLayout>
   );
 };

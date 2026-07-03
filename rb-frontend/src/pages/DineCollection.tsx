@@ -1,12 +1,13 @@
 import { useMemo } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
-import { restaurants } from "@/data/mockData";
-
-const rooftopRestaurantIds = new Set(["1", "2", "6"]);
+import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { restaurantIdsWithOffers, useMarketplaceOffers } from "@/hooks/useMarketplaceOffers";
+import { filterRestaurantsForDineCollection } from "@/lib/dineInCollectionFilters";
+import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
 
 const collectionMeta: Record<string, { title: string; subtitle: string; image: string }> = {
   "premium-evenings": {
@@ -44,6 +45,10 @@ const collectionMeta: Record<string, { title: string; subtitle: string; image: s
 const DineCollection = () => {
   const navigate = useNavigate();
   const { collectionId = "" } = useParams();
+  const { restaurants, loading } = useServiceRestaurants("dine_in");
+  const { offers } = useMarketplaceOffers();
+
+  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
 
   const meta = collectionMeta[collectionId] ?? {
     title: "Dine Out Collection",
@@ -51,30 +56,10 @@ const DineCollection = () => {
     image: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop",
   };
 
-  const filteredRestaurants = useMemo(() => {
-    const dineInRestaurants = restaurants.filter((restaurant) => restaurant.hasDineIn);
-
-    switch (collectionId) {
-      case "premium-evenings":
-        return dineInRestaurants.filter((restaurant) => restaurant.avgCostForTwo >= 900);
-      case "family-favorites":
-        return dineInRestaurants.filter(
-          (restaurant) =>
-            restaurant.cuisine.includes("North Indian") ||
-            restaurant.cuisine.includes("South Indian"),
-        );
-      case "rooftop-vibes":
-        return dineInRestaurants.filter((restaurant) => rooftopRestaurantIds.has(restaurant.id));
-      case "luxury-table":
-        return dineInRestaurants.filter((restaurant) => restaurant.avgCostForTwo > 1000);
-      case "best-deals":
-        return dineInRestaurants.filter((restaurant) => Boolean(restaurant.offer));
-      case "open-now":
-        return dineInRestaurants.filter((restaurant) => restaurant.isOpen);
-      default:
-        return dineInRestaurants;
-    }
-  }, [collectionId]);
+  const filteredRestaurants = useMemo(
+    () => filterRestaurantsForDineCollection(restaurants, collectionId, { offerRestaurantIds: offerIds }),
+    [restaurants, collectionId, offerIds],
+  );
 
   return (
     <AppLayout>
@@ -102,19 +87,32 @@ const DineCollection = () => {
         </section>
 
         <section className="container mx-auto mt-5 max-w-7xl px-4">
-          <h3 className="mb-3 text-base font-semibold text-gray-900">{filteredRestaurants.length} Restaurants</h3>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {filteredRestaurants.map((restaurant) => (
-              <button
-                key={restaurant.id}
-                type="button"
-                onClick={() => navigate(`/restaurant/${restaurant.id}?mode=dine-in`)}
-                className="text-left [&>a]:pointer-events-none"
-              >
-                <RestaurantCard restaurant={restaurant} />
-              </button>
-            ))}
-          </div>
+          {loading ? (
+            <div className="flex items-center justify-center py-16 text-muted-foreground">
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              Loading restaurants…
+            </div>
+          ) : filteredRestaurants.length === 0 ? (
+            <div className="rounded-xl border bg-white py-16 text-center">
+              <p className="text-muted-foreground">No restaurants in this collection right now.</p>
+            </div>
+          ) : (
+            <>
+              <h3 className="mb-3 text-base font-semibold text-gray-900">{filteredRestaurants.length} Restaurants</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {filteredRestaurants.map((restaurant) => (
+                  <button
+                    key={`${restaurant.id}-${restaurant.branch_id}`}
+                    type="button"
+                    onClick={() => navigate(getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, { mode: "dine-in" }))}
+                    className="text-left [&>a]:pointer-events-none"
+                  >
+                    <RestaurantCard restaurant={restaurant} />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </section>
       </div>
     </AppLayout>

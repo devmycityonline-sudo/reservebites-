@@ -106,29 +106,37 @@ def _max_existing_takeaway_sequence(branch: Branch, year: int) -> int:
     return max_seq
 
 
+def _ensure_order_number_sequence_exists(branch: Branch, year: int) -> None:
+    """Create the per-branch sequence row if missing (concurrency-safe bootstrap)."""
+    if OrderNumberSequence.objects.filter(branch=branch, year=year).exists():
+        return
+
+    bootstrap = _max_existing_takeaway_sequence(branch, year)
+    # INSERT IGNORE avoids IntegrityError on concurrent bootstrap inside outer atomic()
+    # blocks (MySQL marks the parent transaction broken after a nested IntegrityError).
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT IGNORE INTO order_number_sequences (branch_id, year, last_sequence)
+            VALUES (%s, %s, %s)
+            """,
+            [branch.pk, year, bootstrap],
+        )
+
+
 def generate_takeaway_order_number(branch: Branch) -> str:
     """Atomically allocate the next takeaway order number for a branch/year."""
     year = timezone.now().year
     for attempt in range(12):
+        _ensure_order_number_sequence_exists(branch, year)
         try:
             with transaction.atomic():
-                try:
-                    seq = (
-                        OrderNumberSequence.objects.select_for_update()
-                        .get(branch=branch, year=year)
-                    )
-                except OrderNumberSequence.DoesNotExist:
-                    try:
-                        bootstrap = _max_existing_takeaway_sequence(branch, year)
-                        OrderNumberSequence.objects.create(
-                            branch=branch, year=year, last_sequence=bootstrap
-                        )
-                    except IntegrityError:
-                        pass
-                    seq = (
-                        OrderNumberSequence.objects.select_for_update()
-                        .get(branch=branch, year=year)
-                    )
+                seq = (
+                    OrderNumberSequence.objects.select_for_update()
+                    .get(branch=branch, year=year)
+                )
 
                 synced = _max_existing_takeaway_sequence(branch, year)
                 if synced > seq.last_sequence:
@@ -142,7 +150,12 @@ def generate_takeaway_order_number(branch: Branch) -> str:
                         return candidate
 
                 raise RuntimeError('Unable to allocate unique order number')
+        except OrderNumberSequence.DoesNotExist:
+            if attempt == 11:
+                raise RuntimeError('Unable to bootstrap order number sequence')
+            continue
         except (IntegrityError, OperationalError):
+            transaction.set_rollback(False)
             if attempt == 11:
                 raise
             continue
@@ -199,6 +212,18 @@ def log_order_status_change(order, old_status, new_status, changed_by=None):
         new_status=new_status,
         changed_by=changed_by,
     )
+    from rb.order_realtime import broadcast_order_status_update
+
+    broadcast_order_status_update(order, old_status=old_status or '')
+
+    try:
+        from rb.loyalty_services import maybe_award_loyalty_points
+
+        maybe_award_loyalty_points(order, old_status or '', new_status)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception('Loyalty earn failed for order %s', order.id)
 
 
 def get_takeaway_settings(branch):

@@ -81,7 +81,7 @@ class OwnerRestaurantApiTests(APITestCase):
     def test_settlements_csv_export(self):
         response = self.client.get(
             f'/api/restaurants/my/{self.restaurant.id}/settlements/',
-            {'export': 'csv'},
+            {'export': 'csv', 'branch_id': self.branch.id},
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('text/csv', response['Content-Type'])

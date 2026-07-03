@@ -952,12 +952,12 @@ const OwnerTables = () => {
                   ? "Click tables to add or remove them from the merge selection."
                   : "Select a table to view details."}
               </p>
-            </div>
+          </div>
 
-            <div className="rounded-2xl bg-white p-4 shadow-sm">
-              <h2 className="mb-3 text-lg font-bold text-slate-800">Table Details</h2>
-              {selectedTable ? (
-                <div className="space-y-3 text-sm text-slate-600">
+          <div className="rounded-2xl bg-white p-4 shadow-sm">
+            <h2 className="mb-3 text-lg font-bold text-slate-800">Table Details</h2>
+            {selectedTable ? (
+              <div className="space-y-3 text-sm text-slate-600">
                   <p><span className="font-semibold">Number:</span> {selectedTable.table_number}</p>
                   {selectedTable.merge_group_id &&
                   selectedTable.merged_group_min_capacity != null &&
@@ -975,8 +975,8 @@ const OwnerTables = () => {
                   <p><span className="font-semibold">Shape:</span> {TABLE_SHAPE_LABELS[selectedTable.shape]}</p>
                   <p><span className="font-semibold">Floor:</span> {selectedTable.floor_name || "Unassigned"}</p>
                   <p><span className="font-semibold">Zone:</span> {selectedTable.zone || "—"}</p>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">Status:</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">Status:</span>
                     {selectedTable.merge_group_id ? (
                       <Lock className="h-4 w-4 text-violet-600" aria-label="Status locked while merged" />
                     ) : null}
@@ -1032,9 +1032,9 @@ const OwnerTables = () => {
                           {option.label}
                         </Button>
                       ))}
-                    </div>
+                </div>
                   ) : null}
-                  <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       variant="outline"
@@ -1051,12 +1051,12 @@ const OwnerTables = () => {
                       </Button>
                     ) : null}
                   </div>
-                </div>
-              ) : (
+              </div>
+            ) : (
                 <p className="text-sm text-slate-500">Select a table from the floor map.</p>
-              )}
-            </div>
+            )}
           </div>
+        </div>
         )}
       </motion.div>
 

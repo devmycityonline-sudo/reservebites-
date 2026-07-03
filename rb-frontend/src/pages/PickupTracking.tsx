@@ -6,10 +6,12 @@ import { CarFront, Clock3, MapPin, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
+import { getOrderStatusHeadline } from "@/components/orders/orderStatusUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import { ordersApi } from "@/services/ordersApi";
+import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
 import type { OrderTrackData, TakeawayOrderStatus } from "@/types/order";
 
 const takeawayFlow = ["Order Placed", "Confirmed", "Preparing", "Ready", "Picked Up"] as const;
@@ -56,13 +58,38 @@ const PickupTracking = () => {
   const { id: orderNumber } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [pollInterval, setPollInterval] = useState<number | false>(10_000);
 
   const { data: track, isLoading, error } = useQuery({
     queryKey: ["pickup-track", orderNumber],
     queryFn: () => ordersApi.trackOrder(orderNumber!),
     enabled: Boolean(orderNumber),
-    refetchInterval: 10_000,
+    refetchInterval: pollInterval,
   });
+
+  const { pollIntervalMs } = useOrderStatusLiveUpdates({
+    orderIds: track?.id ? [track.id] : [],
+    enabled: Boolean(track?.id),
+    pollIntervalMs: 10_000,
+    onUpdate: (payload) => {
+      queryClient.setQueryData<OrderTrackData | undefined>(
+        ["pickup-track", orderNumber],
+        (current) => {
+          if (!current || current.id !== payload.order_id) return current;
+          return {
+            ...current,
+            status: payload.status as TakeawayOrderStatus,
+            updated_at: payload.updated_at ?? current.updated_at,
+            estimated_ready_time: payload.estimated_ready_at ?? current.estimated_ready_time,
+          };
+        },
+      );
+    },
+  });
+
+  useEffect(() => {
+    setPollInterval(pollIntervalMs);
+  }, [pollIntervalMs]);
 
   const isDriveThrough = track?.service_type === "drive_through";
   const flow = isDriveThrough ? driveThroughFlow : takeawayFlow;
@@ -155,7 +182,21 @@ const PickupTracking = () => {
         {isDriveThrough && isReadyAtLane && !isDone && !isTerminalBad ? (
           <div className="mb-5 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-center">
             <p className="text-xl font-bold text-emerald-800">🚗 Pull up to Window now!</p>
-            <p className="mt-1 text-sm text-emerald-700">Your order is ready at the drive-through lane.</p>
+            <p className="mt-1 text-sm text-emerald-700">
+              {getOrderStatusHeadline(track.status, track.service_type)}
+            </p>
+          </div>
+        ) : null}
+
+        {!isDriveThrough &&
+        (track.status === "ready" || track.status === "ready_for_pickup") &&
+        !isDone &&
+        !isTerminalBad ? (
+          <div className="mb-5 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-center">
+            <p className="text-xl font-bold text-emerald-800">
+              {getOrderStatusHeadline(track.status, track.service_type)}
+            </p>
+            <p className="mt-1 text-sm text-emerald-700">Show this screen at the counter to collect your order.</p>
           </div>
         ) : null}
 

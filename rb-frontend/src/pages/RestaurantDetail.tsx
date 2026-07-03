@@ -1,81 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { format, startOfDay } from "date-fns";
-import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
   CalendarDays,
   Camera,
   ChevronLeft,
-  ChevronRight,
-  Check,
   Clock,
   Heart,
   Flame,
   MapPin,
   Minus,
-  Moon,
   Plus,
   Share2,
   Star,
-  Sun,
-  Sunset,
   UtensilsCrossed,
   Users,
   Loader2,
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { publicApi } from "@/services/customerApi";
+import { publicApi, favoritesApi } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { CustomerOfferCard, CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
+import RestaurantReviewsSection from "@/components/restaurants/RestaurantReviewsSection";
 import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
 import { setPendingOffer } from "@/lib/offerNavigation";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { useCartContext } from "@/components/cart/CartContext";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import { useAuth } from "@/context/AuthContext";
+import { getApiErrorMessage } from "@/lib/apiErrors";
 const ALL_CATEGORY_ID = "all";
-
-
-type BookingStep = 1 | 2 | 3 | 4 | 5;
-type Seating = "Indoor" | "Outdoor" | "Rooftop";
-type ReminderType = "30 mins before" | "1 hour before";
-
-type ReservationRecord = {
-  bookingId: string;
-  restaurantId: string;
-  restaurantName: string;
-  restaurantImage: string;
-  date: string;
-  time: string;
-  guests: number;
-  seating: Seating;
-  name: string;
-  phone: string;
-  requests: string;
-  status: "confirmed" | "cancelled";
-  createdAt: string;
-};
-
-const morningSlots = ["9:00 AM", "9:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM"];
-const afternoonSlots = ["12:00 PM", "12:30 PM", "1:00 PM", "1:30 PM", "2:00 PM", "2:30 PM", "3:00 PM"];
-const eveningSlots = ["6:00 PM", "6:30 PM", "7:00 PM", "7:30 PM", "8:00 PM", "8:30 PM", "9:00 PM", "9:30 PM"];
 
 const realMenuFallbacks = [
   "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=800&q=80&auto=format&fit=crop",
@@ -84,11 +55,6 @@ const realMenuFallbacks = [
   "https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=800&q=80&auto=format&fit=crop",
   "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?w=800&q=80&auto=format&fit=crop",
 ];
-
-const getTimeAvailable = (slot: string) => {
-  const checksum = slot.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  return checksum % 4 !== 0;
-};
 
 const priceRangeLabels: Record<string, string> = {
   budget: "₹",
@@ -102,6 +68,7 @@ const RestaurantDetail = () => {
   const routerLocation = useLocation();
   const { id: slug } = useParams();
   const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode } = useCartContext();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
 
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -225,27 +192,63 @@ const RestaurantDetail = () => {
   }, [routerLocation.search]);
 
   const [liked, setLiked] = useState(false);
+  const [favoriteLoading, setFavoriteLoading] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !restaurant?.id) {
+      if (!authLoading && !isAuthenticated) setLiked(false);
+      return;
+    }
+
+    let cancelled = false;
+    favoritesApi
+      .check(restaurant.id)
+      .then((res) => {
+        if (!cancelled) setLiked(res.data.is_favorited);
+      })
+      .catch(() => {
+        if (!cancelled) setLiked(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isAuthenticated, restaurant?.id]);
+
+  const handleFavoriteToggle = async () => {
+    if (!restaurant?.id) return;
+    if (!isAuthenticated) {
+      setLoginOpen(true);
+      return;
+    }
+    if (favoriteLoading) return;
+
+    setFavoriteLoading(true);
+    try {
+      if (liked) {
+        await favoritesApi.remove(restaurant.id);
+        setLiked(false);
+        toast.success("Removed from saved restaurants");
+      } else {
+        await favoritesApi.add(restaurant.id);
+        setLiked(true);
+        toast.success("Saved to your restaurants");
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update saved restaurant"));
+    } finally {
+      setFavoriteLoading(false);
+    }
+  };
+
   const [activeCategory, setActiveCategory] = useState(ALL_CATEGORY_ID);
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const [reserveSheetOpen, setReserveSheetOpen] = useState(false);
   const [scanDialogOpen, setScanDialogOpen] = useState(false);
   const [queueSheetOpen, setQueueSheetOpen] = useState(false);
-
-  const [step, setStep] = useState<BookingStep>(1);
-  const [bookingDate, setBookingDate] = useState<Date | undefined>(new Date());
-  const [bookingTime, setBookingTime] = useState<string>("");
-  const [adults, setAdults] = useState(2);
-  const [children, setChildren] = useState(0);
-  const [seating, setSeating] = useState<Seating>("Indoor");
-  const [guestName, setGuestName] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
-  const [specialRequests, setSpecialRequests] = useState("");
-  const [arrivalReminderEnabled, setArrivalReminderEnabled] = useState(false);
-  const [reminderType, setReminderType] = useState<ReminderType>("30 mins before");
-  const [createdReservation, setCreatedReservation] = useState<ReservationRecord | null>(null);
 
   const [tableNumber, setTableNumber] = useState("5");
   const [tableScanned, setTableScanned] = useState(false);
@@ -257,7 +260,6 @@ const RestaurantDetail = () => {
   const [queuePosition, setQueuePosition] = useState(4);
   const [queueWaitMinutes, setQueueWaitMinutes] = useState(20);
 
-  const qrWrapperRef = useRef<HTMLDivElement | null>(null);
   const menuTopRef = useRef<HTMLDivElement | null>(null);
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -327,13 +329,6 @@ const RestaurantDetail = () => {
     [restaurantCartItems],
   );
 
-  const totalGuests = adults + children;
-
-  const preOrderStarters = useMemo(() => {
-    const bestseller = flatMenu.filter((item) => item.is_featured);
-    return bestseller.slice(0, 3);
-  }, [flatMenu]);
-
   const dineOutFoodGallery = useMemo(() => flatMenu.slice(0, 8), [flatMenu]);
 
   const activeBranches = useMemo(
@@ -347,7 +342,7 @@ const RestaurantDetail = () => {
   );
 
   const restaurantImage = restaurant ? getRestaurantCoverImage(restaurant) : "";
-  const restaurantRating = restaurant?.avg_rating ?? 0;
+  const ratingSummary = formatRestaurantRatingSummary(restaurant?.avg_rating, restaurant?.review_count);
   const restaurantCuisine = restaurant?.cuisine_types ?? [];
   const locationLabel = selectedBranch
     ? [selectedBranch.city, selectedBranch.address_line1 || selectedBranch.address].filter(Boolean).join(" · ")
@@ -357,7 +352,14 @@ const RestaurantDetail = () => {
   const priceRangeLabel = priceRangeLabels[restaurant?.price_range ?? ""] ?? "₹₹";
   const restaurantSlug = restaurant?.slug ?? slug ?? "";
 
-  const cartServiceType: "delivery" | "dine_in" = currentMode === "dine-in" ? "dine_in" : "delivery";
+  const cartServiceType: AddToCartPayload["service_type"] =
+    currentMode === "dine-in"
+      ? "dine_in"
+      : currentMode === "takeaway"
+        ? "takeaway"
+        : currentMode === "drive-through"
+          ? "drive_through"
+          : "delivery";
 
   const getMenuImage = (imageUrl: string | undefined, index: number) => {
     if (imageUrl && imageUrl.includes("images.unsplash.com")) {
@@ -366,16 +368,15 @@ const RestaurantDetail = () => {
     return realMenuFallbacks[index % realMenuFallbacks.length];
   };
 
-  const qrPayload = createdReservation
-    ? {
-        bookingId: createdReservation.bookingId,
-        restaurant: createdReservation.restaurantName,
-        date: createdReservation.date,
-        time: createdReservation.time,
-        guests: createdReservation.guests,
-        seating: createdReservation.seating,
-      }
-    : null;
+  const openReservationPage = () => {
+    const target = resolveRestaurantReserveNavigation(restaurantSlug, selectedBranchId);
+    if (!target.ok) {
+      toast.error(target.error);
+      return;
+    }
+    setScanDialogOpen(false);
+    navigate(target.path);
+  };
 
   const cartUnitPrice = (
     item: APIMenuItem,
@@ -462,99 +463,6 @@ const RestaurantDetail = () => {
     await updateQuantity(line.id, line.quantity - 1);
   };
 
-  const goNext = () => {
-    if (step === 1 && !bookingDate) {
-      toast.error("Select a booking date");
-      return;
-    }
-    if (step === 2 && !bookingTime) {
-      toast.error("Select a booking time");
-      return;
-    }
-    if (step < 4) {
-      setStep((prev) => (prev + 1) as BookingStep);
-    }
-  };
-
-  const goBack = () => {
-    if (step > 1 && step <= 4) {
-      setStep((prev) => (prev - 1) as BookingStep);
-    }
-  };
-
-  const saveReservationToStorage = (reservation: ReservationRecord) => {
-    const raw = localStorage.getItem(RESERVATIONS_KEY);
-    const existing: ReservationRecord[] = raw ? JSON.parse(raw) : [];
-    localStorage.setItem(RESERVATIONS_KEY, JSON.stringify([reservation, ...existing]));
-  };
-
-  const handleConfirmReservation = () => {
-    if (!bookingDate || !bookingTime || !guestName.trim() || !guestPhone.trim()) {
-      toast.error("Please complete all booking details");
-      return;
-    }
-
-    const bookingId = `#RB${Math.floor(1000 + Math.random() * 9000)}`;
-    const reservation: ReservationRecord = {
-      bookingId,
-      restaurantId: String(restaurant.id),
-      restaurantName: restaurant.name,
-      restaurantImage: restaurantImage,
-      date: format(bookingDate, "PPP"),
-      time: bookingTime,
-      guests: totalGuests,
-      seating,
-      name: guestName,
-      phone: guestPhone,
-      requests: specialRequests,
-      status: "confirmed",
-      createdAt: new Date().toISOString(),
-    };
-
-    saveReservationToStorage(reservation);
-    setCreatedReservation(reservation);
-    setStep(5);
-    toast.success("Reservation confirmed");
-  };
-
-  const handleDownloadQR = () => {
-    const svg = qrWrapperRef.current?.querySelector("svg");
-    if (!svg || !createdReservation) return;
-
-    const serializer = new XMLSerializer();
-    const source = serializer.serializeToString(svg);
-    const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${createdReservation.bookingId.replace("#", "")}-qr.svg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const handleShareBooking = async () => {
-    if (!createdReservation) return;
-    const message = `${createdReservation.bookingId}\n${createdReservation.restaurantName}\n${createdReservation.date} at ${createdReservation.time}\nGuests: ${createdReservation.guests} | ${createdReservation.seating}`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "ReserveBites Booking", text: message });
-      } catch {
-        // ignore user cancellation
-      }
-    } else {
-      await navigator.clipboard.writeText(message);
-      toast.success("Booking copied to clipboard");
-    }
-  };
-
-  const handleSetReminder = () => {
-    if (!arrivalReminderEnabled) return;
-    toast.success(`Arrival reminder set: ${reminderType}`);
-  };
-
   const joinQueue = () => {
     if (!queueName.trim() || !queuePhone.trim()) {
       toast.error("Name and phone are required");
@@ -573,11 +481,9 @@ const RestaurantDetail = () => {
     toast.success("Left walk-in queue");
   };
 
-  const progressPercent = step <= 4 ? (step / 4) * 100 : 100;
-
   const handleProceedFromMenu = () => {
     if (currentMode === "dine-in") {
-      navigate(`/restaurant/${restaurantSlug}/reserve`);
+      openReservationPage();
       return;
     }
     if (currentMode === "takeaway") {
@@ -634,7 +540,12 @@ const RestaurantDetail = () => {
             </Link>
             <div className="flex-1" />
             <Button variant="ghost" size="icon"><Share2 className="h-5 w-5" /></Button>
-            <Button variant="ghost" size="icon" onClick={() => setLiked((prev) => !prev)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => void handleFavoriteToggle()}
+              disabled={favoriteLoading}
+            >
               <Heart className={cn("h-5 w-5", liked ? "fill-[#f05a28] text-[#f05a28]" : "")} />
             </Button>
           </div>
@@ -654,9 +565,15 @@ const RestaurantDetail = () => {
           <div className="sticky top-16 z-20 mb-6 rounded-2xl border border-gray-100 bg-white/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90">
             <div className="flex items-center justify-between gap-2 overflow-x-auto text-sm text-gray-700 md:gap-3">
               <div className="flex min-w-max items-center gap-1.5 font-semibold text-gray-900">
-                <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                {restaurantRating.toFixed(1)}
-                <span className="text-xs font-medium text-gray-500">(reviews)</span>
+                {ratingSummary.hasReviews ? (
+                  <>
+                    <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
+                    {ratingSummary.avgText}
+                    <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
+                  </>
+                ) : (
+                  <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
+                )}
               </div>
               <span className="h-5 w-px bg-gray-200" />
               <span className="min-w-max font-medium text-gray-600">{restaurantCuisine.join(", ")}</span>
@@ -684,7 +601,7 @@ const RestaurantDetail = () => {
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
                 <div className="grid grid-cols-3 gap-2">
-                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}>
+                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => openReservationPage()}>
                     <CalendarDays className="mr-1 h-4 w-4" />Book Table
                   </Button>
                   <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
@@ -735,10 +652,30 @@ const RestaurantDetail = () => {
                   <Button variant="link" className="h-auto px-0 py-0 text-xs text-[#f05a28]">View on Maps</Button>
                 )}
               </section>
+
+              {restaurant ? (
+                <RestaurantReviewsSection
+                  restaurantId={restaurant.id}
+                  branchId={selectedBranchId}
+                  avgRating={restaurant.avg_rating}
+                  reviewCount={restaurant.review_count}
+                />
+              ) : null}
             </div>
           ) : (
             <>
               <CustomerOffersSection offers={pageOffers} title={offersSectionTitle} className="mb-6" />
+
+              {restaurant ? (
+                <div className="mb-6">
+                  <RestaurantReviewsSection
+                    restaurantId={restaurant.id}
+                    branchId={selectedBranchId}
+                    avgRating={restaurant.avg_rating}
+                    reviewCount={restaurant.review_count}
+                  />
+                </div>
+              ) : null}
 
               <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
                 <h2 className="text-lg font-bold tracking-tight text-gray-900">Menu</h2>
@@ -863,10 +800,15 @@ const RestaurantDetail = () => {
                   <div className="p-4">
                     <h3 className="text-lg font-bold text-gray-900">{restaurant.name}</h3>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
-                      <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
-                        <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                        {restaurantRating.toFixed(1)}
-                      </span>
+                      {ratingSummary.hasReviews ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
+                          <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
+                          {ratingSummary.avgText}
+                          <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
+                      )}
                       <span>·</span>
                       <span>{deliveryTimeLabel}</span>
                       <span>·</span>
@@ -890,7 +832,7 @@ const RestaurantDetail = () => {
                     <div className="mt-4 space-y-2">
                       <Button
                         className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                        onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}
+                        onClick={() => openReservationPage()}
                       >
                         <CalendarDays className="mr-2 h-4 w-4" />
                         Book Table
@@ -951,7 +893,7 @@ const RestaurantDetail = () => {
               className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
             >
               <div className="grid grid-cols-3 gap-2">
-                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => navigate(`/restaurant/${restaurantSlug}/reserve`)}>
+                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => openReservationPage()}>
                   <CalendarDays className="mr-1 h-4 w-4" />Book Table
                 </Button>
                 <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
@@ -980,350 +922,6 @@ const RestaurantDetail = () => {
         </AnimatePresence>
 
        
-        <Sheet open={reserveSheetOpen} onOpenChange={setReserveSheetOpen}>
-          <SheetContent side="bottom" className="h-[92vh] overflow-y-auto rounded-t-2xl">
-            <SheetHeader>
-              <SheetTitle>Reserve a Table</SheetTitle>
-              <SheetDescription>Premium dine-in reservation flow</SheetDescription>
-            </SheetHeader>
-
-            <div className="mt-4 mb-4 h-2 rounded-full bg-gray-100">
-              <motion.div className="h-2 rounded-full bg-[#f05a28]" animate={{ width: `${progressPercent}%` }} transition={{ duration: 0.25 }} />
-            </div>
-
-            {step <= 4 ? (
-              <div className="space-y-5">
-                <div className="rounded-2xl border bg-white p-4 shadow-sm">
-                  <div className="mb-3 flex items-center justify-between text-xs font-semibold text-gray-500">
-                    {[
-                      { id: 1, label: "Date", icon: CalendarDays },
-                      { id: 2, label: "Time", icon: Clock },
-                      { id: 3, label: "Guests", icon: Users },
-                      { id: 4, label: "Confirm", icon: Check },
-                    ].map((item) => {
-                      const Icon = item.icon;
-                      const active = step === item.id;
-                      const completed = step > item.id;
-                      return (
-                        <div key={item.label} className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "inline-flex h-6 w-6 items-center justify-center rounded-full border",
-                              completed
-                                ? "border-[#f05a28] bg-[#f05a28] text-white"
-                                : active
-                                  ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
-                                  : "border-gray-300 bg-white text-gray-500",
-                            )}
-                          >
-                            <Icon className="h-3.5 w-3.5" />
-                          </span>
-                          <span className={cn(active || completed ? "text-gray-900" : "text-gray-500")}>{item.label}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="h-2 rounded-full bg-gray-100">
-                    <motion.div
-                      className="h-2 rounded-full bg-[#f97316]"
-                      animate={{ width: `${progressPercent}%` }}
-                      transition={{ duration: 0.3 }}
-                    />
-                  </div>
-                </div>
-
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={step}
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2 }}
-                    className="rounded-2xl border bg-white p-4 shadow-sm"
-                  >
-                    {step === 1 ? (
-                      <div>
-                        <p className="mb-3 text-sm font-semibold text-gray-900">Select date</p>
-                        <div className="rounded-2xl border p-2">
-                          <Calendar
-                            mode="single"
-                            selected={bookingDate}
-                            onSelect={setBookingDate}
-                            disabled={(day) => day < startOfDay(new Date())}
-                            className="w-full"
-                            classNames={{
-                              day_disabled: "text-gray-300 line-through",
-                              day_selected:
-                                "bg-[#f97316] text-white hover:bg-[#f97316] hover:text-white focus:bg-[#f97316] focus:text-white rounded-full",
-                              day_today: "border border-[#f97316]/40 rounded-full",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {step === 2 ? (
-                      <div className="space-y-4">
-                        <p className="text-sm font-semibold text-gray-900">Choose time slot</p>
-
-                        {[
-                          { label: "Morning", slots: morningSlots, icon: Sun },
-                          { label: "Afternoon", slots: afternoonSlots, icon: Sunset },
-                          { label: "Evening", slots: eveningSlots, icon: Moon },
-                        ].map((group) => (
-                          <div key={group.label}>
-                            <p className="mb-2 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                              <group.icon className="h-3.5 w-3.5" />
-                              {group.label}
-                            </p>
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-                              {group.slots.map((slot) => {
-                                const available = getTimeAvailable(slot);
-                                const selected = bookingTime === slot;
-                                const [timeValue, periodValue] = slot.split(" ");
-                                return (
-                                  <button
-                                    key={slot}
-                                    type="button"
-                                    disabled={!available}
-                                    onClick={() => setBookingTime(slot)}
-                                    className={cn(
-                                      "rounded-xl border px-3 py-2 text-left transition-colors",
-                                      selected
-                                        ? "border-[#f97316] bg-[#fff2ec] text-[#f97316]"
-                                        : "border-gray-200 bg-[#fcfcfc] text-gray-700",
-                                      !available ? "cursor-not-allowed bg-gray-100 text-gray-400" : "hover:border-[#f97316]/40",
-                                    )}
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <p className="text-sm font-semibold">{timeValue}</p>
-                                      <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] font-semibold">
-                                        {periodValue}
-                                      </span>
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {step === 3 ? (
-                      <div className="space-y-4">
-                        <p className="text-sm font-semibold text-gray-900">Guest details</p>
-
-                        {[{
-                          label: "Adults",
-                          value: adults,
-                          dec: () => setAdults((prev) => Math.max(1, prev - 1)),
-                          inc: () => setAdults((prev) => Math.min(12, prev + 1)),
-                        }, {
-                          label: "Children",
-                          value: children,
-                          dec: () => setChildren((prev) => Math.max(0, prev - 1)),
-                          inc: () => setChildren((prev) => Math.min(8, prev + 1)),
-                        }].map((row) => (
-                          <div key={row.label} className="rounded-xl border px-4 py-3">
-                            <div className="flex items-center justify-between">
-                              <p className="text-sm font-semibold text-gray-900">{row.label}</p>
-                              <div className="flex items-center gap-3">
-                                <button
-                                  type="button"
-                                  onClick={row.dec}
-                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 bg-white"
-                                >
-                                  <Minus className="h-4 w-4" />
-                                </button>
-                                <span className="w-8 text-center text-lg font-bold text-gray-900">{row.value}</span>
-                                <button
-                                  type="button"
-                                  onClick={row.inc}
-                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#f97316] bg-[#fff2ec] text-[#f97316]"
-                                >
-                                  <Plus className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-
-                        <div className="rounded-xl border p-3">
-                          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Seating preference</p>
-                          <div className="flex flex-wrap gap-2">
-                            {(["Indoor", "Outdoor", "Rooftop"] as Seating[]).map((option) => (
-                              <button
-                                key={option}
-                                type="button"
-                                onClick={() => setSeating(option)}
-                                className={cn(
-                                  "rounded-full border px-3 py-1.5 text-xs font-semibold",
-                                  seating === option ? "border-[#f97316] bg-[#f97316] text-white" : "border-gray-200 bg-white text-gray-700",
-                                )}
-                              >
-                                {option}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {step === 4 ? (
-                      <div className="space-y-4">
-                        <div className="rounded-2xl border border-[#f97316]/25 bg-[#fffaf5] p-4 shadow-sm">
-                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">Booking Summary</p>
-                          <h4 className="mt-2 text-lg font-bold text-gray-900">{restaurant.name}</h4>
-                          <div className="mt-3 grid grid-cols-2 gap-2 text-sm text-gray-700">
-                            <p>Date: {bookingDate ? format(bookingDate, "EEE, d MMM") : "-"}</p>
-                            <p>Time: {bookingTime || "-"}</p>
-                            <p>Guests: {totalGuests}</p>
-                            <p>Seating: {seating}</p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <Input placeholder="Your Name" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
-                          <Input placeholder="Phone Number" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
-                          <Textarea placeholder="Special requests" value={specialRequests} onChange={(e) => setSpecialRequests(e.target.value)} rows={3} />
-                        </div>
-
-                        <Button
-                          onClick={handleConfirmReservation}
-                          className="h-11 w-full rounded-xl bg-[#f97316] text-white hover:bg-[#ea580c]"
-                        >
-                          Confirm Booking
-                        </Button>
-                      </div>
-                    ) : null}
-                  </motion.div>
-                </AnimatePresence>
-
-                {step < 4 ? (
-                  <div className="flex items-center justify-between pb-3">
-                    <button
-                      type="button"
-                      onClick={goBack}
-                      disabled={step === 1}
-                      className={cn(
-                        "inline-flex h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-colors",
-                        step === 1
-                          ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400"
-                          : "border-gray-300 bg-white text-gray-700 hover:border-[#f97316]/50",
-                      )}
-                    >
-                      <ChevronLeft className="h-5 w-5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={goNext}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#f97316] text-white shadow-sm transition-colors hover:bg-[#ea580c]"
-                    >
-                      <ChevronRight className="h-5 w-5" />
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {step === 5 && createdReservation && qrPayload ? (
-              <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="mt-5 space-y-5 pb-6">
-                <div className="text-center">
-                  <motion.div
-                    initial={{ scale: 0.5, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: "spring", stiffness: 280, damping: 18 }}
-                    className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-green-100"
-                  >
-                    <Check className="h-7 w-7 text-green-600" />
-                  </motion.div>
-                  <h3 className="text-xl font-bold">Booking Confirmed</h3>
-                </div>
-
-                <div className="rounded-xl border bg-white p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="font-semibold">{createdReservation.bookingId}</p>
-                    <Badge className="bg-green-100 text-green-700">Confirmed</Badge>
-                  </div>
-                  <p className="text-sm font-medium">{createdReservation.restaurantName}</p>
-                  <p className="mt-1 text-xs text-gray-600">
-                    {createdReservation.date} | {createdReservation.time} | {createdReservation.guests} guests | {createdReservation.seating}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-[#f05a28]/40 bg-white p-4 text-center" ref={qrWrapperRef}>
-                  <div className="inline-block rounded-xl border-2 border-[#f05a28] p-2">
-                    <QRCodeSVG value={JSON.stringify(qrPayload)} size={200} />
-                  </div>
-                  <p className="mt-3 text-xs text-gray-600">Show this QR at restaurant entrance | Valid 24 hours</p>
-                  <div className="mt-3 flex gap-2">
-                    <Button variant="outline" className="flex-1" onClick={handleDownloadQR}>Download QR</Button>
-                    <Button variant="outline" className="flex-1" onClick={handleShareBooking}>Share</Button>
-                  </div>
-                </div>
-
-                <div className="relative overflow-hidden rounded-2xl border border-[#f59e0b] bg-gray-900 p-4 text-[#f4cf84]">
-                  <div className="pointer-events-none absolute inset-0 animate-[shimmer_3s_linear_infinite] bg-gradient-to-r from-transparent via-[#f59e0b]/10 to-transparent" />
-                  <p className="text-lg font-bold">{createdReservation.restaurantName}</p>
-                  <div className="my-2 border-t border-dashed border-[#f59e0b]/60" />
-                  <div className="space-y-1 font-mono text-xs">
-                    <p>Date: {createdReservation.date}</p>
-                    <p>Time: {createdReservation.time}</p>
-                    <p>Guests: {createdReservation.guests}</p>
-                    <p>Seating: {createdReservation.seating}</p>
-                    <p>ID: {createdReservation.bookingId}</p>
-                  </div>
-                  <p className="mt-3 text-xs font-semibold">Premium Direct Seating | Skip the queue</p>
-                </div>
-
-                <div className="rounded-xl border bg-white p-4">
-                  <p className="mb-2 text-sm font-semibold">Pre-order starters</p>
-                  <div className="space-y-2">
-                    {preOrderStarters.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between rounded-lg border p-2">
-                        <div>
-                          <p className="text-sm font-medium">{item.name}</p>
-                          <p className="text-xs text-gray-500">INR {item.discounted_price || item.base_price}</p>
-                        </div>
-                        <Button size="sm" variant="outline" onClick={() => openCustomizeOrAdd(item)}>+</Button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-4 rounded-lg border p-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold">Set Arrival Reminder</p>
-                      <Switch checked={arrivalReminderEnabled} onCheckedChange={setArrivalReminderEnabled} />
-                    </div>
-                    {arrivalReminderEnabled ? (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {(["30 mins before", "1 hour before"] as ReminderType[]).map((option) => (
-                          <button
-                            key={option}
-                            type="button"
-                            onClick={() => setReminderType(option)}
-                            className={cn(
-                              "rounded-full border px-3 py-1.5 text-xs font-semibold",
-                              reminderType === option ? "border-[#f05a28] bg-[#f05a28] text-white" : "border-gray-200 bg-white text-gray-700",
-                            )}
-                          >
-                            {option}
-                          </button>
-                        ))}
-                        <Button onClick={handleSetReminder} className="bg-[#f05a28] text-white">Set</Button>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                <style>{`@keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }`}</style>
-              </motion.div>
-            ) : null}
-          </SheetContent>
-        </Sheet>
 
         <Dialog open={scanDialogOpen} onOpenChange={setScanDialogOpen}>
           <DialogContent className="max-w-md">
@@ -1357,7 +955,7 @@ const RestaurantDetail = () => {
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <Button variant="outline" onClick={() => setScanDialogOpen(false)}>View Menu</Button>
                   <Button variant="outline" onClick={() => navigate("/cart")}>Order Food</Button>
-                  <Button variant="outline" onClick={() => { setScanDialogOpen(false); setReserveSheetOpen(true); setStep(1); }}>Book for Later</Button>
+                  <Button variant="outline" onClick={openReservationPage}>Book for Later</Button>
                 </div>
               </div>
             ) : null}
@@ -1454,6 +1052,18 @@ const RestaurantDetail = () => {
         onConfirm={handleConfirmCustomize}
       />
       </PageContainer>
+
+      <ProceedToPayLoginSheet
+        open={loginOpen}
+        onOpenChange={setLoginOpen}
+        title="Log in to save restaurants"
+        description="Sign in with email OTP to save this restaurant to your list."
+        onAuthenticated={() => {
+          if (restaurant?.id) {
+            void favoritesApi.check(restaurant.id).then((res) => setLiked(res.data.is_favorited));
+          }
+        }}
+      />
     </AppLayout>
   );
 };

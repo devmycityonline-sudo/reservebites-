@@ -1,11 +1,12 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
+import { ArrowLeft, Crown, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
+import OrderReviewActions from "@/components/orders/OrderReviewActions";
 import {
   canCustomerCancel,
   deliveryTimelineSteps,
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { ordersApi } from "@/services/ordersApi";
+import type { TakeawayOrder, TakeawayOrderListResponse } from "@/types/order";
 
 const formatTs = (iso: string | null) => {
   if (!iso) return null;
@@ -50,6 +52,21 @@ const OrderDetail = () => {
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const handleReviewed = (_reviewedOrderId: number, rating: number) => {
+    queryClient.setQueryData<TakeawayOrder | undefined>(["customer-order", orderId], (old) =>
+      old ? { ...old, has_review: true, review_rating: rating } : old,
+    );
+    queryClient.setQueryData<TakeawayOrderListResponse | undefined>(["customer-orders"], (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        results: old.results.map((entry) =>
+          entry.id === orderId ? { ...entry, has_review: true, review_rating: rating } : entry,
+        ),
+      };
+    });
+  };
 
   if (isLoading) {
     return (
@@ -162,11 +179,27 @@ const OrderDetail = () => {
                 <span>-₹{parseFloat(order.discount_amount).toFixed(0)}</span>
               </div>
             ) : null}
+            {order.loyalty_discount_amount && parseFloat(order.loyalty_discount_amount) > 0 ? (
+              <div className="flex justify-between text-green-600">
+                <span>Loyalty points</span>
+                <span>-₹{parseFloat(order.loyalty_discount_amount).toFixed(0)}</span>
+              </div>
+            ) : null}
             <Separator />
             <div className="flex justify-between font-bold">
               <span>Total</span>
               <span>₹{parseFloat(order.total_amount).toFixed(0)}</span>
             </div>
+            {order.estimated_loyalty_points ? (
+              <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-800">
+                <Crown className="h-4 w-4 shrink-0" />
+                <span>
+                  {order.status === "delivered" || order.status === "completed" || order.status === "picked_up"
+                    ? `You earned ${order.estimated_loyalty_points} loyalty points from this order`
+                    : `Earn up to ${order.estimated_loyalty_points} points when this order completes`}
+                </span>
+              </div>
+            ) : null}
           </div>
         </section>
 
@@ -268,6 +301,11 @@ const OrderDetail = () => {
               <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]">Track live</Button>
             </Link>
           ) : null}
+          <OrderReviewActions
+            order={order}
+            onReviewed={handleReviewed}
+            buttonSize="default"
+          />
         </div>
 
         {!canCustomerCancel(order.status) && order.status !== "cancelled" ? (

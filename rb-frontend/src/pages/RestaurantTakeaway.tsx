@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { computeTakeawayBillSummary, parseCartSubtotal } from "@/lib/takeawayBillSummary";
+import { randomUUID } from "@/lib/uuid";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -50,7 +51,7 @@ const RestaurantTakeaway = () => {
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = crypto.randomUUID();
+      idempotencyKeyRef.current = randomUUID();
     }
     return idempotencyKeyRef.current;
   };
@@ -91,7 +92,7 @@ const RestaurantTakeaway = () => {
       await clearCart();
       refreshActiveOrder();
       toast.success("Takeaway order placed successfully!");
-      navigate(`/order-tracking/${order.order_number}`);
+      navigate(`/pickup-tracking/${order.order_number}`);
     } catch (err) {
       if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
         const unavailable = err.errors.unavailable_items as UnavailableItemError[];

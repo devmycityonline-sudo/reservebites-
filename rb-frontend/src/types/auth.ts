@@ -31,4 +31,5 @@ export type LoginResponse = {
   access: string;
   refresh: string;
   user: AuthUser;
+  is_new_user?: boolean;
 };

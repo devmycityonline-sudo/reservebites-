@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDown, Mail, Phone } from "lucide-react";
 import { useForm } from "react-hook-form";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/axios";
+import { shouldRouteToOnboarding } from "@/lib/authPostLoginRouting";
 import { getApiErrorMessage, isAccountSuspendedMessage, isEmailAlreadyRegisteredMessage, isEmailNotRegisteredMessage, isSamePortalRegistrationConflict } from "@/lib/apiErrors";
 import { redirectToGoogleSignIn } from "@/lib/googleAuth";
 import { Button } from "@/components/ui/button";
@@ -56,6 +58,7 @@ const countryOptions = [
 
 const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModalProps) => {
   const { login } = useAuth();
+  const navigate = useNavigate();
   const [step, setStep] = useState<"form" | "otp">("form");
   const [otpEmail, setOtpEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -102,6 +105,10 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
     login(data.access, data.refresh, data.user);
     toast.success("Welcome to ReserveBites!");
     onClose();
+    if (shouldRouteToOnboarding(data.is_new_user)) {
+      navigate("/onboarding");
+      return;
+    }
     onAuthSuccess?.();
   };
 

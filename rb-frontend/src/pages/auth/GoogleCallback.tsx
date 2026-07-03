@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
 import { authenticateWithGoogle, parseGoogleCallbackParams } from "@/lib/googleAuth";
+import { shouldRouteToOnboarding } from "@/lib/authPostLoginRouting";
 
 const GoogleCallback = () => {
   const navigate = useNavigate();
@@ -30,7 +31,11 @@ const GoogleCallback = () => {
         const data = await authenticateWithGoogle(token);
         login(data.access, data.refresh, data.user);
         toast.success("Signed in with Google");
-        navigate(data.user.redirect_to || "/", { replace: true });
+        if (shouldRouteToOnboarding(data.is_new_user)) {
+          navigate("/onboarding", { replace: true });
+        } else {
+          navigate(data.user.redirect_to || "/", { replace: true });
+        }
       } catch (err) {
         toast.error(getApiErrorMessage(err, "Google sign-in failed"));
         navigate("/", { replace: true });

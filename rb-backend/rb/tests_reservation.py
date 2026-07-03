@@ -80,6 +80,31 @@ class ReservationApiTests(TestCase):
             Reservation.objects.filter(customer=self.customer, branch=self.branch).exists()
         )
 
+    def test_customer_create_appears_in_my_reservations(self):
+        """Create via /api/reservations/create/ must appear on /api/reservations/my/."""
+        self.client.force_authenticate(user=self.customer)
+        tomorrow = timezone.now().date() + datetime.timedelta(days=1)
+        create = self.client.post(
+            '/api/reservations/create/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Customer One',
+                'guest_phone': '9999999999',
+                'party_size': 2,
+                'reservation_date': tomorrow.isoformat(),
+                'reservation_time': '19:00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(create.status_code, 201)
+        reservation_id = create.data['data']['id']
+
+        listing = self.client.get('/api/reservations/my/')
+        self.assertEqual(listing.status_code, 200)
+        self.assertTrue(listing.data['success'])
+        ids = [row['id'] for row in listing.data['data']]
+        self.assertIn(reservation_id, ids)
+
     def test_owner_list_reservations(self):
         Reservation.objects.create(
             branch=self.branch,

@@ -27,11 +27,14 @@ class PublicRestaurantListView(generics.ListAPIView):
 
     def get_queryset(self):
         from rb.models import Branch
+        from rb.review_display import annotate_branch_review_stats
+
         qs = Branch.objects.filter(
             is_active=True,
             restaurant__is_active=True,
             restaurant__approval_status='approved',
         ).select_related('restaurant').prefetch_related('restaurant__branches')
+        qs = annotate_branch_review_stats(qs)
 
         p = self.request.query_params
 
@@ -43,13 +46,9 @@ class PublicRestaurantListView(generics.ListAPIView):
             )
 
         if search := p.get('search'):
-            qs = qs.filter(
-                Q(restaurant__name__icontains=search) |
-                Q(name__icontains=search) |
-                Q(city__icontains=search) |
-                Q(restaurant__locality__icontains=search) |
-                Q(restaurant__cuisine_types__icontains=search)
-            )
+            from public_api.search import filter_branches_by_search
+
+            qs = filter_branches_by_search(qs, search.strip())
 
         if cuisine := p.get('cuisine'):
             qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)
@@ -77,9 +76,13 @@ class PublicRestaurantDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         from rb.models import Restaurant
-        return Restaurant.objects.filter(
-            is_active=True, approval_status='approved'
-        ).prefetch_related('branches')
+        from rb.review_display import annotate_restaurant_review_stats
+
+        return annotate_restaurant_review_stats(
+            Restaurant.objects.filter(
+                is_active=True, approval_status='approved'
+            ).prefetch_related('branches')
+        )
 
 
 class PublicBranchMenuView(APIView):
@@ -193,6 +196,79 @@ class CartClearView(APIView):
         return Response({'detail': 'Cart cleared.'})
 
 
+class RestaurantFavoriteListCreateView(APIView):
+    """
+    GET /api/favorites/ — list favorited restaurants as branch listing cards.
+    GET /api/favorites/?restaurant_id=<id> — { is_favorited: bool } for one restaurant.
+    POST /api/favorites/ — add favorite (idempotent 200 on duplicate).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from rb.customer_serializers import get_primary_branch_for_restaurant
+        from rb.order_models import RestaurantFavorite
+
+        restaurant_id = request.query_params.get('restaurant_id')
+        if restaurant_id is not None:
+            is_favorited = RestaurantFavorite.objects.filter(
+                user=request.user,
+                restaurant_id=restaurant_id,
+            ).exists()
+            return Response({'is_favorited': is_favorited})
+
+        favorites = (
+            RestaurantFavorite.objects.filter(user=request.user)
+            .select_related('restaurant')
+            .prefetch_related('restaurant__branches')
+        )
+        cards = []
+        for favorite in favorites:
+            branch = get_primary_branch_for_restaurant(favorite.restaurant)
+            if branch:
+                cards.append(
+                    PublicRestaurantBranchCardSerializer(branch, context={'request': request}).data
+                )
+        return Response(cards)
+
+    def post(self, request):
+        from rb.customer_serializers import (
+            RestaurantFavoriteAddSerializer,
+            get_primary_branch_for_restaurant,
+        )
+        from rb.order_models import RestaurantFavorite
+
+        serializer = RestaurantFavoriteAddSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        restaurant = serializer.validated_data['restaurant_id']
+        _favorite, created = RestaurantFavorite.objects.get_or_create(
+            user=request.user,
+            restaurant=restaurant,
+        )
+        branch = get_primary_branch_for_restaurant(restaurant)
+        if not branch:
+            return Response({'detail': 'Restaurant has no active branches.'}, status=404)
+        card = PublicRestaurantBranchCardSerializer(branch, context={'request': request}).data
+        status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return Response(card, status=status_code)
+
+
+class RestaurantFavoriteDetailView(APIView):
+    """DELETE /api/favorites/<restaurant_id>/ — remove a favorite."""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, restaurant_id):
+        from rb.order_models import RestaurantFavorite
+
+        favorite = RestaurantFavorite.objects.filter(
+            user=request.user,
+            restaurant_id=restaurant_id,
+        ).first()
+        if not favorite:
+            return Response({'detail': 'Favorite not found.'}, status=404)
+        favorite.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class PlaceOrderView(APIView):
     """POST /api/orders/place/"""
     permission_classes = [IsAuthenticated]
@@ -257,8 +333,12 @@ class CancelOrderView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        from rb.takeaway_services import log_order_status_change
+
+        old_status = order.status
         order.status = Order.Status.CANCELLED
         order.save(update_fields=['status', 'updated_at'])
+        log_order_status_change(order, old_status, order.status, changed_by=request.user)
         return Response(OrderSerializer(order).data)
 
 
@@ -300,6 +380,7 @@ class ActiveOrderView(APIView):
             estimated_minutes = order.estimated_delivery_minutes
 
         return Response({
+            'id': order.id,
             'order_number': order.order_number,
             'status': order.status,
             'restaurant_name': order.restaurant.name if order.restaurant else '',

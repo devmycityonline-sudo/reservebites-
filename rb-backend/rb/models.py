@@ -750,6 +750,10 @@ class CustomerProfile(models.Model):
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='customer_profile')
     loyalty_points = models.PositiveIntegerField(default=0)
+    lifetime_points_earned = models.PositiveIntegerField(default=0)
+    date_of_birth = models.DateField(null=True, blank=True)
+    preferred_city = models.CharField(max_length=100, blank=True, default='')
+    cuisine_preferences = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -758,14 +762,18 @@ class CustomerProfile(models.Model):
 
     @property
     def loyalty_tier(self):
-        points = self.loyalty_points
-        if points >= 5000:
-            return self.LoyaltyTier.PLATINUM
-        if points >= 2000:
-            return self.LoyaltyTier.GOLD
-        if points >= 1000:
-            return self.LoyaltyTier.SILVER
-        return self.LoyaltyTier.BRONZE
+        from rb.loyalty_services import resolve_tier_for_lifetime_points
+
+        config = resolve_tier_for_lifetime_points(self.lifetime_points_earned)
+        if config is None:
+            return self.LoyaltyTier.BRONZE
+        tier_map = {
+            'bronze': self.LoyaltyTier.BRONZE,
+            'silver': self.LoyaltyTier.SILVER,
+            'gold': self.LoyaltyTier.GOLD,
+            'platinum': self.LoyaltyTier.PLATINUM,
+        }
+        return tier_map.get(config.tier, self.LoyaltyTier.BRONZE)
 
     def __str__(self):
         return f'{self.user.username} profile'
@@ -851,6 +859,12 @@ class Notification(models.Model):
         NEW_ORDER = 'new_order', 'New Order'
         RESERVATION_CREATED = 'reservation_created', 'Reservation Created'
         RESERVATION_UPDATE = 'reservation_update', 'Reservation Update'
+        LOYALTY_POINTS_EXPIRING = 'loyalty_points_expiring', 'Loyalty Points Expiring'
+        LOYALTY_POINTS_EARNED = 'loyalty_points_earned', 'Loyalty Points Earned'
+        LOYALTY_TIER_UPGRADED = 'loyalty_tier_upgraded', 'Loyalty Tier Upgraded'
+        LOYALTY_POINTS_REDEEMED = 'loyalty_points_redeemed', 'Loyalty Points Redeemed'
+        LOYALTY_ADMIN_ADJUSTMENT = 'loyalty_admin_adjustment', 'Loyalty Admin Adjustment'
+        LOYALTY_BIRTHDAY_BONUS = 'loyalty_birthday_bonus', 'Loyalty Birthday Bonus'
 
     user = models.ForeignKey(
         User,
@@ -937,8 +951,10 @@ from rb.order_models import (  # noqa: E402, F401
     TakeawaySettings,
     DriveThroughSettings,
     CustomerVehicle,
+    RestaurantFavorite,
     DriveThroughQueue,
 )
+
 from rb.delivery_earnings_models import (  # noqa: E402, F401
     AgentMilestoneAchievement,
     AgentPayout,
@@ -949,8 +965,20 @@ from rb.delivery_earnings_models import (  # noqa: E402, F401
     MilestoneRule,
     PeakHourRule,
     SpecialBonus,
+
 )
+
 from rb.offer_models import Offer, OfferRedemption  # noqa: E402, F401
+from rb.loyalty_models import (  # noqa: E402, F401
+    LoyaltyAdjustmentLog,
+    LoyaltyCampaign,
+    LoyaltyExpiryConfig,
+    LoyaltyProgramConfig,
+    LoyaltyRedemptionConfig,
+    LoyaltySettingsAuditLog,
+    LoyaltyTierConfig,
+    LoyaltyTransaction,
+)
 from rb.platform_models import (  # noqa: E402, F401
     PlatformBanner,
     PlatformOffer,

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { CarFront, Clock3, Loader2, MapPin, Package, UtensilsCrossed, X } from "lucide-react";
@@ -6,12 +7,15 @@ import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import { canCustomerCancel, getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
+import OrderReviewActions from "@/components/orders/OrderReviewActions";
+import { canCustomerCancel, getOrderStatusDisplay, getOrderStatusHeadline } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { canShowOrderReviewTrigger, canShowReviewedBadge } from "@/lib/orderReview";
+import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
 import { ordersApi } from "@/services/ordersApi";
-import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import type { TakeawayOrder, TakeawayOrderListResponse, TakeawayOrderStatus } from "@/types/order";
 
 const TRACKABLE_STATUSES = new Set<TakeawayOrderStatus>([
   "accepted",
@@ -57,6 +61,9 @@ const formatItemsSummary = (order: TakeawayOrder) =>
   order.items.map((item) => `${item.quantity}× ${item.menu_item_name}`).join(", ");
 
 const readyLabel = (order: TakeawayOrder) => {
+  if (order.status === "ready" || order.status === "ready_for_pickup") {
+    return getOrderStatusHeadline(order.status, order.service_type);
+  }
   const at = order.estimated_ready_at || order.estimated_ready_time;
   if (at) return `Ready by ${format(new Date(at), "h:mm a")}`;
   if (order.status === "pending") return "Waiting for restaurant to confirm time";
@@ -70,16 +77,57 @@ const trackPathFor = (order: TakeawayOrder) =>
 
 const OrderHistory = () => {
   const queryClient = useQueryClient();
+  const [pollInterval, setPollInterval] = useState<number | false>(30_000);
 
   const { data, isLoading } = useQuery({
     queryKey: ["customer-orders"],
     queryFn: () => ordersApi.myOrders({ page_size: 50 }),
     staleTime: 0,
     refetchOnMount: true,
-    refetchInterval: 30_000,
+    refetchInterval: pollInterval,
   });
 
   const orders = data?.results ?? [];
+
+  const trackableOrderIds = useMemo(
+    () =>
+      orders
+        .filter((order) => TRACKABLE_STATUSES.has(order.status))
+        .map((order) => order.id),
+    [orders],
+  );
+
+  const { pollIntervalMs } = useOrderStatusLiveUpdates({
+    orderIds: trackableOrderIds,
+    enabled: trackableOrderIds.length > 0,
+    pollIntervalMs: 30_000,
+    onUpdate: (payload) => {
+      queryClient.setQueryData<TakeawayOrderListResponse | undefined>(
+        ["customer-orders"],
+        (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            results: current.results.map((entry) =>
+              entry.id === payload.order_id
+                ? {
+                    ...entry,
+                    status: payload.status as TakeawayOrderStatus,
+                    updated_at: payload.updated_at ?? entry.updated_at,
+                    estimated_ready_at:
+                      payload.estimated_ready_at ?? entry.estimated_ready_at,
+                  }
+                : entry,
+            ),
+          };
+        },
+      );
+    },
+  });
+
+  useEffect(() => {
+    setPollInterval(pollIntervalMs);
+  }, [pollIntervalMs]);
 
   const cancelMutation = useMutation({
     mutationFn: (orderId: number) => ordersApi.cancelMyOrder(orderId),
@@ -89,6 +137,18 @@ const OrderHistory = () => {
     },
     onError: (err: Error) => toast.error(err.message),
   });
+
+  const handleReviewed = (orderId: number, rating: number) => {
+    queryClient.setQueryData<TakeawayOrderListResponse | undefined>(["customer-orders"], (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        results: old.results.map((entry) =>
+          entry.id === orderId ? { ...entry, has_review: true, review_rating: rating } : entry,
+        ),
+      };
+    });
+  };
 
   return (
     <AppLayout>
@@ -127,6 +187,8 @@ const OrderHistory = () => {
                 const status = getOrderStatusDisplay(order.status);
                 const canCancel = canCustomerCancel(order.status);
                 const trackable = TRACKABLE_STATUSES.has(order.status);
+                const showReviewActions =
+                  canShowOrderReviewTrigger(order) || canShowReviewedBadge(order);
                 const trackPath = trackPathFor(order);
                 const ServiceIcon = serviceIcon(order.service_type);
                 const ready = readyLabel(order);
@@ -234,7 +296,7 @@ const OrderHistory = () => {
                       </div>
                     </Link>
 
-                    {(canCancel || trackable) && (
+                    {(canCancel || trackable || showReviewActions) && (
                       <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-5 py-3">
                         {canCancel ? (
                           <Button
@@ -256,6 +318,9 @@ const OrderHistory = () => {
                           >
                             <Link to={trackPath}>Track order</Link>
                           </Button>
+                        ) : null}
+                        {showReviewActions ? (
+                          <OrderReviewActions order={order} onReviewed={handleReviewed} />
                         ) : null}
                       </div>
                     )}

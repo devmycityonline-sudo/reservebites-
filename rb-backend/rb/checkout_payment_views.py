@@ -11,7 +11,7 @@ from rb.checkout_payment_constants import CheckoutOrderType
 from rb.checkout_payment_handlers import (
     build_initiate_context,
     finalize_pos_session_if_paid,
-    place_order_from_paid_session,
+    fulfill_customer_checkout_payment_session,
     resolve_order_type,
 )
 from rb.checkout_services import (
@@ -26,8 +26,11 @@ from rb.kiosk_razorpay import (
     create_razorpay_payment_link,
     get_razorpay_key_id,
     razorpay_configured,
-    sync_checkout_payment_session_status,
     verify_razorpay_payment_signature,
+)
+from rb.checkout_reconciliation import (
+    reconcile_checkout_session,
+    reconcile_checkout_sessions_for_user,
 )
 from rb.order_models import CustomerCheckoutPaymentSession
 from rb.takeaway_serializers import TakeawayOrderSerializer
@@ -200,17 +203,18 @@ class CheckoutPaymentVerifyView(APIView):
                 session = CustomerCheckoutPaymentSession.objects.select_for_update().get(pk=session.pk)
                 if session.status == CustomerCheckoutPaymentSession.Status.PAID and session.order_id:
                     return Response(serializer_cls(session.order).data)
-                order, serializer_cls = place_order_from_paid_session(
+                fulfilled, session = fulfill_customer_checkout_payment_session(
                     session,
                     request,
                     razorpay_payment_id=razorpay_payment_id,
+                    allow_pending=True,
                 )
-                now = timezone.now()
-                session.status = CustomerCheckoutPaymentSession.Status.PAID
-                session.razorpay_payment_id = razorpay_payment_id
-                session.paid_at = now
-                session.order = order
-                session.save(update_fields=['status', 'razorpay_payment_id', 'paid_at', 'order'])
+                if not fulfilled or not session.order_id:
+                    return Response(
+                        {'detail': 'Payment could not be finalized.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                order = session.order
         except serializers.ValidationError as exc:
             detail = exc.detail
             if isinstance(detail, (list, dict)):
@@ -229,12 +233,14 @@ class CheckoutPaymentStatusView(APIView):
         if session is None:
             return Response({'detail': 'Payment session not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if session.status == CustomerCheckoutPaymentSession.Status.PENDING:
-            session, _ = sync_checkout_payment_session_status(session)
+        updated = reconcile_checkout_session(session, request=request)
+        session = updated if updated is not None else session
+        if updated is None:
+            session.refresh_from_db()
 
         order_data = None
-        if session.order_type == CheckoutOrderType.POS and session.status == CustomerCheckoutPaymentSession.Status.PAID:
-            order_data, session = finalize_pos_session_if_paid(session, request)
+        if session.order_id:
+            order_data = _serializer_for_order_type(session.order_type)(session.order).data
 
         return Response({
             'status': session.status,
@@ -245,4 +251,32 @@ class CheckoutPaymentStatusView(APIView):
             'razorpay_order_id': session.razorpay_order_id,
             'amount': str(session.amount),
             'order': order_data,
+        })
+
+
+class CheckoutPaymentReconcileView(APIView):
+    """Resume fulfillment for checkout sessions that survived a dropped verify call."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        session_id = (request.data.get('session_id') or '').strip() or None
+        reconciled = reconcile_checkout_sessions_for_user(
+            request.user,
+            session_id=session_id,
+            limit=5,
+        )
+        payload = []
+        for session in reconciled:
+            order_data = None
+            if session.order_id:
+                order_data = _serializer_for_order_type(session.order_type)(session.order).data
+            payload.append({
+                'session_id': str(session.id),
+                'reference': session.reference,
+                'order': order_data,
+            })
+        return Response({
+            'reconciled': payload,
+            'count': len(payload),
         })

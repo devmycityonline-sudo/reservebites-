@@ -1,5 +1,6 @@
 import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
+import { restaurantRatingValue } from "@/lib/restaurantRating";
 import RestaurantCard from "./RestaurantCard";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
@@ -10,7 +11,7 @@ type TrendingRestaurantsProps = {
 };
 
 const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps) => {
-  const featured = restaurants.filter((r) => r.avg_rating >= 4.3).slice(0, 6);
+  const featured = restaurants.filter((r) => restaurantRatingValue(r.avg_rating) >= 4.3).slice(0, 6);
 
   return (
     <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-8">

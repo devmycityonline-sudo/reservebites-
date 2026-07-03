@@ -27,6 +27,46 @@ def _auth():
     )
 
 
+def webhook_secret_configured() -> bool:
+    return bool(os.getenv('RAZORPAY_WEBHOOK_SECRET', '').strip())
+
+
+def mark_kiosk_session_paid(
+    session: KioskPaymentSession,
+    *,
+    payment_id: str = '',
+) -> KioskPaymentSession:
+    """Idempotently mark a kiosk session paid after Razorpay confirmation."""
+    if session.status == KioskPaymentSession.Status.PAID:
+        return session
+    now = timezone.now()
+    session.status = KioskPaymentSession.Status.PAID
+    session.paid_at = now
+    session.acknowledged_at = now
+    if payment_id:
+        session.razorpay_payment_id = payment_id
+    session.save(
+        update_fields=['status', 'paid_at', 'acknowledged_at', 'razorpay_payment_id']
+    )
+    return session
+
+
+def _fetch_razorpay_payment_id(order_id: str) -> str:
+    if not razorpay_configured():
+        return ''
+    response = requests.get(
+        f'{RAZORPAY_API}/orders/{order_id}/payments',
+        auth=_auth(),
+        timeout=15,
+    )
+    if response.status_code != 200:
+        return ''
+    items = response.json().get('items') or []
+    if not items:
+        return ''
+    return items[0].get('id') or ''
+
+
 def create_razorpay_order(*, amount: Decimal, reference: str) -> str | None:
     if not razorpay_configured():
         return None
@@ -61,13 +101,10 @@ def sync_razorpay_order_status(session: KioskPaymentSession) -> KioskPaymentSess
     if response.status_code != 200:
         return session
     payload = response.json()
-    if payload.get('status') == 'paid':
-        now = timezone.now()
-        session.status = KioskPaymentSession.Status.PAID
-        session.paid_at = now
-        session.acknowledged_at = now
-        session.save(update_fields=['status', 'paid_at', 'acknowledged_at'])
-    return session
+    if payload.get('status') != 'paid':
+        return session
+    payment_id = _fetch_razorpay_payment_id(session.razorpay_order_id)
+    return mark_kiosk_session_paid(session, payment_id=payment_id)
 
 
 def verify_razorpay_webhook_signature(body: bytes, signature: str) -> bool:
@@ -160,14 +197,28 @@ def handle_razorpay_webhook_event(event: dict) -> bool:
     if not order_id:
         return False
     session = KioskPaymentSession.objects.filter(razorpay_order_id=order_id).first()
-    if session is None:
-        return False
-    now = timezone.now()
-    session.status = KioskPaymentSession.Status.PAID
-    session.paid_at = now
-    session.acknowledged_at = now
-    session.razorpay_payment_id = payment_id or ''
-    session.save(
-        update_fields=['status', 'paid_at', 'acknowledged_at', 'razorpay_payment_id']
+    if session is not None:
+        mark_kiosk_session_paid(session, payment_id=payment_id or '')
+        return True
+
+    from rb.checkout_payment_handlers import (
+        build_checkout_request_for_user,
+        fulfill_customer_checkout_payment_session,
     )
-    return True
+    from rb.order_models import CustomerCheckoutPaymentSession
+
+    checkout_session = (
+        CustomerCheckoutPaymentSession.objects.filter(razorpay_order_id=order_id)
+        .select_related('user')
+        .first()
+    )
+    if checkout_session is None:
+        return False
+    request = build_checkout_request_for_user(checkout_session.user)
+    fulfilled, _ = fulfill_customer_checkout_payment_session(
+        checkout_session,
+        request,
+        razorpay_payment_id=payment_id or '',
+        allow_pending=True,
+    )
+    return fulfilled

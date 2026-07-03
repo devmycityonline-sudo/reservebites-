@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import AddressList from "@/components/address/AddressList";
+import LoyaltyHistory from "@/components/profile/LoyaltyHistory";
 import VehicleList from "@/components/vehicles/VehicleList";
 import AppLayout from "@/components/layout/AppLayout";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,7 @@ const Profile = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [profileForm, setProfileForm] = useState({ full_name: "", phone: "" });
+  const [profileForm, setProfileForm] = useState({ full_name: "", phone: "", date_of_birth: "" });
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -52,6 +53,7 @@ const Profile = () => {
       setProfileForm({
         full_name: data.user.full_name,
         phone: data.user.phone || "",
+        date_of_birth: data.date_of_birth || "",
       });
     } catch {
       toast.error("Failed to load profile");
@@ -75,7 +77,10 @@ const Profile = () => {
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
-      const data = await profileApi.update(profileForm);
+      const data = await profileApi.update({
+        ...profileForm,
+        date_of_birth: profileForm.date_of_birth || null,
+      });
       setProfile(data);
       const access = getAccessToken();
       const refresh = getRefreshToken();
@@ -148,13 +153,27 @@ const Profile = () => {
             <div className="flex-1">
               <p className="text-sm font-heading font-bold">{loyalty.tier_label}</p>
               <p className="text-xs text-muted-foreground">
-                {loyalty.points.toLocaleString()} loyalty points
+                {loyalty.points.toLocaleString()} points available
               </p>
+              {loyalty.lifetime_points_earned != null ? (
+                <p className="text-xs text-muted-foreground">
+                  {loyalty.lifetime_points_earned.toLocaleString()} lifetime points earned
+                </p>
+              ) : null}
+              {loyalty.tier_perks && loyalty.tier_perks.length > 0 ? (
+                <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                  {loyalty.tier_perks.map((perk) => (
+                    <li key={perk}>• {perk}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
             <Badge className="gradient-primary border-0 text-primary-foreground">
               <Gift className="mr-1 h-3 w-3" /> Rewards
             </Badge>
           </div>
+
+          <LoyaltyHistory />
         </div>
 
         <div id="saved-addresses" className="mb-4 rounded-2xl border bg-card p-4">
@@ -176,8 +195,8 @@ const Profile = () => {
             { icon: ReceiptText, label: "My Orders", to: "/orders" },
             { icon: CalendarCheck, label: "My Reservations", to: "/reservations" },
             { icon: Heart, label: "Saved Restaurants", to: "/saved" },
-            { icon: Star, label: "My Reviews", to: "#" },
-            { icon: Settings, label: "Preferences", to: "#" },
+            { icon: Star, label: "My Reviews", to: "/reviews" },
+            { icon: Settings, label: "Preferences", to: "/onboarding" },
           ].map(({ icon: Icon, label, to }) => (
             <Link
               key={label}
@@ -222,6 +241,16 @@ const Profile = () => {
                 onChange={(e) => setProfileForm((prev) => ({ ...prev, phone: e.target.value }))}
                 placeholder="+91 9876543210"
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="date_of_birth">Date of birth</Label>
+              <Input
+                id="date_of_birth"
+                type="date"
+                value={profileForm.date_of_birth}
+                onChange={(e) => setProfileForm((prev) => ({ ...prev, date_of_birth: e.target.value }))}
+              />
+              <p className="text-xs text-muted-foreground">Used for birthday loyalty rewards.</p>
             </div>
             <p className="text-xs text-muted-foreground">Email: {profileUser.email}</p>
           </div>

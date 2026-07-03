@@ -1,4 +1,4 @@
-import type { OrderStatus } from '@/types/customer';
+import type { OrderStatus, OrderServiceType } from '@/types/customer';
 import type { TakeawayOrderStatus } from '@/types/order';
 
 type StatusMeta = { label: string; className: string };
@@ -23,6 +23,55 @@ export function getOrderStatusDisplay(status: OrderStatus | TakeawayOrderStatus)
     label: status.replace(/_/g, ' '),
     className: 'bg-muted text-muted-foreground',
   };
+}
+
+/** Customer-facing banner/headline copy for the active order status. */
+export function getOrderStatusHeadline(
+  status: string,
+  serviceType: OrderServiceType | string = 'delivery',
+): string {
+  const service = serviceType as OrderServiceType;
+
+  switch (status) {
+    case 'pending':
+      return 'Waiting for restaurant confirmation';
+    case 'accepted':
+    case 'confirmed':
+      if (service === 'dine_in') return 'Your table order is confirmed';
+      if (service === 'drive_through') return 'Restaurant confirmed your drive-through order';
+      if (service === 'takeaway') return 'Restaurant confirmed your pickup order';
+      return 'Restaurant confirmed your order';
+    case 'preparing':
+      if (service === 'delivery') return 'Your food is being prepared for delivery';
+      if (service === 'dine_in') return 'Your food is being prepared';
+      if (service === 'drive_through') return 'Your order is being prepared';
+      return 'Your food is being prepared';
+    case 'ready':
+    case 'ready_for_pickup':
+      if (service === 'delivery') {
+        return 'Your order is ready — a delivery partner will pick it up soon';
+      }
+      if (service === 'dine_in') return 'Your order is ready to be served';
+      if (service === 'drive_through') return 'Your order is ready at the drive-through lane';
+      return 'Order is ready for pickup';
+    case 'picked_up':
+      if (service === 'delivery') return 'Delivery partner picked up your order';
+      if (service === 'drive_through') return 'Order collected from the drive-through';
+      return 'Your order has been picked up';
+    case 'out_for_delivery':
+      return 'Your order is on the way';
+    case 'delivered':
+    case 'completed':
+      if (service === 'delivery') return 'Order delivered — enjoy your meal!';
+      if (service === 'dine_in') return 'Enjoy your meal!';
+      return 'Order complete — enjoy your meal!';
+    case 'cancelled':
+      return 'This order was cancelled';
+    case 'rejected':
+      return 'This order was rejected';
+    default:
+      return 'Tracking your order';
+  }
 }
 
 export const deliveryTimelineSteps = [

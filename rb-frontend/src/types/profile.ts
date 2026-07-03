@@ -2,8 +2,10 @@ import type { AuthUser } from '@/types/auth';
 
 export type LoyaltyInfo = {
   points: number;
+  lifetime_points_earned?: number;
   tier: string;
   tier_label: string;
+  tier_perks?: string[];
 };
 
 export type AddressLabel = 'home' | 'work' | 'other';
@@ -31,11 +33,17 @@ export type ProfileResponse = {
   user: AuthUser;
   loyalty: LoyaltyInfo;
   addresses: CustomerAddress[];
+  preferred_city: string;
+  cuisine_preferences: string[];
+  date_of_birth: string | null;
 };
 
 export type ProfileUpdatePayload = {
   full_name?: string;
   phone?: string;
+  preferred_city?: string;
+  cuisine_preferences?: string[];
+  date_of_birth?: string | null;
 };
 
 export type AddressPayload = {

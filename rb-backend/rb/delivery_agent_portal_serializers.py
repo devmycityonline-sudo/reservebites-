@@ -1,7 +1,5 @@
 import json
-import random
 import re
-import string
 
 from django.core.cache import cache
 from django.db import transaction
@@ -15,7 +13,8 @@ from rb.delivery_agent_notifications import (
     schedule_delivery_agent_resubmit_notifications,
 )
 from rb.delivery_agent_utils import sync_delivery_agent_profile
-from rb.email_service import send_branded_email
+from rb.otp_delivery import deliver_otp_email, generate_otp_code
+from rb.otp_delivery import deliver_otp_email, generate_otp_code
 from rb.models import OTP, User
 from rb.order_models import DeliveryAgent, DeliveryAgentEmailVerification
 from rb.serializers import (
@@ -118,20 +117,16 @@ class DeliveryAgentRegisterEmailOTPSerializer(serializers.Serializer):
         email = validated_data['email']
         OTP.objects.filter(email__iexact=email, is_used=False).update(is_used=True)
 
-        otp_code = ''.join(random.choices(string.digits, k=6))
+        otp_code = generate_otp_code()
         expires_at = timezone.now() + timezone.timedelta(minutes=10)
         OTP.objects.create(email=email, otp=otp_code, expires_at=expires_at)
 
         try:
-            send_branded_email(
+            deliver_otp_email(
+                email=email,
+                otp_code=otp_code,
                 subject=f'{otp_code} — verify your email for ReserveBites delivery partner',
-                template_name='otp',
-                context={
-                    'otp_code': otp_code,
-                    'expiry_minutes': 10,
-                    'recipient_name': email.split('@')[0],
-                },
-                recipient_list=[email],
+                recipient_name=email.split('@')[0],
             )
         except Exception as exc:
             raise serializers.ValidationError({
@@ -522,21 +517,17 @@ class DeliveryAgentSendOTPSerializer(serializers.Serializer):
         email = validated_data['email']
         agent = DeliveryAgent.objects.get(email__iexact=email)
 
-        otp_code = ''.join(random.choices(string.digits, k=6))
+        otp_code = generate_otp_code()
         agent.otp = otp_code
         agent.otp_expiry = timezone.now() + timezone.timedelta(minutes=10)
         agent.save(update_fields=['otp', 'otp_expiry'])
 
         try:
-            send_branded_email(
+            deliver_otp_email(
+                email=email,
+                otp_code=otp_code,
                 subject=f'{otp_code} is your ReserveBites delivery login code',
-                template_name='otp',
-                context={
-                    'otp_code': otp_code,
-                    'expiry_minutes': 10,
-                    'recipient_name': agent.name,
-                },
-                recipient_list=[email],
+                recipient_name=agent.name,
             )
         except Exception as exc:
             raise serializers.ValidationError({

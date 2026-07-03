@@ -5,6 +5,8 @@ from rb.customer_serializers import (
     filter_branches_by_service_type,
     get_public_menu_categories_for_branch,
 )
+from rb.review_display import annotate_branch_review_stats, annotate_restaurant_review_stats
+from public_api.search import build_search_match_metadata, filter_branches_by_search
 
 __all__ = [
     'apply_public_restaurant_filters',
@@ -12,6 +14,7 @@ __all__ = [
     'paginate_queryset',
     'public_branch_queryset',
     'public_restaurant_queryset',
+    'build_search_match_metadata',
 ]
 
 
@@ -32,7 +35,7 @@ def paginate_queryset(request, queryset, default_size=20):
 def public_branch_queryset():
     from rb.models import Branch
 
-    return (
+    return annotate_branch_review_stats(
         Branch.objects.filter(
             is_active=True,
             restaurant__is_active=True,
@@ -46,7 +49,7 @@ def public_branch_queryset():
 def public_restaurant_queryset():
     from rb.models import Restaurant
 
-    return (
+    return annotate_restaurant_review_stats(
         Restaurant.objects.filter(
             is_active=True,
             approval_status='approved',
@@ -64,13 +67,7 @@ def apply_public_restaurant_filters(qs, params):
         )
 
     if search := params.get('search'):
-        qs = qs.filter(
-            Q(restaurant__name__icontains=search)
-            | Q(name__icontains=search)
-            | Q(city__icontains=search)
-            | Q(restaurant__locality__icontains=search)
-            | Q(restaurant__cuisine_types__icontains=search)
-        )
+        qs = filter_branches_by_search(qs, search)
 
     if cuisine := params.get('cuisine'):
         qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)

@@ -11,6 +11,7 @@ import type {
 } from '@/types/order';
 
 export interface ActiveOrder {
+  id: number;
   order_number: string;
   status: string;
   restaurant_name: string;
@@ -147,6 +148,21 @@ export const ordersApi = {
       api.patch<ApiEnvelope<TakeawayOrder>>(`/api/orders/my/${id}/cancel/`, {
         cancellation_reason: reason,
       }),
+    ),
+
+  submitOrderReview: (orderId: number, payload: { rating: number; comment?: string }) =>
+    request(
+      api.post<
+        ApiEnvelope<{
+          id: number;
+          rating: number;
+          comment: string;
+          order_id: number;
+          has_review: boolean;
+          review_rating: number;
+          created_at: string;
+        }>
+      >(`/api/orders/my/${orderId}/review/`, payload),
     ),
 
   trackOrder: (orderNumber: string) =>

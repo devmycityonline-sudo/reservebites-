@@ -35,7 +35,8 @@ export interface RestaurantCard {
   primary_branch: Pick<PublicBranch, 'id' | 'name' | 'city' | 'address'> | null;
   branch_count?: number;
   is_open_now: boolean;
-  avg_rating: number;
+  avg_rating: number | null;
+  review_count?: number;
 }
 
 export interface RestaurantDetail extends Omit<RestaurantCard, 'branch_id' | 'branch_name' | 'branch_city' | 'branch_address'> {
@@ -50,6 +51,24 @@ export interface RestaurantDetail extends Omit<RestaurantCard, 'branch_id' | 'br
   food_gallery: string[];
   menu_gallery: string[];
   branches: PublicBranch[];
+}
+
+export interface PublicRestaurantReview {
+  id: number;
+  rating: number;
+  comment: string;
+  customer_name: string;
+  created_at: string;
+}
+
+export interface PaginatedPublicRestaurantReviews {
+  results: PublicRestaurantReview[];
+  avg_rating: number | null;
+  review_count: number;
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
 }
 
 // ── Menu ─────────────────────────────────────────────────────────────────
@@ -125,10 +144,12 @@ export interface CartItemAPI {
   item_total: string;
 }
 
+export type CartServiceType = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through';
+
 export interface CartAPI {
   id: number;
   branch: number | null;
-  service_type: 'delivery' | 'dine_in';
+  service_type: CartServiceType;
   restaurant: { id: number; name: string; slug: string; logo: string | null } | null;
   items: CartItemAPI[];
   item_count: number;
@@ -146,7 +167,7 @@ export interface AddToCartPayload {
   quantity: number;
   selected_addons?: number[];
   special_instructions?: string;
-  service_type: 'delivery' | 'dine_in';
+  service_type: CartServiceType;
 }
 
 // ── Orders ───────────────────────────────────────────────────────────────
@@ -209,11 +230,15 @@ export interface OrderAPI {
   rejection_reason?: string;
   status_logs?: { old_status: string; new_status: string; changed_at: string }[];
   items: OrderItemAPI[];
+  loyalty_points_redeemed?: number;
+  loyalty_discount_amount?: string;
+  estimated_loyalty_points?: number;
   created_at: string;
   updated_at: string;
 }
 
 export interface PlaceOrderPayload {
+  idempotency_key: string;
   service_type: OrderServiceType;
   payment_method?: string;
   special_instructions?: string;
@@ -222,6 +247,7 @@ export interface PlaceOrderPayload {
   table_number?: string;
   number_of_guests?: number;
   offer_code?: string;
+  loyalty_points_to_redeem?: number;
 }
 
 export interface RestaurantListParams {
@@ -249,7 +275,13 @@ export type PublicRestaurantListItem = RestaurantCard & {
   cuisine_tags?: string[];
   supported_order_modes?: string[];
   is_open?: boolean;
+  search_match?: PublicSearchMatch | null;
 };
+
+export interface PublicSearchMatch {
+  match_types: string[];
+  matched_menu_items: Array<{ id: number; name: string }>;
+}
 
 // ── Delivery Agent ────────────────────────────────────────────────────────
 

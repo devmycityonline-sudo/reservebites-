@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { publicApi } from "@/services/customerApi";
 import type { RestaurantCard as CustomerRestaurantCard, RestaurantListParams } from "@/types/customer";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
+import { restaurantRatingValue } from "@/lib/restaurantRating";
 const filters = ["All", "Rating 4.0+", "Pure Veg", "Offers", "₹₹", "₹₹₹"];
 
 const RestaurantListing = () => {
@@ -60,7 +61,7 @@ const RestaurantListing = () => {
   }, [apiParams]);
   const filtered = useMemo(() => {
     return restaurants.filter((r) => {
-      if (activeFilter === "Rating 4.0+" && r.avg_rating < 4.0) return false;
+      if (activeFilter === "Rating 4.0+" && restaurantRatingValue(r.avg_rating) < 4.0) return false;
       if (activeFilter === "Offers") return false;
       return true;
     });

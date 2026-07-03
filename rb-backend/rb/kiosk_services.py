@@ -115,8 +115,8 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
         else Order.PaymentStatus.PENDING
     )
 
+    order_number = generate_takeaway_order_number(branch)
     with transaction.atomic():
-        order_number = generate_takeaway_order_number(branch)
         order = Order.objects.create(
             order_number=order_number,
             user=guest_user,

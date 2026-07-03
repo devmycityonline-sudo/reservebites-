@@ -11,11 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { offerApi } from "@/services/offerService";
-import { restaurantApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
+import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
-import type { APIMenuItem, CartItemAPI } from "@/types/customer";
+import type { APIMenuItem, CartItemAPI, CartServiceType } from "@/types/customer";
 import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
+import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +28,6 @@ const Cart = () => {
     items,
     restaurantId,
     restaurantName,
-    restaurantSlug,
     mode,
     updateQuantity,
     removeItem,
@@ -123,19 +124,19 @@ const Cart = () => {
       toast.error("Your cart is empty");
       return;
     }
-    navigate("/checkout");
+    navigate(resolveCartCheckoutPath(mode, cart?.restaurant?.slug));
   };
 
   const openCustomize = async (cartItem: CartItemAPI) => {
-    if (!restaurantSlug || !cart?.branch) {
+    if (!cart?.branch) {
       toast.error("Cannot customize this item");
       return;
     }
     setMenuLoading(true);
     setCustomizeCartItem(cartItem);
     try {
-      const res = await restaurantApi.branchMenu(restaurantSlug, cart.branch);
-      const menuItem = res.data
+      const res = await publicApi.getPublicBranchMenu(cart.branch);
+      const menuItem = filterMenuCategoriesWithItems(res.data)
         .flatMap((cat) => cat.items)
         .find((item) => item.id === cartItem.menu_item);
       if (!menuItem) {
@@ -383,7 +384,9 @@ const Cart = () => {
         open={customizeOpen}
         onOpenChange={setCustomizeOpen}
         branchId={cart?.branch ?? null}
-        serviceType={(cart?.service_type ?? mode ?? "delivery") as "delivery" | "dine_in"}
+        serviceType={
+          (cart?.service_type ?? toApiServiceType(mode) ?? "delivery") as CartServiceType
+        }
         initialValues={
           customizeCartItem
             ? {

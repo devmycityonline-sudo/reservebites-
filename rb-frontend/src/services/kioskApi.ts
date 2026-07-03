@@ -89,6 +89,9 @@ export const kioskApi = {
         merchant_name: string;
         branch_name: string;
         digital_payments_enabled: boolean;
+        razorpay_enabled?: boolean;
+        razorpay_key_id?: string;
+        webhook_secret_configured?: boolean;
       }>
     >('/api/kiosk/payments/config/'),
 
@@ -97,6 +100,19 @@ export const kioskApi = {
 
   getPaymentSession: (sessionId: string) =>
     api.get<ApiEnvelope<KioskPaymentSession>>(`/api/kiosk/payments/${sessionId}/`),
+
+  verifyPayment: (
+    sessionId: string,
+    payload: {
+      razorpay_order_id: string;
+      razorpay_payment_id: string;
+      razorpay_signature: string;
+    },
+  ) =>
+    api.post<ApiEnvelope<KioskPaymentSession>>(
+      `/api/kiosk/payments/${sessionId}/verify/`,
+      payload,
+    ),
 
   acknowledgePayment: (sessionId: string) =>
     api.post<ApiEnvelope<KioskPaymentSession>>(`/api/kiosk/payments/${sessionId}/acknowledge/`, {}),
@@ -117,6 +133,9 @@ export interface KioskPaymentSession {
   created_at: string;
   razorpay_order_id?: string;
   razorpay_enabled?: boolean;
+  razorpay_key_id?: string;
+  amount_paise?: number;
+  currency?: string;
 }
 
 export interface KioskOrderResponse {

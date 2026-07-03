@@ -14,10 +14,14 @@ const ProceedToPayLoginSheet = ({
   open,
   onOpenChange,
   onAuthenticated,
+  title = "Log in to place your order",
+  description = "Sign in with email OTP to continue. You can add items to cart without logging in.",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAuthenticated: () => void;
+  onAuthenticated?: () => void;
+  title?: string;
+  description?: string;
 }) => {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
@@ -54,7 +58,7 @@ const ProceedToPayLoginSheet = ({
       login(data.access, data.refresh, data.user);
       toast.success("Logged in successfully");
       onOpenChange(false);
-      onAuthenticated();
+      onAuthenticated?.();
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Invalid OTP"));
     } finally {
@@ -66,8 +70,8 @@ const ProceedToPayLoginSheet = ({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="rounded-t-2xl">
         <SheetHeader>
-          <SheetTitle>Log in to place your order</SheetTitle>
-          <SheetDescription>Sign in with email OTP to continue. You can add items to cart without logging in.</SheetDescription>
+          <SheetTitle>{title}</SheetTitle>
+          <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
 
         <div className="mt-6 space-y-4">

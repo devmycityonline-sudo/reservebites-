@@ -1,10 +1,12 @@
 from decimal import Decimal
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
 from menu.models import MenuItem
+from rb.customer_serializers import OrderItemSerializer, OrderStatusLogSerializer
 from rb.models import Branch
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
 from rb.offer_services import record_offer_redemption, resolve_offer_for_order
@@ -186,8 +188,8 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         else:
             estimated_ready = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
 
+        order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
-            order_number = generate_takeaway_order_number(branch)
             order = Order.objects.create(
                 order_number=order_number,
                 user=user,
@@ -291,6 +293,8 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     customer_vehicle_nickname = serializers.CharField(read_only=True)
     queue_position = serializers.SerializerMethodField()
     arrived = serializers.SerializerMethodField()
+    has_review = serializers.SerializerMethodField()
+    review_rating = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -347,6 +351,8 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'queue_position',
             'arrived',
             'is_split',
+            'has_review',
+            'review_rating',
             'items',
             'status_logs',
             'created_at',
@@ -393,6 +399,19 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     def get_arrived(self, obj):
         entry = getattr(obj, 'queue_entry', None)
         return entry.arrived if entry else False
+
+    def _get_order_review(self, obj):
+        try:
+            return obj.review
+        except ObjectDoesNotExist:
+            return None
+
+    def get_has_review(self, obj):
+        return self._get_order_review(obj) is not None
+
+    def get_review_rating(self, obj):
+        review = self._get_order_review(obj)
+        return review.rating if review else None
 
 
 class TakeawayOrderStatusSerializer(serializers.Serializer):
@@ -458,6 +477,7 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     pickup_instructions = serializers.SerializerMethodField()
     preparation_note = serializers.SerializerMethodField()
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
+    estimated_loyalty_points = serializers.SerializerMethodField()
     customer_vehicle_color = serializers.CharField(read_only=True)
     customer_vehicle_nickname = serializers.CharField(read_only=True)
     queue_position = serializers.SerializerMethodField()
@@ -465,13 +485,31 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     orders_ahead = serializers.SerializerMethodField()
     estimated_wait_minutes = serializers.SerializerMethodField()
     arrived = serializers.SerializerMethodField()
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    items = OrderItemSerializer(many=True, read_only=True)
+    status_logs = OrderStatusLogSerializer(many=True, read_only=True)
+    delivery_address_text = serializers.SerializerMethodField()
+    delivery_agent_name = serializers.SerializerMethodField()
+    delivery_agent_phone = serializers.SerializerMethodField()
+    delivery_agent_vehicle = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
+            'id',
             'order_number',
             'service_type',
             'status',
+            'payment_status',
+            'payment_method',
+            'subtotal',
+            'discount_amount',
+            'delivery_fee',
+            'tax_amount',
+            'total_amount',
+            'delivery_instructions',
+            'estimated_delivery_minutes',
             'estimated_ready_time',
             'scheduled_pickup_time',
             'pickup_slot',
@@ -487,12 +525,51 @@ class OrderTrackSerializer(serializers.ModelSerializer):
             'arrived',
             'pickup_instructions',
             'preparation_note',
+            'restaurant_name',
+            'restaurant_logo',
+            'delivery_address_text',
+            'delivery_agent_name',
+            'delivery_agent_phone',
+            'delivery_agent_vehicle',
+            'items',
+            'status_logs',
+            'estimated_loyalty_points',
             'branch_name',
             'branch_address',
             'rejection_reason',
             'cancelled_reason',
+            'created_at',
             'updated_at',
         ]
+
+    def get_delivery_address_text(self, obj):
+        addr = obj.delivery_address
+        return addr.full_address if addr else ''
+
+    def get_estimated_loyalty_points(self, obj):
+        if not obj.user_id:
+            return 0
+        from rb.loyalty_services import estimate_points_for_order
+
+        return estimate_points_for_order(obj, obj.user)
+
+    def get_delivery_agent_name(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.full_name or obj.delivery_agent.username
+
+    def get_delivery_agent_phone(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        return obj.delivery_agent.phone or ''
+
+    def get_delivery_agent_vehicle(self, obj):
+        if not obj.delivery_agent_id:
+            return ''
+        profile = getattr(obj.delivery_agent, 'delivery_profile', None)
+        if not profile:
+            return ''
+        return profile.vehicle_type or ''
 
     def get_branch_address(self, obj):
         branch = obj.branch

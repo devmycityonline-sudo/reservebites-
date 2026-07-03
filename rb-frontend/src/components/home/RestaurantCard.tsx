@@ -4,6 +4,7 @@ import type { Restaurant as MockRestaurant } from "@/data/mockData";
 import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 import { getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
 import { Badge } from "@/components/ui/badge";
 
 const priceRangeLabel: Record<string, string> = {
@@ -29,6 +30,7 @@ const RestaurantCard = ({
   if (isApiRestaurant(restaurant)) {
     const image = getRestaurantCoverImage(restaurant);
     const branchLabel = getRestaurantBranchLabel(restaurant);
+    const ratingSummary = formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count);
 
     return (
       <Link to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)} className="group block">
@@ -54,10 +56,12 @@ const RestaurantCard = ({
           <div className="p-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="font-heading font-semibold text-foreground truncate">{restaurant.name}</h3>
-              <div className="flex items-center gap-1 bg-green-600 text-primary-foreground px-1.5 py-0.5 rounded-md text-xs font-bold shrink-0">
-                <Star className="h-3 w-3 fill-current" />
-                {restaurant.avg_rating.toFixed(1)}
-              </div>
+              {ratingSummary.hasReviews ? (
+                <div className="flex items-center gap-1 bg-green-600 text-primary-foreground px-1.5 py-0.5 rounded-md text-xs font-bold shrink-0">
+                  <Star className="h-3 w-3 fill-current" />
+                  {ratingSummary.avgText}
+                </div>
+              ) : null}
             </div>
             <p className="text-xs font-medium text-[#f05a28] mt-1 truncate">{branchLabel}</p>
             <p className="text-xs text-muted-foreground mt-1 truncate">{restaurant.cuisine_types.join(", ")}</p>

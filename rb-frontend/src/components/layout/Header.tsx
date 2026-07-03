@@ -17,6 +17,7 @@ import { useAuthModal } from "@/context/AuthModalContext";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import CustomerNotificationBell from "@/components/layout/CustomerNotificationBell";
 
 const HEADER_SEARCH_MIN_LENGTH = 2;
 const HEADER_SEARCH_DEBOUNCE_MS = 400;
@@ -276,6 +277,8 @@ const Header = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
 
+              {isAuthenticated ? <CustomerNotificationBell /> : null}
+
               <Link to="/cart" className="shrink-0">
                 <Button variant="ghost" size="icon" className="relative shrink-0">
                   <ShoppingCart className="h-5 w-5" />
@@ -446,7 +449,9 @@ const Header = () => {
 
           <div className="hidden md:flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
-              <DropdownMenu modal={false}>
+              <>
+                <CustomerNotificationBell />
+                <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button className="rounded-full ring-offset-background focus:outline-none focus:ring-2 focus:ring-primary/40 focus:ring-offset-2 shrink-0">
                     <Avatar className="h-9 w-9 border border-primary/20">
@@ -458,6 +463,7 @@ const Header = () => {
                   {profileMenuItems}
                 </DropdownMenuContent>
               </DropdownMenu>
+              </>
             ) : (
               <>
                 <Button variant="ghost" className="h-9 px-3" onClick={() => openLogin()}>Login</Button>

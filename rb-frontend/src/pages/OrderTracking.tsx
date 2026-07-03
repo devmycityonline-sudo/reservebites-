@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -7,6 +7,7 @@ import {
   Bike,
   Car,
   Check,
+  Crown,
   Loader2,
   MapPin,
   Phone,
@@ -22,16 +23,18 @@ import {
   canCustomerCancel,
   deliveryTimelineSteps,
   getOrderStatusDisplay,
+  getOrderStatusHeadline,
   timelineStepIndex,
   timestampForStep,
 } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { orderApi } from "@/services/customerApi";
 import { ordersApi } from "@/services/ordersApi";
 import { cn } from "@/lib/utils";
-import type { OrderAPI } from "@/types/customer";
+import { useAuth } from "@/context/AuthContext";
+import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
+import type { OrderTrackData } from "@/types/order";
 
 const formatTs = (iso: string | null) => {
   if (!iso) return null;
@@ -40,19 +43,6 @@ const formatTs = (iso: string | null) => {
   } catch {
     return null;
   }
-};
-
-const statusHeadline = (status: string) => {
-  if (status === "pending") return "Waiting for restaurant confirmation";
-  if (status === "accepted" || status === "confirmed") return "Restaurant confirmed your order";
-  if (status === "preparing") return "Your food is being prepared";
-  if (status === "ready" || status === "ready_for_pickup") return "Order is ready for pickup";
-  if (status === "picked_up") return "Delivery partner picked up your order";
-  if (status === "out_for_delivery") return "Your order is on the way";
-  if (status === "delivered" || status === "completed") return "Order delivered — enjoy your meal!";
-  if (status === "cancelled") return "This order was cancelled";
-  if (status === "rejected") return "This order was rejected";
-  return "Tracking your order";
 };
 
 const vehicleIcon = (vehicle?: string) => {
@@ -64,17 +54,40 @@ const vehicleIcon = (vehicle?: string) => {
 
 const OrderTracking = () => {
   const { id: orderNumber } = useParams<{ id: string }>();
+  const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
+  const [pollInterval, setPollInterval] = useState<number | false>(10_000);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["order-tracking", orderNumber],
-    queryFn: async () => {
-      const res = await orderApi.detail(orderNumber!);
-      return res.data;
-    },
+    queryFn: () => ordersApi.trackOrder(orderNumber!),
     enabled: Boolean(orderNumber),
-    refetchInterval: 10_000,
+    refetchInterval: pollInterval,
   });
+
+  const { pollIntervalMs } = useOrderStatusLiveUpdates({
+    orderIds: order?.id ? [order.id] : [],
+    enabled: Boolean(order?.id),
+    pollIntervalMs: 10_000,
+    onUpdate: (payload) => {
+      queryClient.setQueryData<OrderTrackData | undefined>(
+        ["order-tracking", orderNumber],
+        (current) => {
+          if (!current || current.id !== payload.order_id) return current;
+          return {
+            ...current,
+            status: payload.status as OrderTrackData["status"],
+            updated_at: payload.updated_at ?? current.updated_at,
+            estimated_ready_time: payload.estimated_ready_at ?? current.estimated_ready_time,
+          };
+        },
+      );
+    },
+  });
+
+  useEffect(() => {
+    setPollInterval(pollIntervalMs);
+  }, [pollIntervalMs]);
 
   const cancelMutation = useMutation({
     mutationFn: async () => {
@@ -176,18 +189,24 @@ const OrderTracking = () => {
                 </Badge>
               </div>
               <p className="mt-0.5 text-sm text-gray-500">
-                Placed {formatTs(order.created_at) ?? "—"}
+                Placed {formatTs(order.created_at ?? null) ?? "—"}
               </p>
               <p className="mt-1 text-base font-bold text-gray-900">
-                ₹{parseFloat(order.total_amount).toFixed(0)}
+                ₹{parseFloat(order.total_amount ?? "0").toFixed(0)}
               </p>
+              {isAuthenticated && order.estimated_loyalty_points ? (
+                <p className="mt-1 flex items-center gap-1 text-xs text-orange-700">
+                  <Crown className="h-3.5 w-3.5" />
+                  Earn up to {order.estimated_loyalty_points} points when this order completes
+                </p>
+              ) : null}
             </div>
           </div>
 
           {isDelivery && !isTerminal ? (
             <div className="border-t border-gray-100 bg-gradient-to-r from-orange-50/80 to-white px-5 py-4">
               <p className="font-heading text-base font-semibold text-gray-900">
-                {statusHeadline(order.status)}
+                {getOrderStatusHeadline(order.status, order.service_type)}
               </p>
               {order.estimated_delivery_minutes && order.status === "out_for_delivery" ? (
                 <p className="mt-0.5 text-sm text-gray-500">
@@ -230,7 +249,7 @@ const OrderTracking = () => {
                       index === activeStep &&
                       !["cancelled", "rejected"].includes(order.status);
                     const isLast = index === deliveryTimelineSteps.length - 1;
-                    const ts = timestampForStep(step.keys, order.status_logs);
+                    const ts = timestampForStep(step.keys, order.status_logs ?? []);
 
                     return (
                       <div key={step.label} className="flex gap-4">
@@ -377,7 +396,7 @@ const OrderTracking = () => {
             <div className="space-y-5 lg:col-span-2">
               <OrderSummary order={order} />
 
-              {canCustomerCancel(order.status) ? (
+              {isAuthenticated && canCustomerCancel(order.status) ? (
                 <Button
                   variant="outline"
                   className="h-11 w-full rounded-xl border-red-200 text-red-500 hover:bg-red-50"
@@ -391,7 +410,7 @@ const OrderTracking = () => {
                   )}
                   Cancel order
                 </Button>
-              ) : !canCustomerCancel(order.status) && order.status !== "cancelled" ? (
+              ) : isAuthenticated && !canCustomerCancel(order.status) && order.status !== "cancelled" ? (
                 <p className="rounded-xl bg-gray-50 px-4 py-3 text-center text-xs text-gray-500">
                   Cannot cancel — restaurant has already accepted this order.
                 </p>
@@ -414,11 +433,11 @@ const OrderTracking = () => {
   );
 };
 
-const OrderSummary = ({ order }: { order: OrderAPI }) => (
+const OrderSummary = ({ order }: { order: OrderTrackData }) => (
   <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
     <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Order summary</h3>
     <div className="space-y-3">
-      {order.items.map((item) => (
+      {(order.items ?? []).map((item) => (
         <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
           <span className="text-gray-600">
             <span className="font-semibold text-gray-900">{item.quantity}×</span>{" "}
@@ -435,21 +454,21 @@ const OrderSummary = ({ order }: { order: OrderAPI }) => (
     <div className="space-y-2 text-sm">
       <div className="flex justify-between text-gray-500">
         <span>Subtotal</span>
-        <span>₹{order.subtotal}</span>
+        <span>₹{order.subtotal ?? "0"}</span>
       </div>
-      {parseFloat(order.delivery_fee) > 0 ? (
+      {parseFloat(order.delivery_fee ?? "0") > 0 ? (
         <div className="flex justify-between text-gray-500">
           <span>Delivery fee</span>
           <span>₹{order.delivery_fee}</span>
         </div>
       ) : null}
-      {parseFloat(order.tax_amount) > 0 ? (
+      {parseFloat(order.tax_amount ?? "0") > 0 ? (
         <div className="flex justify-between text-gray-500">
           <span>Taxes</span>
           <span>₹{order.tax_amount}</span>
         </div>
       ) : null}
-      {parseFloat(order.discount_amount) > 0 ? (
+      {parseFloat(order.discount_amount ?? "0") > 0 ? (
         <div className="flex justify-between text-emerald-600">
           <span>Discount</span>
           <span>−₹{order.discount_amount}</span>
@@ -459,12 +478,15 @@ const OrderSummary = ({ order }: { order: OrderAPI }) => (
     <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-4">
       <span className="font-heading text-base font-bold text-gray-900">Total paid</span>
       <span className="font-heading text-lg font-bold text-gray-900">
-        ₹{parseFloat(order.total_amount).toFixed(0)}
+        ₹{parseFloat(order.total_amount ?? "0").toFixed(0)}
       </span>
     </div>
-    <p className="mt-2 text-xs capitalize text-gray-400">
-      {order.payment_method} · {order.payment_status}
-    </p>
+    {order.payment_method ? (
+      <p className="mt-2 text-xs capitalize text-gray-400">
+        {order.payment_method}
+        {order.payment_status ? ` · ${order.payment_status}` : ""}
+      </p>
+    ) : null}
   </div>
 );
 

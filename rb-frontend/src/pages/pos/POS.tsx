@@ -51,6 +51,7 @@ import type { PosBill, PosPaymentMethod } from '@/types/pos';
 import { POS_AUTO_DRAFT_ORDER_TYPES } from '@/types/pos';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { randomUUID } from '@/lib/uuid';
 import type { Table } from '@/types/table';
 
 function usePosIds() {
@@ -410,7 +411,7 @@ function PosWorkspace() {
         table_id: session.selectedTable?.id ?? null,
         table_number: session.selectedTable?.table_number ?? '',
         guest_count: session.guestCount,
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: randomUUID(),
         ...(session.orderType === 'delivery'
           ? {
               customer_name: session.deliveryCustomer.name.trim(),
@@ -678,16 +679,16 @@ function PosWorkspace() {
   );
 
   if (needsBranchSelection || !branchId || !restaurantId) {
-    return (
+                      return (
       <div className="flex h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 text-sm text-slate-600">
         {needsBranchSelection
           ? 'Select a branch before using POS.'
           : 'Restaurant or branch not configured.'}
-      </div>
+                            </div>
     );
   }
 
-  return (
+                        return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
       <PosTopBar branchName={branchName} staffName={staffName} />
 
@@ -700,7 +701,7 @@ function PosWorkspace() {
               onSelectTable={handleTableSelect}
               isLoading={tablesQuery.isLoading && (tablesQuery.data ?? []).length === 0}
             />
-          </div>
+                            </div>
         ) : session.showDriveThroughQueue ? (
           <div className="min-h-0 min-w-0 flex-1">
             <PosDriveThroughQueue
@@ -708,7 +709,7 @@ function PosWorkspace() {
               branchId={branchId}
               onNewOrder={() => session.startTakeawaySession()}
             />
-          </div>
+                            </div>
         ) : session.showMenu ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
             <PosCategoryRail
@@ -731,14 +732,14 @@ function PosWorkspace() {
               <div className="shrink-0 border-b border-orange-100 bg-white px-3 py-2">
                 <div className="relative w-full max-w-md">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={search}
+                <input
+                  value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search menu…"
                     className="h-9 w-full rounded-xl border border-orange-100 pl-8 pr-3 text-sm outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/15"
                   />
-                </div>
               </div>
+                </div>
               <div
                 className={cn(
                   'min-h-0 flex-1 overflow-y-auto bg-white',
@@ -754,19 +755,19 @@ function PosWorkspace() {
                   disabled={!session.canAddItems}
                   isLoading={itemsQuery.isLoading && (itemsQuery.data ?? []).length === 0}
                 />
-              </div>
+                          </div>
             </main>
-          </div>
+                        </div>
         ) : (
           <div className="flex flex-1 items-center justify-center px-4 text-center text-sm text-slate-500">
             Select order type to continue
-          </div>
-        )}
+                </div>
+              )}
 
         {showOrderChrome ? (
           <div className="hidden min-h-0 shrink-0 lg:flex">{renderOrderPanel()}</div>
-        ) : null}
-      </div>
+              ) : null}
+                  </div>
 
       {showOrderChrome ? (
         <>
@@ -777,8 +778,8 @@ function PosWorkspace() {
               orderLabel={session.activeOrder?.order_number ?? null}
               phase={session.phase}
               onOpen={() => setOrderSheetOpen(true)}
-            />
-          ) : null}
+                          />
+                        ) : null}
           <Sheet open={orderSheetOpen} onOpenChange={setOrderSheetOpen}>
             <SheetContent
               side="bottom"
@@ -884,7 +885,7 @@ function PosWorkspace() {
         onConfirm={(reason) => void handleCancelConfirm(reason)}
         isSubmitting={isCancelling}
       />
-    </div>
+              </div>
   );
 }
 

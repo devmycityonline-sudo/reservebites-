@@ -8,7 +8,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from rb.models import Restaurant, RestaurantStaff
+from rb.loyalty_services import serialize_customer_loyalty_summary
+from rb.models import Restaurant, RestaurantStaff, User
 from rb.order_models import DeliveryAgent, Order, OrderStatusLog
 from rb.permissions import IsAdminOrAreaAdmin, IsSuperAdmin, get_restaurant_queryset_for_admin
 from rb.admin_permissions import HasAdminPermission
@@ -297,6 +298,8 @@ class AdminUserDetailView(APIView):
         )
 
         payload = _serialize_admin_user(user, total_orders=order_scope.count())
+        if user.role == User.Role.CUSTOMER:
+            payload['loyalty'] = serialize_customer_loyalty_summary(user)
         payload['recent_orders'] = [
             {
                 'id': order.id,

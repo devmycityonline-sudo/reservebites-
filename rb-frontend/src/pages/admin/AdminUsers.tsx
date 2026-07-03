@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
-import { Loader2, ShieldCheck, UserRound } from "lucide-react";
+import { Loader2, ShieldCheck, UserRound, Gift } from "lucide-react";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/context/AuthContext";
 import {
   adminPlatformApi,
   type AdminUserDetail,
   type AdminUserListItem,
 } from "@/services/adminPlatformService";
+import { loyaltyApi } from "@/services/loyaltyApi";
 
 const roleBadgeClass: Record<string, string> = {
   super_admin: "bg-red-100 text-red-700",
@@ -49,6 +51,8 @@ const ROLE_OPTIONS = [
 ];
 
 const AdminUsers = () => {
+  const { user: authUser } = useAuth();
+  const isSuperAdmin = authUser?.role === "super_admin";
   const [rows, setRows] = useState<AdminUserListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -59,6 +63,9 @@ const AdminUsers = () => {
   const [selected, setSelected] = useState<AdminUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjusting, setAdjusting] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -86,6 +93,8 @@ const AdminUsers = () => {
   const openDetail = async (id: number) => {
     setDetailLoading(true);
     setSelected(null);
+    setAdjustAmount("");
+    setAdjustReason("");
     try {
       const { data } = await adminPlatformApi.userDetail(id);
       setSelected(data);
@@ -118,6 +127,35 @@ const AdminUsers = () => {
       toast.error("Failed to update role. Super admin access required.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const submitLoyaltyAdjustment = async () => {
+    if (!selected || selected.role_raw !== "customer") return;
+    const points_delta = Number(adjustAmount);
+    if (!Number.isFinite(points_delta) || points_delta === 0) {
+      toast.error("Enter a non-zero adjustment amount.");
+      return;
+    }
+    if (!adjustReason.trim()) {
+      toast.error("A reason is required.");
+      return;
+    }
+    setAdjusting(true);
+    try {
+      await loyaltyApi.adminCreateAdjustment({
+        customer_id: selected.id,
+        points_delta,
+        reason: adjustReason.trim(),
+      });
+      toast.success("Loyalty points adjusted.");
+      setAdjustAmount("");
+      setAdjustReason("");
+      void openDetail(selected.id);
+    } catch {
+      toast.error("Failed to adjust loyalty points.");
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -339,6 +377,42 @@ const AdminUsers = () => {
                   ))}
                 </select>
               </div>
+
+              {selected.role_raw === "customer" && selected.loyalty ? (
+                <div className="rounded-xl border p-3">
+                  <p className="mb-2 inline-flex items-center gap-2 font-semibold">
+                    <Gift className="h-4 w-4 text-orange-500" />
+                    Loyalty points
+                  </p>
+                  <p>Balance: {selected.loyalty.points_balance.toLocaleString()} pts</p>
+                  <p>Tier: {selected.loyalty.tier_label}</p>
+                  <p>Lifetime earned: {selected.loyalty.lifetime_points_earned.toLocaleString()} pts</p>
+                  {isSuperAdmin ? (
+                    <div className="mt-3 space-y-2 border-t pt-3">
+                      <p className="text-xs font-medium text-gray-500">Manual adjustment (credits/debits balance only)</p>
+                      <Input
+                        type="number"
+                        placeholder="Amount (+ credit, − debit)"
+                        value={adjustAmount}
+                        onChange={(e) => setAdjustAmount(e.target.value)}
+                      />
+                      <Input
+                        placeholder="Reason (required)"
+                        value={adjustReason}
+                        onChange={(e) => setAdjustReason(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        className="bg-orange-500 text-white hover:bg-orange-600"
+                        disabled={adjusting}
+                        onClick={() => void submitLoyaltyAdjustment()}
+                      >
+                        {adjusting ? "Applying…" : "Apply adjustment"}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="rounded-xl border p-3">
                 <p className="mb-2 font-semibold">Recent orders</p>

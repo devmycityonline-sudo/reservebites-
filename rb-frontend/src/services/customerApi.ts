@@ -12,6 +12,7 @@ import type {
   DeliveryOrder,
   PaginatedRestaurants,
   PublicRestaurantListItem,
+  PaginatedPublicRestaurantReviews,
 } from '@/types/customer';
 
 function mapPublicListItemToCard(item: PublicRestaurantListItem): RestaurantCard {
@@ -22,6 +23,8 @@ function mapPublicListItemToCard(item: PublicRestaurantListItem): RestaurantCard
     is_open_now: item.is_open_now ?? item.is_open ?? false,
   };
 }
+
+export { mapPublicListItemToCard };
 
 function toPublicListParams(params?: RestaurantListParams) {
   if (!params) return undefined;
@@ -57,22 +60,29 @@ export const publicApi = {
 
   getPublicBranchMenu: (branchId: number) =>
     api.get<MenuCategory[]>(`/api/public/branches/${branchId}/menu/`),
+
+  getPublicRestaurantReviews: (
+    restaurantId: number,
+    params?: { branch_id?: number; page?: number; page_size?: number },
+  ) =>
+    api
+      .get<PaginatedPublicRestaurantReviews>(`/api/public/restaurants/${restaurantId}/reviews/`, { params })
+      .then((res) => res.data),
+
+  getSearchSuggestions: (city?: string | null, signal?: AbortSignal) =>
+    api
+      .get<SearchSuggestionsResponse>('/api/public/search/suggestions/', {
+        params: city ? { city } : undefined,
+        signal,
+      })
+      .then((res) => res.data),
 };
 
-// ── Restaurants (legacy discover URLs — cart/table order still use these) ─
-
-export const restaurantApi = {
-  list: (params?: RestaurantListParams) => {
-    const url = params?.category ? '/api/restaurants/' : '/api/discover/restaurants/';
-    return api.get<RestaurantCard[]>(url, { params });
-  },
-
-  detail: (slug: string) =>
-    api.get<RestaurantDetail>(`/api/restaurants/${slug}/`),
-
-  branchMenu: (slug: string, branchId: number) =>
-    api.get<MenuCategory[]>(`/api/restaurants/${slug}/branches/${branchId}/menu/`),
-};
+export interface SearchSuggestionsResponse {
+  city: string | null;
+  popular_near_you: string[];
+  explore_cuisines: string[];
+}
 
 // ── Cart ─────────────────────────────────────────────────────────────────
 
@@ -91,6 +101,32 @@ export const cartApi = {
 
   clear: () =>
     api.delete('/api/cart/clear/'),
+};
+
+// ── Favorites ────────────────────────────────────────────────────────────
+
+export const favoritesApi = {
+  list: async () => {
+    const res = await api.get<PublicRestaurantListItem[]>('/api/favorites/');
+    return {
+      ...res,
+      data: res.data.map(mapPublicListItemToCard),
+    };
+  },
+
+  check: (restaurantId: number) =>
+    api.get<{ is_favorited: boolean }>('/api/favorites/', { params: { restaurant_id: restaurantId } }),
+
+  add: async (restaurantId: number) => {
+    const res = await api.post<PublicRestaurantListItem>('/api/favorites/', { restaurant_id: restaurantId });
+    return {
+      ...res,
+      data: mapPublicListItemToCard(res.data),
+    };
+  },
+
+  remove: (restaurantId: number) =>
+    api.delete(`/api/favorites/${restaurantId}/`),
 };
 
 // ── Orders ────────────────────────────────────────────────────────────────

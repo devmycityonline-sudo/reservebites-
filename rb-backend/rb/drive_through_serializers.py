@@ -20,6 +20,7 @@ from rb.order_models import CustomerVehicle, DriveThroughSettings, Order, OrderI
 from rb.takeaway_serializers import TakeawayOrderItemInputSerializer, TakeawayOrderSerializer
 from rb.takeaway_services import (
     compute_takeaway_line_item,
+    create_takeaway_order_notifications,
     find_existing_idempotent_order,
     generate_takeaway_order_number,
     log_order_status_change,
@@ -302,8 +303,8 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         initial_status = Order.Status.PENDING
 
+        order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
-            order_number = generate_takeaway_order_number(branch)
             order = Order.objects.create(
                 order_number=order_number,
                 user=user,
@@ -348,6 +349,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_queue_entry(order, settings_obj)
             notify_drive_through_new_order(order)
+            create_takeaway_order_notifications(order)
 
             if offer:
                 record_offer_redemption(offer, user, order)

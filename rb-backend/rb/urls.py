@@ -1,5 +1,6 @@
 from django.urls import path
 
+from rb.deal_views import OwnerDealDetailView, OwnerDealListCreateView, PublicRestaurantDealListView
 from rb.admin_platform_views import (
     AdminFinancialsView,
     AdminOrderDetailView,
@@ -14,7 +15,21 @@ from rb.admin_platform_dashboard import (
     AdminPermissionsMeView,
     AdminSettingsView,
 )
-from rb.deal_views import OwnerDealDetailView, OwnerDealListCreateView, PublicRestaurantDealListView
+from rb.loyalty_admin_views import (
+    AdminLoyaltyAdjustmentCreateView,
+    AdminLoyaltyCampaignDetailView,
+    AdminLoyaltyCampaignListCreateView,
+    AdminLoyaltyCustomerDetailView,
+    AdminLoyaltyCustomerLookupView,
+)
+from rb.loyalty_views import (
+    AdminLoyaltySettingsView,
+    AdminLoyaltyTierConfigDetailView,
+    AdminLoyaltyTierConfigListView,
+    CustomerLoyaltyConfigView,
+    CustomerLoyaltySummaryView,
+    LoyaltyRedemptionPreviewView,
+)
 from rb.platform_public_views import PublicPlatformBannerListView, PublicPlatformOfferListView
 from rb.admin_marketing_views import (
     AdminBannerDetailView,
@@ -129,6 +144,7 @@ from rb.takeaway_views import (
 from rb.checkout_payment_views import (
     CheckoutPaymentConfigView,
     CheckoutPaymentInitiateView,
+    CheckoutPaymentReconcileView,
     CheckoutPaymentStatusView,
     CheckoutPaymentVerifyView,
 )
@@ -139,6 +155,8 @@ from rb.customer_views import (
     CartClearView,
     CartItemUpdateView,
     CartView,
+    RestaurantFavoriteDetailView,
+    RestaurantFavoriteListCreateView,
     OrderDetailView,
     OrderListView,
     PlaceOrderView,
@@ -176,6 +194,7 @@ from rb.settlement_api_views import (
     OwnerSettlementDetailView,
     OwnerSettlementListView as OwnerSettlementApiListView,
 )
+from rb.customer_review_views import CustomerOrderReviewView
 from rb.owner_analytics_views import OwnerAnalyticsView
 from rb.owner_review_views import OwnerReviewListView, OwnerReviewReplyView
 from rb.restaurant_views import (
@@ -204,6 +223,7 @@ from rb.kiosk_payment_views import (
     KioskPaymentConfigView,
     KioskPaymentDetailView,
     KioskPaymentInitiateView,
+    KioskPaymentVerifyView,
     RazorpayWebhookView,
 )
 from rb.kds_views import KdsItemStatusView, KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
@@ -371,6 +391,14 @@ urlpatterns = [
     path('admin/dashboard/', AdminDashboardView.as_view()),
     path('admin/analytics/', AdminAnalyticsView.as_view()),
     path('admin/settings/', AdminSettingsView.as_view()),
+    path('admin/loyalty/settings/', AdminLoyaltySettingsView.as_view()),
+    path('admin/loyalty/tiers/', AdminLoyaltyTierConfigListView.as_view()),
+    path('admin/loyalty/tiers/<int:pk>/', AdminLoyaltyTierConfigDetailView.as_view()),
+    path('admin/loyalty/campaigns/', AdminLoyaltyCampaignListCreateView.as_view()),
+    path('admin/loyalty/campaigns/<int:pk>/', AdminLoyaltyCampaignDetailView.as_view()),
+    path('admin/loyalty/customers/', AdminLoyaltyCustomerLookupView.as_view()),
+    path('admin/loyalty/customers/<int:user_id>/', AdminLoyaltyCustomerDetailView.as_view()),
+    path('admin/loyalty/adjustments/', AdminLoyaltyAdjustmentCreateView.as_view()),
     path('admin/permissions/me/', AdminPermissionsMeView.as_view()),
     path('admin/marketing/banners/', AdminBannerListCreateView.as_view()),
     path('admin/marketing/banners/<int:pk>/', AdminBannerDetailView.as_view()),
@@ -485,6 +513,9 @@ urlpatterns = [
     path('profile/vehicles/', CustomerVehicleListCreateView.as_view()),
     path('profile/vehicles/<int:pk>/', CustomerVehicleDetailView.as_view()),
     path('profile/vehicles/<int:pk>/set-default/', CustomerVehicleSetDefaultView.as_view()),
+    path('loyalty/config/', CustomerLoyaltyConfigView.as_view()),
+    path('loyalty/summary/', CustomerLoyaltySummaryView.as_view()),
+    path('loyalty/preview-redemption/', LoyaltyRedemptionPreviewView.as_view()),
 
     path('restaurant/<slug:slug>/branches/', BranchListView.as_view()),
 
@@ -562,6 +593,7 @@ urlpatterns = [
     path('kiosk/payments/initiate/', KioskPaymentInitiateView.as_view()),
     path('kiosk/payments/<uuid:session_id>/', KioskPaymentDetailView.as_view()),
     path('kiosk/payments/<uuid:session_id>/acknowledge/', KioskPaymentAcknowledgeView.as_view()),
+    path('kiosk/payments/<uuid:session_id>/verify/', KioskPaymentVerifyView.as_view()),
     path('kiosk/payments/razorpay/webhook/', RazorpayWebhookView.as_view()),
 
     path(
@@ -776,6 +808,7 @@ urlpatterns = [
     path('checkout/payments/config/', CheckoutPaymentConfigView.as_view()),
     path('checkout/payments/initiate/', CheckoutPaymentInitiateView.as_view()),
     path('checkout/payments/verify/', CheckoutPaymentVerifyView.as_view()),
+    path('checkout/payments/reconcile/', CheckoutPaymentReconcileView.as_view()),
     path('checkout/payments/<uuid:session_id>/status/', CheckoutPaymentStatusView.as_view()),
 
     # Customer: Cart
@@ -783,6 +816,10 @@ urlpatterns = [
     path('cart/add/', CartAddView.as_view()),
     path('cart/items/<int:item_id>/', CartItemUpdateView.as_view()),
     path('cart/clear/', CartClearView.as_view()),
+
+    # Customer: Favorites
+    path('favorites/', RestaurantFavoriteListCreateView.as_view()),
+    path('favorites/<int:restaurant_id>/', RestaurantFavoriteDetailView.as_view()),
 
     # Customer: Orders
     path('orders/takeaway/', CreateTakeawayOrderView.as_view()),
@@ -803,6 +840,7 @@ urlpatterns = [
     path('orders/my/', CustomerMyOrdersView.as_view()),
     path('orders/my/<int:pk>/', CustomerMyOrderDetailView.as_view()),
     path('orders/my/<int:pk>/cancel/', CustomerMyOrderCancelView.as_view()),
+    path('orders/my/<int:pk>/review/', CustomerOrderReviewView.as_view()),
     path('orders/active/', ActiveOrderView.as_view()),
     path('orders/track/<str:order_number>/', TrackOrderView.as_view()),
     path('orders/<str:order_number>/tip/', CustomerDeliveryTipView.as_view()),

@@ -71,6 +71,18 @@ def get_payment_session_for_kiosk(kiosk: Kiosk, session_id) -> KioskPaymentSessi
 
 
 def acknowledge_payment_session(session: KioskPaymentSession) -> KioskPaymentSession:
+    """Manual acknowledgment is not allowed for online kiosk payments."""
+    if session.payment_method in (
+        KioskPaymentSession.Method.CARD,
+        KioskPaymentSession.Method.UPI,
+    ):
+        raise ValueError(
+            'Online payments must be confirmed by Razorpay. Complete payment in the checkout window.'
+        )
+    if session.razorpay_order_id:
+        raise ValueError(
+            'This payment session requires Razorpay confirmation and cannot be acknowledged manually.'
+        )
     if session.status == KioskPaymentSession.Status.PAID:
         return session
     if session.status == KioskPaymentSession.Status.EXPIRED:
@@ -78,10 +90,9 @@ def acknowledge_payment_session(session: KioskPaymentSession) -> KioskPaymentSes
     if session.status == KioskPaymentSession.Status.FAILED:
         raise ValueError('Payment session is no longer valid.')
     now = timezone.now()
-    session.status = KioskPaymentSession.Status.ACKNOWLEDGED
+    session.status = KioskPaymentSession.Status.PAID
     session.acknowledged_at = now
     session.paid_at = now
-    session.status = KioskPaymentSession.Status.PAID
     session.save(update_fields=['status', 'acknowledged_at', 'paid_at'])
     return session
 

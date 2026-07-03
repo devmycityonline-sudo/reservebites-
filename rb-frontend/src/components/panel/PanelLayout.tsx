@@ -33,6 +33,7 @@ import {
   UserCircle2,
   Users,
   Percent,
+  Gift,
   BadgeCheck,
   ShieldCheck,
 } from "lucide-react";
@@ -110,6 +111,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Offers & Banners", path: "/admin/marketing", icon: Megaphone },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Support", path: "/admin/support", icon: Headset },
+    { label: "Loyalty", path: "/admin/loyalty", icon: Gift },
     { label: "Settings", path: "/admin/settings", icon: Settings },
   ],
   restaurant_owner: [

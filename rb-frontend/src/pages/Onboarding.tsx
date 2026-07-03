@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MapPin, ChevronRight } from "lucide-react";
+import { MapPin, ChevronRight, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { profileApi } from "@/lib/profileApi";
+import { getApiErrorMessage } from "@/lib/apiErrors";
+import { useLocation2 } from "@/components/location/LocationContext";
 
 const cities = ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Ahmedabad"];
 const preferences = ["North Indian", "South Indian", "Chinese", "Italian", "Fast Food", "Desserts", "Healthy", "Street Food", "Japanese", "Mexican", "Thai", "Korean"];
@@ -13,21 +16,38 @@ const Onboarding = () => {
   const [step, setStep] = useState(0);
   const [selectedCity, setSelectedCity] = useState("");
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const { setManualCity } = useLocation2();
 
   const togglePref = (p: string) => {
-    setSelectedPrefs((prev) => prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]);
+    setSelectedPrefs((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
-  const handleFinish = () => {
-    toast.success("You're all set! 🎉");
-    navigate("/");
+  const handleFinish = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await profileApi.update({
+        preferred_city: selectedCity,
+        cuisine_preferences: selectedPrefs,
+      });
+      setManualCity(selectedCity);
+      toast.success("You're all set! 🎉");
+      navigate("/");
+    } catch (err) {
+      const message = getApiErrorMessage(err, "Failed to save your preferences. Please try again.");
+      setSaveError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6">
       <div className="w-full max-w-md space-y-8">
-        {/* Progress */}
         <div className="flex gap-2">
           {[0, 1].map((s) => (
             <div key={s} className={cn("h-1.5 flex-1 rounded-full transition-colors", step >= s ? "gradient-primary" : "bg-border")} />
@@ -44,10 +64,11 @@ const Onboarding = () => {
               {cities.map((city) => (
                 <button
                   key={city}
+                  type="button"
                   onClick={() => setSelectedCity(city)}
                   className={cn(
                     "flex items-center gap-2 p-4 rounded-xl border text-left transition-all",
-                    selectedCity === city ? "border-primary bg-primary/5 shadow-sm" : "hover:border-primary/30"
+                    selectedCity === city ? "border-primary bg-primary/5 shadow-sm" : "hover:border-primary/30",
                   )}
                 >
                   <MapPin className={cn("h-4 w-4", selectedCity === city ? "text-primary" : "text-muted-foreground")} />
@@ -55,7 +76,11 @@ const Onboarding = () => {
                 </button>
               ))}
             </div>
-            <Button onClick={() => selectedCity ? setStep(1) : toast.error("Please select a city")} className="w-full h-11 gradient-primary text-primary-foreground font-bold">
+            <Button
+              type="button"
+              onClick={() => (selectedCity ? setStep(1) : toast.error("Please select a city"))}
+              className="w-full h-11 gradient-primary text-primary-foreground font-bold"
+            >
               Continue <ChevronRight className="h-4 w-4 ml-1" />
             </Button>
           </div>
@@ -74,7 +99,7 @@ const Onboarding = () => {
                   variant={selectedPrefs.includes(p) ? "default" : "outline"}
                   className={cn(
                     "px-4 py-2 text-sm cursor-pointer transition-all",
-                    selectedPrefs.includes(p) ? "gradient-primary text-primary-foreground border-0" : "hover:border-primary/30"
+                    selectedPrefs.includes(p) ? "gradient-primary text-primary-foreground border-0" : "hover:border-primary/30",
                   )}
                   onClick={() => togglePref(p)}
                 >
@@ -82,11 +107,31 @@ const Onboarding = () => {
                 </Badge>
               ))}
             </div>
+            {saveError ? (
+              <p className="text-sm text-destructive" role="alert">
+                {saveError}
+              </p>
+            ) : null}
             <Button
-              onClick={() => selectedPrefs.length >= 3 ? handleFinish() : toast.error("Pick at least 3 cuisines")}
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                if (selectedPrefs.length < 3) {
+                  toast.error("Pick at least 3 cuisines");
+                  return;
+                }
+                void handleFinish();
+              }}
               className="w-full h-11 gradient-primary text-primary-foreground font-bold"
             >
-              Get Started 🚀
+              {saving ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving…
+                </>
+              ) : (
+                "Get Started 🚀"
+              )}
             </Button>
           </div>
         )}

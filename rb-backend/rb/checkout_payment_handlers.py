@@ -42,6 +42,8 @@ def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, 
                 'number_of_guests',
                 'special_instructions',
                 'offer_code',
+                'loyalty_points_to_redeem',
+                'idempotency_key',
             )
             if key in data
         }
@@ -51,6 +53,8 @@ def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, 
             context={'request': request, 'allow_online_payment': True},
         )
         serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('existing_order'):
+            raise serializers.ValidationError({'idempotency_key': 'Order already placed with this key.'})
         return checkout_payload, serializer.compute_total_amount(serializer.validated_data), payment_method
 
     if order_type == CheckoutOrderType.TAKEAWAY:
@@ -240,9 +244,67 @@ def finalize_pos_session_if_paid(session: CustomerCheckoutPaymentSession, reques
     session, payment_id = sync_checkout_payment_session_status(session)
     if session.status != CustomerCheckoutPaymentSession.Status.PAID:
         return None, session
-    order, serializer_cls = place_order_from_paid_session(
+    fulfilled, session = fulfill_customer_checkout_payment_session(
         session,
         request,
         razorpay_payment_id=payment_id or '',
     )
-    return serializer_cls(order).data, session
+    if not fulfilled or not session.order_id:
+        return None, session
+    return TakeawayOrderSerializer(session.order).data, session
+
+
+def build_checkout_request_for_user(user):
+    """Minimal DRF request for server-side checkout fulfillment (webhook / recovery)."""
+    from django.test import RequestFactory
+    from rest_framework.request import Request
+
+    django_request = RequestFactory().post('/api/internal/checkout-fulfillment/')
+    django_request.user = user
+    request = Request(django_request)
+    request._user = user
+    return request
+
+
+def fulfill_customer_checkout_payment_session(
+    session: CustomerCheckoutPaymentSession,
+    request,
+    *,
+    razorpay_payment_id: str = '',
+    allow_pending: bool = False,
+) -> tuple[bool, CustomerCheckoutPaymentSession]:
+    """
+    Idempotently mark paid (optional) and place the order for a checkout session.
+    Safe to call from verify, status poll, and Razorpay webhooks.
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    with transaction.atomic():
+        session = CustomerCheckoutPaymentSession.objects.select_for_update().get(pk=session.pk)
+
+        if session.status == CustomerCheckoutPaymentSession.Status.PAID and session.order_id:
+            return True, session
+
+        if session.status == CustomerCheckoutPaymentSession.Status.PENDING and allow_pending:
+            session.status = CustomerCheckoutPaymentSession.Status.PAID
+            if razorpay_payment_id:
+                session.razorpay_payment_id = razorpay_payment_id
+            session.paid_at = timezone.now()
+            session.save(update_fields=['status', 'razorpay_payment_id', 'paid_at'])
+        elif session.status != CustomerCheckoutPaymentSession.Status.PAID:
+            return False, session
+
+        if session.order_id:
+            return True, session
+
+        order, _serializer_cls = place_order_from_paid_session(
+            session,
+            request,
+            razorpay_payment_id=razorpay_payment_id or session.razorpay_payment_id,
+        )
+        session.order = order
+        if razorpay_payment_id:
+            session.razorpay_payment_id = razorpay_payment_id
+        session.save(update_fields=['order', 'razorpay_payment_id'])
+        return True, session

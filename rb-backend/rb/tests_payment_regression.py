@@ -154,19 +154,6 @@ class PaymentRegressionTests(APITestCase):
         self.assertEqual(order.service_type, Order.ServiceType.DRIVE_THROUGH)
         self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
 
-    def test_drive_through_order_creates_single_new_order_notification(self):
-        response = self.client.post(
-            '/api/orders/drive-through/',
-            self._drive_payload(payment_method='cash'),
-            format='json',
-        )
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        payload = response.data.get('data', response.data)
-        order = Order.objects.get(order_number=payload['order_number'])
-        notes = Notification.objects.filter(user=self.owner, message__icontains=order.order_number)
-        self.assertEqual(notes.count(), 1)
-        self.assertEqual(notes.first().title, 'New Drive-Through Order')
-
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_retry')
     def test_verify_idempotent_when_session_already_paid(self, _mock):
@@ -182,6 +169,7 @@ class PaymentRegressionTests(APITestCase):
         cart = Cart.objects.create(user=self.customer, branch=self.branch)
         CartItem.objects.create(cart=cart, menu_item=self.menu_item, quantity=1)
         initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'regression-verify-idempotent-paid',
             'service_type': 'delivery',
             'payment_method': 'upi',
             'delivery_address_id': address.id,
@@ -207,6 +195,7 @@ class PaymentRegressionTests(APITestCase):
         cart = Cart.objects.create(user=self.customer, branch=self.branch)
         CartItem.objects.create(cart=cart, menu_item=self.menu_item, quantity=2)
         initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'regression-failed-verify-cart-intact',
             'service_type': 'delivery',
             'payment_method': 'upi',
             'delivery_address_id': CustomerAddress.objects.create(

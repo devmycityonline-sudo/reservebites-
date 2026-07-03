@@ -24,6 +24,13 @@ const STATUS_BG: Record<string, string> = {
   picked_up: 'bg-green-500',
 };
 
+const SERVICE_LABEL: Record<string, string> = {
+  delivery: 'Delivery',
+  takeaway: 'Takeaway',
+  drive_through: 'Drive-through',
+  dine_in: 'Dine-in',
+};
+
 const LiveOrderBar = () => {
   const { activeOrder } = useActiveOrder();
   const navigate = useNavigate();
@@ -37,6 +44,16 @@ const LiveOrderBar = () => {
 
   const label = STATUS_LABEL[activeOrder.status] ?? activeOrder.status.replace(/_/g, ' ');
   const bg = STATUS_BG[activeOrder.status] ?? 'bg-gray-700';
+  const serviceLabel = SERVICE_LABEL[activeOrder.service_type] ?? 'Order';
+  const subtitle = activeOrder.restaurant_name
+    ? `${serviceLabel} · ${activeOrder.restaurant_name}`
+    : serviceLabel;
+
+  const isReadyForPickup = activeOrder.status === 'ready' || activeOrder.status === 'ready_for_pickup';
+  const showEta =
+    !isReadyForPickup &&
+    activeOrder.estimated_minutes != null &&
+    activeOrder.estimated_minutes > 0;
 
   const trackingPath =
     activeOrder.service_type === 'delivery'
@@ -57,20 +74,22 @@ const LiveOrderBar = () => {
       }}
     >
       <div className="flex flex-col leading-tight min-w-0 pr-3">
-        <span className="text-[11px] font-medium opacity-75 uppercase tracking-wide truncate">
-          {activeOrder.restaurant_name}
+        <span className="text-[11px] font-medium opacity-80 truncate">
+          {subtitle}
         </span>
         <span className="text-sm font-bold mt-0.5">{label}</span>
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
-        {activeOrder.estimated_minutes != null ? (
+        {showEta ? (
           <div className="text-right leading-tight">
             <span className="text-2xl font-extrabold tabular-nums">
               {activeOrder.estimated_minutes}
             </span>
             <span className="text-xs ml-1 opacity-75">mins</span>
           </div>
+        ) : isReadyForPickup ? (
+          <span className="text-xs font-semibold opacity-95 whitespace-nowrap">Pick up now</span>
         ) : null}
         <span className="text-xs opacity-90 underline whitespace-nowrap">Track →</span>
       </div>

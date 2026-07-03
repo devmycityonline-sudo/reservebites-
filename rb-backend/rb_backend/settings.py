@@ -58,6 +58,7 @@ CSRF_TRUSTED_ORIGINS = [
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -68,6 +69,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
+    'channels',
     'django_ratelimit',
     'rb',
     'menu',
@@ -125,6 +127,30 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'rb_backend.wsgi.application'
+ASGI_APPLICATION = 'rb_backend.asgi.application'
+
+# Channel layer: in-memory for local dev/tests; Redis for staging/prod (see docs/REDIS.md).
+_channel_backend = os.getenv(
+    'CHANNEL_LAYER_BACKEND',
+    'memory' if DEBUG else 'redis',
+).strip().lower()
+_redis_url = os.getenv('REDIS_URL', '').strip()
+
+if _channel_backend == 'redis' and _redis_url:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [_redis_url],
+            },
+        },
+    }
+else:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
 
 
 # Database

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ArrowLeft, CarFront, Clock3, Loader2, PackageCheck, Smartphone } from "lucide-react";
@@ -19,7 +19,10 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { profileApi } from "@/lib/profileApi";
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
-import { checkoutPaymentApi } from "@/services/checkoutPaymentApi";
+import { randomUUID } from "@/lib/uuid";
+import { checkoutPaymentApi, type CheckoutPaymentVerifyPayload } from "@/services/checkoutPaymentApi";
+import { confirmCheckoutPaymentWithRecovery } from "@/lib/checkoutPaymentRecovery";
+import { setPendingCheckoutSession } from "@/lib/pendingCheckoutSession";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import { TakeawayOrderError } from "@/services/ordersApi";
 import type { UnavailableItemError } from "@/types/order";
@@ -149,10 +152,19 @@ const RestaurantDriveThrough = () => {
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = crypto.randomUUID();
+      idempotencyKeyRef.current = randomUUID();
     }
     return idempotencyKeyRef.current;
   };
+
+  const confirmPaidCheckout = useCallback(
+    (sessionId: string, verifyPayload: CheckoutPaymentVerifyPayload) =>
+      confirmCheckoutPaymentWithRecovery({
+        sessionId,
+        verify: async () => (await checkoutPaymentApi.verify(verifyPayload)).data,
+      }),
+    [],
+  );
 
   const selectedVehicleSummary = useMemo(() => {
     if (selectedVehicleId === "new" || showAddVehicle) {
@@ -242,6 +254,7 @@ const RestaurantDriveThrough = () => {
           order_type: "drive_through",
           payment_method: "upi",
         });
+        setPendingCheckoutSession(initRes.data.session_id);
 
         await openRazorpayCheckout({
           key: initRes.data.razorpay_key_id,
@@ -259,7 +272,7 @@ const RestaurantDriveThrough = () => {
           theme: { color: "#f05a28" },
           handler: async (response) => {
             try {
-              const verifyRes = await checkoutPaymentApi.verify({
+              const verifyRes = await confirmPaidCheckout(initRes.data.session_id, {
                 session_id: initRes.data.session_id,
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -268,7 +281,7 @@ const RestaurantDriveThrough = () => {
               idempotencyKeyRef.current = null;
               await clearCart();
               refreshActiveOrder();
-              const order = verifyRes.data as { order_number: string; estimated_ready_at?: string | null };
+              const order = verifyRes as { order_number: string; estimated_ready_at?: string | null };
               const readyAt = order.estimated_ready_at
                 ? format(new Date(order.estimated_ready_at), "h:mm a")
                 : estimatedReadyLabel;

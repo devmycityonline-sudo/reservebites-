@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
   ChevronRight,
+  Crown,
   Loader2,
   MapPin,
   PackageCheck,
@@ -16,6 +18,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import AddressPickerModal from "@/components/checkout/AddressPickerModal";
 import { useCartContext } from "@/components/cart/CartContext";
+import { randomUUID } from "@/lib/uuid";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
@@ -23,7 +26,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { addressService } from "@/services/addressService";
-import { checkoutPaymentApi } from "@/services/checkoutPaymentApi";
+import { checkoutPaymentApi, type CheckoutPaymentVerifyPayload } from "@/services/checkoutPaymentApi";
+import { confirmCheckoutPaymentWithRecovery } from "@/lib/checkoutPaymentRecovery";
+import { setPendingCheckoutSession } from "@/lib/pendingCheckoutSession";
 import { orderApi } from "@/services/customerApi";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
@@ -32,7 +37,16 @@ import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
 import { cn } from "@/lib/utils";
 import { getTableSession } from "@/context/TableContext";
+import { resolveCartCheckoutPath, shouldRedirectCheckoutAway } from "@/lib/cartCheckoutRouting";
 import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddress";
+import { loyaltyApi } from "@/services/loyaltyApi";
+import {
+  defaultRedemptionRules,
+  maxRedeemablePoints,
+  normalizeRedeemPoints,
+  parseRedemptionRules,
+} from "@/lib/loyaltyCheckout";
+import { Switch } from "@/components/ui/switch";
 
 const paymentModes = [
   { id: "cod", label: "Cash on Delivery", icon: PackageCheck },
@@ -63,17 +77,73 @@ const Checkout = () => {
   const [addressPickerOpen, setAddressPickerOpen] = useState(false);
   const [unavailableItems, setUnavailableItems] = useState<UnavailableItemError[]>([]);
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(0);
   const idempotencyKeyRef = useRef<string | null>(null);
 
+  const { data: loyaltySummary } = useQuery({
+    queryKey: ["loyalty-summary"],
+    queryFn: async () => (await loyaltyApi.summary()).data,
+    enabled: isAuthenticated,
+  });
+
+  const { data: loyaltyRules = defaultRedemptionRules } = useQuery({
+    queryKey: ["loyalty-config"],
+    queryFn: async () => (await loyaltyApi.customerConfig()).data,
+    enabled: isAuthenticated,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const redemptionRules = parseRedemptionRules(loyaltyRules);
+
+  useEffect(() => {
+    if (!redemptionRules.isEnabled) {
+      setRedeemLoyalty(false);
+      setLoyaltyPointsToRedeem(0);
+    }
+  }, [redemptionRules.isEnabled]);
+
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
-  const needsAddress = mode !== "dine_in" && mode !== "takeaway";
+  const payableBeforeLoyalty = Math.max(0, subtotal + deliveryFee + taxAmount - discount);
+  const loyaltyDiscount = redeemLoyalty ? loyaltyPointsToRedeem * redemptionRules.pointValue : 0;
+  const checkoutTotal = Math.max(0, payableBeforeLoyalty - loyaltyDiscount);
+  const loyaltyEligible =
+    redemptionRules.isEnabled && (mode === "delivery" || mode === "dine_in");
+  const availableLoyalty = loyaltySummary?.points_balance ?? 0;
+  const maxLoyaltyPoints = maxRedeemablePoints(payableBeforeLoyalty, availableLoyalty, loyaltyRules);
+  useEffect(() => {
+    if (!redeemLoyalty) {
+      setLoyaltyPointsToRedeem(0);
+      return;
+    }
+    const defaultPoints =
+      maxLoyaltyPoints >= redemptionRules.minPoints ? maxLoyaltyPoints : 0;
+    setLoyaltyPointsToRedeem(defaultPoints);
+  }, [redeemLoyalty, maxLoyaltyPoints, payableBeforeLoyalty, availableLoyalty, redemptionRules.minPoints]);
+
+  const needsAddress = mode !== "dine_in" && mode !== "takeaway" && mode !== "drive_through";
+
+  useEffect(() => {
+    if (!shouldRedirectCheckoutAway(mode) || items.length === 0) return;
+    navigate(resolveCartCheckoutPath(mode, cart?.restaurant?.slug), { replace: true });
+  }, [cart?.restaurant?.slug, items.length, mode, navigate]);
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
-      idempotencyKeyRef.current = crypto.randomUUID();
+      idempotencyKeyRef.current = randomUUID();
     }
     return idempotencyKeyRef.current;
   };
+
+  const confirmPaidCheckout = useCallback(
+    (sessionId: string, verifyPayload: CheckoutPaymentVerifyPayload) =>
+      confirmCheckoutPaymentWithRecovery({
+        sessionId,
+        verify: async () => (await checkoutPaymentApi.verify(verifyPayload)).data,
+      }),
+    [],
+  );
 
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -177,6 +247,7 @@ const Checkout = () => {
             order_type: "takeaway",
             payment_method: "upi",
           });
+          setPendingCheckoutSession(initRes.data.session_id);
 
           await openRazorpayCheckout({
             key: initRes.data.razorpay_key_id,
@@ -192,7 +263,7 @@ const Checkout = () => {
             theme: { color: "#ea580c" },
             handler: async (response) => {
               try {
-                const verifyRes = await checkoutPaymentApi.verify({
+                const verifyRes = await confirmPaidCheckout(initRes.data.session_id, {
                   session_id: initRes.data.session_id,
                   razorpay_order_id: response.razorpay_order_id,
                   razorpay_payment_id: response.razorpay_payment_id,
@@ -202,7 +273,7 @@ const Checkout = () => {
                 await clearCart();
                 refreshActiveOrder();
                 toast.success("Payment successful! Takeaway order placed.");
-                navigate(`/pickup-tracking/${(verifyRes.data as { order_number: string }).order_number}`);
+                navigate(`/pickup-tracking/${(verifyRes as { order_number: string }).order_number}`);
               } catch (verifyErr) {
                 toast.error(
                   verifyErr instanceof Error ? verifyErr.message : "Payment verification failed",
@@ -236,11 +307,15 @@ const Checkout = () => {
       }
 
       const payload: PlaceOrderPayload = {
+        idempotency_key: getIdempotencyKey(),
         service_type: mode === "dine_in" ? "dine_in" : "delivery",
         payment_method: paymentMode,
         delivery_address_id: addressId ?? undefined,
         delivery_instructions: deliveryInstructions,
         offer_code: appliedOffer?.code,
+        ...(loyaltyEligible && loyaltyPointsToRedeem > 0
+          ? { loyalty_points_to_redeem: loyaltyPointsToRedeem }
+          : {}),
       };
 
       if (mode === "dine_in") {
@@ -261,6 +336,7 @@ const Checkout = () => {
           ...payload,
           payment_method: "upi",
         });
+        setPendingCheckoutSession(initRes.data.session_id);
 
         await openRazorpayCheckout({
           key: initRes.data.razorpay_key_id,
@@ -276,17 +352,22 @@ const Checkout = () => {
           theme: { color: "#ea580c" },
           handler: async (response) => {
             try {
-              const verifyRes = await checkoutPaymentApi.verify({
+              const verifyRes = await confirmPaidCheckout(initRes.data.session_id, {
                 session_id: initRes.data.session_id,
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
               });
               if (addressId) setLastUsedAddressId(addressId);
+              idempotencyKeyRef.current = null;
               await clearCart();
               refreshActiveOrder();
-              toast.success("Payment successful! Order placed.");
-              navigate(`/order-tracking/${verifyRes.data.order_number}`);
+              toast.success(
+                verifyRes.estimated_loyalty_points
+                  ? `Payment successful! Earn up to ${verifyRes.estimated_loyalty_points} points when delivered.`
+                  : "Payment successful! Order placed.",
+              );
+              navigate(`/order-tracking/${verifyRes.order_number}`);
             } catch (verifyErr) {
               toast.error(
                 verifyErr instanceof Error ? verifyErr.message : "Payment verification failed",
@@ -309,9 +390,14 @@ const Checkout = () => {
 
       const res = await orderApi.place(payload);
       if (addressId) setLastUsedAddressId(addressId);
+      idempotencyKeyRef.current = null;
       await clearCart();
       refreshActiveOrder();
-      toast.success("Order placed successfully!");
+      toast.success(
+        res.data.estimated_loyalty_points
+          ? `Order placed! Earn up to ${res.data.estimated_loyalty_points} points when delivered.`
+          : "Order placed successfully!",
+      );
       navigate(`/order-tracking/${res.data.order_number}`);
     } catch (err) {
       if (err instanceof TakeawayOrderError && err.errors?.unavailable_items) {
@@ -496,6 +582,48 @@ const Checkout = () => {
             </section>
           ) : null}
 
+          {loyaltyEligible && isAuthenticated && availableLoyalty >= redemptionRules.minPoints ? (
+            <section className="rounded-2xl border bg-card p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold flex items-center gap-2">
+                    <Crown className="h-4 w-4 text-primary" /> Redeem loyalty points
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {availableLoyalty.toLocaleString()} available · 1 point = ₹{redemptionRules.pointValue} · min{" "}
+                    {redemptionRules.minPoints}, steps of {redemptionRules.increment}
+                  </p>
+                </div>
+                <Switch checked={redeemLoyalty} onCheckedChange={setRedeemLoyalty} />
+              </div>
+              {redeemLoyalty ? (
+                <div className="mt-4 space-y-3">
+                  <Input
+                    type="number"
+                    min={redemptionRules.minPoints}
+                    step={redemptionRules.increment}
+                    max={maxLoyaltyPoints}
+                    value={loyaltyPointsToRedeem}
+                    onChange={(e) =>
+                      setLoyaltyPointsToRedeem(
+                        normalizeRedeemPoints(
+                          Number(e.target.value) || 0,
+                          payableBeforeLoyalty,
+                          availableLoyalty,
+                          loyaltyRules,
+                        ),
+                      )
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Max {maxLoyaltyPoints} points ({Math.round(redemptionRules.capRatio * 100)}% cap) · saves ₹
+                    {loyaltyDiscount}
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
           <section className="rounded-2xl border bg-card p-4">
             <h2 className="mb-3 text-sm font-semibold">Payment</h2>
             <div className="flex flex-wrap gap-2">
@@ -556,10 +684,16 @@ const Checkout = () => {
                   <span>-₹{discount.toFixed(0)}</span>
                 </div>
               ) : null}
+              {loyaltyDiscount > 0 ? (
+                <div className="flex justify-between text-green-600">
+                  <span>Loyalty points</span>
+                  <span>-₹{loyaltyDiscount.toFixed(0)}</span>
+                </div>
+              ) : null}
               <Separator />
               <div className="flex justify-between text-base font-bold">
                 <span>TO PAY</span>
-                <span>₹{total.toFixed(0)}</span>
+                <span>₹{(loyaltyEligible ? checkoutTotal : total).toFixed(0)}</span>
               </div>
             </div>
           </section>
@@ -576,11 +710,11 @@ const Checkout = () => {
             ) : needsAddress && addresses.length === 0 ? (
               "Add Address to Continue"
             ) : mode === "takeaway" && paymentMode === "upi" ? (
-              `Pay online · ₹${total.toFixed(0)}`
+              `Pay online · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
             ) : paymentMode === "upi" ? (
-              `Pay online · ₹${total.toFixed(0)}`
+              `Pay online · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
             ) : (
-              `Place Order · ₹${total.toFixed(0)}`
+              `Place Order · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
             )}
           </Button>
         </div>

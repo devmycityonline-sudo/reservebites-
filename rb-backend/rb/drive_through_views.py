@@ -243,9 +243,11 @@ class OwnerDriveThroughQueueActionView(APIView):
             reason = request.data.get('rejection_reason', '').strip()
             if not reason:
                 return error_response('Rejection reason is required.', status=status.HTTP_400_BAD_REQUEST)
+            old_status = order.status
             order.status = Order.Status.REJECTED
             order.rejection_reason = reason
             order.save(update_fields=['status', 'rejection_reason', 'updated_at'])
+            log_order_status_change(order, old_status, order.status, changed_by=request.user)
             if hasattr(order, 'queue_entry'):
                 sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
             return success_response(DriveThroughQueueOrderSerializer(order).data)
@@ -298,9 +300,16 @@ class OwnerDriveThroughQueueActionView(APIView):
             notify_drive_through_ready(order)
 
         if action == 'collected':
+            picked_up_old_status = order.status
             order.picked_up_at = timezone.now()
             order.status = Order.Status.PICKED_UP
             order.save(update_fields=['picked_up_at', 'status', 'updated_at'])
+            log_order_status_change(
+                order,
+                picked_up_old_status,
+                order.status,
+                changed_by=request.user,
+            )
             compact_queue_positions(branch)
 
         order = Order.objects.filter(pk=order.pk).select_related('queue_entry', 'user').prefetch_related('items').first()

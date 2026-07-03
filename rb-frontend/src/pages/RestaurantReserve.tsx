@@ -20,7 +20,7 @@ import {
   useBranchTimeSlots,
   useCreateReservation,
 } from '@/hooks/useReservations';
-import { restaurantApi } from '@/services/customerApi';
+import { publicApi } from '@/services/customerApi';
 import type { PublicBranch } from '@/types/customer';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
@@ -73,8 +73,8 @@ const RestaurantReserve = () => {
     const branchParam = searchParams.get('branch');
     const branchFromUrl = branchParam ? Number(branchParam) : NaN;
 
-    restaurantApi
-      .detail(slug)
+    publicApi
+      .getPublicRestaurantDetail(slug)
       .then((res) => {
         setRestaurantName(res.data.name);
         const active = res.data.branches.filter((b) => b.is_active);

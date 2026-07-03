@@ -16,6 +16,8 @@ class Cart(models.Model):
         choices=[
             ('delivery', 'Delivery'),
             ('dine_in', 'Dine-in'),
+            ('takeaway', 'Takeaway'),
+            ('drive_through', 'Drive Through'),
         ],
         default='delivery',
     )
@@ -89,6 +91,8 @@ class Order(models.Model):
 
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    loyalty_points_redeemed = models.PositiveIntegerField(default=0)
+    loyalty_discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     delivery_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2)
@@ -482,6 +486,24 @@ class CustomerVehicle(models.Model):
 
     def __str__(self):
         return f'{self.vehicle_type} {self.vehicle_number}'
+
+
+class RestaurantFavorite(models.Model):
+    user = models.ForeignKey('rb.User', on_delete=models.CASCADE, related_name='restaurant_favorites')
+    restaurant = models.ForeignKey(
+        'rb.Restaurant', on_delete=models.CASCADE, related_name='favorited_by'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'restaurant_favorites'
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'restaurant'], name='uniq_user_restaurant_favorite'),
+        ]
+
+    def __str__(self):
+        return f'Favorite(user={self.user_id}, restaurant={self.restaurant_id})'
 
 
 class DriveThroughQueue(models.Model):

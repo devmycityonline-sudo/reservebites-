@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret
-from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, build_upi_uri, get_branch_upi_vpa
+from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, get_branch_upi_vpa
 from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order
 from rb.models import Kiosk, KioskPaymentSession
 from rb.order_models import Order
@@ -182,11 +182,20 @@ class KioskPaymentAcknowledgeSerializer(serializers.Serializer):
     pass
 
 
+class KioskPaymentVerifySerializer(serializers.Serializer):
+    razorpay_order_id = serializers.CharField(max_length=64)
+    razorpay_payment_id = serializers.CharField(max_length=64)
+    razorpay_signature = serializers.CharField(max_length=128)
+
+
 class KioskPaymentSessionSerializer(serializers.ModelSerializer):
     upi_uri = serializers.SerializerMethodField()
     merchant_name = serializers.SerializerMethodField()
     upi_vpa = serializers.SerializerMethodField()
     razorpay_enabled = serializers.SerializerMethodField()
+    razorpay_key_id = serializers.SerializerMethodField()
+    amount_paise = serializers.SerializerMethodField()
+    currency = serializers.SerializerMethodField()
 
     class Meta:
         model = KioskPaymentSession
@@ -200,7 +209,11 @@ class KioskPaymentSessionSerializer(serializers.ModelSerializer):
             'upi_vpa',
             'merchant_name',
             'razorpay_order_id',
+            'razorpay_payment_id',
             'razorpay_enabled',
+            'razorpay_key_id',
+            'amount_paise',
+            'currency',
             'expires_at',
             'acknowledged_at',
             'paid_at',
@@ -212,6 +225,19 @@ class KioskPaymentSessionSerializer(serializers.ModelSerializer):
 
         return razorpay_configured() and bool(obj.razorpay_order_id)
 
+    def get_razorpay_key_id(self, obj):
+        from rb.kiosk_razorpay import get_razorpay_key_id, razorpay_configured
+
+        if not razorpay_configured() or not obj.razorpay_order_id:
+            return ''
+        return get_razorpay_key_id()
+
+    def get_amount_paise(self, obj):
+        return int(obj.amount * 100)
+
+    def get_currency(self, obj):
+        return 'INR'
+
     def get_merchant_name(self, obj):
         return obj.kiosk.branch.restaurant.name
 
@@ -219,15 +245,8 @@ class KioskPaymentSessionSerializer(serializers.ModelSerializer):
         return get_branch_upi_vpa(obj.kiosk)
 
     def get_upi_uri(self, obj):
-        if obj.payment_method != KioskPaymentSession.Method.UPI:
-            return ''
-        vpa = get_branch_upi_vpa(obj.kiosk)
-        return build_upi_uri(
-            vpa=vpa,
-            merchant_name=obj.kiosk.branch.restaurant.name,
-            amount=obj.amount,
-            reference=obj.reference,
-        )
+        # Online kiosk payments use Razorpay Checkout; branch UPI QR is not used.
+        return ''
 
 
 class KioskOrderCreateSerializer(serializers.Serializer):

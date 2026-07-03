@@ -8,6 +8,7 @@ import {
   Loader2,
   Monitor,
   ShoppingBag,
+  Star,
   TableProperties,
   Timer,
   UtensilsCrossed,
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
 import { getRestaurantStats } from "@/services/restaurantService";
 import { getOwnerAnalytics } from "@/services/ownerAnalyticsApi";
+import { getOwnerReviews } from "@/services/reviewsApi";
 import { listTables } from "@/services/tablesService";
 import { takeawayApi } from "@/services/takeawayApi";
 import type { Table, TableStatus } from "@/types/table";
@@ -119,6 +121,12 @@ const OwnerDashboard = () => {
     queryFn: () => getOwnerAnalytics(restaurantId!, { period: "week", branch_id: branchId ?? undefined }),
     enabled: Boolean(restaurantId),
     refetchInterval: OWNER_POLL.ANALYTICS_MS,
+  });
+
+  const reviewsQuery = useQuery({
+    queryKey: ["owner-dashboard-reviews", restaurantId, branchId],
+    queryFn: () => getOwnerReviews(restaurantId!, { branch_id: branchId ?? undefined }),
+    enabled: Boolean(restaurantId),
   });
 
   const todayOrdersQuery = useQuery({
@@ -460,11 +468,53 @@ const OwnerDashboard = () => {
               Reviews page
             </Link>
           </div>
-          <div className="flex min-h-[120px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
-            <Clock3 className="mb-2 h-6 w-6 text-slate-400" />
-            <p className="text-sm font-medium text-slate-700">No reviews on the dashboard yet</p>
-            <p className="mt-1 text-xs text-slate-500">Review data will be connected in a later phase.</p>
-          </div>
+          {reviewsQuery.isLoading ? (
+            <div className="flex min-h-[120px] items-center justify-center">
+              <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+            </div>
+          ) : reviewsQuery.data && reviewsQuery.data.meta.total_reviews > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 rounded-xl border border-amber-100 bg-amber-50/70 px-3 py-2 text-sm text-slate-700">
+                <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
+                <span className="font-semibold text-slate-900">
+                  {reviewsQuery.data.meta.average_rating.toFixed(1)}
+                </span>
+                <span className="text-slate-500">
+                  ({reviewsQuery.data.meta.total_reviews} review
+                  {reviewsQuery.data.meta.total_reviews === 1 ? "" : "s"})
+                </span>
+              </div>
+              {reviewsQuery.data.results.slice(0, 3).map((review) => (
+                <div key={review.id} className="rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-800">{review.customer_name}</p>
+                    <p className="text-xs text-slate-500">
+                      {formatDistanceToNow(new Date(review.created_at), { addSuffix: true })}
+                    </p>
+                  </div>
+                  <div className="mt-1 flex items-center gap-0.5">
+                    {Array.from({ length: 5 }).map((_, index) => (
+                      <Star
+                        key={index}
+                        className={`h-3 w-3 ${
+                          index < review.rating ? "fill-amber-500 text-amber-500" : "text-slate-300"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-600">
+                    {review.comment || "No written comment."}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex min-h-[120px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
+              <Clock3 className="mb-2 h-6 w-6 text-slate-400" />
+              <p className="text-sm font-medium text-slate-700">No reviews yet</p>
+              <p className="mt-1 text-xs text-slate-500">Customer ratings will appear here after orders are reviewed.</p>
+            </div>
+          )}
         </motion.div>
       </motion.div>
     </OwnerPanelLayout>
