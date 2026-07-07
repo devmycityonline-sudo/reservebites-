@@ -1,6 +1,6 @@
 """Public menu-item search for discovery (Swiggy/Zomato-style dish results)."""
 
-from django.db.models import Avg, Count, F, Prefetch, Q
+from django.db.models import Avg, Case, Count, F, Prefetch, Q, Value, When
 
 from public_api.services import public_branch_queryset
 
@@ -41,6 +41,7 @@ def search_public_menu_items(term: str, *, city: str | None = None, limit: int =
             category__is_active=True,
             category__is_disabled_by_admin=False,
         )
+        .filter(Q(category__food_category__isnull=True) | Q(category__food_category__is_disabled=False))
         .select_related('branch', 'branch__restaurant', 'category')
         .prefetch_related(
             Prefetch('variants', queryset=active_variants),
@@ -61,7 +62,12 @@ def search_public_menu_items(term: str, *, city: str | None = None, limit: int =
                 filter=Q(branch__reviews__branch_id=F('branch_id')),
                 distinct=True,
             ),
+            name_rank=Case(
+                When(name__iexact=q, then=Value(0)),
+                When(name__istartswith=q, then=Value(1)),
+                default=Value(2),
+            ),
         )
-        .order_by('name', 'id')
+        .order_by('name_rank', 'name', 'id')
     )
     return qs[: max(1, min(limit, 50))]

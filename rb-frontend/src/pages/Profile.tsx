@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Crown,
   Gift,
+  Headset,
   Heart,
   Loader2,
   LogOut,
@@ -193,6 +194,7 @@ const Profile = () => {
         <div className="divide-y rounded-2xl border bg-card">
           {[
             { icon: ReceiptText, label: "My Orders", to: "/orders" },
+            { icon: Headset, label: "Support Tickets", to: "/support-tickets" },
             { icon: CalendarCheck, label: "My Reservations", to: "/reservations" },
             { icon: Heart, label: "Saved Restaurants", to: "/saved" },
             { icon: Star, label: "My Reviews", to: "/reviews" },

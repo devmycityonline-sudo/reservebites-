@@ -13,18 +13,18 @@ type AdminPanelLayoutProps = {
 const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { permissions, isSuperAdmin, isAreaAdmin } = useAdminPermissions();
+  const { isSuperAdmin, isAreaAdmin } = useAdminPermissions();
   const [notifications, setNotifications] = useState<PanelNotification[]>([]);
 
   const loadNotifications = useCallback(async () => {
-    if (!isSuperAdmin) return;
     try {
-      const [pendingRes, notifRes] = await Promise.all([
-        fetchPendingRestaurants(),
+      const requests: [Promise<{ data: any[] }> | null, Promise<{ data: any }>] = [
+        isSuperAdmin ? fetchPendingRestaurants() : null,
         getNotifications(),
-      ]);
+      ];
+      const [pendingRes, notifRes] = await Promise.all(requests);
 
-      const restaurantItems: PanelNotification[] = pendingRes.data.map((row) => ({
+      const restaurantItems: PanelNotification[] = (pendingRes?.data ?? []).map((row) => ({
         id: `restaurant-${row.id}`,
         title: 'Restaurant approval needed',
         description: `${row.name} — ${row.owner_name}`,
@@ -82,9 +82,8 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       brand="ReserveBites Admin"
       profileName={profileName}
       profileRole={profileRole}
-      notificationItems={isSuperAdmin ? notifications : []}
+      notificationItems={notifications}
       isSuperAdmin={isSuperAdmin}
-      adminPermissions={permissions}
       onLogout={handleLogout}
     >
       {children}

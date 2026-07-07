@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -50,6 +51,10 @@ const ROLE_OPTIONS = [
   { value: "super_admin", label: "Super Admin" },
 ];
 
+const BULK_ROLE_OPTIONS = ROLE_OPTIONS.filter(
+  (option) => option.value !== "super_admin" && option.value !== "area_admin",
+);
+
 const AdminUsers = () => {
   const { user: authUser } = useAuth();
   const isSuperAdmin = authUser?.role === "super_admin";
@@ -66,6 +71,11 @@ const AdminUsers = () => {
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjusting, setAdjusting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkRole, setBulkRole] = useState("customer");
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [superAdminExists, setSuperAdminExists] = useState(true);
+  const [soleSuperAdminId, setSoleSuperAdminId] = useState<number | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -79,6 +89,9 @@ const AdminUsers = () => {
       });
       setRows(data.results);
       setTotalPages(data.total_pages);
+      setSuperAdminExists(Boolean(data.super_admin_exists));
+      setSoleSuperAdminId(data.sole_super_admin_id ?? null);
+      setSelectedIds([]);
     } catch {
       toast.error("Failed to load users.");
     } finally {
@@ -106,6 +119,7 @@ const AdminUsers = () => {
   };
 
   const toggleSuspend = async (user: AdminUserListItem) => {
+    if (user.role_raw === "super_admin" && soleSuperAdminId === user.id) return;
     try {
       await adminPlatformApi.updateUser(user.id, { is_active: user.status === "blocked" });
       toast.success(user.status === "blocked" ? "User activated." : "User suspended.");
@@ -127,6 +141,34 @@ const AdminUsers = () => {
       toast.error("Failed to update role. Super admin access required.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const canPromoteToSuperAdmin = !superAdminExists;
+
+  const bulkEligibleRows = rows.filter(
+    (row) => row.role_raw !== "super_admin" && row.role_raw !== "area_admin",
+  );
+
+  const toggleSelected = (id: number, checked: boolean) => {
+    setSelectedIds((prev) => (checked ? [...prev, id] : prev.filter((value) => value !== id)));
+  };
+
+  const runBulkAction = async (action: "activate" | "deactivate" | "set_role") => {
+    if (!selectedIds.length) return;
+    setBulkSaving(true);
+    try {
+      const { data } = await adminPlatformApi.bulkUpdateUsers({
+        user_ids: selectedIds,
+        action,
+        role: action === "set_role" ? bulkRole : undefined,
+      });
+      toast.success(`Updated ${data.updated} user(s)${data.skipped ? `, skipped ${data.skipped}` : ""}.`);
+      void loadUsers();
+    } catch {
+      toast.error("Bulk update failed.");
+    } finally {
+      setBulkSaving(false);
     }
   };
 
@@ -209,10 +251,51 @@ const AdminUsers = () => {
             </div>
           </div>
 
+          {selectedIds.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-3 py-2 text-sm">
+              <span className="font-medium text-orange-800">{selectedIds.length} selected</span>
+              <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkAction("activate")}>
+                Activate
+              </Button>
+              <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkAction("deactivate")}>
+                Deactivate
+              </Button>
+              <select
+                value={bulkRole}
+                onChange={(e) => setBulkRole(e.target.value)}
+                className="h-8 rounded-md border border-gray-200 px-2 text-sm"
+              >
+                {BULK_ROLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <Button size="sm" className="bg-orange-500 text-white" disabled={bulkSaving} onClick={() => void runBulkAction("set_role")}>
+                Apply role
+              </Button>
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-gray-500">
+                  <th className="px-3 py-2">
+                    <Checkbox
+                      checked={
+                        bulkEligibleRows.length > 0 &&
+                        bulkEligibleRows.every((row) => selectedIds.includes(row.id))
+                      }
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          setSelectedIds(bulkEligibleRows.map((row) => row.id));
+                        } else {
+                          setSelectedIds([]);
+                        }
+                      }}
+                    />
+                  </th>
                   <th className="px-3 py-2">Avatar</th>
                   <th className="px-3 py-2">Name</th>
                   <th className="px-3 py-2">Email / Username</th>
@@ -229,13 +312,20 @@ const AdminUsers = () => {
                 {loading
                   ? Array.from({ length: 6 }).map((_, idx) => (
                       <tr key={idx} className="border-b">
-                        <td colSpan={10} className="px-3 py-3">
+                        <td colSpan={11} className="px-3 py-3">
                           <div className="orange-skeleton h-10 w-full rounded-lg" />
                         </td>
                       </tr>
                     ))
                   : rows.map((row) => (
                       <tr key={row.id} className="border-b hover:bg-orange-50/60">
+                        <td className="px-3 py-2">
+                          <Checkbox
+                            checked={selectedIds.includes(row.id)}
+                            disabled={row.role_raw === "super_admin" || row.role_raw === "area_admin"}
+                            onCheckedChange={(checked) => toggleSelected(row.id, checked === true)}
+                          />
+                        </td>
                         <td className="px-3 py-2">
                           <div className="grid h-9 w-9 place-items-center rounded-full bg-orange-100 font-semibold text-orange-700">
                             {row.name.slice(0, 1).toUpperCase()}
@@ -281,6 +371,7 @@ const AdminUsers = () => {
                             <Button
                               size="sm"
                               className={`h-8 ${row.status === "active" ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"} text-white`}
+                              disabled={row.role_raw === "super_admin" && soleSuperAdminId === row.id}
                               onClick={() => void toggleSuspend(row)}
                             >
                               {row.status === "active" ? "Suspend" : "Activate"}
@@ -366,11 +457,21 @@ const AdminUsers = () => {
                 <p className="mb-2 font-semibold">Role</p>
                 <select
                   defaultValue={selected.role_raw}
-                  disabled={saving}
+                  disabled={
+                    saving ||
+                    (selected.role_raw === "super_admin" &&
+                      selected.id === soleSuperAdminId &&
+                      selected.id === authUser?.id)
+                  }
                   className="h-10 w-full rounded-md border border-gray-200 px-3"
                   onChange={(event) => void updateRole(selected.id, event.target.value)}
                 >
-                  {ROLE_OPTIONS.map((role) => (
+                  {ROLE_OPTIONS.filter(
+                    (role) =>
+                      role.value !== "super_admin" ||
+                      canPromoteToSuperAdmin ||
+                      selected.role_raw === "super_admin",
+                  ).map((role) => (
                     <option key={role.value} value={role.value}>
                       {role.label}
                     </option>

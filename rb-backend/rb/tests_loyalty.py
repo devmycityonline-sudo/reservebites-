@@ -10,7 +10,7 @@ from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from menu.models import MenuCategory, MenuItem
-from rb.loyalty_config_services import get_loyalty_redemption_config
+from rb.loyalty_config_services import ensure_loyalty_defaults, get_loyalty_program_config, get_loyalty_redemption_config
 from rb.loyalty_models import (
     LoyaltyProgramConfig,
     LoyaltySettingsAuditLog,
@@ -27,6 +27,7 @@ UserModel = get_user_model()
 
 class LoyaltyProgramTests(APITestCase):
     def setUp(self):
+        ensure_loyalty_defaults()
         owner = UserModel.objects.create_user(
             username='loyalty_owner',
             email='loyalty_owner@test.com',
@@ -287,7 +288,7 @@ class LoyaltyProgramTests(APITestCase):
         self.assertEqual(first_earn.points, 20)
 
     def test_program_disabled_blocks_earn(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.is_enabled = False
         program.save(update_fields=['is_enabled'])
 
@@ -302,7 +303,7 @@ class LoyaltyProgramTests(APITestCase):
         )
 
     def test_program_disabled_blocks_redemption_at_checkout(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.is_enabled = False
         program.save(update_fields=['is_enabled'])
 
@@ -424,7 +425,7 @@ class LoyaltyProgramTests(APITestCase):
         self.assertIn('₹100', notification.message)
 
     def test_max_points_per_order_cap(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.max_points_per_order = 15
         program.save(update_fields=['max_points_per_order'])
 
@@ -438,7 +439,7 @@ class LoyaltyProgramTests(APITestCase):
         self.assertEqual(earn.cap_applied, 'per_order')
 
     def test_max_points_per_day_cap(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.max_points_per_day = 25
         program.save(update_fields=['max_points_per_day'])
 
@@ -459,7 +460,7 @@ class LoyaltyProgramTests(APITestCase):
         self.assertEqual(earn.cap_applied, 'per_day')
 
     def test_abuse_caps_default_to_no_limit(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         self.assertEqual(program.max_points_per_order, 0)
         self.assertEqual(program.max_points_per_day, 0)
 

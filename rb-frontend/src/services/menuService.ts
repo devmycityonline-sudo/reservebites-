@@ -10,6 +10,7 @@ import type {
   MenuCategory,
   MenuCategoryWrite,
   MenuItem,
+  MenuItemImportResult,
   MenuItemVariant,
   MenuItemVariantWrite,
   MenuItemWrite,
@@ -91,6 +92,16 @@ export const uploadMenuItemImage = (branchId: number, file: File) => {
   formData.append('image', file);
   return api
     .post<ApiEnvelope<{ url: string }>>(`/api/menu/branches/${branchId}/items/upload-image/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    .then(unwrap);
+};
+
+export const importMenuItemsCsv = (branchId: number, file: File) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return api
+    .post<ApiEnvelope<MenuItemImportResult>>(`/api/menu/branches/${branchId}/items/import/`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
     .then(unwrap);
@@ -183,4 +194,30 @@ export const updateAddOnOption = (groupId: number, optionId: number, body: Parti
 export const deleteAddOnOption = (groupId: number, optionId: number) =>
   api
     .delete<ApiEnvelope<{ message: string }>>(`/api/menu/addon-groups/${groupId}/options/${optionId}/`)
+    .then(unwrap);
+
+export const listAllBranchMenuCategories = (params?: {
+  flagged?: boolean;
+  branch_id?: number;
+  restaurant_id?: number;
+  search?: string;
+}) =>
+  api
+    .get<ApiEnvelope<MenuCategory[]>>('/api/menu/categories/all/', { params })
+    .then(unwrapList);
+
+export const disableBranchMenuCategory = (
+  branchId: number,
+  categoryId: number,
+  reason?: string,
+) =>
+  api
+    .post<ApiEnvelope<null>>(`/api/menu/branches/${branchId}/categories/${categoryId}/disable/`, {
+      reason: reason || '',
+    })
+    .then(unwrap);
+
+export const enableBranchMenuCategory = (branchId: number, categoryId: number) =>
+  api
+    .post<ApiEnvelope<null>>(`/api/menu/branches/${branchId}/categories/${categoryId}/enable/`)
     .then(unwrap);

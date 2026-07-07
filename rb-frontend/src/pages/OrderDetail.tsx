@@ -1,12 +1,14 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Crown, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
+import { ArrowLeft, Crown, Headset, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderReviewActions from "@/components/orders/OrderReviewActions";
+import OrderSupportDialog from "@/components/orders/OrderSupportDialog";
 import ReorderButton from "@/components/orders/ReorderButton";
 import {
   canCustomerCancel,
@@ -36,6 +38,7 @@ const OrderDetail = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const orderId = Number(id);
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["customer-order", orderId],
@@ -308,7 +311,27 @@ const OrderDetail = () => {
             onReviewed={handleReviewed}
             buttonSize="default"
           />
+          {["delivered", "completed", "cancelled", "rejected", "out_for_delivery", "picked_up", "ready", "ready_for_pickup", "preparing", "confirmed", "accepted"].includes(order.status) ? (
+            <Button variant="outline" onClick={() => setSupportOpen(true)}>
+              <Headset className="mr-2 h-4 w-4" />
+              Need help?
+            </Button>
+          ) : null}
         </div>
+
+        <OrderSupportDialog
+          order={{
+            id: order.id,
+            order_number: order.order_number,
+            restaurant_name: order.restaurant_name,
+            total_amount: order.total_amount,
+          }}
+          open={supportOpen}
+          onOpenChange={setSupportOpen}
+          onCreated={() => {
+            void queryClient.invalidateQueries({ queryKey: ["customer-support-tickets"] });
+          }}
+        />
 
         {!canCustomerCancel(order.status) && order.status !== "cancelled" ? (
           <p className="mt-3 text-xs text-muted-foreground">

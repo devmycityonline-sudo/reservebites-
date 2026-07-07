@@ -145,3 +145,29 @@ export const getAdminReservations = (
   filters: { status?: string; date?: string; search?: string; page?: number } = {},
 ) =>
   api.get<ApiEnvelope<PaginatedReservations>>('/api/admin/reservations/', { params: filters }).then(unwrap);
+
+export type AdminReservationExportFilters = {
+  status?: string;
+  date?: string;
+  search?: string;
+};
+
+export const downloadAdminReservationsCsv = async (filters: AdminReservationExportFilters = {}) => {
+  const response = await api.get('/api/admin/reservations/', {
+    params: {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.date ? { date: filters.date } : {}),
+      ...(filters.search ? { search: filters.search } : {}),
+      export: 'csv',
+    },
+    responseType: 'blob',
+  });
+  const url = window.URL.createObjectURL(response.data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `admin-reservations-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+};

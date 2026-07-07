@@ -36,6 +36,7 @@ import {
   Gift,
   BadgeCheck,
   ShieldCheck,
+  Ticket,
 } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -83,7 +84,14 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       icon: Building2,
       isNavActive: (pathname) =>
         pathname.startsWith("/admin/restaurants") &&
-        !pathname.startsWith("/admin/restaurants/branches"),
+        !pathname.startsWith("/admin/restaurants/branches") &&
+        pathname !== "/admin/restaurants/add",
+    },
+    {
+      label: "Add Restaurant",
+      path: "/admin/restaurants/add",
+      icon: Store,
+      superadminOnly: true,
     },
     {
       label: "Branches",
@@ -92,8 +100,28 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       end: true,
     },
     { label: "Categories", path: "/admin/categories", icon: SquareMenu, superadminOnly: true },
+    {
+      label: "Branch Menus",
+      path: "/admin/branch-menus",
+      icon: ChefHat,
+      superadminOnly: true,
+    },
+    {
+      label: "Catalog Restaurants",
+      path: "/admin/catalog/restaurants",
+      icon: Store,
+      superadminOnly: true,
+    },
+    {
+      label: "Food Items",
+      path: "/admin/catalog/food-items",
+      icon: ChefHat,
+      superadminOnly: true,
+    },
     { label: "Users", path: "/admin/users", icon: Users },
     { label: "Orders", path: "/admin/orders", icon: ShoppingCart },
+    { label: "Walk-in Queues", path: "/admin/walkin-queues", icon: Users },
+    { label: "Tables", path: "/admin/tables", icon: TableProperties },
     { label: "Financials", path: "/admin/financials", icon: HandCoins },
     { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck },
     { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee },
@@ -109,6 +137,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       ],
     },
     { label: "Offers & Banners", path: "/admin/marketing", icon: Megaphone },
+    { label: "Coupons", path: "/admin/coupons", icon: Ticket },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Support", path: "/admin/support", icon: Headset },
     { label: "Loyalty", path: "/admin/loyalty", icon: Gift },
@@ -488,12 +517,18 @@ const PanelLayout = ({
                     {notificationItems && notificationItems.length > 0 ? (
                       <div className="max-h-72 overflow-y-auto">
                         {notificationItems.map((item) => (
-                          <DropdownMenuItem key={item.id} asChild className="cursor-pointer rounded-none px-4 py-3 focus:bg-orange-50">
-                            <Link to={item.href}>
-                              <p className="text-sm font-medium text-gray-900">{item.title}</p>
-                              <p className="mt-0.5 text-xs text-gray-600">{item.description}</p>
+                          <DropdownMenuItem
+                            key={item.id}
+                            asChild
+                            className="cursor-pointer flex-col items-start gap-1 rounded-none border-b px-4 py-3 focus:bg-orange-50 last:border-b-0"
+                          >
+                            <Link to={item.href} className="w-full">
+                              <p className="text-sm font-semibold leading-5 text-gray-900">{item.title}</p>
+                              <p className="text-xs leading-4 text-gray-600 whitespace-normal break-words">
+                                {item.description}
+                              </p>
                               {item.createdAt ? (
-                                <p className="mt-1 text-[10px] text-gray-400">
+                                <p className="pt-0.5 text-[10px] text-gray-400">
                                   {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
                                 </p>
                               ) : null}

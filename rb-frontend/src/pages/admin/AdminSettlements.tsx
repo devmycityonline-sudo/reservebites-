@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -34,6 +35,48 @@ const statusTone = (status: string) => {
   if (status === "paid") return "green" as const;
   if (status === "failed" || status === "on_hold" || status === "held") return "red" as const;
   return "amber" as const;
+};
+
+const SettlementTimeline = ({ row }: { row: Settlement }) => {
+  const steps = [
+    {
+      label: "Settlement generated",
+      at: row.created_at,
+      active: true,
+    },
+    {
+      label: row.status === "paid" ? "Marked for manual payout" : "Awaiting manual payout",
+      at: row.status === "pending" ? row.updated_at : row.updated_at,
+      active: row.status === "pending" || row.status === "paid",
+    },
+    {
+      label: "Paid",
+      at: row.paid_at,
+      active: row.status === "paid",
+      detail: row.transaction_id || undefined,
+    },
+  ];
+
+  return (
+    <ol className="space-y-3 border-l-2 border-orange-100 pl-4">
+      {steps.map((step) => (
+        <li key={step.label} className="relative">
+          <span
+            className={`absolute -left-[1.35rem] top-1 h-2.5 w-2.5 rounded-full ${step.active ? "bg-orange-500" : "bg-gray-200"}`}
+          />
+          <p className={`text-sm font-medium ${step.active ? "text-gray-900" : "text-gray-400"}`}>
+            {step.label}
+          </p>
+          {step.at ? (
+            <p className="text-xs text-gray-500">{format(new Date(step.at), "MMM d, yyyy h:mm a")}</p>
+          ) : (
+            <p className="text-xs text-gray-400">Pending</p>
+          )}
+          {step.detail ? <p className="text-xs text-gray-600">UTR: {step.detail}</p> : null}
+        </li>
+      ))}
+    </ol>
+  );
 };
 
 const AdminSettlements = () => {
@@ -173,6 +216,7 @@ const AdminSettlements = () => {
             <p className="text-sm text-muted-foreground">
               {payTarget?.restaurant_name} — week starting {payTarget?.week_start}
             </p>
+            {payTarget ? <SettlementTimeline row={payTarget} /> : null}
             <div>
               <Label>UTR / Transaction ID</Label>
               <Input

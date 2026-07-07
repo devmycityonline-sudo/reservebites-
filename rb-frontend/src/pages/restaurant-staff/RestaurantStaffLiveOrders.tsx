@@ -39,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
+import { useBranchOrderLiveUpdates } from "@/hooks/useBranchOrderLiveUpdates";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { cn } from "@/lib/utils";
 import { kdsApi } from "@/services/kdsApi";
@@ -86,6 +87,17 @@ const RestaurantStaffLiveOrders = () => {
 
   const queueQueryKey = ["kds-queue", restaurantId, branchId] as const;
 
+  const invalidateQueue = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queueQueryKey });
+  }, [queryClient, queueQueryKey]);
+
+  const { pollIntervalMs } = useBranchOrderLiveUpdates({
+    branchId,
+    enabled: isReady && Boolean(restaurantId && branchId),
+    pollIntervalMs: 10_000,
+    onUpdate: invalidateQueue,
+  });
+
   useEffect(() => {
     lastPollRef.current = null;
   }, [restaurantId, branchId]);
@@ -116,7 +128,7 @@ const RestaurantStaffLiveOrders = () => {
     enabled: isReady && Boolean(restaurantId && branchId),
     placeholderData: keepPreviousData,
     staleTime: 10_000,
-    refetchInterval: 10_000,
+    refetchInterval: pollIntervalMs,
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
   });

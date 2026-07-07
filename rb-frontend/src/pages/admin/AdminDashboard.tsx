@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Flame, IndianRupee, Loader2, ShoppingCart, Users } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -94,6 +95,16 @@ const AdminDashboard = () => {
               variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
               className="rounded-2xl border-l-2 border-l-transparent bg-white p-4 shadow-sm transition-all duration-300 ease-in-out hover:-translate-y-1 hover:border-l-orange-500 hover:shadow-lg hover:shadow-orange-100/70"
             >
+              <Link
+                to={
+                  stat.label === "Restaurants"
+                    ? "/admin/restaurants"
+                    : stat.label === "Users"
+                      ? "/admin/users"
+                      : "/admin/orders"
+                }
+                className="block"
+              >
               <div className="mb-3 flex items-center justify-between text-slate-500">
                 <span className="text-sm font-medium">{stat.label}</span>
                 <span className="grid h-10 w-10 place-items-center rounded-full bg-orange-50 text-orange-500">
@@ -106,6 +117,7 @@ const AdminDashboard = () => {
               <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-600">
                 <Flame className="h-3.5 w-3.5" /> Live
               </p>
+              </Link>
             </motion.div>
           ))}
         </div>
@@ -173,7 +185,14 @@ const AdminDashboard = () => {
                     key={row.order_number}
                     className={`border-b ${idx % 2 === 0 ? "bg-gray-50" : "bg-white"} hover:bg-orange-50/40`}
                   >
-                    <td className="px-3 py-2 font-medium">{row.order_number}</td>
+                    <td className="px-3 py-2 font-medium">
+                      <Link
+                        to={`/admin/orders?search=${encodeURIComponent(row.order_number)}`}
+                        className="text-orange-600 hover:underline"
+                      >
+                        {row.order_number}
+                      </Link>
+                    </td>
                     <td className="px-3 py-2">{row.restaurant}</td>
                     <td className="px-3 py-2">
                       <StatusPill

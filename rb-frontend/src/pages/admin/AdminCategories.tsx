@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { isAxiosError } from "axios";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -17,15 +19,47 @@ import { categoryApi, type FoodCategory } from "@/services/catalogService";
 const PLACEHOLDER_IMG =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80&auto=format&fit=crop";
 
+function categoryNameTaken(categories: FoodCategory[], name: string, editingId?: number) {
+  const normalized = name.trim().toLowerCase();
+  if (!normalized) return false;
+  return categories.some(
+    (category) => category.name.trim().toLowerCase() === normalized && category.id !== editingId,
+  );
+}
+
+function categoryApiErrorMessage(error: unknown, fallback: string): string {
+  if (!isAxiosError(error)) return fallback;
+  const data = error.response?.data;
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object") {
+    const record = data as {
+      name?: string | string[];
+      error?: string;
+      message?: string;
+      detail?: string;
+    };
+    if (record.error?.trim()) return record.error;
+    if (record.message?.trim()) return record.message;
+    if (record.name) {
+      if (Array.isArray(record.name) && record.name[0]) return String(record.name[0]);
+      if (typeof record.name === "string" && record.name.trim()) return record.name;
+    }
+    if (record.detail?.trim()) return record.detail;
+  }
+  return fallback;
+}
+
 export default function AdminCategories() {
   const [categories, setCategories] = useState<FoodCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FoodCategory | null>(null);
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadCategories = async () => {
@@ -46,6 +80,7 @@ export default function AdminCategories() {
   const resetForm = () => {
     setEditing(null);
     setName("");
+    setNameError("");
     setImageFile(null);
     setPreview(null);
     if (fileRef.current) fileRef.current.value = "";
@@ -72,14 +107,22 @@ export default function AdminCategories() {
   };
 
   const handleSave = async () => {
-    if (!name.trim()) {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setNameError("Category name is required");
       toast.error("Category name is required");
       return;
     }
+    if (categoryNameTaken(categories, trimmedName, editing?.id)) {
+      setNameError("A category with this name already exists");
+      toast.error("A category with this name already exists");
+      return;
+    }
+    setNameError("");
     setSaving(true);
     try {
       const formData = new FormData();
-      formData.append("name", name.trim());
+      formData.append("name", trimmedName);
       if (imageFile) formData.append("image", imageFile);
 
       if (editing) {
@@ -92,8 +135,15 @@ export default function AdminCategories() {
       setDialogOpen(false);
       resetForm();
       await loadCategories();
-    } catch {
-      toast.error(editing ? "Failed to update category" : "Failed to create category");
+    } catch (error) {
+      const message = categoryApiErrorMessage(
+        error,
+        editing ? "Failed to update category" : "Failed to create category",
+      );
+      if (message.toLowerCase().includes("name")) {
+        setNameError(message);
+      }
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -110,6 +160,24 @@ export default function AdminCategories() {
     }
   };
 
+  const handleToggleDisabled = async (category: FoodCategory, enabled: boolean) => {
+    setTogglingId(category.id);
+    try {
+      const formData = new FormData();
+      formData.append("name", category.name);
+      formData.append("is_disabled", enabled ? "false" : "true");
+      await categoryApi.update(category.id, formData);
+      setCategories((prev) =>
+        prev.map((row) => (row.id === category.id ? { ...row, is_disabled: !enabled } : row)),
+      );
+      toast.success(enabled ? "Category enabled" : "Category disabled");
+    } catch {
+      toast.error("Failed to update category status");
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   return (
     <AdminPanelLayout pageTitle="Categories">
       <div className="space-y-6">
@@ -117,7 +185,7 @@ export default function AdminCategories() {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Category Management</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Categories appear on the homepage &quot;What&apos;s on your mind?&quot; section.
+              Categories appear on the homepage &quot;What&apos;s on your mind?&quot; section. Disabled categories are hidden from customers and owners cannot enable them.
             </p>
           </div>
           <Button onClick={openCreate} className="bg-[#E8471A] hover:bg-[#d03d16] text-white">
@@ -139,6 +207,7 @@ export default function AdminCategories() {
                 <tr>
                   <th className="px-4 py-3 text-left font-semibold text-gray-600">Image</th>
                   <th className="px-4 py-3 text-left font-semibold text-gray-600">Name</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Enabled</th>
                   <th className="px-4 py-3 text-right font-semibold text-gray-600">Actions</th>
                 </tr>
               </thead>
@@ -152,7 +221,19 @@ export default function AdminCategories() {
                         className="h-12 w-12 rounded-full object-cover border"
                       />
                     </td>
-                    <td className="px-4 py-3 font-medium text-gray-900">{category.name}</td>
+                    <td className="px-4 py-3 font-medium text-gray-900">
+                      <span className={category.is_disabled ? "text-muted-foreground line-through" : ""}>
+                        {category.name}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Switch
+                        checked={!category.is_disabled}
+                        disabled={togglingId === category.id}
+                        onCheckedChange={(checked) => void handleToggleDisabled(category, checked)}
+                        aria-label={`${category.is_disabled ? "Enable" : "Disable"} ${category.name}`}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <Button variant="outline" size="sm" onClick={() => openEdit(category)}>
@@ -189,10 +270,14 @@ export default function AdminCategories() {
               <Input
                 id="category-name"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (nameError) setNameError("");
+                }}
                 placeholder="e.g. Pizza"
-                className="mt-1"
+                className={`mt-1 ${nameError ? "border-red-500" : ""}`}
               />
+              {nameError ? <p className="mt-1 text-xs text-red-500">{nameError}</p> : null}
             </div>
             <div>
               <Label>Category Image</Label>

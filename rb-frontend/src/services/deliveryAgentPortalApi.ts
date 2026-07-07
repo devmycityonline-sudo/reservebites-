@@ -6,6 +6,7 @@ import type {
   DeliveryAgentRecord,
   DeliveryAgentSelfProfile,
   PortalDeliveryOrder,
+  UnifiedDeliveryAgentRecord,
 } from '@/types/deliveryAgentPortal';
 
 export const deliveryAgentPortalApi = {
@@ -47,6 +48,11 @@ export const adminDeliveryAgentApi = {
       params: status ? { status } : {},
     }),
 
+  listUnified: (status?: string) =>
+    api.get<{ results: UnifiedDeliveryAgentRecord[] }>('/api/admin/delivery-agents/unified/', {
+      params: status ? { status } : {},
+    }),
+
   detail: (id: number) =>
     api.get<DeliveryAgentAdminDetail>(`/api/admin/delivery-agents/${id}/`),
 
@@ -55,4 +61,15 @@ export const adminDeliveryAgentApi = {
 
   reject: (id: number, reason: string) =>
     api.patch<DeliveryAgentRecord>(`/api/admin/delivery-agents/${id}/reject/`, { reason }),
+
+  approveUnified: (unifiedId: string) =>
+    api.post<UnifiedDeliveryAgentRecord>(
+      `/api/admin/delivery-agents/unified/${unifiedId}/approve/`,
+    ),
+
+  rejectUnified: (unifiedId: string, reason: string) =>
+    api.post<UnifiedDeliveryAgentRecord>(
+      `/api/admin/delivery-agents/unified/${unifiedId}/reject/`,
+      { reason },
+    ),
 };

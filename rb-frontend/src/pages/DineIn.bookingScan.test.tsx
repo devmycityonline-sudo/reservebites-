@@ -87,6 +87,7 @@ describe("DineIn Book Now QR redirect", () => {
       restaurants: [restaurant],
       loading: false,
       cityFilterUsed: undefined,
+      cityFilterUnconfirmed: false,
     });
     vi.mocked(resolveBookingScanTarget).mockResolvedValue({
       slug: "ocean-flame",

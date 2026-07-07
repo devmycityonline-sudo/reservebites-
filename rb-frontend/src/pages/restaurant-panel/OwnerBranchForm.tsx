@@ -47,6 +47,9 @@ const emptyForm = (): BranchFormState => ({
   phone: '',
   email: '',
   google_maps_link: '',
+  latitude: null,
+  longitude: null,
+  delivery_radius_km: null,
   operating_hours: defaultFlexibleOperatingHours(),
   is_active: true,
 });
@@ -102,6 +105,9 @@ const OwnerBranchForm = () => {
           phone: branch.phone,
           email: branch.email,
           google_maps_link: branch.google_maps_link,
+          latitude: branch.latitude != null ? Number(branch.latitude) : null,
+          longitude: branch.longitude != null ? Number(branch.longitude) : null,
+          delivery_radius_km: branch.delivery_radius_km ?? null,
           operating_hours: normalizeFlexibleOperatingHours(branch.operating_hours),
           is_active: branch.is_active,
         });
@@ -284,6 +290,63 @@ const OwnerBranchForm = () => {
               value={form.google_maps_link || ''}
               onChange={(e) => setForm((p) => ({ ...p, google_maps_link: e.target.value }))}
             />
+          </div>
+
+          <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4 space-y-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Delivery geofence</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Set branch coordinates and radius for delivery range checks. Leave blank to use city matching only.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <Label>Latitude</Label>
+                <Input
+                  type="number"
+                  step="any"
+                  className="mt-1.5"
+                  value={form.latitude ?? ''}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      latitude: e.target.value === '' ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+              <div>
+                <Label>Longitude</Label>
+                <Input
+                  type="number"
+                  step="any"
+                  className="mt-1.5"
+                  value={form.longitude ?? ''}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      longitude: e.target.value === '' ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+              <div>
+                <Label>Delivery radius (km)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  className="mt-1.5"
+                  placeholder="7"
+                  value={form.delivery_radius_km ?? ''}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      delivery_radius_km: e.target.value === '' ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+            </div>
           </div>
 
           <DayWiseSlotHoursGrid

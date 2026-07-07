@@ -45,6 +45,12 @@ class ReservationApiTests(TestCase):
             end_time=datetime.time(22, 0),
         )
         self.client = APIClient()
+        self.super_admin = User.objects.create_user(
+            username='super@example.com',
+            email='super@example.com',
+            password='pass12345',
+            role=User.Role.SUPER_ADMIN,
+        )
 
     def test_public_time_slots(self):
         tomorrow = timezone.now().date() + datetime.timedelta(days=1)
@@ -168,3 +174,63 @@ class ReservationApiTests(TestCase):
             f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/time-slots/{slot_id}/',
         )
         self.assertEqual(delete.status_code, 200)
+
+    def test_admin_reservations_csv_export(self):
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Walk-in',
+            guest_phone='8888888888',
+            guest_email='walkin@example.com',
+            party_size=2,
+            reservation_date=timezone.now().date() + datetime.timedelta(days=2),
+            reservation_time=datetime.time(20, 0),
+            reservation_number='RB-TEST-00001',
+            confirmation_code='ABC123',
+            status=Reservation.Status.CONFIRMED,
+        )
+        self.client.force_authenticate(user=self.super_admin)
+        response = self.client.get('/api/admin/reservations/', {'export': 'csv'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('text/csv', response['Content-Type'])
+        body = response.content.decode('utf-8')
+        self.assertIn('RB-TEST-00001', body)
+        self.assertIn('Walk-in', body)
+        self.assertIn('ABC123', body)
+
+    def test_admin_reservations_csv_export_forbidden_for_non_admin(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.get('/api/admin/reservations/', {'export': 'csv'})
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_reservations_csv_export_respects_status_filter(self):
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Confirmed Guest',
+            guest_phone='7777777777',
+            party_size=2,
+            reservation_date=timezone.now().date() + datetime.timedelta(days=3),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-CONF',
+            confirmation_code='CONF01',
+            status=Reservation.Status.CONFIRMED,
+        )
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Cancelled Guest',
+            guest_phone='6666666666',
+            party_size=2,
+            reservation_date=timezone.now().date() + datetime.timedelta(days=3),
+            reservation_time=datetime.time(20, 0),
+            reservation_number='RB-TEST-CANC',
+            confirmation_code='CANC01',
+            status=Reservation.Status.CANCELLED,
+        )
+        self.client.force_authenticate(user=self.super_admin)
+        response = self.client.get(
+            '/api/admin/reservations/',
+            {'export': 'csv', 'status': Reservation.Status.CONFIRMED},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode('utf-8')
+        self.assertIn('Confirmed Guest', body)
+        self.assertNotIn('Cancelled Guest', body)

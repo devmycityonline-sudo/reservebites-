@@ -1,0 +1,4 @@
+ADM-07 | What's Pending: None -> ''
+PAY-03 | What's Pending: 'Automated weekly bank transfer requires RazorpayX Payouts API + new credentials (RAZORPAYX_ACCOUNT_NUMBER, fund account setup) — deferred pending approval.' -> 'Automated payouts require RazorpayX integration — scoped but not started, planned for a future session once RazorpayX account/credentials are set up.'
+PAY-03 | What's Done: 'Settlement APIs; OwnerSettlementListView; Investigated: Razorpay integrated for payment collection only (orders/POS/kiosk); weekly settlement generation + manual admin mark-paid with transaction_id.' -> 'Settlement APIs; weekly generation; OwnerSettlementListView; manual admin mark-paid with transaction_id. Razorpay integrated for payment collection only (orders/POS/kiosk).'
+PAY-03 | Notes: 'No Razorpay Payouts/Transfers integration in codebase' -> 'Manual mark-paid remains current flow; RazorpayX deferred by choice'

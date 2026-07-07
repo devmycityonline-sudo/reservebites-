@@ -4,6 +4,7 @@ export interface FoodCategory {
   id: number;
   name: string;
   image: string | null;
+  is_disabled?: boolean;
 }
 
 export interface CatalogRestaurant {

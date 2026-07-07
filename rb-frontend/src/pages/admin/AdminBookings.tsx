@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { Download, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
 import { useAdminReservations } from '@/hooks/useReservations';
+import { downloadAdminReservationsCsv } from '@/services/reservationService';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -19,6 +22,7 @@ const AdminBookings = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const { data, isLoading } = useAdminReservations({
     status: statusFilter === 'all' ? undefined : statusFilter,
@@ -30,10 +34,32 @@ const AdminBookings = () => {
   const reservations: Reservation[] = data?.results ?? [];
   const totalPages = data?.total_pages ?? 1;
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      await downloadAdminReservationsCsv({
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        date: dateFilter || undefined,
+        search: search || undefined,
+      });
+      toast.success('Reservations exported');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
-        <h1 className="font-heading text-2xl font-bold">Platform Reservations</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-heading text-2xl font-bold">Platform Reservations</h1>
+          <Button variant="outline" disabled={exporting || isLoading} onClick={() => void handleExportCsv()}>
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Export CSV
+          </Button>
+        </div>
 
         <div className="flex flex-wrap gap-3">
           <Input

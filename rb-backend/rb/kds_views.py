@@ -13,6 +13,7 @@ from rb.order_models import Order, OrderItem
 from rb.restaurant_permissions import IsBranchStaffOrOwnerForKds, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer, TakeawayOrderStatusSerializer
 from rb.delivery_order_services import validate_delivery_status_transition
+from rb.delivery_dispatch_services import maybe_auto_dispatch_after_ready
 from rb.takeaway_services import (
     QUEUE_STATUSES,
     TERMINAL_STATUSES,
@@ -198,7 +199,7 @@ class KdsOrderStatusView(APIView):
                 branch=branch,
                 service_type__in=KDS_SERVICE_TYPES,
             )
-            .select_related('user', 'restaurant', 'branch', 'kiosk')
+            .select_related('user', 'restaurant', 'branch', 'kiosk', 'delivery_address')
             .first()
         )
         if order is None:
@@ -258,6 +259,8 @@ class KdsOrderStatusView(APIView):
 
         if new_status in (Order.Status.READY, Order.Status.READY_FOR_PICKUP):
             notify_order_ready_to_customer(order)
+            if order.service_type == Order.ServiceType.DELIVERY and order.status == Order.Status.READY:
+                maybe_auto_dispatch_after_ready(order, already_locked=True)
 
         order = Order.objects.prefetch_related('items').select_related(
             'user', 'restaurant', 'branch', 'kiosk'

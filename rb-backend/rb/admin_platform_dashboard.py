@@ -11,9 +11,10 @@ from rest_framework.views import APIView
 
 from rb.admin_platform_views import COMPLETED_STATUSES, _parse_date_range, _ui_order_status
 from rb.admin_permissions import HasAdminPermission
+from rb.admin_scope import orders_queryset_for_admin, restaurant_ids_for_admin
 from rb.models import Restaurant
 from rb.order_models import Order, OrderItem
-from rb.permissions import IsSuperAdmin
+from rb.permissions import IsAdminOrAreaAdmin, IsSuperAdmin, get_restaurant_queryset_for_admin
 from rb.platform_models import PlatformSettings
 from rb.platform_serializers import PlatformSettingsSerializer
 from rb.platform_utils import get_user_admin_permissions_payload
@@ -104,12 +105,105 @@ class AdminDashboardView(APIView):
         })
 
 
+class AdminAreaDashboardView(APIView):
+    """Regional dashboard for area admins — scoped KPIs only."""
+
+    permission_classes = [IsAdminOrAreaAdmin]
+
+    def get(self, request):
+        if request.user.role == User.Role.SUPER_ADMIN:
+            return Response({'detail': 'Use /api/admin/dashboard/ for platform-wide metrics.'}, status=403)
+
+        today = timezone.localdate()
+        thirty_days_ago = today - timedelta(days=29)
+        restaurants = get_restaurant_queryset_for_admin(request.user)
+        restaurant_ids = restaurant_ids_for_admin(request.user)
+        orders = orders_queryset_for_admin(request.user)
+
+        kpis = {
+            'restaurants_in_area': restaurants.filter(
+                approval_status=Restaurant.ApprovalStatus.APPROVED,
+            ).count(),
+            'pending_applications': restaurants.filter(
+                approval_status=Restaurant.ApprovalStatus.PENDING,
+            ).count(),
+            'orders_today': orders.filter(created_at__date=today).count(),
+            'revenue_today': str(
+                orders.filter(
+                    created_at__date=today,
+                    status__in=COMPLETED_STATUSES,
+                ).aggregate(total=Sum('total_amount'))['total']
+                or Decimal('0')
+            ),
+        }
+
+        daily = (
+            orders.filter(
+                status__in=COMPLETED_STATUSES,
+                created_at__date__gte=thirty_days_ago,
+                created_at__date__lte=today,
+            )
+            .annotate(day=TruncDate('created_at'))
+            .values('day')
+            .annotate(revenue=Sum('total_amount'))
+            .order_by('day')
+        )
+        revenue_by_day = {row['day']: row['revenue'] for row in daily}
+        revenue_trend = []
+        cursor = thirty_days_ago
+        while cursor <= today:
+            revenue_trend.append({
+                'date': cursor.isoformat(),
+                'revenue': str(revenue_by_day.get(cursor, Decimal('0'))),
+            })
+            cursor += timedelta(days=1)
+
+        top_restaurants = (
+            orders.filter(status__in=COMPLETED_STATUSES)
+            .values('restaurant__name')
+            .annotate(orders=Count('id'), revenue=Sum('total_amount'))
+            .order_by('-revenue')[:5]
+        )
+        top = [
+            {
+                'name': row['restaurant__name'],
+                'orders': row['orders'],
+                'revenue': str(row['revenue'] or Decimal('0')),
+            }
+            for row in top_restaurants
+        ]
+
+        recent = orders.select_related('restaurant', 'branch').order_by('-created_at')[:8]
+        recent_orders = [
+            {
+                'id': o.id,
+                'order_number': o.order_number,
+                'restaurant': o.restaurant.name,
+                'amount': str(o.total_amount),
+                'status': _ui_order_status(o.status),
+            }
+            for o in recent
+        ]
+
+        return Response({
+            'area_cities': list(
+                getattr(getattr(request.user, 'area_admin_profile', None), 'cities', []) or []
+            ),
+            'kpis': kpis,
+            'revenue_trend': revenue_trend,
+            'top_restaurants': top,
+            'recent_orders': recent_orders,
+        })
+
+
 class AdminAnalyticsView(APIView):
     permission_classes = [HasAdminPermission('analytics.view')]
 
     def get(self, request):
         start, end = _parse_date_range(request)
+        restaurant_ids = restaurant_ids_for_admin(request.user)
         completed = Q(
+            restaurant_id__in=restaurant_ids,
             status__in=COMPLETED_STATUSES,
             created_at__date__gte=start,
             created_at__date__lte=end,
@@ -126,6 +220,7 @@ class AdminAnalyticsView(APIView):
 
         category_counts = (
             OrderItem.objects.filter(
+                order__restaurant_id__in=restaurant_ids,
                 order__status__in=COMPLETED_STATUSES,
                 order__created_at__date__gte=start,
                 order__created_at__date__lte=end,
@@ -148,7 +243,9 @@ class AdminAnalyticsView(APIView):
                 role=User.Role.CUSTOMER,
                 created_at__date__gte=start,
                 created_at__date__lte=end,
+                orders__restaurant_id__in=restaurant_ids,
             )
+            .distinct()
             .annotate(day=TruncDate('created_at'))
             .values('day')
             .annotate(new_users=Count('id'))

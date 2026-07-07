@@ -14,8 +14,16 @@ from rb.catalog_serializers import (
     FoodItemWriteSerializer,
     list_public_food_items,
 )
-from rb.models import CatalogRestaurant, FoodCategory, FoodItem
+from rb.models import CatalogRestaurant, FoodCategory, FoodItem, User
 from rb.permissions import IsSuperAdmin
+
+
+def _food_categories_for_request(request):
+    qs = FoodCategory.objects.all().order_by('name')
+    user = request.user
+    if not (getattr(user, 'is_authenticated', False) and user.role == User.Role.SUPER_ADMIN):
+        qs = qs.filter(is_disabled=False)
+    return qs
 
 
 class FoodCategoryListCreateView(APIView):
@@ -27,7 +35,7 @@ class FoodCategoryListCreateView(APIView):
         return [IsSuperAdmin()]
 
     def get(self, request):
-        categories = FoodCategory.objects.all().order_by('name')
+        categories = _food_categories_for_request(request)
         serializer = FoodCategorySerializer(categories, many=True, context={'request': request})
         return Response(serializer.data)
 
@@ -54,6 +62,11 @@ class FoodCategoryDetailView(APIView):
 
     def get(self, request, pk):
         category = self.get_object(pk)
+        user = request.user
+        if category.is_disabled and not (
+            getattr(user, 'is_authenticated', False) and user.role == User.Role.SUPER_ADMIN
+        ):
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
         return Response(FoodCategorySerializer(category, context={'request': request}).data)
 
     def put(self, request, pk):

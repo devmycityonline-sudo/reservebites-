@@ -3,13 +3,63 @@ import json
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
+from django.db.models import Q
 
 from rb.order_models import Order
 
 
 @database_sync_to_async
+def _user_can_subscribe_support_ticket(user_id, ticket_id):
+    from rb.admin_permissions import user_has_admin_permission
+    from rb.admin_scope import support_tickets_queryset_for_admin
+    from rb.models import User
+    from rb.platform_models import SupportTicket
+
+    ticket = SupportTicket.objects.filter(pk=ticket_id).first()
+    if ticket is None:
+        return False
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return False
+
+    if ticket.user_id == user_id:
+        return True
+
+    if not user_has_admin_permission(user, 'support.manage'):
+        return False
+
+    if user.role == User.Role.SUPER_ADMIN:
+        return True
+
+    return support_tickets_queryset_for_admin(user).filter(pk=ticket_id).exists()
+
+
+@database_sync_to_async
 def _user_owns_order(user_id, order_id):
     return Order.objects.filter(pk=order_id, user_id=user_id).exists()
+
+
+@database_sync_to_async
+def _user_can_subscribe_branch_orders(user_id, branch_id):
+    from rb.models import Branch, RestaurantStaff, User
+
+    branch = Branch.objects.filter(pk=branch_id).select_related('restaurant').first()
+    if branch is None:
+        return False
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return False
+
+    if branch.restaurant.owner_id == user.id:
+        return True
+
+    return RestaurantStaff.objects.filter(
+        user_id=user_id,
+        restaurant_id=branch.restaurant_id,
+        is_active=True,
+    ).filter(Q(branch_id=branch_id) | Q(branch__isnull=True)).exists()
 
 
 class OrderStatusConsumer(AsyncWebsocketConsumer):
@@ -40,4 +90,69 @@ class OrderStatusConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def order_status_update(self, event):
+        await self.send(text_data=json.dumps(event['payload']))
+
+
+class BranchOrderStatusConsumer(AsyncWebsocketConsumer):
+    """Subscribe to branch-wide order status updates for owner/KDS screens."""
+
+    async def connect(self):
+        user = self.scope.get('user')
+        if not user or isinstance(user, AnonymousUser) or not user.is_authenticated:
+            await self.close(code=4001)
+            return
+
+        try:
+            self.branch_id = int(self.scope['url_route']['kwargs']['branch_id'])
+        except (KeyError, TypeError, ValueError):
+            await self.close(code=4000)
+            return
+
+        if not await _user_can_subscribe_branch_orders(user.id, self.branch_id):
+            await self.close(code=4003)
+            return
+
+        self.group_name = f'branch_{self.branch_id}'
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def order_status_update(self, event):
+        await self.send(text_data=json.dumps(event['payload']))
+
+
+class SupportTicketChatConsumer(AsyncWebsocketConsumer):
+    """Subscribe to live messages and status updates for a support ticket."""
+
+    async def connect(self):
+        user = self.scope.get('user')
+        if not user or isinstance(user, AnonymousUser) or not user.is_authenticated:
+            await self.close(code=4001)
+            return
+
+        try:
+            self.ticket_id = int(self.scope['url_route']['kwargs']['ticket_id'])
+        except (KeyError, TypeError, ValueError):
+            await self.close(code=4000)
+            return
+
+        if not await _user_can_subscribe_support_ticket(user.id, self.ticket_id):
+            await self.close(code=4003)
+            return
+
+        self.group_name = f'support_ticket_{self.ticket_id}'
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def ticket_message(self, event):
+        await self.send(text_data=json.dumps(event['payload']))
+
+    async def ticket_status_update(self, event):
         await self.send(text_data=json.dumps(event['payload']))

@@ -30,7 +30,7 @@ const AdminLogin = () => {
       if (user?.role === 'super_admin') {
         navigate('/admin', { replace: true });
       } else if (user?.role === 'area_admin') {
-        navigate('/admin/restaurants/pending', { replace: true });
+        navigate('/admin/area', { replace: true });
       }
     }
   }, [isAuthenticated, isLoading, navigate, user?.role]);
@@ -104,7 +104,7 @@ const AdminLogin = () => {
       }
       login(data.access, data.refresh, data.user);
       if (data.user.role === 'area_admin') {
-        navigate('/admin/restaurants/pending');
+        navigate('/admin/area');
       } else {
         navigate(data.user.redirect_to || '/admin');
       }

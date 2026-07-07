@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, PenLine, Plus, Trash2 } from "lucide-react";
+import {
+  DndContext,
+  PointerSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { GripVertical, Loader2, PenLine, Plus, Trash2, FileUp } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
@@ -46,6 +62,7 @@ import {
   getMenuCategories,
   getMenuItems,
   getMenuItemVariants,
+  importMenuItemsCsv,
   toggleMenuGlobalCategory,
   toggleMenuItemAvailability,
   updateMenuCategory,
@@ -58,6 +75,7 @@ import type {
   FoodType,
   MenuCategory,
   MenuItem,
+  MenuItemImportResult,
   MenuItemVariant,
 } from "@/types/menu";
 
@@ -110,6 +128,147 @@ type DisplayCategory = {
 const CATEGORY_PLACEHOLDER =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80&auto=format&fit=crop";
 
+const SAMPLE_MENU_CSV = `category,item_name,price,description,food_type,image_url,available,discount_percent,featured,prep_time_minutes,calories,tags
+Starters,Paneer Tikka,249,Smoky cottage cheese,veg,,yes,0,no,20,320,spicy
+Starters,Veg Spring Roll,149,Crispy rolls,veg,,yes,10,no,,,crispy
+Main Course,Butter Chicken,329,Creamy tomato gravy,non_veg,,yes,0,yes,25,450,bestseller
+Beverages,Masala Chai,49,,veg,,yes,0,no,,,
+Bad Row,,not-a-price,invalid,veg,,yes,0,no,,,`;
+
+function downloadSampleMenuCsv() {
+  const blob = new Blob([SAMPLE_MENU_CSV], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "menu-import-sample.csv";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+type SortableMenuItemCardProps = {
+  item: MenuItem;
+  index: number;
+  itemCount: number;
+  reordering: boolean;
+  onEdit: (item: MenuItem) => void;
+  onDelete: (item: MenuItem) => void;
+  onToggleStock: (item: MenuItem) => void;
+  onMoveUp: (index: number) => void;
+  onMoveDown: (index: number) => void;
+};
+
+function SortableMenuItemCard({
+  item,
+  index,
+  itemCount,
+  reordering,
+  onEdit,
+  onDelete,
+  onToggleStock,
+  onMoveUp,
+  onMoveDown,
+}: SortableMenuItemCardProps) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <motion.div
+      ref={setNodeRef}
+      style={style}
+      whileHover={isDragging ? undefined : { y: -4 }}
+      className={
+        "rounded-2xl bg-white p-3 shadow-sm transition-shadow duration-300 hover:shadow-lg hover:shadow-orange-100/60 " +
+        (isDragging ? "z-10 opacity-80 shadow-lg" : "")
+      }
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          className="inline-flex cursor-grab items-center gap-1 rounded-lg px-1 py-0.5 text-xs text-slate-500 hover:bg-slate-100 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
+          aria-label={`Drag to reorder ${item.name}`}
+          disabled={reordering}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="h-4 w-4" />
+          <span className="hidden sm:inline">Drag</span>
+        </button>
+      </div>
+      <img
+        src={item.image || PLACEHOLDER_IMAGE}
+        alt={item.name}
+        className="h-36 w-full rounded-xl object-cover"
+      />
+      <div className="mt-3 flex items-start justify-between gap-2">
+        <div>
+          <p className="font-semibold text-slate-800">{item.name}</p>
+          <p className="text-xs text-slate-500">
+            ₹{item.discounted_price ?? item.base_price}
+            {Number(item.discount_percent) > 0 ? (
+              <span className="ml-1 line-through text-slate-400">₹{item.base_price}</span>
+            ) : null}
+          </p>
+        </div>
+        <span className={"mt-1 inline-flex h-3 w-3 rounded-full " + foodTypeDot(item.food_type)} />
+      </div>
+      <p className="mt-1 line-clamp-2 text-xs text-slate-500">{item.description}</p>
+
+      <div className="mt-2 flex items-center justify-between text-xs">
+        <label className="inline-flex items-center gap-2 font-medium text-slate-700">
+          <Checkbox checked={item.is_available} onCheckedChange={() => onToggleStock(item)} />
+          In stock
+        </label>
+        <span className="text-slate-500">{item.variants?.length ?? 0} variants</span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1">
+        <Button size="sm" variant="outline" className="h-8 rounded-lg" onClick={() => onEdit(item)}>
+          <PenLine className="mr-1 h-3.5 w-3.5" /> Edit
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 rounded-lg text-red-600 hover:bg-red-50"
+          onClick={() => onDelete(item)}
+        >
+          <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+        </Button>
+        {index > 0 ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 rounded-lg"
+            disabled={reordering}
+            onClick={() => onMoveUp(index)}
+          >
+            Move Up
+          </Button>
+        ) : null}
+        {index < itemCount - 1 ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 rounded-lg"
+            disabled={reordering}
+            onClick={() => onMoveDown(index)}
+          >
+            Move Down
+          </Button>
+        ) : null}
+      </div>
+    </motion.div>
+  );
+}
+
 type ItemFormState = {
   name: string;
   description: string;
@@ -157,6 +316,10 @@ const itemToForm = (item: MenuItem): ItemFormState => ({
 
 const OwnerMenuManagement = () => {
   const { branchId } = useBranchContext();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
+  );
 
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -185,6 +348,11 @@ const OwnerMenuManagement = () => {
   const [variantForm, setVariantForm] = useState({ name: "", price: "", is_default: false });
   const [groupForm, setGroupForm] = useState({ name: "", is_required: false, min_select: "0", max_select: "1" });
   const [optionForms, setOptionForms] = useState<Record<string, { name: string; price: string }>>({});
+
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<MenuItemImportResult | null>(null);
 
   const displayCategories = useMemo<DisplayCategory[]>(() => {
     return globalCategories.map((globalCategory) => {
@@ -276,6 +444,31 @@ const OwnerMenuManagement = () => {
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
+
+  const handleImportCsv = async () => {
+    if (!branchId || !importFile) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const result = await importMenuItemsCsv(branchId, importFile);
+      setImportResult(result);
+      if (result.imported > 0) {
+        await loadCategories();
+        await loadItems();
+      }
+      if (result.failed === 0) {
+        toast.success(`Imported ${result.imported} item(s)`);
+      } else if (result.imported > 0) {
+        toast.warning(`Imported ${result.imported}; ${result.failed} row(s) failed`);
+      } else {
+        toast.error("No items were imported");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const bulkSetCategories = async (isActive: boolean) => {
     if (!branchId || displayCategories.length === 0) return;
@@ -534,6 +727,43 @@ const OwnerMenuManagement = () => {
     }
   };
 
+  const persistItemOrder = async (orderedItems: MenuItem[]) => {
+    if (!branchId) return;
+    const updates = orderedItems
+      .map((item, index) => ({ item, sort_order: index }))
+      .filter(({ item, sort_order }) => item.sort_order !== sort_order);
+    if (updates.length === 0) return;
+
+    setSaving(true);
+    try {
+      await Promise.all(
+        updates.map(({ item, sort_order }) => updateMenuItem(branchId, item.id, { sort_order })),
+      );
+      setItems(
+        orderedItems.map((item, index) => ({
+          ...item,
+          sort_order: index,
+        })),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reorder items");
+      await loadItems();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleItemDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = items.findIndex((item) => item.id === active.id);
+    const newIndex = items.findIndex((item) => item.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+    const reordered = arrayMove(items, oldIndex, newIndex);
+    setItems(reordered);
+    void persistItemOrder(reordered);
+  };
+
   const addVariant = async () => {
     if (!variantForm.name.trim() || !variantForm.price) {
       toast.error("Variant name and price are required");
@@ -773,6 +1003,17 @@ const OwnerMenuManagement = () => {
               Bulk Disable
             </Button>
             <Button
+              variant="outline"
+              className="rounded-xl"
+              onClick={() => {
+                setImportFile(null);
+                setImportResult(null);
+                setImportModalOpen(true);
+              }}
+            >
+              <FileUp className="mr-1 h-4 w-4" /> Import CSV
+            </Button>
+            <Button
               className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
               disabled={!activeCategoryId}
               onClick={openCreateItem}
@@ -903,83 +1144,33 @@ const OwnerMenuManagement = () => {
                 No items in {activeCategory?.name}. Click &quot;Add Item&quot; to create one.
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {items.map((item, index) => (
-                  <motion.div
-                    key={item.id}
-                    whileHover={{ y: -4 }}
-                    className="rounded-2xl bg-white p-3 shadow-sm transition-shadow duration-300 hover:shadow-lg hover:shadow-orange-100/60"
-                  >
-                    <img
-                      src={item.image || PLACEHOLDER_IMAGE}
-                      alt={item.name}
-                      className="h-36 w-full rounded-xl object-cover"
-                    />
-                    <div className="mt-3 flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-slate-800">{item.name}</p>
-                        <p className="text-xs text-slate-500">
-                          ₹{item.discounted_price ?? item.base_price}
-                          {Number(item.discount_percent) > 0 ? (
-                            <span className="ml-1 line-through text-slate-400">₹{item.base_price}</span>
-                          ) : null}
-                        </p>
-                      </div>
-                      <span className={"mt-1 inline-flex h-3 w-3 rounded-full " + foodTypeDot(item.food_type)} />
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-slate-500">{item.description}</p>
-
-                    <div className="mt-2 flex items-center justify-between text-xs">
-                      <label className="inline-flex items-center gap-2 font-medium text-slate-700">
-                        <Checkbox
-                          checked={item.is_available}
-                          onCheckedChange={() => void handleToggleStock(item)}
+              <div className="space-y-2">
+                {items.length > 1 ? (
+                  <p className="text-xs text-slate-500">
+                    Drag items by the grip handle to reorder. On mobile, touch and hold the grip, then drag.
+                    Move Up/Down buttons remain for keyboard accessibility.
+                  </p>
+                ) : null}
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleItemDragEnd}>
+                  <SortableContext items={items.map((item) => item.id)} strategy={rectSortingStrategy}>
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      {items.map((item, index) => (
+                        <SortableMenuItemCard
+                          key={item.id}
+                          item={item}
+                          index={index}
+                          itemCount={items.length}
+                          reordering={saving}
+                          onEdit={openEditItem}
+                          onDelete={(entry) => void handleDeleteItem(entry)}
+                          onToggleStock={(entry) => void handleToggleStock(entry)}
+                          onMoveUp={(itemIndex) => void moveItem(itemIndex, -1)}
+                          onMoveDown={(itemIndex) => void moveItem(itemIndex, 1)}
                         />
-                        In stock
-                      </label>
-                      <span className="text-slate-500">{item.variants?.length ?? 0} variants</span>
+                      ))}
                     </div>
-
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 rounded-lg"
-                        onClick={() => void openEditItem(item)}
-                      >
-                        <PenLine className="mr-1 h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 rounded-lg text-red-600 hover:bg-red-50"
-                        onClick={() => void handleDeleteItem(item)}
-                      >
-                        <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
-                      </Button>
-                      {index > 0 ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-8 rounded-lg"
-                          onClick={() => void moveItem(index, -1)}
-                        >
-                          Move Up
-                        </Button>
-                      ) : null}
-                      {index < items.length - 1 ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-8 rounded-lg"
-                          onClick={() => void moveItem(index, 1)}
-                        >
-                          Move Down
-                        </Button>
-                      ) : null}
-                    </div>
-                  </motion.div>
-                ))}
+                  </SortableContext>
+                </DndContext>
               </div>
             )}
           </div>
@@ -1256,6 +1447,104 @@ const OwnerMenuManagement = () => {
               Save Item
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={importModalOpen}
+        onOpenChange={(open) => {
+          setImportModalOpen(open);
+          if (!open) {
+            setImportFile(null);
+            setImportResult(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Import menu from CSV</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-slate-600">
+              Upload a CSV with columns{" "}
+              <span className="font-medium">category, item_name, price</span> (required). Optional:
+              description, food_type, image_url, available, discount_percent, featured,
+              prep_time_minutes, calories, tags. Max 500 rows.
+            </p>
+            <button
+              type="button"
+              className="text-sm font-medium text-orange-600 hover:text-orange-700 hover:underline"
+              onClick={downloadSampleMenuCsv}
+            >
+              Download sample CSV
+            </button>
+            <div className="space-y-2">
+              <Label htmlFor="menu-import-file">CSV file</Label>
+              <Input
+                id="menu-import-file"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => {
+                  setImportFile(e.target.files?.[0] ?? null);
+                  setImportResult(null);
+                }}
+              />
+              {importFile ? (
+                <p className="text-xs text-slate-500">Selected: {importFile.name}</p>
+              ) : null}
+            </div>
+            {importResult ? (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+                <p className="font-medium text-slate-800">Import results</p>
+                <p className="text-slate-600">
+                  <span className="font-semibold text-emerald-700">{importResult.imported}</span> imported,{" "}
+                  <span className="font-semibold text-red-700">{importResult.failed}</span> failed,{" "}
+                  <span className="font-semibold text-slate-800">{importResult.categories_created}</span>{" "}
+                  categories created
+                </p>
+                {importResult.errors.length > 0 ? (
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                        <tr>
+                          <th className="px-2 py-1.5 font-medium">Row</th>
+                          <th className="px-2 py-1.5 font-medium">Item</th>
+                          <th className="px-2 py-1.5 font-medium">Error</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {importResult.errors.map((error) => (
+                          <tr key={`${error.row}-${error.message}`} className="border-t border-slate-100">
+                            <td className="px-2 py-1.5 align-top text-slate-500">{error.row}</td>
+                            <td className="px-2 py-1.5 align-top">
+                              <div className="font-medium text-slate-800">{error.item_name || "—"}</div>
+                              {error.category ? (
+                                <div className="text-slate-500">{error.category}</div>
+                              ) : null}
+                            </td>
+                            <td className="px-2 py-1.5 align-top text-red-700">{error.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setImportModalOpen(false)} disabled={importing}>
+              {importResult ? "Close" : "Cancel"}
+            </Button>
+            <Button
+              className="bg-orange-500 text-white hover:bg-orange-600"
+              disabled={!importFile || importing}
+              onClick={() => void handleImportCsv()}
+            >
+              {importing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Import
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

@@ -32,6 +32,12 @@ export interface DeliveryAgentRecord {
   updated_at?: string;
 }
 
+export interface UnifiedDeliveryAgentRecord extends DeliveryAgentRecord {
+  unified_id: string;
+  source: 'portal' | 'legacy';
+  legacy_profile_id?: number | null;
+}
+
 export interface DeliveryAgentSelfProfile extends DeliveryAgentRecord {
   profile_photo_url: string | null;
   aadhar_document_url: string | null;

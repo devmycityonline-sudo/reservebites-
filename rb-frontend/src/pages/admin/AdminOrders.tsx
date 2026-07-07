@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
-import { Loader2 } from "lucide-react";
+import { Loader2, Download } from "lucide-react";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
@@ -40,6 +40,7 @@ const AdminOrders = () => {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selected, setSelected] = useState<AdminOrderDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -69,6 +70,25 @@ const AdminOrders = () => {
     void loadOrders();
   }, [loadOrders]);
 
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      await adminPlatformApi.downloadOrdersCsv({
+        date: filters.date || undefined,
+        type: filters.type === "all" ? undefined : filters.type,
+        status: filters.status === "all" ? undefined : filters.status,
+        restaurant: filters.restaurant === "all" ? undefined : filters.restaurant,
+        city: filters.city === "all" ? undefined : filters.city,
+        search: filters.search || undefined,
+      });
+      toast.success("Orders exported");
+    } catch {
+      toast.error("Export failed");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const openDetail = async (id: number) => {
     setSelectedId(id);
     setSelected(null);
@@ -87,7 +107,13 @@ const AdminOrders = () => {
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Platform Orders</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">Platform Orders</h1>
+          <Button variant="outline" disabled={exporting || loading} onClick={() => void handleExportCsv()}>
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Export CSV
+          </Button>
+        </div>
 
         <div className="grid gap-2 rounded-2xl bg-white p-4 shadow-sm md:grid-cols-6">
           <Input

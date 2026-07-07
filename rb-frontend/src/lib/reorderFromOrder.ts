@@ -4,6 +4,16 @@ import type { APIMenuItem, AddToCartPayload, CartServiceType, MenuCategory } fro
 import type { TakeawayOrder, TakeawayOrderItem } from '@/types/order';
 import { filterMenuCategoriesWithItems } from '@/utils/publicMenu';
 
+/** Skip reorder line when current unit price differs from the past order by more than this ratio. */
+export const REORDER_PRICE_CHANGE_THRESHOLD = 0.15;
+
+export type ReorderSkipReason = 'unavailable' | 'price_changed';
+
+export type ReorderSkippedItem = {
+  name: string;
+  reason: ReorderSkipReason;
+};
+
 export type ReorderCartLine = {
   payload: AddToCartPayload;
   meta: AddToCartDisplayMeta;
@@ -11,7 +21,7 @@ export type ReorderCartLine = {
 
 export type ReorderPlan = {
   lines: ReorderCartLine[];
-  skipped: { name: string }[];
+  skipped: ReorderSkippedItem[];
 };
 
 export function orderServiceTypeToCart(serviceType: TakeawayOrder['service_type']): CartServiceType {
@@ -65,6 +75,25 @@ function variantIsAvailable(menuItem: APIMenuItem, variantId: number | null): bo
   return menuItem.variants.some((variant) => variant.id === variantId);
 }
 
+function orderedUnitPrice(orderItem: TakeawayOrderItem): number {
+  const total = parseFloat(orderItem.item_total);
+  if (!Number.isFinite(total) || orderItem.quantity <= 0) return 0;
+  return total / orderItem.quantity;
+}
+
+export function priceChangeExceeded(
+  orderItem: TakeawayOrderItem,
+  menuItem: APIMenuItem,
+  variantId: number | null,
+  addonIds: number[],
+  threshold = REORDER_PRICE_CHANGE_THRESHOLD,
+): boolean {
+  const previous = orderedUnitPrice(orderItem);
+  if (previous <= 0) return false;
+  const current = parseFloat(cartUnitPrice(menuItem, variantId, addonIds)) || 0;
+  return Math.abs(current - previous) / previous > threshold;
+}
+
 function buildMeta(
   menuItem: APIMenuItem,
   payload: AddToCartPayload,
@@ -98,32 +127,37 @@ export function buildReorderPlan(order: TakeawayOrder, menuCategories: MenuCateg
   const menuById = indexMenuItems(menuCategories);
   const serviceType = orderServiceTypeToCart(order.service_type);
   const lines: ReorderCartLine[] = [];
-  const skipped: { name: string }[] = [];
+  const skipped: ReorderSkippedItem[] = [];
 
   for (const orderItem of order.items) {
     if (orderItem.item_status === 'cancelled') continue;
 
     const label = orderItem.menu_item_name || 'Item';
     if (!orderItem.menu_item) {
-      skipped.push({ name: label });
+      skipped.push({ name: label, reason: 'unavailable' });
       continue;
     }
 
     const menuItem = menuById.get(orderItem.menu_item);
     if (!menuItem || !menuItem.is_available) {
-      skipped.push({ name: label });
+      skipped.push({ name: label, reason: 'unavailable' });
       continue;
     }
 
     const variantId = orderItem.variant ?? null;
     if (!variantIsAvailable(menuItem, variantId)) {
-      skipped.push({ name: label });
+      skipped.push({ name: label, reason: 'unavailable' });
       continue;
     }
 
     const addonIds = resolveAddonIds(orderItem.selected_addons, menuItem);
     if (addonIds === null) {
-      skipped.push({ name: label });
+      skipped.push({ name: label, reason: 'unavailable' });
+      continue;
+    }
+
+    if (priceChangeExceeded(orderItem, menuItem, variantId, addonIds)) {
+      skipped.push({ name: label, reason: 'price_changed' });
       continue;
     }
 

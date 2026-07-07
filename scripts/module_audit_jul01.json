@@ -212,11 +212,11 @@
   "CUST-04": {
     "jul01": 0.75,
     "backend": "Done",
-    "frontend": "Partial",
-    "overall": "Partial",
-    "whats_done": "RestaurantDetail \u2192 publicApi detail + branch menu",
-    "whats_pending": "TableOrderPage uses legacy restaurantApi",
-    "api": "/api/public/restaurants/<slug>/",
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "RestaurantDetail + TableOrderPage via publicApi detail + branch menu",
+    "whats_pending": "",
+    "api": "/api/public/restaurants/<slug>/; /api/public/branches/<id>/menu/",
     "notes": ""
   },
   "CUST-05": {
@@ -242,12 +242,12 @@
   "CUST-07": {
     "jul01": 0.45,
     "backend": "Done",
-    "frontend": "Partial",
-    "overall": "Partial",
-    "whats_done": "DineIn.tsx browse via publicApi",
-    "whats_pending": "DineCollection.tsx uses mockData",
-    "api": "/api/public/restaurants/",
-    "notes": "No collections API"
+    "frontend": "Done",
+    "overall": "Done",
+    "whats_done": "DineIn.tsx + DineCollection.tsx via publicApi; client-side collection filters",
+    "whats_pending": "",
+    "api": "/api/public/restaurants/?service_type=dine_in",
+    "notes": "No dedicated collections API; live filters in dineInCollectionFilters.ts"
   },
   "CUST-08": {
     "jul01": 0.78,

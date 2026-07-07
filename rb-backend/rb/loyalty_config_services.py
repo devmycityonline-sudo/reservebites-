@@ -19,6 +19,35 @@ from rb.models import CustomerProfile
 
 SINGLETON_PK = 1
 
+_DEFAULT_TIER_CONFIGS = (
+    ('bronze', 'Bronze Member', Decimal('1.00'), 0, 1),
+    ('silver', 'Silver Member', Decimal('1.50'), 1000, 2),
+    ('gold', 'Gold Member', Decimal('1.50'), 2000, 3),
+    ('platinum', 'Platinum Member', Decimal('2.00'), 5000, 4),
+)
+
+
+def ensure_loyalty_tier_configs() -> None:
+    for tier, label, multiplier, threshold, display_order in _DEFAULT_TIER_CONFIGS:
+        LoyaltyTierConfig.objects.update_or_create(
+            tier=tier,
+            defaults={
+                'label': label,
+                'multiplier': multiplier,
+                'lifetime_points_threshold': threshold,
+                'display_order': display_order,
+                'is_active': True,
+            },
+        )
+
+
+def ensure_loyalty_defaults() -> None:
+    """Ensure singleton loyalty rows + tier ladder exist (tests / post-TransactionTestCase)."""
+    get_loyalty_program_config()
+    get_loyalty_redemption_config()
+    get_loyalty_expiry_config()
+    ensure_loyalty_tier_configs()
+
 
 def get_loyalty_program_config() -> LoyaltyProgramConfig:
     config, _ = LoyaltyProgramConfig.objects.get_or_create(

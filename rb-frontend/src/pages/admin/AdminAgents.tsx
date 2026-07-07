@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { adminDeliveryAgentApi } from "@/services/deliveryAgentPortalApi";
-import type { DeliveryAgentRecord } from "@/types/deliveryAgentPortal";
+import type { UnifiedDeliveryAgentRecord } from "@/types/deliveryAgentPortal";
 import { Button } from "@/components/ui/button";
 import StatusPill from "@/components/panel/StatusPill";
 import { Input } from "@/components/ui/input";
@@ -22,14 +22,14 @@ const AdminAgents = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("pending");
-  const [agents, setAgents] = useState<DeliveryAgentRecord[]>([]);
-  const [rejectTarget, setRejectTarget] = useState<DeliveryAgentRecord | null>(null);
+  const [agents, setAgents] = useState<UnifiedDeliveryAgentRecord[]>([]);
+  const [rejectTarget, setRejectTarget] = useState<UnifiedDeliveryAgentRecord | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [sortBy, setSortBy] = useState<"name" | "city" | "vehicle">("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
   const loadAgents = () => {
-    adminDeliveryAgentApi.list(filter).then((res) => setAgents(res.data)).catch(() => toast.error("Failed to load agents"));
+    adminDeliveryAgentApi.listUnified(filter).then((res) => setAgents(res.data.results)).catch(() => toast.error("Failed to load agents"));
   };
 
   useEffect(() => {
@@ -66,8 +66,8 @@ const AdminAgents = () => {
     setSortDir("asc");
   };
 
-  const handleApprove = async (id: number) => {
-    await adminDeliveryAgentApi.approve(id);
+  const handleApprove = async (agent: UnifiedDeliveryAgentRecord) => {
+    await adminDeliveryAgentApi.approveUnified(agent.unified_id);
     loadAgents();
     toast.success("Agent approved — they can now login");
   };
@@ -78,7 +78,7 @@ const AdminAgents = () => {
       return;
     }
     try {
-      await adminDeliveryAgentApi.reject(rejectTarget.id, rejectReason.trim());
+      await adminDeliveryAgentApi.rejectUnified(rejectTarget.unified_id, rejectReason.trim());
       setRejectTarget(null);
       setRejectReason("");
       loadAgents();
@@ -124,6 +124,7 @@ const AdminAgents = () => {
                   <th className="px-3 py-2">Phone</th>
                   <th className="cursor-pointer px-3 py-2" onClick={() => toggleSort("city")}>City / Area</th>
                   <th className="cursor-pointer px-3 py-2" onClick={() => toggleSort("vehicle")}>Vehicle</th>
+                  <th className="px-3 py-2">Source</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Last updated</th>
                   <th className="px-3 py-2">Actions</th>
@@ -131,11 +132,16 @@ const AdminAgents = () => {
               </thead>
               <tbody>
                 {rows.map((row, idx) => (
-                  <tr key={row.id} className={"panel-table-row border-b " + (idx % 2 === 0 ? "bg-gray-50" : "bg-white") + " hover:bg-orange-50/40"}>
+                  <tr key={row.unified_id} className={"panel-table-row border-b " + (idx % 2 === 0 ? "bg-gray-50" : "bg-white") + " hover:bg-orange-50/40"}>
                     <td className="px-3 py-2 font-medium">{row.name}</td>
                     <td className="px-3 py-2">{row.phone}</td>
                     <td className="px-3 py-2">{row.city}{row.area ? `, ${row.area}` : ''}</td>
                     <td className="px-3 py-2">{row.vehicle_type}</td>
+                    <td className="px-3 py-2">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${row.source === "portal" ? "bg-blue-100 text-blue-700" : "bg-gray-100 text-gray-700"}`}>
+                        {row.source === "portal" ? "Portal" : "Legacy"}
+                      </span>
+                    </td>
                     <td className="px-3 py-2">
                       <StatusPill
                         label={row.status}
@@ -147,10 +153,12 @@ const AdminAgents = () => {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-1">
-                        <Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => navigate(`/admin/agents/${row.id}`)}>View</Button>
+                        {row.source === "portal" ? (
+                          <Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => navigate(`/admin/agents/${row.id}`)}>View</Button>
+                        ) : null}
                         {row.status === "pending" ? (
                           <>
-                            <Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => handleApprove(row.id)}>Approve</Button>
+                            <Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => void handleApprove(row)}>Approve</Button>
                             <Button size="sm" variant="outline" className="h-7 rounded-lg" onClick={() => { setRejectTarget(row); setRejectReason(""); }}>Reject</Button>
                           </>
                         ) : null}

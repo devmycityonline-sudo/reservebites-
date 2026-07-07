@@ -15,6 +15,10 @@ vi.mock('@/components/orders/ReorderButton', () => ({
   default: () => null,
 }));
 
+vi.mock('@/hooks/useOrderStatusLiveUpdates', () => ({
+  useOrderStatusLiveUpdates: () => ({ pollIntervalMs: 30_000 }),
+}));
+
 vi.mock('@/services/ordersApi', () => ({
   ordersApi: {
     myOrders: vi.fn(),
@@ -26,7 +30,7 @@ import OrderHistory from '@/pages/OrderHistory';
 import { ordersApi } from '@/services/ordersApi';
 import type { TakeawayOrder } from '@/types/order';
 
-const baseOrder: TakeawayOrder = {
+const baseOrder = (overrides: Partial<TakeawayOrder> = {}): TakeawayOrder => ({
   id: 1,
   order_number: 'RB-1001',
   restaurant: 1,
@@ -68,13 +72,14 @@ const baseOrder: TakeawayOrder = {
   created_at: '2026-01-01T12:00:00Z',
   updated_at: '2026-01-01T12:00:00Z',
   has_review: false,
-};
+  ...overrides,
+});
 
 describe('OrderHistory review trigger', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(ordersApi.myOrders).mockResolvedValue({
-      results: [baseOrder],
+      results: [baseOrder()],
       count: 1,
       page: 1,
       page_size: 50,
@@ -97,7 +102,7 @@ describe('OrderHistory review trigger', () => {
 
   it('hides Rate order for pending orders', async () => {
     vi.mocked(ordersApi.myOrders).mockResolvedValue({
-      results: [{ ...baseOrder, status: 'pending' }],
+      results: [{ ...baseOrder(), status: 'pending' }],
       count: 1,
       page: 1,
       page_size: 50,
@@ -119,7 +124,7 @@ describe('OrderHistory review trigger', () => {
 
   it('shows Reviewed badge when has_review is true', async () => {
     vi.mocked(ordersApi.myOrders).mockResolvedValue({
-      results: [{ ...baseOrder, has_review: true, review_rating: 5 }],
+      results: [{ ...baseOrder(), has_review: true, review_rating: 5 }],
       count: 1,
       page: 1,
       page_size: 50,
@@ -137,5 +142,34 @@ describe('OrderHistory review trigger', () => {
 
     expect(await screen.findByRole('button', { name: /reviewed/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^rate order$/i })).not.toBeInTheDocument();
+  });
+
+  it('filters orders with tabs', async () => {
+    vi.mocked(ordersApi.myOrders).mockResolvedValue({
+      results: [
+        baseOrder({ id: 1, restaurant_name: 'Active Place', status: 'preparing' }),
+        baseOrder({ id: 2, restaurant_name: 'Done Place', status: 'completed' }),
+      ],
+      count: 2,
+      page: 1,
+      page_size: 50,
+      total_pages: 1,
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <OrderHistory />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Active Place')).toBeInTheDocument();
+    expect(screen.getByText('Done Place')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /active/i }));
+    expect(screen.getByText('Active Place')).toBeInTheDocument();
+    expect(screen.queryByText('Done Place')).not.toBeInTheDocument();
   });
 });

@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useBranchOrderLiveUpdates } from "@/hooks/useBranchOrderLiveUpdates";
 import { formatOrderItemsList } from "@/lib/orderItems";
 import {
   deliveryNextAction,
@@ -128,12 +129,26 @@ const OwnerLiveOrders = () => {
 
   const enabled = Boolean(restaurantId && branchId);
 
+  const invalidate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
+  }, [queryClient, restaurantId, branchId]);
+
+  const { pollIntervalMs } = useBranchOrderLiveUpdates({
+    branchId,
+    enabled,
+    pollIntervalMs: OWNER_POLL.LIVE_ORDERS_MS,
+    onUpdate: invalidate,
+  });
+
   const queueQueries = useQueries({
     queries: tabs.map((tab) => ({
       queryKey: ["delivery-orders", restaurantId, branchId, tab.key],
       queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: tab.key }),
       enabled: enabled && serviceChannel === "delivery",
-      refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+      refetchInterval: pollIntervalMs,
     })),
   });
 
@@ -141,21 +156,21 @@ const OwnerLiveOrders = () => {
     queryKey: ["owner-hub-takeaway", restaurantId, branchId],
     queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!),
     enabled: enabled && serviceChannel === "takeaway",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    refetchInterval: pollIntervalMs,
   });
 
   const driveThroughQuery = useQuery({
     queryKey: ["owner-hub-drive-through", restaurantId, branchId],
     queryFn: () => driveThroughApi.getOwnerQueue(restaurantId!, branchId!),
     enabled: enabled && serviceChannel === "drive_through",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    refetchInterval: pollIntervalMs,
   });
 
   const dineInQuery = useQuery({
     queryKey: ["owner-hub-kds", restaurantId, branchId],
     queryFn: () => kdsApi.getQueue(restaurantId!, branchId!),
     enabled: enabled && serviceChannel === "dine_in",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    refetchInterval: pollIntervalMs,
   });
 
   const channelOrders = useMemo(() => {
@@ -226,13 +241,6 @@ const OwnerLiveOrders = () => {
       : viewMode === "table"
         ? (tableStatusFilter as TabKey)
         : activeTab;
-
-  const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
-  }, [queryClient, restaurantId, branchId]);
 
   useEffect(() => {
     if (!soundOn) return;

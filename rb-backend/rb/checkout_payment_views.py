@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from rb.checkout_amount_guard import is_cart_total_changed_error
 from rb.checkout_payment_constants import CheckoutOrderType
 from rb.checkout_payment_handlers import (
     build_initiate_context,
@@ -219,10 +220,17 @@ class CheckoutPaymentVerifyView(APIView):
                 order = session.order
         except serializers.ValidationError as exc:
             detail = exc.detail
-            if isinstance(detail, (list, dict)):
-                detail = str(detail)
-            status_code = status.HTTP_409_CONFLICT if 'changed' in str(detail) else status.HTTP_400_BAD_REQUEST
-            return Response({'detail': str(detail)}, status=status_code)
+            if isinstance(detail, dict):
+                detail = detail.get('detail') or detail.get('cart_total_changed') or detail
+            if is_cart_total_changed_error(exc):
+                CustomerCheckoutPaymentSession.objects.filter(pk=session_id).update(
+                    status=CustomerCheckoutPaymentSession.Status.FAILED,
+                )
+                return Response(
+                    {'detail': str(detail), 'cart_total_changed': True},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            return Response({'detail': str(detail)}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(serializer_cls(order).data, status=status.HTTP_201_CREATED)
 

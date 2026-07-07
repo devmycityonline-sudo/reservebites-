@@ -1,0 +1,16 @@
+ID           Overall      06-Jul  Pending
+------------------------------------------------------------------------------------------
+ADM-02                       94%  
+ADM-03                       94%  
+ADM-04                       94%  
+ADM-05                       94%  
+ADM-06                       95%  
+ADM-09                       90%  RazorpayX automation deferred.
+ADM-10                       93%  
+ADM-11                       93%  
+ADM-12                       94%  
+ADM-13                       92%  
+ADM-14                       92%  
+ADM-APP-05                   92%  
+AREA-02                      95%  
+ORD-02                       92%  

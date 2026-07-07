@@ -20,6 +20,8 @@ export type AdminUserListItem = {
 };
 
 export type AdminUserDetail = AdminUserListItem & {
+  super_admin_exists?: boolean;
+  sole_super_admin_id?: number | null;
   loyalty?: {
     points_balance: number;
     lifetime_points_earned: number;
@@ -156,6 +158,50 @@ export type PlatformOffer = {
   created_at: string;
 };
 
+export type PlatformCoupon = {
+  id: number;
+  code: string;
+  discount_type: "percent" | "flat" | "free_delivery";
+  discount_value: string;
+  max_discount: string | null;
+  min_order_amount: string;
+  valid_from: string;
+  valid_until: string | null;
+  usage_limit: number | null;
+  usage_count: number;
+  restaurant: number | null;
+  restaurant_name: string | null;
+  is_active: boolean;
+  display_status: "active" | "inactive" | "expired" | "scheduled" | "exhausted";
+  discount_label: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MarketingVariant = {
+  id: number;
+  label: string;
+  title: string;
+  image_url: string | null;
+  link_url: string;
+  traffic_weight: number;
+  impression_count: number;
+  click_count: number;
+  ctr_percent: number;
+  created_at: string;
+};
+
+export type MarketingExperiment = {
+  id: number;
+  name: string;
+  status: "draft" | "running" | "ended";
+  start_at: string | null;
+  end_at: string | null;
+  variants: MarketingVariant[];
+  created_at: string;
+  updated_at: string;
+};
+
 export type SupportTicket = {
   id: number;
   ticket_number: string;
@@ -163,10 +209,17 @@ export type SupportTicket = {
   user_name: string;
   user_email: string;
   subject: string;
+  category?: string;
+  category_label?: string;
+  order_id?: number | null;
+  order_number?: string | null;
+  restaurant_name?: string | null;
   status: string;
   priority: string;
   assigned_to: number | null;
   assigned_to_name: string | null;
+  due_at: string | null;
+  is_overdue: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -193,6 +246,8 @@ type Paginated<T> = {
   page_size: number;
   total: number;
   total_pages: number;
+  super_admin_exists?: boolean;
+  sole_super_admin_id?: number | null;
 };
 
 export const adminPlatformApi = {
@@ -204,6 +259,12 @@ export const adminPlatformApi = {
   updateUser: (id: number, data: { is_active?: boolean; role?: string }) =>
     api.patch<{ status: string; id: number }>(`/api/admin/users/${id}/update/`, data),
 
+  bulkUpdateUsers: (payload: {
+    user_ids: number[];
+    action: "activate" | "deactivate" | "set_role";
+    role?: string;
+  }) => api.post<{ updated: number; skipped: number; action: string }>("/api/admin/users/bulk-update/", payload),
+
   orders: (params?: Record<string, string | number | undefined>) =>
     api.get<
       Paginated<AdminOrderListItem> & {
@@ -214,12 +275,47 @@ export const adminPlatformApi = {
 
   orderDetail: (id: number) => api.get<AdminOrderDetail>(`/api/admin/orders/${id}/`),
 
+  downloadOrdersCsv: async (params?: Record<string, string | number | undefined>) => {
+    const response = await api.get("/api/admin/orders/", {
+      params: { ...params, export: "csv" },
+      responseType: "blob",
+    });
+    const url = window.URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `admin-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
   financials: (params?: { days?: number; from?: string; to?: string }) =>
     api.get<AdminFinancialsResponse>("/api/admin/financials/", { params }),
 
   dashboard: () => api.get<AdminDashboardResponse>("/api/admin/dashboard/"),
 
-  analytics: (params?: { days?: number }) =>
+  areaDashboard: () =>
+    api.get<{
+      area_cities: string[];
+      kpis: {
+        restaurants_in_area: number;
+        pending_applications: number;
+        orders_today: number;
+        revenue_today: string;
+      };
+      revenue_trend: Array<{ date: string; revenue: string }>;
+      top_restaurants: Array<{ name: string; orders: number; revenue: string }>;
+      recent_orders: Array<{
+        id: number;
+        order_number: string;
+        restaurant: string;
+        amount: string;
+        status: string;
+      }>;
+    }>("/api/admin/area-dashboard/"),
+
+  analytics: (params?: { days?: number; from?: string; to?: string }) =>
     api.get<AdminAnalyticsResponse>("/api/admin/analytics/", { params }),
 
   settings: () => api.get<PlatformSettings>("/api/admin/settings/"),
@@ -253,8 +349,33 @@ export const adminPlatformApi = {
 
   deleteOffer: (id: number) => api.delete(`/api/admin/marketing/offers/${id}/`),
 
-  supportTickets: (params?: { status?: string; priority?: string }) =>
-    api.get<{ results: SupportTicket[] }>("/api/admin/support/tickets/", { params }),
+  coupons: () => api.get<{ results: PlatformCoupon[] }>("/api/admin/marketing/coupons/"),
+
+  createCoupon: (data: Record<string, unknown>) =>
+    api.post<PlatformCoupon>("/api/admin/marketing/coupons/", data),
+
+  updateCoupon: (id: number, data: Record<string, unknown>) =>
+    api.patch<PlatformCoupon>(`/api/admin/marketing/coupons/${id}/`, data),
+
+  deleteCoupon: (id: number) => api.delete(`/api/admin/marketing/coupons/${id}/`),
+
+  experiments: () => api.get<{ results: MarketingExperiment[] }>("/api/admin/marketing/experiments/"),
+
+  createExperiment: (formData: FormData) =>
+    api.post<MarketingExperiment>("/api/admin/marketing/experiments/", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    }),
+
+  updateExperiment: (id: number, data: Record<string, string>) =>
+    api.patch<MarketingExperiment>(`/api/admin/marketing/experiments/${id}/`, data),
+
+  supportTickets: (params?: { status?: string; priority?: string; overdue?: boolean }) =>
+    api.get<{ results: SupportTicket[] }>("/api/admin/support/tickets/", {
+      params: {
+        ...params,
+        overdue: params?.overdue ? "true" : undefined,
+      },
+    }),
 
   supportTicket: (id: number) => api.get<SupportTicketDetail>(`/api/admin/support/tickets/${id}/`),
 
@@ -270,4 +391,70 @@ export const adminPlatformApi = {
     api.get<{ results: Array<{ id: number; name: string; email: string }> }>(
       "/api/admin/support/tickets/admins/",
     ),
+
+  walkInQueues: (params?: {
+    status?: string;
+    branch_id?: number;
+    city?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }) =>
+    api.get<{
+      results: AdminWalkInQueueItem[];
+      count: number;
+      summary: { waiting: number; active_entries: number };
+    }>("/api/admin/walkin-queues/", { params }),
+
+  tables: (params?: {
+    status?: string;
+    branch_id?: number;
+    city?: string;
+    zone?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }) =>
+    api.get<{
+      results: AdminTableItem[];
+      count: number;
+      summary: { total: number; by_status: Record<string, number> };
+    }>("/api/admin/tables/", { params }),
+};
+
+export type AdminWalkInQueueItem = {
+  id: number;
+  branch_id: number;
+  branch_name: string;
+  restaurant_id: number;
+  restaurant_name: string;
+  city: string;
+  guest_name: string;
+  guest_phone: string;
+  party_size: number;
+  queue_position: number;
+  status: string;
+  estimated_wait: number | null;
+  joined_at: string;
+  called_at: string | null;
+  seated_at: string | null;
+  assigned_table_number: string | null;
+};
+
+export type AdminTableItem = {
+  id: number;
+  branch_id: number;
+  branch_name: string;
+  restaurant_id: number;
+  restaurant_name: string;
+  city: string;
+  table_number: string;
+  capacity: number;
+  min_capacity: number;
+  zone: string;
+  floor_name: string | null;
+  status: string;
+  shape: string;
+  guest_count: number;
+  updated_at: string;
 };

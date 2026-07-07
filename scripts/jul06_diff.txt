@@ -1,0 +1,100 @@
+﻿=== Cell diff (All Modules) - modules updated this pass ===
+ADM-07 | Overall Status: 'Not Started' -> 'Partial'
+ADM-07 | Notes: 'ORPHAN - not in App.tsx' -> 'Partial-scope decision open: catalog listing only vs full partner onboarding.'
+ADM-07 | What's Pending: 'Wire to API; add App.tsx route' -> 'Full partner onboarding (owner login, hours, commission) needs separate backend endpoint - deferred, catalog-listing-only for now.'
+ADM-07 | What's Done: 'AdminAddRestaurant.tsx UI exists' -> 'AdminAddRestaurant.tsx UI exists; Wired to catalog API (POST /api/restaurants/), route + nav added.'
+ADM-07 | Frontend: 'Not Started' -> 'Done'
+ADM-07 | 06-Jul: None -> 0.72
+ADM-07 | API / Routes: '/api/restaurants/ catalog' -> 'POST /api/restaurants/ (catalog listing)'
+ADM-08 | Overall Status: 'Partial' -> 'Done'
+ADM-08 | What's Pending: 'Bulk actions; export' -> ''
+ADM-08 | What's Done: 'AdminOrders live list + detail + filters' -> 'AdminOrders live list + detail + filters; CSV export added, same pattern as RES-06.'
+ADM-08 | Frontend: 'Partial' -> 'Done'
+ADM-08 | 06-Jul: None -> 0.95
+ADM-08 | API / Routes: '/api/admin/orders/' -> 'GET /api/admin/orders/?export=csv'
+ADM-15 | What's Pending: 'Wire/remove orphans: Coupons, Queue, Tables, FoodItems, AddRestaurant' -> 'AdminQueue and AdminTables still need new platform-wide read-only admin APIs (GET /api/admin/walkin-queues/, GET /api/admin/tables/) + page rewrite on AdminPanelLayout.'
+ADM-15 | What's Done: '20+ routed admin pages on live APIs' -> '20+ routed admin pages on live APIs; AdminCatalogRestaurants and AdminFoodItems routed + nav added.'
+ADM-15 | 06-Jul: None -> 0.48
+AUTH-10 | Overall Status: 'Partial' -> 'Done'
+AUTH-10 | What's Pending: 'Remove standalone auth pages' -> ''
+AUTH-10 | What's Done: 'Login/Signup/OTP pages exist; routes redirect to /' -> 'Login/Signup/OTP pages exist; routes redirect to /; Dead Login/Signup/OTP pages removed; redirects confirmed working.'
+AUTH-10 | Frontend: 'Partial' -> 'Done'
+AUTH-10 | 06-Jul: None -> 0.95
+CUST-17 | What's Pending: 'Reverse geocode accuracy' -> 'Header/LocationMap geocode logic unification - separate follow-up, not blocking.'
+CUST-17 | What's Done: 'LocationContext + geoService; city filter' -> 'LocationContext + geoService; city filter; Canonical city matching, India-tuned geocode parsing, unified GPS options, unconfirmed-city UI hint.'
+CUST-17 | Frontend: 'Partial' -> 'Done'
+CUST-17 | 06-Jul: None -> 0.92
+DEL-06 | Notes: 'Manual accept today' -> 'Manual pool fallback when no online agent in zone'
+DEL-06 | What's Pending: 'Auto-dispatch; zone assignment; push' -> 'Push notification for assignment (deferred with NOTIF-02); admin alert on failed dispatch - not built.'
+DEL-06 | What's Done: 'AgentAvailableOrders, accept, status; admin pricing' -> 'AgentAvailableOrders, accept, status; admin pricing; Auto-dispatch on order READY - city+area zone match, atomic assignment, manual pool fallback.'
+DEL-06 | Frontend: 'Partial' -> 'Done'
+DEL-06 | 06-Jul: None -> 0.9
+DEL-06 | API / Routes: '/api/delivery/orders/available/' -> '/api/delivery/orders/available/, /api/delivery/orders/my/; auto-dispatch on READY'
+LEG-01 | Overall Status: 'Partial' -> 'Done'
+LEG-01 | What's Pending: 'Delete dead partner page files' -> ''
+LEG-01 | What's Done: '/partner/* -> /restaurant-panel/* redirects' -> '/partner/* -> /restaurant-panel/* redirects; Confirmed no partner/* files existed; redirects verified.'
+LEG-01 | Frontend: 'Partial' -> 'Done'
+LEG-01 | 06-Jul: None -> 0.95
+LEG-02 | Overall Status: 'Partial' -> 'Done'
+LEG-02 | What's Pending: 'Remove Login.tsx Signup.tsx dead code' -> ''
+LEG-02 | What's Done: 'Login/Signup/OTP routes redirect to /' -> 'Login/Signup/OTP routes redirect to /; Login.tsx/Signup.tsx deleted (unused).'
+LEG-02 | Frontend: 'Partial' -> 'Done'
+LEG-02 | 06-Jul: None -> 0.95
+LEG-03 | Overall Status: 'Partial' -> 'Done'
+LEG-03 | What's Pending: 'Delete legacy registration components' -> ''
+LEG-03 | What's Done: 'RestaurantRegisterDetails exists; routes redirected' -> 'RestaurantRegisterDetails exists; routes redirected; RestaurantAuth.tsx, RestaurantRegisterDetails.tsx deleted.'
+LEG-03 | Frontend: 'Partial' -> 'Done'
+LEG-03 | 06-Jul: None -> 0.95
+LEG-05 | Overall Status: 'Not Started' -> 'Done'
+LEG-05 | What's Pending: 'Delete; superseded by ownerRegisterService' -> ''
+LEG-05 | What's Done: 'partnerRegisterService.ts exists' -> 'partnerRegisterService.ts exists; partnerRegisterService.ts deleted, zero importers confirmed.'
+LEG-05 | Frontend: 'Not Started' -> 'Done'
+LEG-05 | 06-Jul: None -> 0.95
+MENU-07 | Overall Status: 'Partial' -> 'Done'
+MENU-07 | What's Pending: 'Admin UI to disable categories' -> ''
+MENU-07 | What's Done: 'Category disable/enable; banned_words validation' -> 'Category disable/enable; banned_words validation; FoodCategory.is_disabled field + admin toggle UI shipped; public API hides disabled categories.'
+MENU-07 | Frontend: 'Partial' -> 'Done'
+MENU-07 | 06-Jul: None -> 0.95
+MENU-07 | API / Routes: '/api/menu/.../categories/disable|enable/' -> '/api/menu/.../categories/disable|enable/; public menu filters disabled'
+MENU-09 | Overall Status: 'Not Started' -> 'Done'
+MENU-09 | What's Pending: 'CSV menu import endpoint + owner UI' -> ''
+MENU-09 | Backend: 'Not Started' -> 'Done'
+MENU-09 | What's Done: 'Sample CSV in media folder' -> 'Sample CSV in media folder; CSV import endpoint + owner UI shipped, partial-import with per-row errors, category auto-create.'
+MENU-09 | Frontend: 'Not Started' -> 'Done'
+MENU-09 | 06-Jul: None -> 0.95
+MENU-09 | API / Routes: '-' -> 'POST /api/menu/.../items/import-csv/'
+MENU-10 | Overall Status: 'Partial' -> 'Done'
+MENU-10 | What's Pending: 'Drag-and-drop item reorder UI' -> ''
+MENU-10 | Backend: 'Partial' -> 'Done'
+MENU-10 | What's Done: 'Category drag reorder API; item sort_order' -> 'Category drag reorder API; item sort_order; Drag-and-drop reorder via dnd-kit; up/down buttons kept as fallback.'
+MENU-10 | Frontend: 'Partial' -> 'Done'
+MENU-10 | 06-Jul: None -> 0.95
+MENU-10 | API / Routes: '/api/menu/.../categories/reorder/' -> '/api/menu/.../categories/reorder/, /api/menu/.../items/reorder/'
+MKT-02 | Overall Status: 'Partial' -> 'Done'
+MKT-02 | What's Pending: 'A/B testing' -> ''
+MKT-02 | What's Done: 'AdminMarketing + AdminAddOfferBanner live' -> 'AdminMarketing + AdminAddOfferBanner live; Banner A/B testing v1 shipped - MarketingExperiment/Variant models, sticky session assignment, impression/click tracking, admin UI.'
+MKT-02 | Frontend: 'Partial' -> 'Done'
+MKT-02 | 06-Jul: None -> 0.95
+MKT-02 | API / Routes: '/api/admin/marketing/banners/' -> 'GET /api/platform/banners/experiment/; POST /api/platform/banners/events/; GET|POST /api/admin/marketing/experiments/'
+ORD-07 | Overall Status: 'Partial' -> 'Done'
+ORD-07 | What's Pending: 'Bulk actions; export' -> ''
+ORD-07 | What's Done: 'AdminOrderListView; AdminOrders.tsx live' -> 'AdminOrderListView; AdminOrders.tsx live; CSV export added, same pattern as RES-06.'
+ORD-07 | Frontend: 'Partial' -> 'Done'
+ORD-07 | 06-Jul: None -> 0.95
+ORD-07 | API / Routes: '/api/admin/orders/' -> 'GET /api/admin/orders/?export=csv'
+PART-09 | Overall Status: 'Partial' -> 'Done'
+PART-09 | What's Pending: 'Remove dead partner components' -> ''
+PART-09 | What's Done: '/partner/* redirects to /restaurant-panel/*' -> '/partner/* redirects to /restaurant-panel/*; RestaurantPartnerLanding/Apply/Login deleted (unrouted).'
+PART-09 | Frontend: 'Partial' -> 'Done'
+PART-09 | 06-Jul: None -> 0.95
+RES-06 | Overall Status: 'Partial' -> 'Done'
+RES-06 | What's Pending: 'Export' -> ''
+RES-06 | What's Done: 'AdminBookings -> useAdminReservations live' -> 'AdminBookings -> useAdminReservations live; CSV export added (?export=csv), 5k row cap, area-admin scoping.'
+RES-06 | Frontend: 'Partial' -> 'Done'
+RES-06 | 06-Jul: None -> 0.95
+RES-06 | API / Routes: '/api/admin/reservations/' -> 'GET /api/admin/reservations/?export=csv'
+
+Saving C:\Users\HP\reservebites\ReserveBites_Progress_Report_Jul06.xlsx
+  Modules: 158 | Updated this pass: 17
+  Average: 82.8% | Done: 43 | Partial: 110 | Not started: 5
+  Frontend complete: 118/158

@@ -61,6 +61,9 @@ def filter_branches_by_menu_category(qs, category: str):
         | Q(menu_categories__name__iexact=cleaned),
         menu_categories__is_active=True,
         menu_categories__is_disabled_by_admin=False,
+    ).filter(
+        Q(menu_categories__food_category__isnull=True)
+        | Q(menu_categories__food_category__is_disabled=False)
     )
 
 
@@ -74,6 +77,7 @@ def get_public_menu_categories_for_branch(branch):
             is_active=True,
             is_disabled_by_admin=False,
         )
+        .filter(Q(food_category__isnull=True) | Q(food_category__is_disabled=False))
         .annotate(
             available_item_count=Count(
                 'items',
@@ -682,7 +686,7 @@ class PlaceOrderSerializer(serializers.Serializer):
         try:
             cart = Cart.objects.prefetch_related(
                 'items__menu_item', 'items__variant'
-            ).get(user=user)
+            ).select_related('branch__restaurant').get(user=user)
         except Cart.DoesNotExist:
             raise serializers.ValidationError('Cart is empty.')
 
@@ -691,6 +695,23 @@ class PlaceOrderSerializer(serializers.Serializer):
 
         if not cart.branch:
             raise serializers.ValidationError('No branch selected in cart.')
+
+        from rb.takeaway_services import resolve_variant, validate_menu_item_for_branch
+
+        unavailable = []
+        for cart_item in cart.items.select_related('menu_item', 'variant').all():
+            menu_item, err = validate_menu_item_for_branch(cart.branch_id, cart_item.menu_item_id)
+            if err:
+                if menu_item is None:
+                    raise serializers.ValidationError({'unavailable_items': [{'message': err}]})
+                unavailable.append({'menu_item_id': cart_item.menu_item_id, 'message': err})
+                continue
+            if cart_item.variant_id:
+                _variant, verr = resolve_variant(menu_item, cart_item.variant_id)
+                if verr:
+                    unavailable.append({'menu_item_id': cart_item.menu_item_id, 'message': verr})
+        if unavailable:
+            raise serializers.ValidationError({'unavailable_items': unavailable})
 
         if attrs['service_type'] == 'delivery':
             if not attrs.get('delivery_address_id'):
@@ -701,6 +722,15 @@ class PlaceOrderSerializer(serializers.Serializer):
                 )
             except CustomerAddress.DoesNotExist:
                 raise serializers.ValidationError({'delivery_address_id': 'Address not found.'})
+            from rb.delivery_zone_services import validate_delivery_address_zone
+
+            zone_error = validate_delivery_address_zone(
+                attrs['delivery_address'],
+                cart.branch,
+                cart.branch.restaurant,
+            )
+            if zone_error:
+                raise serializers.ValidationError({'delivery_address_id': zone_error})
         else:
             attrs['delivery_address'] = None
 
@@ -775,6 +805,15 @@ class PlaceOrderSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'loyalty_points_to_redeem': exc.message}) from exc
 
         attrs['cart'] = cart
+
+        restaurant = cart.branch.restaurant
+        min_order = restaurant.minimum_order_amount or Decimal('0')
+        if min_order > 0:
+            subtotal_for_min, _ = self._build_order_items_data(cart)
+            if subtotal_for_min < min_order:
+                raise serializers.ValidationError({
+                    'cart': f'Minimum order amount is ₹{min_order.quantize(Decimal("0.01"))}.',
+                })
 
         payment_method = (attrs.get('payment_method') or 'cash').strip().lower()
         if (

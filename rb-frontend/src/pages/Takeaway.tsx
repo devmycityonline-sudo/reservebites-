@@ -7,6 +7,7 @@ import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
 import {
   buildRestaurantOfferMap,
   buildRestaurantOfferCodeMap,
@@ -33,7 +34,7 @@ const Takeaway = () => {
   const navigate = useNavigate();
   const { location } = useLocation2();
   const city = location?.city;
-  const { restaurants, loading } = useServiceRestaurants("takeaway", city);
+  const { restaurants, loading, cityFilterUnconfirmed } = useServiceRestaurants("takeaway", city);
   const { offers: marketplaceOffers, loading: offersLoading } = useMarketplaceOffers("takeaway", city);
   const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
 
@@ -86,6 +87,8 @@ const Takeaway = () => {
             <h1 className="font-heading text-xl font-bold">Takeaway</h1>
           </div>
         </div>
+
+        <CityFilterHint show={cityFilterUnconfirmed} className="mt-4" />
 
         <div className="mt-4 rounded-2xl border bg-green-50 px-4 py-3">
           <p className="text-sm font-semibold text-green-700">Skip the queue with scheduled pickup</p>

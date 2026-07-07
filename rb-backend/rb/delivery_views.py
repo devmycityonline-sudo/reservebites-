@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -6,6 +7,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.delivery_agent_utils import ensure_delivery_agent_profile
+from rb.delivery_dispatch_services import agent_matches_order_zone, zone_filter_for_agent
+from rb.admin_scope import delivery_agent_profiles_queryset_for_admin
 from rb.delivery_serializers import (
     AgentProfileSerializer,
     DeliveryAgentRegisterSerializer,
@@ -14,7 +17,7 @@ from rb.delivery_serializers import (
 from rb.delivery_agent_portal_serializers import merge_multipart_request_data
 from rb.models import Notification, User
 from rb.order_models import DeliveryAgentProfile, Order
-from rb.permissions import IsSuperAdmin
+from rb.permissions import IsAdminOrAreaAdmin, IsSuperAdmin
 
 
 class DeliveryAgentRegisterView(APIView):
@@ -35,11 +38,11 @@ class DeliveryAgentRegisterView(APIView):
 
 
 class AdminAgentListView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrAreaAdmin]
     serializer_class = AgentProfileSerializer
 
     def get_queryset(self):
-        qs = DeliveryAgentProfile.objects.select_related('user').order_by('-created_at')
+        qs = delivery_agent_profiles_queryset_for_admin(self.request.user)
         status_filter = self.request.query_params.get('status')
         if status_filter:
             qs = qs.filter(approval_status=status_filter)
@@ -47,18 +50,19 @@ class AdminAgentListView(generics.ListAPIView):
 
 
 class AdminAgentDetailView(generics.RetrieveAPIView):
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrAreaAdmin]
     serializer_class = AgentProfileSerializer
-    queryset = DeliveryAgentProfile.objects.select_related('user')
+
+    def get_queryset(self):
+        return delivery_agent_profiles_queryset_for_admin(self.request.user)
 
 
 class AdminAgentApproveView(APIView):
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrAreaAdmin]
 
     def post(self, request, pk):
-        try:
-            profile = DeliveryAgentProfile.objects.select_related('user').get(pk=pk)
-        except DeliveryAgentProfile.DoesNotExist:
+        profile = delivery_agent_profiles_queryset_for_admin(request.user).filter(pk=pk).first()
+        if not profile:
             return Response({'detail': 'Agent not found.'}, status=404)
 
         profile.approval_status = DeliveryAgentProfile.ApprovalStatus.APPROVED
@@ -82,12 +86,11 @@ class AdminAgentApproveView(APIView):
 
 
 class AdminAgentRejectView(APIView):
-    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrAreaAdmin]
 
     def post(self, request, pk):
-        try:
-            profile = DeliveryAgentProfile.objects.select_related('user').get(pk=pk)
-        except DeliveryAgentProfile.DoesNotExist:
+        profile = delivery_agent_profiles_queryset_for_admin(request.user).filter(pk=pk).first()
+        if not profile:
             return Response({'detail': 'Agent not found.'}, status=404)
 
         reason = request.data.get('reason', '')
@@ -146,11 +149,15 @@ class AgentAvailableOrdersView(generics.ListAPIView):
         if profile.approval_status != DeliveryAgentProfile.ApprovalStatus.APPROVED:
             return Order.objects.none()
 
+        if not profile.is_online:
+            return Order.objects.none()
+
         return Order.objects.filter(
             service_type='delivery',
             status=Order.Status.READY,
             delivery_agent__isnull=True,
-            branch__city__icontains=profile.city,
+        ).filter(
+            zone_filter_for_agent(profile),
         ).prefetch_related('items').select_related(
             'restaurant', 'branch', 'user', 'delivery_address'
         )
@@ -171,6 +178,7 @@ class AgentMyOrdersView(generics.ListAPIView):
 class AgentAcceptOrderView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, order_number):
         profile = ensure_delivery_agent_profile(request.user)
         if not profile:
@@ -179,15 +187,25 @@ class AgentAcceptOrderView(APIView):
         if profile.approval_status != DeliveryAgentProfile.ApprovalStatus.APPROVED:
             return Response({'detail': 'Account not approved.'}, status=403)
 
+        if not profile.is_online:
+            return Response({'detail': 'Go online to accept orders.'}, status=403)
+
         try:
-            order = Order.objects.get(
-                order_number=order_number,
-                service_type='delivery',
-                status=Order.Status.READY,
-                delivery_agent__isnull=True,
+            order = (
+                Order.objects.select_for_update()
+                .select_related('delivery_address', 'branch')
+                .get(
+                    order_number=order_number,
+                    service_type='delivery',
+                    status=Order.Status.READY,
+                    delivery_agent__isnull=True,
+                )
             )
         except Order.DoesNotExist:
             return Response({'detail': 'Order not available.'}, status=404)
+
+        if not agent_matches_order_zone(profile, order):
+            return Response({'detail': 'Order not in your delivery zone.'}, status=403)
 
         old_status = order.status
         order.delivery_agent = request.user

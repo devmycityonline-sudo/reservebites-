@@ -8,6 +8,7 @@ import {
   Car,
   Check,
   Crown,
+  Headset,
   Loader2,
   MapPin,
   Phone,
@@ -19,6 +20,7 @@ import { toast } from "sonner";
 import DeliveryTipPrompt from "@/components/delivery/DeliveryTipPrompt";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
+import OrderSupportDialog from "@/components/orders/OrderSupportDialog";
 import {
   canCustomerCancel,
   deliveryTimelineSteps,
@@ -57,6 +59,7 @@ const OrderTracking = () => {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
   const [pollInterval, setPollInterval] = useState<number | false>(10_000);
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["order-tracking", orderNumber],
@@ -415,6 +418,17 @@ const OrderTracking = () => {
                   Cannot cancel — restaurant has already accepted this order.
                 </p>
               ) : null}
+
+              {isAuthenticated && order ? (
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-xl"
+                  onClick={() => setSupportOpen(true)}
+                >
+                  <Headset className="mr-2 h-4 w-4" />
+                  Need help with this order?
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : (
@@ -429,6 +443,19 @@ const OrderTracking = () => {
           </div>
         )}
       </PageContainer>
+
+      {order ? (
+        <OrderSupportDialog
+          order={{
+            id: order.id,
+            order_number: order.order_number,
+            restaurant_name: order.restaurant_name || 'Restaurant',
+            total_amount: order.total_amount || '0',
+          }}
+          open={supportOpen}
+          onOpenChange={setSupportOpen}
+        />
+      ) : null}
     </AppLayout>
   );
 };

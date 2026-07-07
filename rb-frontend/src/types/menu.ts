@@ -59,8 +59,12 @@ export type MenuItem = {
 export type MenuCategory = {
   id: number;
   branch: number;
+  branch_name?: string;
+  restaurant_name?: string;
   food_category_id?: number | null;
   is_platform?: boolean;
+  is_disabled_by_admin?: boolean;
+  disabled_reason?: string;
   name: string;
   slug: string;
   description: string;
@@ -123,3 +127,18 @@ export type AddOnOptionWrite = {
 };
 
 export type CategoryReorderEntry = { id: number; sort_order: number };
+
+export type MenuItemImportError = {
+  row: number;
+  category: string;
+  item_name: string;
+  field: string | null;
+  message: string;
+};
+
+export type MenuItemImportResult = {
+  imported: number;
+  failed: number;
+  categories_created: number;
+  errors: MenuItemImportError[];
+};

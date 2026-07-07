@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { isAxiosError } from "axios";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
+import { adminRestaurantApi } from "@/services/adminRestaurantService";
 import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,10 +14,45 @@ import { cn } from "@/lib/utils";
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
-const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+const WEEKDAY_TO_BACKEND: Record<(typeof weekdays)[number], string> = {
+  Mon: "monday",
+  Tue: "tuesday",
+  Wed: "wednesday",
+  Thu: "thursday",
+  Fri: "friday",
+  Sat: "saturday",
+  Sun: "sunday",
+};
+
+const ORDER_TYPE_TO_BACKEND: Record<string, string> = {
+  delivery: "delivery",
+  "dine-in": "dine_in",
+  takeaway: "takeaway",
+  "drive-through": "drive_through",
+};
+
+function createErrorMessage(error: unknown): string {
+  if (!isAxiosError(error)) return "Failed to create restaurant";
+  const data = error.response?.data;
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object") {
+    if ("detail" in data && typeof data.detail === "string") return data.detail;
+    const parts = Object.entries(data as Record<string, unknown>).flatMap(([field, value]) => {
+      if (Array.isArray(value)) return value.map((item) => `${field}: ${String(item)}`);
+      if (typeof value === "string") return [`${field}: ${value}`];
+      return [];
+    });
+    if (parts.length) return parts.join(". ");
+  }
+  return "Failed to create restaurant";
+}
 
 const AdminAddRestaurant = () => {
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>(1);
+  const [submitting, setSubmitting] = useState(false);
   const [logo, setLogo] = useState<File | null>(null);
   const [cover, setCover] = useState<File | null>(null);
 
@@ -26,7 +64,6 @@ const AdminAddRestaurant = () => {
 
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [ownerPassword, setOwnerPassword] = useState("");
 
   const [hoursEnabled, setHoursEnabled] = useState<Record<string, boolean>>(
     Object.fromEntries(weekdays.map((day) => [day, true])),
@@ -70,7 +107,6 @@ const AdminAddRestaurant = () => {
     if (step === 5) {
       if (!ownerName.trim()) next.ownerName = "Owner name is required";
       if (!/^\S+@\S+\.\S+$/.test(ownerEmail)) next.ownerEmail = "Valid owner email required";
-      if (ownerPassword.length < 6) next.ownerPassword = "Password must be at least 6 chars";
     }
 
     setErrors(next);
@@ -87,18 +123,66 @@ const AdminAddRestaurant = () => {
 
   const prevStep = () => setStep((prev) => Math.max(1, prev - 1) as Step);
 
-  const submit = () => {
+  const submit = async () => {
     if (!validateStep()) {
       toast.error("Please fix errors before submitting");
       return;
     }
-    toast.success("Restaurant created successfully");
+
+    const operatingHours = Object.fromEntries(
+      weekdays.map((day) => [
+        WEEKDAY_TO_BACKEND[day],
+        {
+          is_open: hoursEnabled[day],
+          open: openTime[day],
+          close: closeTime[day],
+        },
+      ]),
+    );
+
+    const serviceTypes = Object.entries(orderTypes)
+      .filter(([, enabled]) => enabled)
+      .map(([key]) => ORDER_TYPE_TO_BACKEND[key]);
+
+    const commissionRates = Object.fromEntries(
+      Object.entries(orderTypes)
+        .filter(([, enabled]) => enabled)
+        .map(([key]) => [ORDER_TYPE_TO_BACKEND[key], commission[key as keyof typeof commission]]),
+    );
+
+    const formData = new FormData();
+    formData.append("restaurant_name", name.trim());
+    formData.append("cuisine_types", JSON.stringify([cuisine.trim()]));
+    formData.append("address", address.trim());
+    formData.append("city", city.trim());
+    formData.append("phone", phone);
+    formData.append("owner_name", ownerName.trim());
+    formData.append("owner_email", ownerEmail.trim());
+    formData.append("operating_hours", JSON.stringify(operatingHours));
+    formData.append("service_types", JSON.stringify(serviceTypes));
+    formData.append("commission_rates", JSON.stringify(commissionRates));
+    if (logo) formData.append("logo", logo);
+    if (cover) formData.append("cover", cover);
+
+    setSubmitting(true);
+    try {
+      const { data } = await adminRestaurantApi.create(formData);
+      toast.success(`${data.name} created and approved`);
+      navigate(`/admin/restaurants/${data.restaurant_id}`);
+    } catch (error) {
+      toast.error(createErrorMessage(error));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Add Restaurant</h1>
+        <p className="text-sm text-gray-500">
+          Creates a live partner restaurant (owner logs in via email OTP at /restaurant/login).
+        </p>
 
         <div className="rounded-2xl bg-white p-3 shadow-sm">
           <div className="grid grid-cols-5 gap-2">
@@ -186,10 +270,9 @@ const AdminAddRestaurant = () => {
                       <Input value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="Owner email" className={cn(errors.ownerEmail ? "border-red-500 field-shake" : "")} />
                       {errors.ownerEmail ? <p className="mt-1 text-xs text-red-500">{errors.ownerEmail}</p> : null}
                     </div>
-                    <div>
-                      <Input type="password" value={ownerPassword} onChange={(e) => setOwnerPassword(e.target.value)} placeholder="Password" className={cn(errors.ownerPassword ? "border-red-500 field-shake" : "")} />
-                      {errors.ownerPassword ? <p className="mt-1 text-xs text-red-500">{errors.ownerPassword}</p> : null}
-                    </div>
+                    <p className="text-xs text-gray-500">
+                      Owner receives an in-app notification. They sign in with OTP — no password is set.
+                    </p>
                   </div>
                 ) : null}
               </motion.div>
@@ -200,7 +283,13 @@ const AdminAddRestaurant = () => {
               {step < 5 ? (
                 <Button className="rounded-xl bg-orange-500 text-white hover:bg-orange-600" onClick={nextStep}>Next</Button>
               ) : (
-                <Button className="rounded-xl bg-orange-500 text-white hover:bg-orange-600" onClick={submit}>Create Restaurant</Button>
+                <Button
+                  className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+                  disabled={submitting}
+                  onClick={() => void submit()}
+                >
+                  {submitting ? "Creating…" : "Create Restaurant"}
+                </Button>
               )}
             </div>
           </div>

@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db.models import Q
 from rest_framework import serializers
 
+from menu.banned_words import contains_banned_word
 from menu.models import MenuItem
 from rb.models import CatalogRestaurant, FoodCategory, FoodItem
 
@@ -25,7 +26,7 @@ class FoodCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FoodCategory
-        fields = ['id', 'name', 'image']
+        fields = ['id', 'name', 'image', 'is_disabled']
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image)
@@ -34,13 +35,23 @@ class FoodCategorySerializer(serializers.ModelSerializer):
 class FoodCategoryWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = FoodCategory
-        fields = ['id', 'name', 'image']
+        fields = ['id', 'name', 'image', 'is_disabled']
         read_only_fields = ['id']
+        extra_kwargs = {
+            'name': {'validators': []},
+        }
 
     def validate_name(self, value):
         cleaned = value.strip()
         if not cleaned:
             raise serializers.ValidationError('Category name is required.')
+        if contains_banned_word(cleaned):
+            raise serializers.ValidationError('Category name contains inappropriate content.')
+        qs = FoodCategory.objects.filter(name__iexact=cleaned)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('A category with this name already exists.')
         return cleaned
 
 
@@ -171,6 +182,8 @@ def list_public_food_items(category=None, request=None):
         branch__is_active=True,
         branch__restaurant__is_active=True,
         branch__restaurant__approval_status='approved',
+    ).filter(
+        Q(category__food_category__isnull=True) | Q(category__food_category__is_disabled=False),
     ).select_related('category', 'branch', 'branch__restaurant')
 
     if category:

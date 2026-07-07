@@ -2,13 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccessToken } from '@/lib/auth';
 import {
+  buildBranchOrderStatusWebSocketUrl,
   buildOrderStatusWebSocketUrl,
   parseOrderStatusWsMessage,
+  subscribeBranchOrderLiveUpdates,
   subscribeOrderStatusLiveUpdates,
 } from '@/lib/orderStatusWebSocket';
 
 vi.mock('@/lib/auth', () => ({
   getAccessToken: vi.fn(() => 'test-token'),
+  isOwnerPortalPath: vi.fn(() => false),
+}));
+
+vi.mock('@/lib/staffAuth', () => ({
+  getStaffAccessToken: vi.fn(() => null),
 }));
 
 vi.mock('@/lib/apiConfig', () => ({
@@ -23,6 +30,9 @@ describe('orderStatusWebSocket', () => {
   it('builds websocket url with jwt query param', () => {
     expect(buildOrderStatusWebSocketUrl(42, 'abc')).toBe(
       'ws://localhost:8000/ws/orders/42/?token=abc',
+    );
+    expect(buildBranchOrderStatusWebSocketUrl(7, 'abc')).toBe(
+      'ws://localhost:8000/ws/branches/7/orders/?token=abc',
     );
   });
 
@@ -96,6 +106,29 @@ describe('orderStatusWebSocket', () => {
 
     await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
 
+    expect(onFallback).toHaveBeenCalled();
+    result.close();
+  });
+
+  it('falls back to polling when branch websocket construction fails', () => {
+    const onFallback = vi.fn();
+    vi.stubGlobal(
+      'WebSocket',
+      class BrokenWebSocket {
+        constructor() {
+          throw new Error('ws unavailable');
+        }
+      },
+    );
+
+    const result = subscribeBranchOrderLiveUpdates({
+      branchId: 3,
+      enabled: true,
+      onUpdate: vi.fn(),
+      onFallback,
+    });
+
+    expect(result.usePollingFallback).toBe(true);
     expect(onFallback).toHaveBeenCalled();
     result.close();
   });

@@ -95,8 +95,25 @@ export const adminRestaurantApi = {
 
   activate: (id: number) => api.post<{ status: string }>(`/api/admin/restaurants/${id}/activate/`),
 
+  bulkStatus: (restaurant_ids: number[], action: "suspend" | "activate") =>
+    api.post<{ updated: number; action: string }>("/api/admin/restaurants/bulk-status/", {
+      restaurant_ids,
+      action,
+    }),
+
   branches: (params?: ListParams) =>
     api.get<{ results: AdminBranchListItem[]; cities: string[] }>("/api/admin/branches/", {
       params,
+    }),
+
+  create: (formData: FormData) =>
+    api.post<{
+      restaurant_id: number;
+      branch_id: number;
+      owner_id: number;
+      approval_status: string;
+      name: string;
+    }>("/api/admin/restaurants/create/", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
     }),
 };

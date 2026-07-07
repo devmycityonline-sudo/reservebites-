@@ -1,0 +1,15 @@
+ID         Overall      06-Jul  Pending
+------------------------------------------------------------------------------------------
+CUST-02                    92%  
+CUST-03                    88%  Search analytics / personalization
+CUST-04                    92%  
+CUST-05                    85%  Radius geofence when branch lat/lng coordinates are stored
+CUST-06                    90%  
+CUST-07                    92%  
+CUST-08                    90%  
+CUST-09                    88%  
+CUST-10                    90%  
+CUST-11                    90%  Manual Razorpay E2E in production.
+CUST-16                    92%  
+CUST-18                    96%  
+MENU-08                    92%  

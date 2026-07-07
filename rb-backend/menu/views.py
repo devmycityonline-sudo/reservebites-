@@ -2,6 +2,7 @@ import os
 
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
 from rest_framework import status
@@ -21,6 +22,7 @@ from menu.serializers import (
     AddOnGroupSerializer,
     AddOnGroupWriteSerializer,
     AddOnOptionSerializer,
+    AdminMenuCategoryModerationSerializer,
     MenuCategorySerializer,
     MenuCategoryWriteSerializer,
     MenuItemSerializer,
@@ -49,7 +51,10 @@ def get_branch_for_menu_user(user, branch_id):
 
 
 def owner_category_queryset(branch):
-    return MenuCategory.objects.filter(branch=branch, is_disabled_by_admin=False)
+    return MenuCategory.objects.filter(
+        branch=branch,
+        is_disabled_by_admin=False,
+    ).filter(Q(food_category__isnull=True) | Q(food_category__is_disabled=False))
 
 
 def get_owner_category(user, branch_id, category_id):
@@ -73,6 +78,8 @@ def validate_category_name(name):
 def validate_category_usable(category):
     if category.is_disabled_by_admin:
         return error_response('This category has been disabled by an administrator.', status.HTTP_400_BAD_REQUEST)
+    if category.food_category_id and category.food_category.is_disabled:
+        return error_response('This platform category has been disabled.', status.HTTP_400_BAD_REQUEST)
     return None
 
 
@@ -172,6 +179,11 @@ class MenuCategoryToggleView(APIView):
             enabled = enabled.lower() in ('1', 'true', 'yes')
 
         food_category = get_object_or_404(FoodCategory, pk=food_category_id)
+        if food_category.is_disabled:
+            return error_response(
+                'This platform category has been disabled.',
+                status.HTTP_400_BAD_REQUEST,
+            )
         menu_category, _created = MenuCategory.objects.get_or_create(
             branch=branch,
             food_category=food_category,
@@ -278,12 +290,22 @@ class MenuCategoryAllListView(APIView):
     def get(self, request):
         categories = (
             MenuCategory.objects.select_related('branch__restaurant')
-            .prefetch_related('items__variants', 'items__addon_groups__options')
-            .order_by('-created_at')
+            .prefetch_related('items')
+            .order_by('-is_disabled_by_admin', '-created_at')
         )
         if request.query_params.get('flagged') == 'true':
             categories = categories.filter(is_disabled_by_admin=True)
-        serializer = MenuCategorySerializer(categories, many=True)
+        if branch_id := request.query_params.get('branch_id'):
+            categories = categories.filter(branch_id=branch_id)
+        if restaurant_id := request.query_params.get('restaurant_id'):
+            categories = categories.filter(branch__restaurant_id=restaurant_id)
+        if search := request.query_params.get('search', '').strip():
+            categories = categories.filter(
+                Q(name__icontains=search)
+                | Q(branch__name__icontains=search)
+                | Q(branch__restaurant__name__icontains=search)
+            )
+        serializer = AdminMenuCategoryModerationSerializer(categories, many=True)
         return success_list_response(serializer.data)
 
 
@@ -343,6 +365,36 @@ class MenuItemImageUploadView(APIView):
         )
         url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
         return success_response({'url': url}, message='Image uploaded successfully')
+
+
+class MenuItemImportView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, branch_id):
+        from menu.import_services import (
+            MAX_FILE_BYTES,
+            MenuImportFileError,
+            import_menu_items_from_csv,
+        )
+
+        branch = get_owner_branch(request.user, branch_id)
+        upload = request.FILES.get('file')
+        if not upload:
+            return error_response('CSV file is required.', status.HTTP_400_BAD_REQUEST)
+        if not upload.name.lower().endswith('.csv'):
+            return error_response('File must be a .csv file.', status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_FILE_BYTES:
+            return error_response('CSV file is too large (max 1 MB).', status.HTTP_400_BAD_REQUEST)
+
+        try:
+            result = import_menu_items_from_csv(branch, upload)
+        except MenuImportFileError as exc:
+            return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+
+        message = f'Imported {result["imported"]} item(s).'
+        if result['failed']:
+            message += f' {result["failed"]} row(s) failed.'
+        return success_response(result, message=message)
 
 
 class MenuItemListCreateView(APIView):

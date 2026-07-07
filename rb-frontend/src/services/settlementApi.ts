@@ -30,6 +30,8 @@ export interface Settlement {
   bank_account_snapshot: Record<string, unknown>;
   transaction_id: string;
   paid_at: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   orders?: SettlementOrderRow[];
   restaurant_id?: number;
   restaurant_name?: string;

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useLocation2, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
+import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import CustomerNotificationBell from "@/components/layout/CustomerNotificationBell";
 
@@ -195,7 +195,7 @@ const Header = () => {
         else if (err.code === 2) toast.error("Location unavailable. Try again.");
         else toast.error("Request timed out. Try again.");
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      GEOLOCATION_OPTIONS,
     );
   };
 

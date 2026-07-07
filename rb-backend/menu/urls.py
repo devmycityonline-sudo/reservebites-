@@ -14,6 +14,7 @@ from menu.views import (
     MenuCategoryToggleView,
     MenuItemDetailView,
     MenuItemImageUploadView,
+    MenuItemImportView,
     MenuItemListCreateView,
     MenuItemToggleAvailabilityView,
     MenuItemVariantDetailView,
@@ -29,6 +30,7 @@ urlpatterns = [
     path('branches/<int:branch_id>/categories/<int:pk>/enable/', MenuCategoryEnableView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/', MenuCategoryDetailView.as_view()),
     path('branches/<int:branch_id>/items/upload-image/', MenuItemImageUploadView.as_view()),
+    path('branches/<int:branch_id>/items/import/', MenuItemImportView.as_view()),
     path('branches/<int:branch_id>/items/', MenuItemListCreateView.as_view()),
     path('branches/<int:branch_id>/items/<int:pk>/', MenuItemDetailView.as_view()),
     path(

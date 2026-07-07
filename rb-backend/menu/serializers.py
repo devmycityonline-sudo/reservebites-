@@ -90,6 +90,36 @@ class MenuCategorySerializer(serializers.ModelSerializer):
         return obj.food_category_id is not None
 
 
+class AdminMenuCategoryModerationSerializer(serializers.ModelSerializer):
+    item_count = serializers.SerializerMethodField()
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
+    is_platform = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MenuCategory
+        fields = (
+            'id',
+            'branch',
+            'branch_name',
+            'restaurant_name',
+            'name',
+            'is_active',
+            'is_disabled_by_admin',
+            'disabled_reason',
+            'food_category_id',
+            'is_platform',
+            'item_count',
+            'created_at',
+        )
+
+    def get_item_count(self, obj):
+        return obj.items.count()
+
+    def get_is_platform(self, obj):
+        return obj.food_category_id is not None
+
+
 class MenuCategoryWriteSerializer(serializers.ModelSerializer):
     """Owner updates for custom branch categories (not platform-linked)."""
     class Meta:

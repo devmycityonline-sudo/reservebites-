@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, CheckCircle2, Clock, Eye, Loader2, MapPin, ShieldCheck, XCircle } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import ApplicationReadOnlyPanel from "@/components/restaurant-register/ApplicationReadOnlyPanel";
 import {
@@ -16,11 +17,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   adminRestaurantApi,
   type AdminBranchListItem,
-  type AdminRestaurantDetail,
   type AdminRestaurantListItem,
   type AdminRestaurantStatus,
 } from "@/services/adminRestaurantService";
@@ -72,6 +71,7 @@ const refreshAdminNotifications = () => {
 
 const AdminRestaurants = () => {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const isPendingRoute = pathname.includes("pending");
   const isIncompleteRoute = pathname.includes("incomplete");
   const isBranchesRoute = pathname.includes("branches");
@@ -99,9 +99,8 @@ const AdminRestaurants = () => {
     action: "activate" | "suspend";
   } | null>(null);
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<AdminRestaurantDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedRestaurantIds, setSelectedRestaurantIds] = useState<number[]>([]);
+  const [bulkSaving, setBulkSaving] = useState(false);
 
   const [viewTarget, setViewTarget] = useState<PendingRestaurant | null>(null);
   const [viewDetail, setViewDetail] = useState<unknown>(null);
@@ -184,18 +183,22 @@ const AdminRestaurants = () => {
     void loadRestaurants();
   }, [isBranchesRoute, isIncompleteRoute, isPendingRoute, loadBranches, loadIncomplete, loadRestaurants]);
 
-  const loadDetail = async (id: number) => {
-    setSelectedId(id);
-    setSelectedDetail(null);
-    setDetailLoading(true);
+  const loadDetail = (id: number) => {
+    navigate(`/admin/restaurants/${id}`);
+  };
+
+  const runBulkRestaurantAction = async (action: "suspend" | "activate") => {
+    if (!selectedRestaurantIds.length) return;
+    setBulkSaving(true);
     try {
-      const { data } = await adminRestaurantApi.detail(id);
-      setSelectedDetail(data);
+      const { data } = await adminRestaurantApi.bulkStatus(selectedRestaurantIds, action);
+      toast.success(`${action === "suspend" ? "Suspended" : "Activated"} ${data.updated} restaurant(s).`);
+      setSelectedRestaurantIds([]);
+      void loadRestaurants();
     } catch {
-      toast.error("Failed to load restaurant details.");
-      setSelectedId(null);
+      toast.error("Bulk update failed.");
     } finally {
-      setDetailLoading(false);
+      setBulkSaving(false);
     }
   };
 
@@ -252,9 +255,6 @@ const AdminRestaurants = () => {
         toast.success("Restaurant activated.");
       }
       setConfirmAction(null);
-      if (selectedId === confirmAction.id) {
-        void loadDetail(confirmAction.id);
-      }
       if (isBranchesRoute) {
         void loadBranches();
       } else {
@@ -677,9 +677,36 @@ const AdminRestaurants = () => {
                 </tbody>
               </table>
             ) : (
+              <>
+              {selectedRestaurantIds.length > 0 ? (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-3 py-2 text-sm">
+                  <span className="font-medium text-orange-800">{selectedRestaurantIds.length} selected</span>
+                  <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkRestaurantAction("activate")}>
+                    Activate
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkRestaurantAction("suspend")}>
+                    Suspend
+                  </Button>
+                </div>
+              ) : null}
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-gray-500">
+                    <th className="px-3 py-2">
+                      <Checkbox
+                        checked={
+                          pagedRows.length > 0 &&
+                          pagedRows.every((row) => selectedRestaurantIds.includes((row as AdminRestaurantListItem).id))
+                        }
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedRestaurantIds(pagedRows.map((row) => (row as AdminRestaurantListItem).id));
+                          } else {
+                            setSelectedRestaurantIds([]);
+                          }
+                        }}
+                      />
+                    </th>
                     <th className="px-3 py-2">Logo</th>
                     <th className="px-3 py-2">Name</th>
                     <th className="px-3 py-2">Owner</th>
@@ -694,7 +721,7 @@ const AdminRestaurants = () => {
                   {listLoading
                     ? Array.from({ length: 6 }).map((_, idx) => (
                         <tr key={idx} className="border-b">
-                          <td colSpan={8} className="px-3 py-3">
+                          <td colSpan={9} className="px-3 py-3">
                             <div className="orange-skeleton h-10 w-full rounded-lg" />
                           </td>
                         </tr>
@@ -705,8 +732,20 @@ const AdminRestaurants = () => {
                           <tr
                             key={restaurant.id}
                             className="group cursor-pointer border-b transition-colors hover:bg-orange-50/50"
-                            onClick={() => void loadDetail(restaurant.id)}
+                            onClick={() => loadDetail(restaurant.id)}
                           >
+                            <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                              <Checkbox
+                                checked={selectedRestaurantIds.includes(restaurant.id)}
+                                onCheckedChange={(checked) => {
+                                  setSelectedRestaurantIds((prev) =>
+                                    checked
+                                      ? [...prev, restaurant.id]
+                                      : prev.filter((id) => id !== restaurant.id),
+                                  );
+                                }}
+                              />
+                            </td>
                             <td className="px-3 py-2">
                               <RestaurantLogo
                                 url={restaurant.cover_image_url}
@@ -733,12 +772,9 @@ const AdminRestaurants = () => {
                                   variant="outline"
                                   size="sm"
                                   className="h-8 border-orange-200 hover:bg-orange-50"
-                                  onClick={() => void loadDetail(restaurant.id)}
+                                  onClick={() => loadDetail(restaurant.id)}
                                 >
-                                  <Eye className="mr-1 h-3.5 w-3.5" /> View
-                                </Button>
-                                <Button variant="outline" size="sm" className="h-8" asChild>
-                                  <Link to={`/admin/restaurants/${restaurant.id}`}>Open</Link>
+                                  View
                                 </Button>
                                 {restaurant.status === "active" ? (
                                   <Button
@@ -769,6 +805,7 @@ const AdminRestaurants = () => {
                       })}
                 </tbody>
               </table>
+              </>
             )}
           </div>
           </>
@@ -885,164 +922,6 @@ const AdminRestaurants = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <div
-        className={`fixed inset-y-0 right-0 z-50 w-full max-w-[480px] bg-white shadow-2xl transition-transform duration-300 ${selectedId ? "translate-x-0" : "translate-x-full"}`}
-      >
-        {selectedId ? (
-          <div className="flex h-full flex-col">
-            <div className="flex items-start justify-between border-b p-4">
-              <div>
-                <p className="text-lg font-bold">{selectedDetail?.name ?? "Loading…"}</p>
-                {selectedDetail ? (
-                  <p className="text-sm text-gray-500">
-                    Owner: {selectedDetail.owner_name} • {selectedDetail.city || "—"}
-                  </p>
-                ) : null}
-              </div>
-              <Button
-                variant="outline"
-                className="border-orange-200"
-                onClick={() => {
-                  setSelectedId(null);
-                  setSelectedDetail(null);
-                }}
-              >
-                Close
-              </Button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {detailLoading ? (
-                <div className="flex items-center justify-center py-16">
-                  <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
-                </div>
-              ) : selectedDetail ? (
-                <Tabs defaultValue="overview">
-                  <TabsList className="grid w-full grid-cols-4 rounded-xl bg-orange-50">
-                    <TabsTrigger value="overview">Overview</TabsTrigger>
-                    <TabsTrigger value="branches">Branches</TabsTrigger>
-                    <TabsTrigger value="orders">Orders</TabsTrigger>
-                    <TabsTrigger value="staff">Staff</TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="overview" className="space-y-3">
-                    <div className="rounded-xl border bg-orange-50/40 p-3 text-sm">
-                      <p>Status: {selectedDetail.status}</p>
-                      <p>Orders today: {selectedDetail.orders_today}</p>
-                      <p>
-                        Revenue today: ₹
-                        {parseFloat(selectedDetail.revenue_today || "0").toLocaleString()}
-                      </p>
-                      <p>Branches: {selectedDetail.branch_count}</p>
-                      <p>Staff: {selectedDetail.staff_count}</p>
-                    </div>
-                    {selectedDetail.menu_preview.length > 0 ? (
-                      <div className="rounded-xl border p-3">
-                        <p className="mb-2 text-sm font-semibold">Menu preview</p>
-                        <div className="flex flex-wrap gap-1">
-                          {selectedDetail.menu_preview.map((item) => (
-                            <span
-                              key={item}
-                              className="rounded-lg bg-gray-100 px-2 py-1 text-xs text-gray-700"
-                            >
-                              {item}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </TabsContent>
-
-                  <TabsContent value="branches" className="space-y-2">
-                    {selectedDetail.branches.map((branch) => (
-                      <div key={branch.id} className="rounded-xl border p-3">
-                        <p className="font-medium">{branch.name}</p>
-                        <p className="mt-1 inline-flex items-center gap-1 text-sm text-gray-600">
-                          <MapPin className="h-4 w-4 text-orange-500" />
-                          {branch.address || branch.city || "—"}
-                        </p>
-                        <p className="mt-1 text-sm">Orders today: {branch.orders_today}</p>
-                      </div>
-                    ))}
-                  </TabsContent>
-
-                  <TabsContent value="orders" className="space-y-2">
-                    {selectedDetail.recent_orders.length === 0 ? (
-                      <p className="text-sm text-gray-500">No orders yet.</p>
-                    ) : (
-                      selectedDetail.recent_orders.map((order) => (
-                        <div key={order.id} className="rounded-xl border p-3 text-sm">
-                          <p className="font-medium">#{order.order_number}</p>
-                          <p className="text-gray-500">
-                            {order.service_type} • {order.status} • ₹{order.total_amount}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="staff" className="space-y-2">
-                    {selectedDetail.staff.length === 0 ? (
-                      <p className="text-sm text-gray-500">No staff members.</p>
-                    ) : (
-                      selectedDetail.staff.map((member) => (
-                        <div key={member.id} className="rounded-xl border p-3 text-sm">
-                          <p className="font-medium">{member.full_name}</p>
-                          <p className="text-gray-500">
-                            {member.role}
-                            {member.branch_name ? ` • ${member.branch_name}` : ""}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </TabsContent>
-                </Tabs>
-              ) : null}
-            </div>
-
-            {selectedDetail && selectedDetail.status !== "pending" ? (
-              <div className="border-t p-4">
-                <div className="flex gap-2">
-                  {selectedDetail.status === "suspended" ? (
-                    <Button
-                      className="flex-1 bg-green-600 text-white hover:bg-green-700"
-                      onClick={() =>
-                        setConfirmAction({ id: selectedDetail.id, action: "activate" })
-                      }
-                    >
-                      Activate
-                    </Button>
-                  ) : selectedDetail.status === "active" ? (
-                    <Button
-                      className="flex-1 bg-red-600 text-white hover:bg-red-700"
-                      onClick={() =>
-                        setConfirmAction({ id: selectedDetail.id, action: "suspend" })
-                      }
-                    >
-                      Suspend
-                    </Button>
-                  ) : null}
-                  <Button variant="outline" className="flex-1" asChild>
-                    <Link to={`/admin/restaurants/${selectedDetail.id}`}>Full detail</Link>
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      {selectedId ? (
-        <button
-          type="button"
-          className="fixed inset-0 z-40 bg-black/25 backdrop-blur-sm"
-          onClick={() => {
-            setSelectedId(null);
-            setSelectedDetail(null);
-          }}
-        />
-      ) : null}
 
       <div
         className={`fixed inset-y-0 right-0 z-50 w-full max-w-[640px] bg-[#f8f6f4] shadow-2xl transition-transform duration-300 ${viewTarget ? "translate-x-0" : "translate-x-full"}`}

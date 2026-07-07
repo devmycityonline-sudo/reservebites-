@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 
+import { getBranchCities } from "@/lib/branchCitiesCache";
+import { PLACEHOLDER_LOCATION_LABELS, resolveCanonicalCity } from "@/lib/reverseGeocode";
 import { publicApi } from "@/services/customerApi";
 import type { RestaurantCard } from "@/types/customer";
 
-const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
+export const CITY_FILTER_UNCONFIRMED_MESSAGE =
+  "Showing all restaurants — couldn't confirm your area";
 
 function resolveCityFilter(city?: string): string | undefined {
   const trimmed = city?.trim();
   if (!trimmed) return undefined;
-  if (PLACEHOLDER_CITIES.has(trimmed.toLowerCase())) return undefined;
+  if (PLACEHOLDER_LOCATION_LABELS.has(trimmed.toLowerCase())) return undefined;
   return trimmed;
 }
 
@@ -26,12 +29,11 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
   const [restaurants, setRestaurants] = useState<RestaurantCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [cityFilterUsed, setCityFilterUsed] = useState<string | undefined>();
+  const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-
-    const cityFilter = resolveCityFilter(city);
 
     const fetchList = (cityParam?: string) =>
       publicApi.getPublicRestaurants({
@@ -42,16 +44,34 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
 
     const load = async () => {
       try {
+        const rawCity = resolveCityFilter(city);
+        const knownCities = rawCity ? await getBranchCities() : [];
+        const cityFilter = rawCity ? resolveCanonicalCity(rawCity, knownCities) : undefined;
+
+        if (rawCity && !cityFilter) {
+          const response = await fetchList();
+          const data = response.data ?? [];
+          if (!cancelled) {
+            setCityFilterUsed(undefined);
+            setCityFilterUnconfirmed(true);
+            setRestaurants(data.filter((restaurant) => restaurantOffersService(restaurant, serviceType)));
+          }
+          return;
+        }
+
         let response = await fetchList(cityFilter);
         let data = response.data ?? [];
 
-        // Geocoded city often won't match branch cities — show all delivery options instead of none.
         if (cityFilter && data.length === 0) {
           response = await fetchList();
           data = response.data ?? [];
-          if (!cancelled) setCityFilterUsed(undefined);
+          if (!cancelled) {
+            setCityFilterUsed(undefined);
+            setCityFilterUnconfirmed(true);
+          }
         } else if (!cancelled) {
           setCityFilterUsed(cityFilter);
+          setCityFilterUnconfirmed(false);
         }
 
         const matched = data.filter((restaurant) => restaurantOffersService(restaurant, serviceType));
@@ -60,6 +80,7 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
         if (!cancelled) {
           setRestaurants([]);
           setCityFilterUsed(undefined);
+          setCityFilterUnconfirmed(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -72,5 +93,5 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
     };
   }, [serviceType, city]);
 
-  return { restaurants, loading, cityFilterUsed };
+  return { restaurants, loading, cityFilterUsed, cityFilterUnconfirmed };
 }

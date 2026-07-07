@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
@@ -143,6 +144,42 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.username
+
+    def _validate_super_admin_uniqueness(self):
+        if self.role != self.Role.SUPER_ADMIN:
+            return
+        has_other_super_admin = User.objects.exclude(pk=self.pk).filter(
+            role=self.Role.SUPER_ADMIN
+        ).exists()
+        if has_other_super_admin:
+            raise ValidationError(
+                {
+                    'role': (
+                        'Only one Super Admin account is allowed. '
+                        'Demote the existing Super Admin first.'
+                    )
+                }
+            )
+
+    def save(self, *args, **kwargs):
+        self._validate_super_admin_uniqueness()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.role == self.Role.SUPER_ADMIN:
+            has_other_super_admin = User.objects.exclude(pk=self.pk).filter(
+                role=self.Role.SUPER_ADMIN
+            ).exists()
+            if not has_other_super_admin:
+                raise ValidationError(
+                    {
+                        'role': (
+                            'Only one Super Admin account is allowed. '
+                            'Demote the existing Super Admin first.'
+                        )
+                    }
+                )
+        return super().delete(*args, **kwargs)
 
 
 class AreaAdmin(models.Model):
@@ -292,6 +329,9 @@ class Branch(models.Model):
     phone = models.CharField(max_length=20, blank=True, default='')
     email = models.EmailField(blank=True, default='')
     google_maps_link = models.URLField(blank=True, default='')
+    latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
     operating_hours = models.JSONField(default=dict)
     is_primary = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)
@@ -897,6 +937,7 @@ class Notification(models.Model):
 class FoodCategory(models.Model):
     name = models.CharField(max_length=100, unique=True)
     image = models.ImageField(upload_to='food_categories/', blank=True, null=True)
+    is_disabled = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

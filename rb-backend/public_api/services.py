@@ -6,7 +6,7 @@ from rb.customer_serializers import (
     get_public_menu_categories_for_branch,
 )
 from rb.review_display import annotate_branch_review_stats, annotate_restaurant_review_stats
-from public_api.search import build_search_match_metadata, filter_branches_by_search
+from public_api.search import build_search_match_metadata, filter_branches_by_search, order_branches_by_search_relevance
 
 __all__ = [
     'apply_public_restaurant_filters',
@@ -68,6 +68,7 @@ def apply_public_restaurant_filters(qs, params):
 
     if search := params.get('search'):
         qs = filter_branches_by_search(qs, search)
+        qs = order_branches_by_search_relevance(qs, search)
 
     if cuisine := params.get('cuisine'):
         qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)

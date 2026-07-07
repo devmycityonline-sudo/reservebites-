@@ -29,6 +29,7 @@ import Onboarding from "./pages/Onboarding";
 import Cart from "./pages/Cart";
 import OrderTracking from "./pages/OrderTracking";
 import OrderHistory from "./pages/OrderHistory";
+import SupportTickets from "./pages/SupportTickets";
 import OrderDetail from "./pages/OrderDetail";
 import Reservations from "./pages/Reservations";
 import Profile from "./pages/Profile";
@@ -104,16 +105,20 @@ import StaffInventoryPage from "./pages/restaurant-staff/inventory/StaffInventor
 
 // Admin pages
 import  AdminDashboard from "./pages/admin/AdminDashboard";
+import AreaAdminDashboard from "./pages/admin/AreaAdminDashboard";
 import AdminUsers from "./pages/admin/AdminUsers";
 import AdminRestaurants from "./pages/admin/AdminRestaurants";
 import AdminOrders from "./pages/admin/AdminOrders";
 import AdminBookings from "./pages/admin/AdminBookings";
+import AdminQueue from "./pages/admin/AdminQueue";
+import AdminTables from "./pages/admin/AdminTables";
 import AdminAnalytics from "./pages/admin/AdminAnalytics";
 import AdminFinancials from "./pages/admin/AdminFinancials";
 import AdminSettlements from "./pages/admin/AdminSettlements";
 import AdminAgents from "./pages/admin/AdminAgents";
 import AdminDeliveryAgentDetail from "./pages/admin/AdminDeliveryAgentDetail";
 import AdminMarketing from "./pages/admin/AdminMarketing";
+import AdminCoupons from "./pages/admin/AdminCoupons";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminLoyalty from "./pages/admin/AdminLoyalty";
@@ -122,9 +127,13 @@ import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
 import AdminIncompleteDraftDetail from "./pages/admin/AdminIncompleteDraftDetail";
 import AdminAddOfferBanner from "./pages/admin/AdminAddOfferBanner";
 import AdminAddDeliveryAgent from "./pages/admin/AdminAddDeliveryAgent";
+import AdminAddRestaurant from "./pages/admin/AdminAddRestaurant";
 import AdminRoles from "./pages/admin/AdminRoles";
 import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
 import AdminCategories from "@/pages/admin/AdminCategories";
+import AdminBranchMenus from "@/pages/admin/AdminBranchMenus";
+import AdminCatalogRestaurants from "@/pages/admin/AdminCatalogRestaurants";
+import AdminFoodItems from "@/pages/admin/AdminFoodItems";
 import AdminPermissions from "./pages/admin/AdminPermissions";
 import AdminLogin from "./pages/admin/AdminLogin";
 import RestaurantHome from "./pages/restaurant/RestaurantHome";
@@ -217,6 +226,7 @@ const App = () => {
               <Route path="/order-tracking/:id" element={<OrderTracking />} />
               <Route path="/orders" element={<CustomerRequireAuth><OrderHistory /></CustomerRequireAuth>} />
               <Route path="/orders/:id" element={<CustomerRequireAuth><OrderDetail /></CustomerRequireAuth>} />
+              <Route path="/support-tickets" element={<CustomerRequireAuth><SupportTickets /></CustomerRequireAuth>} />
               <Route path="/reservations" element={<CustomerRequireAuth><Reservations /></CustomerRequireAuth>} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
@@ -368,14 +378,21 @@ const App = () => {
               <Route element={<AdminRequireAuth />}>
                 <Route element={<AdminRequireSuperAdmin />}>
                   <Route path="/admin" element={<AdminDashboard />} />
+                  <Route path="/admin/area" element={<AreaAdminDashboard />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
                   <Route path="/admin/loyalty" element={<AdminLoyalty />} />
                   <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
                   <Route path="/admin/categories" element={<AdminCategories />} />
+                  <Route path="/admin/branch-menus" element={<AdminBranchMenus />} />
+                  <Route path="/admin/catalog/restaurants" element={<AdminCatalogRestaurants />} />
+                  <Route path="/admin/catalog/food-items" element={<AdminFoodItems />} />
                   <Route path="/admin/roles" element={<AdminRoles />} />
                   <Route path="/admin/permissions" element={<AdminPermissions />} />
                 </Route>
                 <Route path="/admin/users" element={<AdminUsers />} />
+                <Route element={<AdminRequireSuperAdmin />}>
+                  <Route path="/admin/restaurants/add" element={<AdminAddRestaurant />} />
+                </Route>
                 <Route path="/admin/restaurants" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/pending" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/incomplete" element={<AdminRestaurants />} />
@@ -384,6 +401,8 @@ const App = () => {
                 <Route path="/admin/restaurants/:restaurantId" element={<AdminRestaurantDetail />} />
                 <Route path="/admin/orders" element={<AdminOrders />} />
                 <Route path="/admin/bookings" element={<AdminBookings />} />
+                <Route path="/admin/walkin-queues" element={<AdminQueue />} />
+                <Route path="/admin/tables" element={<AdminTables />} />
 
                 <Route path="/admin/financials" element={<AdminFinancials />} />
                 <Route path="/admin/settlements" element={<AdminSettlements />} />
@@ -399,6 +418,7 @@ const App = () => {
                 <Route element={<AdminRequirePermission permission="marketing.manage" />}>
                   <Route path="/admin/marketing" element={<AdminMarketing />} />
                   <Route path="/admin/marketing/add" element={<AdminAddOfferBanner />} />
+                  <Route path="/admin/coupons" element={<AdminCoupons />} />
                 </Route>
                 <Route element={<AdminRequirePermission permission="analytics.view" />}>
                   <Route path="/admin/analytics" element={<AdminAnalytics />} />

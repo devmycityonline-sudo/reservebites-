@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '@/lib/apiConfig';
-import { getAccessToken } from '@/lib/auth';
+import { getAccessToken, isOwnerPortalPath } from '@/lib/auth';
+import { getStaffAccessToken } from '@/lib/staffAuth';
 
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/$/, '');
@@ -9,6 +10,8 @@ export type OrderStatusWsPayload = {
   type: 'order.status_update';
   order_id: number;
   order_number: string;
+  branch_id?: number;
+  service_type?: string;
   status: string;
   old_status?: string;
   updated_at: string | null;
@@ -30,10 +33,28 @@ export function getWebSocketBaseUrl(): string {
   return stripTrailingSlash(apiBase).replace(/^http/, 'ws');
 }
 
+export function getOrderStatusLiveAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const pathname = window.location.pathname;
+  if (pathname.startsWith('/restaurant-staff')) {
+    return getStaffAccessToken() ?? getAccessToken();
+  }
+  if (isOwnerPortalPath(pathname)) {
+    return getAccessToken();
+  }
+  return getAccessToken();
+}
+
 export function buildOrderStatusWebSocketUrl(orderId: number, token: string): string {
   const base = stripTrailingSlash(getWebSocketBaseUrl());
   const params = new URLSearchParams({ token });
   return `${base}/ws/orders/${orderId}/?${params.toString()}`;
+}
+
+export function buildBranchOrderStatusWebSocketUrl(branchId: number, token: string): string {
+  const base = stripTrailingSlash(getWebSocketBaseUrl());
+  const params = new URLSearchParams({ token });
+  return `${base}/ws/branches/${branchId}/orders/?${params.toString()}`;
 }
 
 export function parseOrderStatusWsMessage(raw: string): OrderStatusWsPayload | null {
@@ -69,7 +90,7 @@ export function subscribeOrderStatusLiveUpdates({
   close: () => void;
 } {
   const uniqueIds = [...new Set(orderIds.filter((id) => id > 0))];
-  const token = getAccessToken();
+  const token = getOrderStatusLiveAccessToken();
   let closed = false;
   let usePollingFallback = !enabled || uniqueIds.length === 0 || !token;
 
@@ -135,6 +156,70 @@ export function subscribeOrderStatusLiveUpdates({
   const close = () => {
     closed = true;
     closeSockets();
+  };
+
+  return { usePollingFallback, close };
+}
+
+export type BranchOrderLiveUpdatesOptions = {
+  branchId: number;
+  enabled?: boolean;
+  onUpdate: (payload: OrderStatusWsPayload) => void;
+  onFallback?: () => void;
+};
+
+/**
+ * Subscribe to branch-wide order status updates for owner/KDS screens.
+ */
+export function subscribeBranchOrderLiveUpdates({
+  branchId,
+  enabled = true,
+  onUpdate,
+  onFallback,
+}: BranchOrderLiveUpdatesOptions): {
+  usePollingFallback: boolean;
+  close: () => void;
+} {
+  const token = getOrderStatusLiveAccessToken();
+  let closed = false;
+  let usePollingFallback = !enabled || branchId <= 0 || !token;
+  let socket: WebSocket | null = null;
+
+  const triggerFallback = () => {
+    if (closed || usePollingFallback) return;
+    usePollingFallback = true;
+    onFallback?.();
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+      socket.close();
+    }
+    socket = null;
+  };
+
+  if (!usePollingFallback) {
+    try {
+      socket = new WebSocket(buildBranchOrderStatusWebSocketUrl(branchId, token));
+      socket.onmessage = (event) => {
+        const payload = parseOrderStatusWsMessage(String(event.data));
+        if (payload) onUpdate(payload);
+      };
+      socket.onerror = () => {
+        triggerFallback();
+      };
+      socket.onclose = () => {
+        if (!closed) triggerFallback();
+      };
+    } catch {
+      usePollingFallback = true;
+      onFallback?.();
+    }
+  }
+
+  const close = () => {
+    closed = true;
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+      socket.close();
+    }
+    socket = null;
   };
 
   return { usePollingFallback, close };

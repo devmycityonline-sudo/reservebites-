@@ -424,6 +424,9 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'phone',
             'email',
             'google_maps_link',
+            'latitude',
+            'longitude',
+            'delivery_radius_km',
             'operating_hours',
             'is_primary',
             'is_active',
@@ -453,6 +456,9 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             'phone',
             'email',
             'google_maps_link',
+            'latitude',
+            'longitude',
+            'delivery_radius_km',
             'operating_hours',
             'is_active',
             'kiosk_upi_vpa',
@@ -463,6 +469,15 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
         if not name:
             raise serializers.ValidationError('Branch name is required.')
         return name
+
+    def validate(self, attrs):
+        lat = attrs.get('latitude', getattr(self.instance, 'latitude', None) if self.instance else None)
+        lng = attrs.get('longitude', getattr(self.instance, 'longitude', None) if self.instance else None)
+        if (lat is None) ^ (lng is None):
+            raise serializers.ValidationError(
+                'Both latitude and longitude are required when setting branch coordinates.',
+            )
+        return attrs
 
     def validate_operating_hours(self, value):
         if value is None:

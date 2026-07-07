@@ -62,9 +62,27 @@ class RestaurantAdmin(admin.ModelAdmin):
 
 @admin.register(Branch)
 class BranchAdmin(admin.ModelAdmin):
-    list_display = ('name', 'branch_code', 'restaurant', 'city', 'is_active', 'created_at')
+    list_display = (
+        'name', 'branch_code', 'restaurant', 'city', 'delivery_radius_km', 'is_active', 'created_at',
+    )
     search_fields = ('name', 'branch_code', 'restaurant__name')
     list_filter = ('is_active', 'city')
+    fieldsets = (
+        (None, {
+            'fields': (
+                'restaurant', 'name', 'branch_code', 'is_primary', 'is_active', 'accepts_takeaway',
+            ),
+        }),
+        ('Address', {
+            'fields': (
+                'address', 'address_line1', 'address_line2', 'city', 'state', 'pincode',
+                'google_maps_link', 'latitude', 'longitude', 'delivery_radius_km',
+            ),
+        }),
+        ('Contact & hours', {
+            'fields': ('phone', 'email', 'operating_hours'),
+        }),
+    )
 
 
 @admin.register(RestaurantStaff)

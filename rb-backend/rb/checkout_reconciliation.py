@@ -5,6 +5,7 @@ import logging
 from django.db.models import Q
 from django.utils import timezone
 
+from rb.checkout_amount_guard import is_cart_total_changed_error
 from rb.checkout_payment_handlers import (
     build_checkout_request_for_user,
     fulfill_customer_checkout_payment_session,
@@ -74,7 +75,13 @@ def reconcile_checkout_session(
             request,
             razorpay_payment_id=payment_id or session.razorpay_payment_id or '',
         )
-    except Exception:
+    except Exception as exc:
+        from rest_framework import serializers
+
+        if isinstance(exc, serializers.ValidationError) and is_cart_total_changed_error(exc):
+            CustomerCheckoutPaymentSession.objects.filter(pk=session.pk).update(
+                status=CustomerCheckoutPaymentSession.Status.FAILED,
+            )
         logger.exception('checkout reconcile fulfill failed for session %s', session.id)
         return None
     if fulfilled and session.order_id:

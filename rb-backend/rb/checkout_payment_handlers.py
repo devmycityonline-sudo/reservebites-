@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
+from rb.checkout_amount_guard import assert_checkout_amount_matches, is_cart_total_changed_error
 from rb.checkout_payment_constants import CheckoutOrderType, reject_direct_online_payment
 from rb.customer_serializers import OrderSerializer, PlaceOrderSerializer
 from rb.drive_through_serializers import DriveThroughOrderCreateSerializer, DriveThroughOrderSerializer
@@ -22,6 +23,37 @@ def resolve_order_type(raw: str | None) -> str:
     if value not in allowed:
         raise ValueError('Unsupported order type for payment.')
     return value
+
+
+def _build_paid_order_serializer(session: CustomerCheckoutPaymentSession, request):
+    payload = session.checkout_payload or {}
+    order_type = session.order_type or CheckoutOrderType.DELIVERY_DINE_IN
+    paid_context = {
+        'request': request,
+        'allow_online_payment': True,
+        'payment_status': Order.PaymentStatus.PAID,
+    }
+    if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
+        return PlaceOrderSerializer(
+            data=payload,
+            context={**paid_context, 'send_notifications': True},
+        )
+    if order_type == CheckoutOrderType.TAKEAWAY:
+        return TakeawayOrderCreateSerializer(data=payload, context=paid_context)
+    if order_type == CheckoutOrderType.DRIVE_THROUGH:
+        return DriveThroughOrderCreateSerializer(data=payload, context=paid_context)
+    raise ValueError('Unsupported order type for payment.')
+
+
+def compute_expected_checkout_amount(session: CustomerCheckoutPaymentSession, request) -> Decimal:
+    serializer = _build_paid_order_serializer(session, request)
+    serializer.is_valid(raise_exception=True)
+    return serializer.compute_total_amount(serializer.validated_data)
+
+
+def validate_checkout_session_amount(session: CustomerCheckoutPaymentSession, request) -> None:
+    expected = compute_expected_checkout_amount(session, request)
+    assert_checkout_amount_matches(expected, session.amount)
 
 
 def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, Decimal, str]:
@@ -156,45 +188,20 @@ def place_order_from_paid_session(
     *,
     razorpay_payment_id: str = '',
 ):
-    payload = session.checkout_payload or {}
     order_type = session.order_type or CheckoutOrderType.DELIVERY_DINE_IN
-    paid_context = {
-        'request': request,
-        'allow_online_payment': True,
-        'payment_status': Order.PaymentStatus.PAID,
-    }
 
-    if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
-        serializer = PlaceOrderSerializer(
-            data=payload,
-            context={**paid_context, 'send_notifications': True},
-        )
+    if order_type in (
+        CheckoutOrderType.DELIVERY_DINE_IN,
+        CheckoutOrderType.TAKEAWAY,
+        CheckoutOrderType.DRIVE_THROUGH,
+    ):
+        validate_checkout_session_amount(session, request)
+        serializer = _build_paid_order_serializer(session, request)
         serializer.is_valid(raise_exception=True)
-        expected = serializer.compute_total_amount(serializer.validated_data)
-        if expected != Decimal(session.amount):
-            raise serializers.ValidationError(
-                'Cart total changed since payment was initiated. Please try again.'
-            )
-        return serializer.save(), OrderSerializer
-
-    if order_type == CheckoutOrderType.TAKEAWAY:
-        serializer = TakeawayOrderCreateSerializer(data=payload, context=paid_context)
-        serializer.is_valid(raise_exception=True)
-        expected = serializer.compute_total_amount(serializer.validated_data)
-        if expected != Decimal(session.amount):
-            raise serializers.ValidationError(
-                'Order total changed since payment was initiated. Please try again.'
-            )
-        return serializer.save(), TakeawayOrderSerializer
-
-    if order_type == CheckoutOrderType.DRIVE_THROUGH:
-        serializer = DriveThroughOrderCreateSerializer(data=payload, context=paid_context)
-        serializer.is_valid(raise_exception=True)
-        expected = serializer.compute_total_amount(serializer.validated_data)
-        if expected != Decimal(session.amount):
-            raise serializers.ValidationError(
-                'Order total changed since payment was initiated. Please try again.'
-            )
+        if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
+            return serializer.save(), OrderSerializer
+        if order_type == CheckoutOrderType.TAKEAWAY:
+            return serializer.save(), TakeawayOrderSerializer
         return serializer.save(), DriveThroughOrderSerializer
 
     if order_type == CheckoutOrderType.POS:
@@ -211,6 +218,7 @@ def place_order_from_paid_session(
             )
             return order, TakeawayOrderSerializer
 
+        payload = session.checkout_payload or {}
         bill = get_object_or_404(Bill.objects.select_related('order'), pk=payload['bill_id'])
         amount = Decimal(payload.get('amount') or session.amount)
         with transaction.atomic():
@@ -303,11 +311,17 @@ def fulfill_customer_checkout_payment_session(
         if session.order_id:
             return True, session
 
-        order, _serializer_cls = place_order_from_paid_session(
-            session,
-            request,
-            razorpay_payment_id=razorpay_payment_id or session.razorpay_payment_id,
-        )
+        try:
+            order, _serializer_cls = place_order_from_paid_session(
+                session,
+                request,
+                razorpay_payment_id=razorpay_payment_id or session.razorpay_payment_id,
+            )
+        except serializers.ValidationError as exc:
+            if is_cart_total_changed_error(exc):
+                session.status = CustomerCheckoutPaymentSession.Status.FAILED
+                session.save(update_fields=['status'])
+            raise
         session.order = order
         if razorpay_payment_id:
             session.razorpay_payment_id = razorpay_payment_id

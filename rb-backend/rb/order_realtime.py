@@ -20,6 +20,8 @@ def build_order_status_payload(order, *, old_status: str = '') -> dict:
         'type': 'order.status_update',
         'order_id': order.id,
         'order_number': order.order_number,
+        'branch_id': order.branch_id,
+        'service_type': order.service_type,
         'status': order.status,
         'old_status': old_status or '',
         'updated_at': _iso(order.updated_at),
@@ -31,20 +33,26 @@ def build_order_status_payload(order, *, old_status: str = '') -> dict:
     }
 
 
+def _order_status_groups(order) -> list[str]:
+    groups = [f'order_{order.id}']
+    if order.branch_id:
+        groups.append(f'branch_{order.branch_id}')
+    return groups
+
+
 def broadcast_order_status_update(order, *, old_status: str = '') -> None:
-    """Push a status update to subscribers of this order's channel group."""
+    """Push a status update to order and branch channel groups."""
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return
 
     payload = build_order_status_payload(order, old_status=old_status)
+    message = {
+        'type': 'order.status_update',
+        'payload': payload,
+    }
     try:
-        async_to_sync(channel_layer.group_send)(
-            f'order_{order.id}',
-            {
-                'type': 'order.status_update',
-                'payload': payload,
-            },
-        )
+        for group_name in _order_status_groups(order):
+            async_to_sync(channel_layer.group_send)(group_name, message)
     except Exception:
         logger.exception('Failed to broadcast order status update for order %s', order.id)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Loader2 } from "lucide-react";
@@ -8,6 +8,9 @@ import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSupportTicketLiveUpdates } from "@/hooks/useSupportTicketLiveUpdates";
+import { useAdminPermissions } from "@/hooks/useAdminPermissions";
+import type { SupportTicketWsPayload } from "@/lib/supportTicketWebSocket";
 import {
   Select,
   SelectContent,
@@ -27,21 +30,70 @@ const statusTone = (status: string) => {
   return "amber";
 };
 
+const appendAdminMessage = (
+  ticket: SupportTicketDetail,
+  message: SupportTicketDetail["messages"][number],
+): SupportTicketDetail => {
+  if (ticket.messages.some((row) => row.id === message.id)) return ticket;
+  return { ...ticket, messages: [...ticket.messages, message] };
+};
+
 const AdminSupport = () => {
   const queryClient = useQueryClient();
+  const { isSuperAdmin } = useAdminPermissions();
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reply, setReply] = useState("");
 
   const ticketsQuery = useQuery({
-    queryKey: ["admin-support-tickets", statusFilter, priorityFilter],
+    queryKey: ["admin-support-tickets", statusFilter, priorityFilter, overdueOnly],
     queryFn: async () => {
       const { data } = await adminPlatformApi.supportTickets({
         status: statusFilter === "all" ? undefined : statusFilter,
         priority: priorityFilter === "all" ? undefined : priorityFilter,
+        overdue: overdueOnly || undefined,
       });
       return data.results;
+    },
+  });
+
+  const handleLiveEvent = useCallback(
+    (payload: SupportTicketWsPayload) => {
+      if (selectedId == null || payload.ticket_id !== selectedId) return;
+
+      queryClient.setQueryData<SupportTicketDetail>(
+        ["admin-support-ticket", selectedId],
+        (current) => {
+          if (!current) return current;
+          if (payload.type === "ticket.status_update") {
+            return { ...current, status: payload.status, updated_at: payload.updated_at ?? current.updated_at };
+          }
+          return appendAdminMessage(current, {
+            id: payload.message.id,
+            sender: 0,
+            sender_name: payload.message.sender_name,
+            sender_role: payload.message.sender_role,
+            message: payload.message.message,
+            created_at: payload.message.created_at ?? new Date().toISOString(),
+          });
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
+    },
+    [queryClient, selectedId],
+  );
+
+  useSupportTicketLiveUpdates({
+    ticketId: selectedId,
+    enabled: selectedId != null,
+    pollIntervalMs: 10_000,
+    onEvent: handleLiveEvent,
+    onPoll: () => {
+      if (selectedId != null) {
+        void queryClient.invalidateQueries({ queryKey: ["admin-support-ticket", selectedId] });
+      }
     },
   });
 
@@ -52,6 +104,7 @@ const AdminSupport = () => {
       return data;
     },
     enabled: selectedId != null,
+    retry: 1,
   });
 
   const adminsQuery = useQuery({
@@ -60,6 +113,7 @@ const AdminSupport = () => {
       const { data } = await adminPlatformApi.supportAdmins();
       return data.results;
     },
+    enabled: isSuperAdmin,
   });
 
   useEffect(() => {
@@ -81,9 +135,12 @@ const AdminSupport = () => {
 
   const replyMutation = useMutation({
     mutationFn: (message: string) => adminPlatformApi.replySupportTicket(selectedId!, message),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setReply("");
-      void queryClient.invalidateQueries({ queryKey: ["admin-support-ticket", selectedId] });
+      queryClient.setQueryData<SupportTicketDetail>(
+        ["admin-support-ticket", selectedId],
+        (current) => (current ? appendAdminMessage(current, res.data) : current),
+      );
       void queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
       toast.success("Reply sent");
     },
@@ -92,6 +149,8 @@ const AdminSupport = () => {
 
   const ticket: SupportTicketDetail | undefined = detailQuery.data;
   const tickets: SupportTicket[] = ticketsQuery.data ?? [];
+  const showDetailLoading = selectedId != null && detailQuery.isFetching && !ticket;
+  const showDetailError = selectedId != null && detailQuery.isError;
 
   return (
     <AdminPanelLayout>
@@ -123,6 +182,14 @@ const AdminSupport = () => {
                   <SelectItem value="high">High</SelectItem>
                 </SelectContent>
               </Select>
+              <Button
+                size="sm"
+                variant={overdueOnly ? "default" : "outline"}
+                className={overdueOnly ? "bg-red-600 text-white hover:bg-red-700" : ""}
+                onClick={() => setOverdueOnly((value) => !value)}
+              >
+                Overdue
+              </Button>
             </div>
           </div>
 
@@ -138,7 +205,10 @@ const AdminSupport = () => {
                     <th className="px-3 py-2">Ticket</th>
                     <th className="px-3 py-2">User</th>
                     <th className="px-3 py-2">Subject</th>
+                    <th className="px-3 py-2">Order</th>
+                    <th className="px-3 py-2">Category</th>
                     <th className="px-3 py-2">Priority</th>
+                    <th className="px-3 py-2">Due</th>
                     <th className="px-3 py-2">Status</th>
                   </tr>
                 </thead>
@@ -152,7 +222,34 @@ const AdminSupport = () => {
                       <td className="px-3 py-2 font-medium">{row.ticket_number}</td>
                       <td className="px-3 py-2">{row.user_name}</td>
                       <td className="px-3 py-2">{row.subject}</td>
+                      <td className="px-3 py-2">
+                        {row.order_number ? (
+                          <div>
+                            <p className="font-medium">#{row.order_number}</p>
+                            <p className="text-xs text-gray-500">{row.restaurant_name}</p>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-3 py-2">{row.category_label || "—"}</td>
                       <td className="px-3 py-2 capitalize">{row.priority}</td>
+                      <td className="px-3 py-2">
+                        {row.due_at ? (
+                          <div className="space-y-1">
+                            <p className="text-xs text-gray-600">
+                              {format(new Date(row.due_at), "MMM d, h:mm a")}
+                            </p>
+                            {row.is_overdue ? (
+                              <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                                Overdue
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <StatusPill label={row.status.replace("_", " ")} tone={statusTone(row.status)} />
                       </td>
@@ -168,9 +265,18 @@ const AdminSupport = () => {
         </div>
 
         <div className="rounded-2xl bg-white p-4 shadow-sm">
-          {!selectedId || detailQuery.isLoading ? (
+          {!selectedId ? (
+            <p className="text-sm text-gray-500">Select a ticket to view details.</p>
+          ) : showDetailLoading ? (
             <div className="flex min-h-[40vh] items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+            </div>
+          ) : showDetailError ? (
+            <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm text-gray-500">Could not load this ticket.</p>
+              <Button type="button" variant="outline" onClick={() => void detailQuery.refetch()}>
+                Retry
+              </Button>
             </div>
           ) : ticket ? (
             <>
@@ -179,8 +285,27 @@ const AdminSupport = () => {
               <p className="mt-1 text-xs text-gray-500">
                 {ticket.user_name} • {ticket.user_email}
               </p>
+              {ticket.due_at ? (
+                <p className={`mt-2 text-xs font-medium ${ticket.is_overdue ? "text-red-600" : "text-gray-600"}`}>
+                  Response due {format(new Date(ticket.due_at), "MMM d, yyyy h:mm a")}
+                  {ticket.is_overdue ? " (overdue)" : ""}
+                </p>
+              ) : null}
 
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                <Select
+                  value={ticket.priority}
+                  onValueChange={(v) => updateTicket.mutate({ priority: v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Priority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                  </SelectContent>
+                </Select>
                 <Select
                   value={ticket.status}
                   onValueChange={(v) => updateTicket.mutate({ status: v })}
@@ -195,26 +320,28 @@ const AdminSupport = () => {
                     <SelectItem value="closed">Closed</SelectItem>
                   </SelectContent>
                 </Select>
-                <Select
-                  value={ticket.assigned_to ? String(ticket.assigned_to) : "none"}
-                  onValueChange={(v) =>
-                    updateTicket.mutate({
-                      assigned_to: v === "none" ? null : Number(v),
-                    })
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Assign to" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Unassigned</SelectItem>
-                    {(adminsQuery.data ?? []).map((admin) => (
-                      <SelectItem key={admin.id} value={String(admin.id)}>
-                        {admin.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {isSuperAdmin ? (
+                  <Select
+                    value={ticket.assigned_to ? String(ticket.assigned_to) : "none"}
+                    onValueChange={(v) =>
+                      updateTicket.mutate({
+                        assigned_to: v === "none" ? null : Number(v),
+                      })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Assign to" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unassigned</SelectItem>
+                      {(adminsQuery.data ?? []).map((admin) => (
+                        <SelectItem key={admin.id} value={String(admin.id)}>
+                          {admin.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
               </div>
 
               <div className="mt-4 max-h-72 space-y-2 overflow-y-auto text-sm">

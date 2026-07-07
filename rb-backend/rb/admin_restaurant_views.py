@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.email_service import send_branded_email
+from rb.admin_restaurant_create import AdminRestaurantCreateSerializer
 from rb.models import Branch, Restaurant, RestaurantDraft, RestaurantStaff
 from rb.order_models import Order
 from rb.owner_views import restaurant_cover_url
@@ -568,3 +569,18 @@ class AdminBranchListView(APIView):
             }
         )
         return Response({'results': data, 'cities': cities})
+
+
+class AdminRestaurantCreateView(APIView):
+    """POST /api/admin/restaurants/create/ — super-admin full partner onboarding."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        serializer = AdminRestaurantCreateSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        result = serializer.save()
+        return Response(result, status=status.HTTP_201_CREATED)

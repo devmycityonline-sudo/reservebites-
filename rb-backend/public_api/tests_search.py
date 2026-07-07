@@ -7,6 +7,7 @@ from menu.models import MenuCategory, MenuItem
 from public_api.search import (
     build_boolean_fulltext_query,
     filter_branches_by_search,
+    order_branches_by_search_relevance,
     search_sql_uses_fulltext,
 )
 from public_api.services import apply_public_restaurant_filters, public_branch_queryset
@@ -202,3 +203,28 @@ class PublicSearchTests(TestCase):
         self.assertEqual(response.status_code, 200)
         names = {row['name'] for row in response.data['results']}
         self.assertNotIn('Margherita Pizza', names)
+
+    def test_exact_restaurant_name_ranks_before_partial_match(self):
+        partial = Restaurant.objects.create(
+            owner=self.owner,
+            name='Spice Garden Corner',
+            slug='spice-garden-corner',
+            is_active=True,
+            approval_status='approved',
+            city='Mumbai',
+        )
+        Branch.objects.create(
+            restaurant=partial,
+            name='Corner Branch',
+            branch_code='spice-garden-corner-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+
+        qs = public_branch_queryset().filter(
+            restaurant__slug__in=['spice-garden-search', 'spice-garden-corner'],
+        )
+        ordered = list(order_branches_by_search_relevance(qs, 'Spice Garden'))
+        ranks = {branch.restaurant.slug: branch.search_rank for branch in ordered}
+        self.assertGreater(ranks['spice-garden-search'], ranks['spice-garden-corner'])

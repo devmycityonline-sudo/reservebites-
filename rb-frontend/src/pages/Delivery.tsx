@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
 import {
   buildRestaurantOfferMap,
   buildRestaurantOfferCodeMap,
@@ -50,7 +51,8 @@ const Delivery = () => {
   const navigate = useNavigate();
   const { location } = useLocation2();
   const city = location?.city;
-  const { restaurants, loading: restaurantsLoading, cityFilterUsed } = useServiceRestaurants("delivery", city);
+  const { restaurants, loading: restaurantsLoading, cityFilterUsed, cityFilterUnconfirmed } =
+    useServiceRestaurants("delivery", city);
   const { offers: marketplaceOffers, loading: offersLoading } = useMarketplaceOffers("delivery", city);
   const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
   const [sortBy, setSortBy] = useState<SortId>("relevance");
@@ -134,6 +136,7 @@ const Delivery = () => {
         </div>
 
         <div className="container max-w-7xl px-4 pb-10">
+          <CityFilterHint show={cityFilterUnconfirmed} className="mt-4" />
           {!offersLoading && offers.length > 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 10 }}

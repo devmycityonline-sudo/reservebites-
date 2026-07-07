@@ -1,6 +1,7 @@
 from django.urls import path
 
 from rb.deal_views import OwnerDealDetailView, OwnerDealListCreateView, PublicRestaurantDealListView
+from rb.admin_bulk_views import AdminRestaurantBulkStatusView, AdminUserBulkUpdateView
 from rb.admin_platform_views import (
     AdminFinancialsView,
     AdminOrderDetailView,
@@ -12,6 +13,7 @@ from rb.admin_platform_views import (
 from rb.admin_platform_dashboard import (
     AdminAnalyticsView,
     AdminDashboardView,
+    AdminAreaDashboardView,
     AdminPermissionsMeView,
     AdminSettingsView,
 )
@@ -31,6 +33,14 @@ from rb.loyalty_views import (
     LoyaltyRedemptionPreviewView,
 )
 from rb.platform_public_views import PublicPlatformBannerListView, PublicPlatformOfferListView
+from rb.marketing_experiment_views import (
+    AdminMarketingExperimentDetailView,
+    AdminMarketingExperimentListCreateView,
+    PublicMarketingBannerEventView,
+    PublicMarketingExperimentAssignmentView,
+)
+from rb.admin_observability_views import AdminTableListView, AdminWalkInQueueListView
+from rb.admin_coupon_views import AdminCouponDetailView, AdminCouponListCreateView
 from rb.admin_marketing_views import (
     AdminBannerDetailView,
     AdminBannerListCreateView,
@@ -52,6 +62,7 @@ from rb.admin_restaurant_views import (
     AdminIncompleteDraftDetailView,
     AdminPendingRestaurantsView,
     AdminRejectRestaurantView,
+    AdminRestaurantCreateView,
     AdminRestaurantListView,
     AdminRestaurantManageDetailView,
     AdminSuspendRestaurantView,
@@ -199,6 +210,11 @@ from rb.settlement_api_views import (
     OwnerSettlementListView as OwnerSettlementApiListView,
 )
 from rb.customer_review_views import CustomerOrderReviewView
+from rb.customer_support_views import (
+    CustomerSupportTicketDetailView,
+    CustomerSupportTicketListCreateView,
+    CustomerSupportTicketReplyView,
+)
 from rb.owner_analytics_views import OwnerAnalyticsView
 from rb.owner_review_views import OwnerReviewListView, OwnerReviewReplyView
 from rb.restaurant_views import (
@@ -330,6 +346,11 @@ from rb.delivery_agent_portal_views import (
     DeliveryAgentSendOTPView,
     DeliveryAgentVerifyOTPView,
 )
+from rb.admin_unified_agent_views import (
+    AdminUnifiedDeliveryAgentApproveView,
+    AdminUnifiedDeliveryAgentListView,
+    AdminUnifiedDeliveryAgentRejectView,
+)
 from rb.delivery_views import (
     DeliveryAgentRegisterView,
     AdminAgentListView,
@@ -383,16 +404,20 @@ urlpatterns = [
     path('admin/restaurants/<int:pk>/suspend/', AdminSuspendRestaurantView.as_view()),
     path('admin/restaurants/<int:pk>/activate/', AdminActivateRestaurantView.as_view()),
     path('admin/restaurants/<int:pk>/', AdminRestaurantManageDetailView.as_view()),
+    path('admin/restaurants/create/', AdminRestaurantCreateView.as_view()),
     path('admin/restaurants/', AdminRestaurantListView.as_view()),
     path('admin/branches/', AdminBranchListView.as_view()),
     path('admin/users/', AdminUserListView.as_view()),
     path('admin/users/<int:pk>/', AdminUserDetailView.as_view()),
     path('admin/users/<int:pk>/update/', AdminUserUpdateView.as_view()),
+    path('admin/users/bulk-update/', AdminUserBulkUpdateView.as_view()),
+    path('admin/restaurants/bulk-status/', AdminRestaurantBulkStatusView.as_view()),
     path('admin/orders/', AdminOrderListView.as_view()),
     path('admin/orders/<int:pk>/', AdminOrderDetailView.as_view()),
     path('admin/financials/', AdminFinancialsView.as_view()),
 
     path('admin/dashboard/', AdminDashboardView.as_view()),
+    path('admin/area-dashboard/', AdminAreaDashboardView.as_view()),
     path('admin/analytics/', AdminAnalyticsView.as_view()),
     path('admin/settings/', AdminSettingsView.as_view()),
     path('admin/loyalty/settings/', AdminLoyaltySettingsView.as_view()),
@@ -408,6 +433,10 @@ urlpatterns = [
     path('admin/marketing/banners/<int:pk>/', AdminBannerDetailView.as_view()),
     path('admin/marketing/offers/', AdminOfferListCreateView.as_view()),
     path('admin/marketing/offers/<int:pk>/', AdminOfferDetailView.as_view()),
+    path('admin/marketing/coupons/', AdminCouponListCreateView.as_view()),
+    path('admin/marketing/coupons/<int:pk>/', AdminCouponDetailView.as_view()),
+    path('admin/marketing/experiments/', AdminMarketingExperimentListCreateView.as_view()),
+    path('admin/marketing/experiments/<int:pk>/', AdminMarketingExperimentDetailView.as_view()),
     path('admin/support/tickets/', AdminSupportTicketListView.as_view()),
     path('admin/support/tickets/admins/', AdminSupportAdminsListView.as_view()),
     path('admin/support/tickets/<int:pk>/', AdminSupportTicketDetailView.as_view()),
@@ -469,6 +498,9 @@ urlpatterns = [
     path('delivery-agent/orders/', DeliveryAgentMyOrdersView.as_view()),
 
     path('admin/delivery-agents/', AdminDeliveryAgentListView.as_view()),
+    path('admin/delivery-agents/unified/', AdminUnifiedDeliveryAgentListView.as_view()),
+    path('admin/delivery-agents/unified/<str:unified_id>/approve/', AdminUnifiedDeliveryAgentApproveView.as_view()),
+    path('admin/delivery-agents/unified/<str:unified_id>/reject/', AdminUnifiedDeliveryAgentRejectView.as_view()),
     path('admin/delivery-agents/<int:pk>/', AdminDeliveryAgentDetailView.as_view()),
     path('admin/delivery-agents/<int:pk>/approve/', AdminDeliveryAgentApproveView.as_view()),
     path('admin/delivery-agents/<int:pk>/reject/', AdminDeliveryAgentRejectView.as_view()),
@@ -478,6 +510,8 @@ urlpatterns = [
     path('admin/geo/cities/', AdminGeoCitiesView.as_view()),
     path('admin/geo/areas/', AdminGeoAreasView.as_view()),
 
+    path('admin/walkin-queues/', AdminWalkInQueueListView.as_view()),
+    path('admin/tables/', AdminTableListView.as_view()),
     path('admin/reservations/', AdminReservationListView.as_view()),
 
     path(
@@ -797,6 +831,8 @@ urlpatterns = [
 
     # Platform marketing (public customer)
     path('platform/banners/', PublicPlatformBannerListView.as_view()),
+    path('platform/banners/experiment/', PublicMarketingExperimentAssignmentView.as_view()),
+    path('platform/banners/events/', PublicMarketingBannerEventView.as_view()),
     path('platform/offers/', PublicPlatformOfferListView.as_view()),
 
     # Customer: Public restaurant endpoints (legacy detail/menu; listing uses public_api)
@@ -849,6 +885,9 @@ urlpatterns = [
     path('orders/my/<int:pk>/', CustomerMyOrderDetailView.as_view()),
     path('orders/my/<int:pk>/cancel/', CustomerMyOrderCancelView.as_view()),
     path('orders/my/<int:pk>/review/', CustomerOrderReviewView.as_view()),
+    path('customer/support/tickets/', CustomerSupportTicketListCreateView.as_view()),
+    path('customer/support/tickets/<int:pk>/', CustomerSupportTicketDetailView.as_view()),
+    path('customer/support/tickets/<int:pk>/reply/', CustomerSupportTicketReplyView.as_view()),
     path('orders/active/', ActiveOrderView.as_view()),
     path('orders/track/<str:order_number>/', TrackOrderView.as_view()),
     path('orders/<str:order_number>/tip/', CustomerDeliveryTipView.as_view()),

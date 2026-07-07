@@ -11,7 +11,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from menu.models import MenuCategory, MenuItem
 from rb.loyalty_campaign_services import calculate_points_with_campaign
-from rb.loyalty_config_services import get_loyalty_reporting_metrics
+from rb.loyalty_config_services import ensure_loyalty_defaults, get_loyalty_program_config, get_loyalty_reporting_metrics
 from rb.loyalty_models import (
     LoyaltyAdjustmentLog,
     LoyaltyCampaign,
@@ -29,6 +29,7 @@ UserModel = get_user_model()
 
 class LoyaltyPhase2bTests(APITestCase):
     def setUp(self):
+        ensure_loyalty_defaults()
         owner = UserModel.objects.create_user(
             username='p2b_owner',
             email='p2b_owner@test.com',
@@ -220,7 +221,7 @@ class LoyaltyPhase2bTests(APITestCase):
 
     def test_campaign_then_cap_applied(self):
         today = timezone.localdate()
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.max_points_per_order = 25
         program.save(update_fields=['max_points_per_order'])
 
@@ -252,7 +253,7 @@ class LoyaltyPhase2bTests(APITestCase):
         self.assertEqual(silver_data['perks'], ['Free delivery on weekends', 'Birthday treat'])
 
     def test_birthday_bonus_awarded_once_per_day(self):
-        program = LoyaltyProgramConfig.objects.get(pk=1)
+        program = get_loyalty_program_config()
         program.birthday_bonus_points = 50
         program.save(update_fields=['birthday_bonus_points'])
 

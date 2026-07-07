@@ -1,12 +1,16 @@
 import datetime
+import csv
+from io import StringIO
 
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 
+from rb.admin_scope import reservations_queryset_for_admin
 from rb.models import Branch, Reservation, Table, TimeSlot, User
 from rb.reservation_notifications import create_reservation_notification
 from rb.reservation_serializers import (
@@ -17,7 +21,7 @@ from rb.reservation_serializers import (
     TimeSlotSerializer,
     _reservation_overlaps,
 )
-from rb.permissions import get_branch_queryset_for_admin
+from rb.permissions import IsAdminOrAreaAdmin, get_branch_queryset_for_admin
 from rb.restaurant_permissions import (
     IsBranchStaffOrOwnerForReservations,
     get_branch_for_user,
@@ -364,12 +368,10 @@ class AdminReservationListView(APIView):
     """GET /api/admin/reservations/"""
 
     permission_classes = [IsAuthenticated]
+    MAX_CSV_EXPORT_ROWS = 5000
 
-    def get(self, request):
-        if request.user.role != User.Role.SUPER_ADMIN:
-            return error_response('Admin access only.', 403)
-
-        qs = Reservation.objects.select_related('branch', 'branch__restaurant', 'customer', 'table')
+    def _filtered_queryset(self, request):
+        qs = reservations_queryset_for_admin(request.user)
 
         status_filter = request.query_params.get('status')
         date_filter = request.query_params.get('date')
@@ -388,6 +390,80 @@ class AdminReservationListView(APIView):
                 | Q(guest_name__icontains=search)
                 | Q(guest_phone__icontains=search)
             )
+        return qs.order_by('-reservation_date', '-reservation_time', '-id')
+
+    def _csv_response(self, rows):
+        buffer = StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(
+            [
+                'Ref',
+                'Guest name',
+                'Guest phone',
+                'Restaurant',
+                'Branch',
+                'Date',
+                'Time',
+                'Party size',
+                'Status',
+                'Confirmation code',
+                'Guest email',
+                'Source',
+                'Table',
+                'Created at',
+            ]
+        )
+        for row in rows:
+            reservation_time = row.get('reservation_time') or ''
+            if isinstance(reservation_time, datetime.time):
+                reservation_time = reservation_time.strftime('%H:%M')
+            elif isinstance(reservation_time, str) and len(reservation_time) >= 5:
+                reservation_time = reservation_time[:5]
+
+            created_at = row.get('created_at') or ''
+            writer.writerow(
+                [
+                    row.get('reservation_number', ''),
+                    row.get('guest_name', ''),
+                    row.get('guest_phone', ''),
+                    row.get('restaurant_name', ''),
+                    row.get('branch_name', ''),
+                    row.get('reservation_date', ''),
+                    reservation_time,
+                    row.get('party_size', ''),
+                    row.get('status', ''),
+                    row.get('confirmation_code', ''),
+                    row.get('guest_email', ''),
+                    row.get('source', ''),
+                    row.get('table_number', '') or '',
+                    created_at,
+                ]
+            )
+
+        filename = f'admin-reservations-{datetime.date.today().isoformat()}.csv'
+        response = HttpResponse(buffer.getvalue(), content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+
+    def get(self, request):
+        if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            return error_response('Admin access only.', 403)
+
+        qs = self._filtered_queryset(request)
+
+        if request.query_params.get('export') == 'csv':
+            total = qs.count()
+            if total > self.MAX_CSV_EXPORT_ROWS:
+                return error_response(
+                    (
+                        f'Export limit exceeded: {total} reservations match your filters '
+                        f'(maximum {self.MAX_CSV_EXPORT_ROWS:,}). '
+                        'Narrow your filters and try again.'
+                    ),
+                    status.HTTP_400_BAD_REQUEST,
+                )
+            rows = ReservationSerializer(qs, many=True).data
+            return self._csv_response(rows)
 
         page = max(1, int(request.query_params.get('page', 1)))
         page_size = 25

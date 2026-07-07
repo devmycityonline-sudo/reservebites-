@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow, isPast } from "date-fns";
-import { CarFront, Clock3, MapPin, PackageCheck } from "lucide-react";
+import { CarFront, Clock3, Headset, MapPin, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
+import OrderSupportDialog from "@/components/orders/OrderSupportDialog";
 import { getOrderStatusHeadline } from "@/components/orders/orderStatusUtils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +60,7 @@ const PickupTracking = () => {
   const queryClient = useQueryClient();
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [pollInterval, setPollInterval] = useState<number | false>(10_000);
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const { data: track, isLoading, error } = useQuery({
     queryKey: ["pickup-track", orderNumber],
@@ -383,7 +385,25 @@ const PickupTracking = () => {
             </p>
           </section>
         ) : null}
+
+        <Button variant="outline" className="w-full rounded-xl" onClick={() => setSupportOpen(true)}>
+          <Headset className="mr-2 h-4 w-4" />
+          Need help with this order?
+        </Button>
       </div>
+
+      {track ? (
+        <OrderSupportDialog
+          order={{
+            id: track.id,
+            order_number: track.order_number,
+            restaurant_name: track.restaurant_name || track.branch_name || 'Restaurant',
+            total_amount: track.total_amount || '0',
+          }}
+          open={supportOpen}
+          onOpenChange={setSupportOpen}
+        />
+      ) : null}
     </AppLayout>
   );
 };

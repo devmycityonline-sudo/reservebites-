@@ -7,6 +7,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from rb.delivery_dispatch_services import maybe_auto_dispatch_after_ready
 from rb.delivery_order_services import validate_delivery_status_transition
 from rb.order_models import Order
 from rb.restaurant_permissions import IsBranchStaffOrOwnerForOrders, get_branch_for_user
@@ -112,7 +113,7 @@ class DeliveryOrderStatusUpdateView(APIView):
         order = (
             Order.objects.select_for_update()
             .filter(pk=pk, branch=branch, service_type=Order.ServiceType.DELIVERY)
-            .select_related('user', 'restaurant', 'branch')
+            .select_related('user', 'restaurant', 'branch', 'delivery_address')
             .first()
         )
         if order is None:
@@ -170,6 +171,7 @@ class DeliveryOrderStatusUpdateView(APIView):
 
         if new_status == Order.Status.READY:
             notify_order_ready_to_customer(order)
+            maybe_auto_dispatch_after_ready(order, already_locked=True)
 
         order.refresh_from_db()
         order = (

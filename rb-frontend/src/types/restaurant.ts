@@ -92,6 +92,9 @@ export type Branch = {
   phone: string;
   email: string;
   google_maps_link: string;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  delivery_radius_km?: number | null;
   operating_hours: OperatingHours | Record<string, unknown>;
   is_primary: boolean;
   is_active: boolean;
@@ -113,6 +116,9 @@ export type BranchWrite = Partial<
     | 'phone'
     | 'email'
     | 'google_maps_link'
+    | 'latitude'
+    | 'longitude'
+    | 'delivery_radius_km'
     | 'operating_hours'
     | 'is_active'
     | 'kiosk_upi_vpa'

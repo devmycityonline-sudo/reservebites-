@@ -1,0 +1,160 @@
+ID         BE           FE           Overall      06-Jul  Pending
+----------------------------------------------------------------------------------------------------
+ADM-01                  Done                         90%  —
+ADM-02                  Partial                      88%  Deeper drill-downs
+ADM-03                  Partial                      85%  Bulk user ops
+ADM-04                  Partial                      88%  Bulk suspend/activate
+ADM-05                  Partial                      82%  Unified detail for approved restaurants
+ADM-06                  Partial                      82%  /admin/restaurants/branches
+ADM-07                  Done                         95%  
+ADM-08                  Done                         85%  
+ADM-09                  Partial                      82%  Payout automation UI
+ADM-10                  Partial                      82%  Unify legacy vs portal agent lists
+ADM-11                  Partial                      78%  Campaign scheduling
+ADM-12                  Partial                      75%  Custom date ranges
+ADM-13                  Partial                      78%  SLA tracking
+ADM-14                  Partial                      72%  More platform config fields
+ADM-15                  Done                         90%  Write actions remain restaurant-panel only.
+ADM-APP-01              Done                         88%  Bulk approve
+ADM-APP-02              Done                         85%  Document preview perf
+ADM-APP-03              Done                         88%  Email failures silently swallowed
+ADM-APP-04              Done                         88%  —
+ADM-APP-05              Partial                      82%  Area scoping on all admin lists
+AREA-01                 Done                         85%  Auto-assign area on approve
+AREA-02                 Partial                      88%  Dedicated area-admin dashboard UI
+AUTH-01                 Done                         90%  SMS OTP channel
+AUTH-02                 Done                         85%  Google button UX polish
+AUTH-03                 Done                         90%  —
+AUTH-04                 Done                         92%  Staff login UI not exposed separately
+AUTH-05                 Done                         90%  Area admin redirect incomplete in auth response
+AUTH-06                 Done                         88%  No delivery ops after login
+AUTH-07                 Done                         92%  Shorter prod token lifetimes
+AUTH-08                 Done                         90%  Area admin redirect defaults to /
+AUTH-09                 Done                         88%  Customer route guards for /profile /orders
+AUTH-10                 Done                         70%  
+CUST-01                 Done                         82%  CuisineChips uses mock cuisines
+CUST-02                 Partial                      72%  Legacy /api/discover/ still on server
+CUST-03                 Partial                      75%  Search relevance tuning
+CUST-04                 Partial                      75%  TableOrderPage uses legacy restaurantApi
+CUST-05                 Partial                      78%  Zone geofencing partial
+CUST-06                 Partial                      78%  Takeaway-enabled restaurants API
+CUST-07                 Partial                      45%  DineCollection.tsx uses mockData
+CUST-08                 Partial                      78%  Cart service_type gap for drive-through
+CUST-09                 Partial                      62%  DineIn TableBookingWizard uses setTimeout mock
+CUST-10                 Partial                      65%  Cart.tsx menu via legacy restaurantApi; service_type deliver
+CUST-11                 Partial                      70%  Manual Razorpay E2E; checkout edge cases
+CUST-12                 Done                         92%  Unavailable-item messaging polish
+CUST-13                 Partial                      72%  Live delivery tracking map — deferred with ORD-08/NOTIF-02
+CUST-14                 Done                         82%  Email confirmation in prod
+CUST-15                 Done                         90%  DineCollection live filters (no mockData)
+CUST-16                 Partial                      25%  Persist preferences to profile API
+CUST-17                 Done                         70%  Header/LocationMap geocode logic unification — separate foll
+CUST-18                 Partial                      96%  Migrate Cart + TableOrder off legacy discover
+DEL-01                  Done                         88%  —
+DEL-02                  Done                         85%  Real-time order push
+DEL-03                  Done                         82%  Filter/search polish
+DEL-04                  Done                         85%  Earnings API
+DEL-05                  Done                         82%  Document re-upload
+DEL-06                  Done                         82%  Push notification for assignment (deferred with NOTIF-02); a
+EMAIL-01                N/A                          85%  Prod SMTP monitoring
+EMAIL-02                N/A                          88%  —
+INF-01                  N/A                          95%  Prod secrets hardening
+INF-02                  Done                         93%  Frontend E2E suite
+INF-03                  N/A                          90%  Prod backup runbook
+INF-04                  N/A                          85%  OpenAPI/Swagger UI
+INF-05                  Partial                      78%  Loyalty test isolation fix; manual Razorpay E2E; Playwright 
+INF-06                  Not Started                   5%  CI/CD; staging/prod deploy; monitoring
+INF-07                  N/A                          90%  Envelope on every legacy endpoint
+INF-08                  Done                         88%  Unify restaurantApi vs publicApi
+KIOSK-01                Done                         88%  Idle timeout branding
+KIOSK-02                Done                         90%  Public menu API + kiosk config
+KIOSK-03                Done                         82%  Manual E2E with live keys
+LEG-01                  Done                         40%  
+LEG-02                  Done                         50%  
+LEG-03                  Done                         45%  
+LEG-04                  N/A                          30%  Remove or route dead view
+LEG-05                  Done                         20%  
+MENU-01                 Done                         92%  —
+MENU-02                 Done                         92%  —
+MENU-03                 Done                         90%  Variant UX in customize sheet
+MENU-04                 Done                         90%  —
+MENU-05                 Done                         88%  Client-side image compression
+MENU-06                 Done                         90%  —
+MENU-07                 Done                         85%  
+MENU-08                 Partial                      85%  Migrate Cart off legacy; single public path
+MENU-09                 Done                         10%  
+MENU-10                 Done                         75%  
+MKT-01                  Done                         88%  Platform-wide offer at checkout
+MKT-02                  Done                         78%  
+MKT-03                  Done                         92%  Apply coupon at cart/checkout (customer redemption flow).
+NOTIF-01                Done                         82%  Push delivery (NOTIF-02)
+NOTIF-02                Not Started                   5%  FCM/APNs web/mobile push — deferred (no Firebase credentials
+ORD-01                  N/A                          92%  Admin order polish
+ORD-02                  Partial                      75%  Extend service_type for takeaway/drive-through
+ORD-03                  Done                         88%  Idempotency on all channels
+ORD-04                  Partial                      94%  Owner/KDS push via same channel everywhere
+ORD-05                  Done                         85%  Orders list API
+ORD-06                  Done                         85%  Orders list API filtered by restaurant
+ORD-07                  Done                         85%  
+ORD-08                  Partial                      75%  Live agent GPS map — deferred (depends on NOTIF-02)
+ORD-09                  Partial                      61%  Order status push/SMS on transitions — deferred (depends on 
+OWN-OPS-01              Done                         85%  WebSocket live updates
+OWN-OPS-02              Done                         82%  KDS drag-drop parity
+OWN-OPS-03              Done                         90%  CSV import (MENU-09)
+OWN-OPS-04              Done                         88%  Floor plan visual designer polish
+OWN-OPS-05              Done                         85%  Auto-confirm rules
+OWN-OPS-06              Done                         85%  Pickup orders API
+OWN-OPS-07              Done                         82%  Export CSV
+OWN-OPS-08              Done                         85%  Customer submit review from order flow
+OWN-OPS-09              Done                         88%  Offer analytics
+OWN-OPS-10              Done                         88%  Bulk staff import
+OWN-OPS-11              Done                         85%  Settings API
+OWN-OPS-12              Done                         85%  add-category route polish
+OWN-OPS-13              Done                         75%  Real-time push; mark-read UX
+OWN-REST-01              Done                         90%  —
+OWN-REST-02              Done                         88%  Gallery management UX
+OWN-REST-03              Done                         85%  Real-time stat refresh
+OWN-REST-04              Done                         90%  —
+OWN-REST-05              Done                         88%  —
+OWN-REST-06              Done                         85%  Dedicated post-login branch picker
+OWN-REST-07              Done                         82%  Per-branch deep-link dashboard
+PART-01                 Done                         90%  CMS-driven content
+PART-02                 Done                         88%  Document upload edge cases
+PART-03                 Done                         85%  Cross-device draft sync
+PART-04                 Done                         90%  —
+PART-05                 Done                         88%  Push/email on status change
+PART-06                 Done                         85%  Token expiry UX
+PART-07                 Done                         80%  Explicit resubmit API docs
+PART-08                 Done                         90%  —
+PART-09                 Done                         60%  
+PAY-01                  Partial                      82%  Manual E2E with live Razorpay keys
+PAY-02                  Partial                      74%  Manual Razorpay widget E2E
+PAY-03                  Partial                      80%  Automated payouts require RazorpayX integration — scoped but
+PAY-04                  Done                         75%  Hardware payment terminal
+PAY-05                  Done                         80%  Manual E2E
+POS-01                  Done                         78%  POS UI polish
+POS-02                  Done                         85%  Integrate into main POS page
+POS-03                  Done                         70%  ESC/POS hardware printer
+PROF-01                 Done                         88%  Avatar upload
+PROF-02                 Done                         90%  Map pin drag precision
+PROF-03                 Partial                      93%  Loyalty test fixture isolation (--keepdb flush issue)
+RBAC-01                 Done                         85%  Seed default permission catalog
+RBAC-02                 Done                         85%  Role templates per panel
+RBAC-03                 N/A                          72%  Full endpoint permission audit
+RBAC-04                 Done                         80%  Server-side staff permission enforcement
+RES-01                  N/A                          90%  Full reservation schema
+RES-02                  Done                         82%  Wire TableBookingWizard to same API
+RES-03                  Done                         85%  Discover walk-in from restaurant detail
+RES-04                  Done                         85%  Reservation management API
+RES-05                  Done                         85%  Same API with staff auth
+RES-06                  Done                         82%  
+REV-01                  Done                         92%  Review moderation queue
+REV-02                  Done                         85%  Review moderation
+STAFF-01                Done                         90%  Dedicated staff login UI, staff creation API
+STAFF-02                Done                         82%  Staff-specific KPIs from API
+STAFF-03                Done                         96%  Optional drag-drop polish
+STAFF-04                Done                         80%  Permission-gated edit vs view-only
+STAFF-05                Done                         85%  Tables API
+STAFF-06                Done                         85%  Reservation API
+STAFF-07                Done                         85%  Takeaway API
+STAFF-08                Done                         93%  Remaining staff routes server-side gates

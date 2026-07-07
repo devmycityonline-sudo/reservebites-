@@ -65,6 +65,8 @@ def serialize_settlement(settlement, *, include_restaurant=False, include_orders
         'bank_account_snapshot': settlement.bank_account_snapshot or {},
         'transaction_id': settlement.payment_reference,
         'paid_at': settlement.paid_at.isoformat() if settlement.paid_at else None,
+        'created_at': settlement.created_at.isoformat() if settlement.created_at else None,
+        'updated_at': settlement.updated_at.isoformat() if settlement.updated_at else None,
         # legacy fields for existing clients
         'order_count': settlement.order_count,
         'gross_revenue': str(settlement.gross_revenue),

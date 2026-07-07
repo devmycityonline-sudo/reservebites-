@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import { toast } from 'sonner';
 
 import { useCartContext } from '@/components/cart/CartContext';
@@ -8,6 +9,13 @@ import { buildReorderPlan } from '@/lib/reorderFromOrder';
 import { formatReorderSkippedMessage, storeReorderSkippedNotice } from '@/lib/reorderNotice';
 import { publicApi } from '@/services/customerApi';
 import type { TakeawayOrder } from '@/types/order';
+
+export const REORDER_BRANCH_UNAVAILABLE_MESSAGE =
+  'This restaurant is no longer accepting orders at this location.';
+
+export function isReorderBranchUnavailableError(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 404;
+}
 
 export function useReorder() {
   const navigate = useNavigate();
@@ -30,7 +38,11 @@ export function useReorder() {
         const plan = buildReorderPlan(order, menuRes.data);
 
         if (plan.lines.length === 0) {
-          toast.error('None of the items from this order are currently available');
+          if (plan.skipped.length > 0) {
+            toast.error(formatReorderSkippedMessage({ skipped: plan.skipped }));
+          } else {
+            toast.error('None of the items from this order are currently available');
+          }
           return;
         }
 
@@ -47,20 +59,24 @@ export function useReorder() {
         await refreshCart();
 
         if (plan.skipped.length > 0) {
-          storeReorderSkippedNotice({
-            count: plan.skipped.length,
-            names: plan.skipped.map((row) => row.name),
-          });
-          toast.message(formatReorderSkippedMessage({
-            count: plan.skipped.length,
-            names: plan.skipped.map((row) => row.name),
-          }));
+          const totalItems = plan.lines.length + plan.skipped.length;
+          const notice = {
+            skipped: plan.skipped,
+            added: plan.lines.length,
+            total: totalItems,
+          };
+          storeReorderSkippedNotice(notice);
+          toast.message(formatReorderSkippedMessage(notice));
         } else {
           toast.success('Items added to your cart — review before checkout');
         }
 
         navigate('/cart');
       } catch (err) {
+        if (isReorderBranchUnavailableError(err)) {
+          toast.error(REORDER_BRANCH_UNAVAILABLE_MESSAGE);
+          return;
+        }
         toast.error(err instanceof Error ? err.message : 'Could not reorder this meal');
       } finally {
         setReorderingOrderId(null);

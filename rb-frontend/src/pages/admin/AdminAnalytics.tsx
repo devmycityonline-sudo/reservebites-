@@ -9,11 +9,16 @@ import { adminPlatformApi } from "@/services/adminPlatformService";
 
 const AdminAnalytics = () => {
   const [days, setDays] = useState(30);
+  const [useCustomRange, setUseCustomRange] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  const queryParams = useCustomRange && fromDate && toDate ? { from: fromDate, to: toDate } : { days };
 
   const { data, isLoading } = useQuery({
-    queryKey: ["admin-analytics", days],
+    queryKey: ["admin-analytics", queryParams],
     queryFn: async () => {
-      const { data: res } = await adminPlatformApi.analytics({ days });
+      const { data: res } = await adminPlatformApi.analytics(queryParams);
       return res;
     },
   });
@@ -50,15 +55,42 @@ const AdminAnalytics = () => {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Platform Analytics</h1>
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
-          >
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={useCustomRange}
+                onChange={(e) => setUseCustomRange(e.target.checked)}
+              />
+              Custom range
+            </label>
+            {useCustomRange ? (
+              <>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
+                />
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
+                />
+              </>
+            ) : (
+              <select
+                value={days}
+                onChange={(e) => setDays(Number(e.target.value))}
+                className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
+              >
+                <option value={7}>Last 7 days</option>
+                <option value={30}>Last 30 days</option>
+                <option value={90}>Last 90 days</option>
+              </select>
+            )}
+          </div>
         </div>
 
         {isLoading ? (

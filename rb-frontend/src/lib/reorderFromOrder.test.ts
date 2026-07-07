@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildReorderPlan, orderServiceTypeToCart } from '@/lib/reorderFromOrder';
+import { buildReorderPlan, orderServiceTypeToCart, priceChangeExceeded } from '@/lib/reorderFromOrder';
 import type { APIMenuItem, MenuCategory } from '@/types/customer';
 import type { TakeawayOrder } from '@/types/order';
 
@@ -72,7 +72,7 @@ const baseOrder = (overrides: Partial<TakeawayOrder> = {}): TakeawayOrder =>
         unit_price: '180.00',
         selected_addons: [],
         addons_total: '0.00',
-        item_total: '360.00',
+        item_total: '440.00',
         special_instructions: 'Extra crisp',
       },
     ],
@@ -109,10 +109,10 @@ describe('buildReorderPlan', () => {
           menu_item_name: 'Margherita Pizza',
           variant_name: '',
           quantity: 1,
-          unit_price: '180.00',
+          unit_price: '220.00',
           selected_addons: [],
           addons_total: '0.00',
-          item_total: '180.00',
+          item_total: '220.00',
           special_instructions: '',
         },
         {
@@ -140,7 +140,7 @@ describe('buildReorderPlan', () => {
     );
 
     expect(plan.lines).toHaveLength(1);
-    expect(plan.skipped).toEqual([{ name: 'Garlic Bread' }]);
+    expect(plan.skipped).toEqual([{ name: 'Garlic Bread', reason: 'unavailable' }]);
   });
 
   it('returns no lines when every item is unavailable', () => {
@@ -151,6 +151,62 @@ describe('buildReorderPlan', () => {
     expect(plan.skipped).toHaveLength(1);
   });
 
+  it('skips lines with a null menu_item id even when a similarly named item exists', () => {
+    const order = baseOrder({
+      items: [
+        {
+          id: 1,
+          menu_item: null,
+          variant: null,
+          menu_item_name: 'margrita',
+          variant_name: '',
+          quantity: 2,
+          unit_price: '500.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '1000.00',
+          special_instructions: '',
+        },
+      ],
+    });
+
+    const plan = buildReorderPlan(
+      order,
+      categories([menuItem({ id: 3, name: 'marghrita', discounted_price: '200.00' })]),
+    );
+
+    expect(plan.lines).toHaveLength(0);
+    expect(plan.skipped).toEqual([{ name: 'margrita', reason: 'unavailable' }]);
+  });
+
+  it('skips items when price changed significantly', () => {
+    const order = baseOrder({
+      items: [
+        {
+          id: 1,
+          menu_item: 10,
+          variant: null,
+          menu_item_name: 'Margherita Pizza',
+          variant_name: '',
+          quantity: 1,
+          unit_price: '100.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '100.00',
+          special_instructions: '',
+        },
+      ],
+    });
+
+    const plan = buildReorderPlan(order, categories([menuItem({ discounted_price: '150.00' })]));
+
+    expect(plan.lines).toHaveLength(0);
+    expect(plan.skipped).toEqual([{ name: 'Margherita Pizza', reason: 'price_changed' }]);
+    expect(
+      priceChangeExceeded(order.items[0], menuItem({ discounted_price: '150.00' }), null, []),
+    ).toBe(true);
+  });
+
   it('maps service types for cart without locking behavior', () => {
     expect(orderServiceTypeToCart('dine_in')).toBe('dine_in');
     expect(orderServiceTypeToCart('drive_through')).toBe('drive_through');
@@ -158,13 +214,50 @@ describe('buildReorderPlan', () => {
 });
 
 describe('formatReorderSkippedMessage', () => {
-  it('formats singular and plural skipped messages', async () => {
+  it('formats unavailable and price-changed skip messages', async () => {
     const { formatReorderSkippedMessage } = await import('@/lib/reorderNotice');
     expect(
-      formatReorderSkippedMessage({ count: 1, names: ['Garlic Bread'] }),
-    ).toContain('1 item from this order is no longer available');
+      formatReorderSkippedMessage({
+        skipped: [{ name: 'Garlic Bread', reason: 'unavailable' }],
+        added: 6,
+        total: 7,
+      }),
+    ).toBe('6 of 7 items added — Garlic Bread is no longer available');
     expect(
-      formatReorderSkippedMessage({ count: 2, names: ['A', 'B'] }),
-    ).toContain('2 items from this order are no longer available');
+      formatReorderSkippedMessage({
+        skipped: [{ name: 'Garlic Naan', reason: 'price_changed' }],
+        added: 6,
+        total: 7,
+      }),
+    ).toBe(
+      "6 of 7 items added — Garlic Naan's price has changed since your last order — add it manually if you'd still like it",
+    );
+    expect(
+      formatReorderSkippedMessage({
+        skipped: [{ name: 'margrita', reason: 'unavailable' }],
+      }),
+    ).toBe('margrita is no longer available');
+    expect(
+      formatReorderSkippedMessage({
+        skipped: [
+          { name: 'A', reason: 'unavailable' },
+          { name: 'B', reason: 'unavailable' },
+        ],
+        added: 4,
+        total: 6,
+      }),
+    ).toBe('4 of 6 items added — A, B are no longer available');
+    expect(
+      formatReorderSkippedMessage({
+        skipped: [
+          { name: 'Garlic Bread', reason: 'unavailable' },
+          { name: 'Margherita Pizza', reason: 'price_changed' },
+        ],
+        added: 4,
+        total: 6,
+      }),
+    ).toBe(
+      "4 of 6 items added — Garlic Bread is no longer available. Margherita Pizza's price has changed since your last order — add it manually if you'd still like it",
+    );
   });
 });

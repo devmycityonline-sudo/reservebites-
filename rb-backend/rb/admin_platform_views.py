@@ -1,13 +1,23 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
+import csv
+from io import StringIO
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db.models import Count, Q, Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from rb.admin_scope import (
+    orders_for_user_in_admin_scope,
+    orders_queryset_for_admin,
+    restaurant_ids_for_admin,
+    users_queryset_for_admin,
+)
 from rb.loyalty_services import serialize_customer_loyalty_summary
 from rb.models import Restaurant, RestaurantStaff, User
 from rb.order_models import DeliveryAgent, Order, OrderStatusLog
@@ -48,53 +58,19 @@ def _paginate(request, queryset, default_size=20):
 
 
 def _restaurant_ids_for_admin(user):
-    return list(get_restaurant_queryset_for_admin(user).values_list('id', flat=True))
+    return restaurant_ids_for_admin(user)
 
 
 def _users_queryset_for_admin(user):
-    if user.role == User.Role.SUPER_ADMIN:
-        return User.objects.all().order_by('-created_at')
-
-    restaurant_ids = _restaurant_ids_for_admin(user)
-    if not restaurant_ids:
-        return User.objects.none()
-
-    owner_ids = Restaurant.objects.filter(id__in=restaurant_ids).values_list('owner_id', flat=True)
-    staff_ids = RestaurantStaff.objects.filter(restaurant_id__in=restaurant_ids).values_list(
-        'user_id', flat=True
-    )
-    customer_ids = (
-        Order.objects.filter(restaurant_id__in=restaurant_ids)
-        .values_list('user_id', flat=True)
-        .distinct()
-    )
-    delivery_agent_ids = (
-        Order.objects.filter(
-            restaurant_id__in=restaurant_ids,
-            delivery_agent_id__isnull=False,
-        )
-        .values_list('delivery_agent_id', flat=True)
-        .distinct()
-    )
-    return (
-        User.objects.filter(
-            Q(id__in=owner_ids)
-            | Q(id__in=staff_ids)
-            | Q(id__in=customer_ids)
-            | Q(id__in=delivery_agent_ids)
-        )
-        .distinct()
-        .order_by('-created_at')
-    )
+    return users_queryset_for_admin(user)
 
 
 def _orders_queryset_for_admin(user):
-    restaurant_ids = _restaurant_ids_for_admin(user)
-    return (
-        Order.objects.filter(restaurant_id__in=restaurant_ids)
-        .select_related('restaurant', 'branch', 'user', 'delivery_agent')
-        .order_by('-created_at')
-    )
+    return orders_queryset_for_admin(user)
+
+
+def _orders_for_user_in_admin_scope(admin_user, target_user):
+    return orders_for_user_in_admin_scope(admin_user, target_user)
 
 
 def _ui_role(role):
@@ -140,12 +116,6 @@ def _user_affiliation(user):
             return ', '.join(profile.cities[:3])
     return ''
 
-
-def _orders_for_user_in_admin_scope(admin_user, target_user):
-    if admin_user.role == User.Role.SUPER_ADMIN:
-        return Order.objects.filter(user=target_user)
-    restaurant_ids = _restaurant_ids_for_admin(admin_user)
-    return Order.objects.filter(user=target_user, restaurant_id__in=restaurant_ids)
 
 
 def _serialize_admin_user(user, *, total_orders=None):
@@ -273,6 +243,10 @@ class AdminUserListView(APIView):
             _serialize_admin_user(user, total_orders=user.total_orders)
             for user in page_qs
         ]
+        super_admin_ids = list(
+            User.objects.filter(role=User.Role.SUPER_ADMIN).values_list('id', flat=True)
+        )
+        sole_super_admin_id = super_admin_ids[0] if len(super_admin_ids) == 1 else None
         return Response(
             {
                 'results': results,
@@ -280,6 +254,8 @@ class AdminUserListView(APIView):
                 'page_size': page_size,
                 'total': total,
                 'total_pages': max(1, (total + page_size - 1) // page_size),
+                'super_admin_exists': bool(super_admin_ids),
+                'sole_super_admin_id': sole_super_admin_id,
             }
         )
 
@@ -298,6 +274,11 @@ class AdminUserDetailView(APIView):
         )
 
         payload = _serialize_admin_user(user, total_orders=order_scope.count())
+        super_admin_ids = list(
+            User.objects.filter(role=User.Role.SUPER_ADMIN).values_list('id', flat=True)
+        )
+        payload['super_admin_exists'] = bool(super_admin_ids)
+        payload['sole_super_admin_id'] = super_admin_ids[0] if len(super_admin_ids) == 1 else None
         if user.role == User.Role.CUSTOMER:
             payload['loyalty'] = serialize_customer_loyalty_summary(user)
         payload['recent_orders'] = [
@@ -318,13 +299,35 @@ class AdminUserUpdateView(APIView):
     permission_classes = [HasAdminPermission('users.manage')]
 
     def patch(self, request, pk):
-        user = User.objects.filter(pk=pk).first()
+        user = _users_queryset_for_admin(request.user).filter(pk=pk).first()
         if not user:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         if user.role == User.Role.SUPER_ADMIN and user.id != request.user.id:
             return Response(
                 {'detail': 'Cannot modify another super admin.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        requested_role = request.data.get('role')
+        if (
+            user.id == request.user.id
+            and user.role == User.Role.SUPER_ADMIN
+            and requested_role
+            and requested_role != User.Role.SUPER_ADMIN
+        ):
+            return Response(
+                {'role': 'Sole Super Admin cannot demote themselves.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if (
+            user.id == request.user.id
+            and user.role == User.Role.SUPER_ADMIN
+            and 'is_active' in request.data
+            and not bool(request.data['is_active'])
+        ):
+            return Response(
+                {'is_active': 'Sole Super Admin cannot suspend themselves.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -342,86 +345,152 @@ class AdminUserUpdateView(APIView):
             update_fields.append('role')
 
         if update_fields:
-            user.save(update_fields=update_fields)
+            try:
+                user.save(update_fields=update_fields)
+            except ValidationError as exc:
+                return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
 
         return Response({'status': 'updated', 'id': user.id})
 
 
+def _apply_admin_order_list_filters(request, qs):
+    search = (request.query_params.get('search') or '').strip()
+    if search:
+        qs = qs.filter(
+            Q(order_number__icontains=search)
+            | Q(restaurant__name__icontains=search)
+            | Q(user__full_name__icontains=search)
+        )
+
+    date_str = (request.query_params.get('date') or '').strip()
+    if date_str:
+        try:
+            from datetime import datetime
+
+            day = datetime.strptime(date_str, '%Y-%m-%d').date()
+            qs = qs.filter(created_at__date=day)
+        except ValueError:
+            pass
+
+    service_type = (request.query_params.get('type') or '').strip().lower()
+    type_map = {
+        'delivery': Order.ServiceType.DELIVERY,
+        'dine-in': Order.ServiceType.DINE_IN,
+        'takeaway': Order.ServiceType.TAKEAWAY,
+        'drive-through': Order.ServiceType.DRIVE_THROUGH,
+    }
+    if service_type and service_type != 'all' and service_type in type_map:
+        qs = qs.filter(service_type=type_map[service_type])
+
+    status_filter = (request.query_params.get('status') or '').strip().lower()
+    if status_filter == 'pending':
+        qs = qs.filter(status=Order.Status.PENDING)
+    elif status_filter == 'completed':
+        qs = qs.filter(status__in=COMPLETED_STATUSES)
+    elif status_filter == 'cancelled':
+        qs = qs.filter(status__in=TERMINAL_BAD)
+    elif status_filter == 'in-progress':
+        qs = qs.filter(status__in=IN_PROGRESS_STATUSES)
+
+    restaurant_id = request.query_params.get('restaurant')
+    if restaurant_id and restaurant_id != 'all':
+        try:
+            qs = qs.filter(restaurant_id=int(restaurant_id))
+        except (TypeError, ValueError):
+            pass
+
+    city = (request.query_params.get('city') or '').strip()
+    if city and city.lower() != 'all':
+        qs = qs.filter(Q(branch__city__iexact=city) | Q(restaurant__city__iexact=city))
+
+    return qs
+
+
+def _serialize_admin_order_list_item(order):
+    return {
+        'id': order.id,
+        'order_number': order.order_number,
+        'restaurant_id': order.restaurant_id,
+        'restaurant_name': order.restaurant.name,
+        'customer_name': order.user.full_name,
+        'city': order.branch.city or order.restaurant.city or '',
+        'order_type': _service_type_label(order.service_type),
+        'status': _ui_order_status(order.status),
+        'status_raw': order.status,
+        'amount': str(order.total_amount),
+        'created_at': order.created_at,
+    }
+
+
 class AdminOrderListView(APIView):
     permission_classes = [IsAdminOrAreaAdmin]
+    MAX_CSV_EXPORT_ROWS = 5000
+
+    def _csv_response(self, orders):
+        buffer = StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(
+            [
+                'Order',
+                'Customer',
+                'Customer phone',
+                'Restaurant',
+                'Branch',
+                'City',
+                'Type',
+                'Status',
+                'Status raw',
+                'Amount',
+                'Payment method',
+                'Payment status',
+                'Created at',
+            ]
+        )
+        for order in orders:
+            writer.writerow(
+                [
+                    order.order_number,
+                    order.user.full_name,
+                    order.user.phone or '',
+                    order.restaurant.name,
+                    order.branch.name,
+                    order.branch.city or order.restaurant.city or '',
+                    _service_type_label(order.service_type),
+                    _ui_order_status(order.status),
+                    order.status,
+                    str(order.total_amount),
+                    order.payment_method or '',
+                    order.payment_status or '',
+                    order.created_at.isoformat() if order.created_at else '',
+                ]
+            )
+
+        filename = f'admin-orders-{date.today().isoformat()}.csv'
+        response = HttpResponse(buffer.getvalue(), content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
     def get(self, request):
-        qs = _orders_queryset_for_admin(request.user)
+        qs = _apply_admin_order_list_filters(request, _orders_queryset_for_admin(request.user))
 
-        search = (request.query_params.get('search') or '').strip()
-        if search:
-            qs = qs.filter(
-                Q(order_number__icontains=search)
-                | Q(restaurant__name__icontains=search)
-                | Q(user__full_name__icontains=search)
-            )
-
-        date_str = (request.query_params.get('date') or '').strip()
-        if date_str:
-            try:
-                from datetime import datetime
-
-                day = datetime.strptime(date_str, '%Y-%m-%d').date()
-                qs = qs.filter(created_at__date=day)
-            except ValueError:
-                pass
-
-        service_type = (request.query_params.get('type') or '').strip().lower()
-        type_map = {
-            'delivery': Order.ServiceType.DELIVERY,
-            'dine-in': Order.ServiceType.DINE_IN,
-            'takeaway': Order.ServiceType.TAKEAWAY,
-            'drive-through': Order.ServiceType.DRIVE_THROUGH,
-        }
-        if service_type and service_type != 'all' and service_type in type_map:
-            qs = qs.filter(service_type=type_map[service_type])
-
-        status_filter = (request.query_params.get('status') or '').strip().lower()
-        if status_filter == 'pending':
-            qs = qs.filter(status=Order.Status.PENDING)
-        elif status_filter == 'completed':
-            qs = qs.filter(status__in=COMPLETED_STATUSES)
-        elif status_filter == 'cancelled':
-            qs = qs.filter(status__in=TERMINAL_BAD)
-        elif status_filter == 'in-progress':
-            qs = qs.filter(status__in=IN_PROGRESS_STATUSES)
-
-        restaurant_id = request.query_params.get('restaurant')
-        if restaurant_id and restaurant_id != 'all':
-            try:
-                qs = qs.filter(restaurant_id=int(restaurant_id))
-            except (TypeError, ValueError):
-                pass
-
-        city = (request.query_params.get('city') or '').strip()
-        if city and city.lower() != 'all':
-            qs = qs.filter(
-                Q(branch__city__iexact=city) | Q(restaurant__city__iexact=city)
-            )
+        if request.query_params.get('export') == 'csv':
+            total = qs.count()
+            if total > self.MAX_CSV_EXPORT_ROWS:
+                return Response(
+                    {
+                        'detail': (
+                            f'Export limit exceeded: {total} orders match your filters '
+                            f'(maximum {self.MAX_CSV_EXPORT_ROWS:,}). '
+                            'Narrow your filters and try again.'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return self._csv_response(list(qs))
 
         page_qs, page, page_size, total = _paginate(request, qs)
 
-        results = [
-            {
-                'id': order.id,
-                'order_number': order.order_number,
-                'restaurant_id': order.restaurant_id,
-                'restaurant_name': order.restaurant.name,
-                'customer_name': order.user.full_name,
-                'city': order.branch.city or order.restaurant.city or '',
-                'order_type': _service_type_label(order.service_type),
-                'status': _ui_order_status(order.status),
-                'status_raw': order.status,
-                'amount': str(order.total_amount),
-                'created_at': order.created_at,
-            }
-            for order in page_qs
-        ]
+        results = [_serialize_admin_order_list_item(order) for order in page_qs]
 
         restaurants = list(
             get_restaurant_queryset_for_admin(request.user)

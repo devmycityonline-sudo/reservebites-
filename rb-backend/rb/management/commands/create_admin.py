@@ -1,4 +1,5 @@
 from django.core.management.base import BaseCommand
+from django.core.exceptions import ValidationError
 
 from rb.models import User
 
@@ -37,7 +38,11 @@ class Command(BaseCommand):
                 existing.set_password(password)
             else:
                 existing.set_unusable_password()
-            existing.save()
+            try:
+                existing.save()
+            except ValidationError as exc:
+                self.stdout.write(self.style.ERROR(str(exc)))
+                return
             self.stdout.write(self.style.SUCCESS(f'Updated admin {existing.username} ({email}).'))
             return
 
@@ -46,26 +51,34 @@ class Command(BaseCommand):
             return
 
         if password:
-            user = User.objects.create_superuser(
-                username=username,
-                password=password,
-                full_name=name,
-                email=email,
-            )
-            user.auth_provider = User.AuthProvider.EMAIL_OTP
-            user.save(update_fields=['auth_provider'])
+            try:
+                user = User.objects.create_superuser(
+                    username=username,
+                    password=password,
+                    full_name=name,
+                    email=email,
+                )
+                user.auth_provider = User.AuthProvider.EMAIL_OTP
+                user.save(update_fields=['auth_provider'])
+            except ValidationError as exc:
+                self.stdout.write(self.style.ERROR(str(exc)))
+                return
         else:
-            user = User.objects.create_user(
-                username=username,
-                password=None,
-                full_name=name,
-                email=email,
-                role=User.Role.SUPER_ADMIN,
-                is_staff=True,
-                is_superuser=True,
-                is_active=True,
-                auth_provider=User.AuthProvider.EMAIL_OTP,
-            )
+            try:
+                user = User.objects.create_user(
+                    username=username,
+                    password=None,
+                    full_name=name,
+                    email=email,
+                    role=User.Role.SUPER_ADMIN,
+                    is_staff=True,
+                    is_superuser=True,
+                    is_active=True,
+                    auth_provider=User.AuthProvider.EMAIL_OTP,
+                )
+            except ValidationError as exc:
+                self.stdout.write(self.style.ERROR(str(exc)))
+                return
 
         self.stdout.write(
             self.style.SUCCESS(
