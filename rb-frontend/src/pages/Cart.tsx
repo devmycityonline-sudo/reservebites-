@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
@@ -20,6 +20,7 @@ import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
+import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
 import { cn } from "@/lib/utils";
 
 const Cart = () => {
@@ -47,8 +48,16 @@ const Cart = () => {
   const [customizeCartItem, setCustomizeCartItem] = useState<CartItemAPI | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [menuLoading, setMenuLoading] = useState(false);
+  const [reorderNotice, setReorderNotice] = useState<string | null>(null);
 
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
+
+  useEffect(() => {
+    const notice = consumeReorderSkippedNotice();
+    if (notice) {
+      setReorderNotice(formatReorderSkippedMessage(notice));
+    }
+  }, []);
 
   useEffect(() => {
     if (appliedOffer?.code) {
@@ -212,6 +221,12 @@ const Cart = () => {
         ) : (
           <div className="grid lg:grid-cols-5 gap-6">
             <div className="lg:col-span-3 space-y-4">
+              {reorderNotice ? (
+                <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <p>{reorderNotice}</p>
+                </div>
+              ) : null}
               {availableOffers.length > 0 ? (
                 <div className="bg-card rounded-xl border p-4">
                   <h3 className="font-heading font-semibold text-sm mb-1 flex items-center gap-2">

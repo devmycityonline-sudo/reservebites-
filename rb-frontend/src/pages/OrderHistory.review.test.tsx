@@ -11,6 +11,10 @@ vi.mock('@/components/orders/OrderReviewDialog', () => ({
   default: () => null,
 }));
 
+vi.mock('@/components/orders/ReorderButton', () => ({
+  default: () => null,
+}));
+
 vi.mock('@/services/ordersApi', () => ({
   ordersApi: {
     myOrders: vi.fn(),

@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderReviewActions from "@/components/orders/OrderReviewActions";
+import ReorderButton from "@/components/orders/ReorderButton";
 import {
   canCustomerCancel,
   getOrderStatusDisplay,
@@ -28,6 +29,7 @@ import {
   timelineStepIndex,
   timelineStepsForService,
   timestampForStep,
+  type TimelineStep,
 } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -143,7 +145,7 @@ const OrderDetail = () => {
   const status = getOrderStatusDisplay(order.status);
   const isDelivery = order.service_type === "delivery";
   const isPickup = order.service_type === "takeaway" || order.service_type === "drive_through";
-  const timelineSteps = timelineStepsForService(order.service_type);
+  const timelineSteps: readonly TimelineStep[] = timelineStepsForService(order.service_type);
   const activeStep = timelineStepIndex(order.status, timelineSteps);
   const isTerminal = ["cancelled", "rejected", "delivered", "completed", "picked_up"].includes(order.status);
   const isActive = !isTerminal;
@@ -267,10 +269,30 @@ const OrderDetail = () => {
             </div>
           ) : null}
 
+
           {order.status === "cancelled" || order.status === "rejected" ? (
             <div className="border-t border-red-100 bg-red-50 px-5 py-4 text-sm text-red-800">
               {order.cancelled_reason || order.rejection_reason || "This order is no longer active."}
             </div>
+          ) : null}
+        </div>
+
+        <div className="mb-6 flex flex-wrap gap-2">
+          {order.items.length > 0 ? <ReorderButton order={order} size="default" /> : null}
+          {canCustomerCancel(order.status) ? (
+            <Button
+              variant="outline"
+              className="text-destructive border-destructive/30"
+              disabled={cancelMutation.isPending}
+              onClick={() => void cancelMutation.mutateAsync()}
+            >
+              {cancelMutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <X className="mr-2 h-4 w-4" />
+              )}
+              Cancel order
+            </Button>
           ) : null}
         </div>
 

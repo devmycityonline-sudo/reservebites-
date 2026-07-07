@@ -1050,7 +1050,7 @@ const OwnerTables = () => {
                         Remove
                       </Button>
                     ) : null}
-                  </div>
+                </div>
               </div>
             ) : (
                 <p className="text-sm text-slate-500">Select a table from the floor map.</p>

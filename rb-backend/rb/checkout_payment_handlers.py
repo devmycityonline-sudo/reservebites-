@@ -243,7 +243,10 @@ def finalize_pos_session_if_paid(session: CustomerCheckoutPaymentSession, reques
     """Poll Razorpay and record POS bill payment when captured."""
     from rb.kiosk_razorpay import sync_checkout_payment_session_status
 
-    session, payment_id = sync_checkout_payment_session_status(session)
+    try:
+        session, payment_id = sync_checkout_payment_session_status(session)
+    except (ConnectionError, OSError):
+        return None, session
     if session.status != CustomerCheckoutPaymentSession.Status.PAID:
         return None, session
     fulfilled, session = fulfill_customer_checkout_payment_session(

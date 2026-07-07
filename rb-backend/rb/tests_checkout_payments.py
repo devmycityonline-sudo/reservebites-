@@ -396,7 +396,8 @@ class CheckoutPaymentTests(APITestCase):
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_status_recovery')
-    def test_status_endpoint_fulfills_paid_delivery_session(self, _mock_create_order):
+    def test_status_endpoint_does_not_fulfill_paid_delivery_without_order(self, _mock_create_order):
+        """Status GET reports state only; PAID-without-order fulfillment is reconcile-only."""
         initiate = self.client.post(self.initiate_url, {
             'idempotency_key': 'delivery-status-recovery',
             'service_type': 'delivery',
@@ -410,8 +411,18 @@ class CheckoutPaymentTests(APITestCase):
 
         response = self.client.get(self.status_url.format(session_id=session.id))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertTrue(response.data['paid'])
-        self.assertIsNotNone(response.data['order'])
+        self.assertEqual(response.data['status'], CustomerCheckoutPaymentSession.Status.PAID)
+        self.assertFalse(response.data['paid'])
+        self.assertIsNone(response.data['order'])
+        session.refresh_from_db()
+        self.assertIsNone(session.order_id)
+
+        reconcile = self.client.post('/api/checkout/payments/reconcile/', {
+            'session_id': str(session.id),
+        }, format='json')
+        self.assertEqual(reconcile.status_code, status.HTTP_200_OK)
+        self.assertEqual(reconcile.data['count'], 1)
+        self.assertIsNotNone(reconcile.data['reconciled'][0]['order'])
         session.refresh_from_db()
         self.assertIsNotNone(session.order_id)
 

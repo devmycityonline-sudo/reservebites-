@@ -100,13 +100,15 @@ export const driveThroughTimelineSteps = [
   { keys: ['picked_up', 'completed'], label: 'Collected' },
 ] as const;
 
-export function timelineStepsForService(serviceType: string) {
+export type TimelineStep = { readonly keys: readonly string[]; readonly label: string };
+
+export function timelineStepsForService(serviceType: string): readonly TimelineStep[] {
   if (serviceType === 'delivery') return deliveryTimelineSteps;
   if (serviceType === 'drive_through') return driveThroughTimelineSteps;
   return pickupTimelineSteps;
 }
 
-export function timelineStepIndex(status: string, steps = deliveryTimelineSteps): number {
+export function timelineStepIndex(status: string, steps: readonly TimelineStep[]): number {
   const idx = steps.findIndex((step) => step.keys.includes(status as never));
   return idx >= 0 ? idx : 0;
 }
