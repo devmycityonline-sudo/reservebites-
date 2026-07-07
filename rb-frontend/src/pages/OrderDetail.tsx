@@ -1,7 +1,21 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Crown, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Crown,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  Navigation,
+  Phone,
+  Sparkles,
+  Truck,
+  X,
+} from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
@@ -9,9 +23,10 @@ import PageContainer from "@/components/layout/PageContainer";
 import OrderReviewActions from "@/components/orders/OrderReviewActions";
 import {
   canCustomerCancel,
-  deliveryTimelineSteps,
   getOrderStatusDisplay,
+  getOrderStatusHeadline,
   timelineStepIndex,
+  timelineStepsForService,
   timestampForStep,
 } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
@@ -30,11 +45,27 @@ const formatTs = (iso: string | null) => {
   }
 };
 
+const serviceLabel = (serviceType: string) => {
+  switch (serviceType) {
+    case "delivery":
+      return "Delivery";
+    case "drive_through":
+      return "Drive-through";
+    case "dine_in":
+      return "Dine-in";
+    case "takeaway":
+      return "Pickup";
+    default:
+      return "Order";
+  }
+};
+
 const OrderDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const orderId = Number(id);
+  const [copied, setCopied] = useState(false);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["customer-order", orderId],
@@ -68,12 +99,25 @@ const OrderDetail = () => {
     });
   };
 
+  const copyOrderNumber = async (orderNumber: string) => {
+    try {
+      await navigator.clipboard.writeText(orderNumber);
+      setCopied(true);
+      toast.success("Order number copied!");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy — please copy manually");
+    }
+  };
+
   if (isLoading) {
     return (
       <AppLayout>
-        <div className="flex min-h-[40vh] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageContainer>
+          <div className="flex min-h-[50vh] items-center justify-center">
+            <Loader2 className="h-9 w-9 animate-spin text-muted-foreground" />
+          </div>
+        </PageContainer>
       </AppLayout>
     );
   }
@@ -81,11 +125,16 @@ const OrderDetail = () => {
   if (isError || !order) {
     return (
       <AppLayout>
-        <PageContainer className="py-10 text-center">
-          <p className="text-muted-foreground">Order not found</p>
-          <Link to="/orders" className="mt-4 inline-block">
-            <Button variant="outline">Back to orders</Button>
-          </Link>
+        <PageContainer>
+          <div className="mx-auto max-w-lg rounded-2xl border border-dashed border-gray-200 bg-white px-6 py-16 text-center">
+            <p className="text-lg font-semibold text-gray-900">Order not found</p>
+            <p className="mt-1 text-sm text-gray-500">We couldn&apos;t load this order.</p>
+            <Link to="/orders" className="mt-5 inline-block">
+              <Button variant="outline" className="rounded-xl">
+                Back to orders
+              </Button>
+            </Link>
+          </div>
         </PageContainer>
       </AppLayout>
     );
@@ -93,228 +142,474 @@ const OrderDetail = () => {
 
   const status = getOrderStatusDisplay(order.status);
   const isDelivery = order.service_type === "delivery";
-  const activeStep = timelineStepIndex(order.status);
+  const isPickup = order.service_type === "takeaway" || order.service_type === "drive_through";
+  const timelineSteps = timelineStepsForService(order.service_type);
+  const activeStep = timelineStepIndex(order.status, timelineSteps);
+  const isTerminal = ["cancelled", "rejected", "delivered", "completed", "picked_up"].includes(order.status);
+  const isActive = !isTerminal;
+  const headline = getOrderStatusHeadline(order.status, order.service_type);
   const trackPath =
-    order.service_type === "takeaway"
+    order.service_type === "takeaway" || order.service_type === "drive_through"
       ? `/pickup-tracking/${order.order_number}`
       : `/order-tracking/${order.order_number}`;
+  const directionsUrl = order.branch_address
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.branch_address)}`
+    : null;
+  const showTrackCta =
+    !canCustomerCancel(order.status) &&
+    ["confirmed", "accepted", "preparing", "ready", "ready_for_pickup", "out_for_delivery", "picked_up"].includes(
+      order.status,
+    );
 
   return (
     <AppLayout>
-      <PageContainer className="max-w-lg py-4 pb-24">
-        <div className="mb-5 flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
+      <PageContainer className="pb-10">
+        {/* Header */}
+        <div className="mb-6 flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 rounded-xl hover:bg-gray-100"
+            onClick={() => navigate(-1)}
+          >
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="font-heading text-xl font-bold truncate">{order.restaurant_name}</h1>
-            <p className="text-xs text-muted-foreground">#{order.order_number}</p>
+            <h1 className="font-heading text-2xl font-bold text-gray-900">Order details</h1>
+            <p className="text-sm text-gray-500">
+              {serviceLabel(order.service_type)} · #{order.order_number}
+            </p>
           </div>
-          <Badge className={cn("shrink-0 border", status.className)}>{status.label}</Badge>
+          {isActive ? (
+            <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              Live
+            </span>
+          ) : null}
         </div>
 
-        <section className="mb-4 flex items-center gap-3 rounded-2xl border bg-card p-4">
-          {order.restaurant_logo ? (
-            <img src={order.restaurant_logo} alt="" className="h-12 w-12 rounded-xl object-cover" />
-          ) : (
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-50 text-lg">🍽️</div>
-          )}
-          <div>
-            <p className="font-semibold">{order.restaurant_name}</p>
-            <p className="text-sm text-muted-foreground">{order.branch_name}</p>
-            {order.branch_address ? (
-              <p className="text-xs text-muted-foreground">{order.branch_address}</p>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="mb-4 rounded-2xl border bg-card p-4">
-          <h2 className="mb-3 text-sm font-semibold">Items</h2>
-          <div className="space-y-3">
-            {order.items.map((item) => (
-              <div key={item.id} className="flex justify-between gap-3 text-sm">
+        {/* Hero */}
+        <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+          <div className="flex items-center gap-4 p-5">
+            {order.restaurant_logo ? (
+              <img
+                src={order.restaurant_logo}
+                alt=""
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+                🍽️
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="font-medium">
-                    {item.quantity}× {item.menu_item_name}
-                  </p>
-                  {item.variant_name ? (
-                    <p className="text-xs text-muted-foreground">{item.variant_name}</p>
-                  ) : null}
-                  {item.selected_addons?.length ? (
-                    <p className="text-xs text-muted-foreground">
-                      {item.selected_addons.map((a) => a.name).join(", ")}
-                    </p>
-                  ) : null}
+                  <h2 className="font-heading text-lg font-bold text-gray-900">{order.restaurant_name}</h2>
+                  <p className="text-sm text-gray-500">{order.branch_name}</p>
                 </div>
-                <p className="font-semibold shrink-0">₹{parseFloat(item.item_total).toFixed(0)}</p>
+                <Badge
+                  className={cn(
+                    "shrink-0 rounded-full border px-3 py-0.5 text-[11px] font-semibold",
+                    status.className,
+                  )}
+                >
+                  {status.label}
+                </Badge>
               </div>
-            ))}
+              <p className="mt-1 text-sm text-gray-500">
+                Placed {formatTs(order.created_at) ?? "—"}
+              </p>
+              <p className="mt-0.5 text-base font-bold text-gray-900">
+                ₹{parseFloat(order.total_amount).toFixed(0)}
+              </p>
+            </div>
           </div>
-        </section>
 
-        <section className="mb-4 rounded-2xl border bg-card p-4">
-          <h2 className="mb-3 text-sm font-semibold">Bill details</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Subtotal</span>
-              <span>₹{parseFloat(order.subtotal).toFixed(0)}</span>
-            </div>
-            {isDelivery ? (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Delivery fee</span>
-                <span>
-                  {parseFloat(order.delivery_fee ?? "0") === 0
-                    ? "FREE"
-                    : `₹${parseFloat(order.delivery_fee ?? "0").toFixed(0)}`}
-                </span>
-              </div>
-            ) : null}
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Tax</span>
-              <span>₹{parseFloat(order.tax_amount).toFixed(0)}</span>
-            </div>
-            {parseFloat(order.discount_amount) > 0 ? (
-              <div className="flex justify-between text-green-600">
-                <span>Discount</span>
-                <span>-₹{parseFloat(order.discount_amount).toFixed(0)}</span>
-              </div>
-            ) : null}
-            {order.loyalty_discount_amount && parseFloat(order.loyalty_discount_amount) > 0 ? (
-              <div className="flex justify-between text-green-600">
-                <span>Loyalty points</span>
-                <span>-₹{parseFloat(order.loyalty_discount_amount).toFixed(0)}</span>
-              </div>
-            ) : null}
-            <Separator />
-            <div className="flex justify-between font-bold">
-              <span>Total</span>
-              <span>₹{parseFloat(order.total_amount).toFixed(0)}</span>
-            </div>
-            {order.estimated_loyalty_points ? (
-              <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-800">
-                <Crown className="h-4 w-4 shrink-0" />
-                <span>
-                  {order.status === "delivered" || order.status === "completed" || order.status === "picked_up"
-                    ? `You earned ${order.estimated_loyalty_points} loyalty points from this order`
-                    : `Earn up to ${order.estimated_loyalty_points} points when this order completes`}
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </section>
-
-        {isDelivery && order.delivery_address_text ? (
-          <section className="mb-4 rounded-2xl border bg-card p-4">
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-              <MapPin className="h-4 w-4 text-[#f05a28]" />
-              Delivery address
-            </h2>
-            {order.delivery_address_label ? (
-              <p className="text-sm font-medium capitalize">{order.delivery_address_label}</p>
-            ) : null}
-            <p className="text-sm text-muted-foreground">{order.delivery_address_text}</p>
-            {order.delivery_instructions ? (
-              <p className="mt-2 text-xs text-muted-foreground">Note: {order.delivery_instructions}</p>
-            ) : null}
-          </section>
-        ) : null}
-
-        <section className="mb-4 rounded-2xl border bg-card p-4">
-          <h2 className="mb-4 text-sm font-semibold">Order timeline</h2>
-          <div className="space-y-4">
-            {deliveryTimelineSteps.map((step, index) => {
-              const isDone = index < activeStep;
-              const isActive = index === activeStep && !["cancelled", "rejected"].includes(order.status);
-              const ts = timestampForStep(step.keys, order.status_logs);
-              return (
-                <div key={step.label} className="flex items-start gap-3">
-                  <div
-                    className={cn(
-                      "mt-1 h-3 w-3 rounded-full border-2",
-                      isDone
-                        ? "border-[#f05a28] bg-[#f05a28]"
-                        : isActive
-                          ? "border-[#f05a28] bg-[#f05a28]/30 animate-pulse"
-                          : "border-muted-foreground/30",
-                    )}
-                  />
+          {isActive ? (
+            <div
+              className={cn(
+                "border-t px-5 py-4",
+                ["ready", "ready_for_pickup"].includes(order.status)
+                  ? "border-emerald-100 bg-gradient-to-r from-emerald-50 to-white"
+                  : "border-orange-100 bg-gradient-to-r from-orange-50/80 to-white",
+              )}
+            >
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  {["ready", "ready_for_pickup"].includes(order.status) ? (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100">
+                      <Sparkles className="h-5 w-5 text-emerald-600" />
+                    </div>
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100">
+                      <Truck className="h-5 w-5 text-[#f05a28]" />
+                    </div>
+                  )}
                   <div>
-                    <p className={cn("text-sm font-medium", isActive && "text-[#f05a28]")}>{step.label}</p>
-                    {ts ? <p className="text-xs text-muted-foreground">{formatTs(ts)}</p> : null}
+                    <p className="font-heading text-base font-semibold text-gray-900">{headline}</p>
+                    {order.estimated_ready_at ? (
+                      <p className="mt-0.5 text-sm text-gray-600">
+                        Est. ready {formatTs(order.estimated_ready_at)}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {order.delivery_agent_name ? (
-          <section className="mb-4 rounded-2xl border border-purple-100 bg-purple-50/50 p-4">
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-purple-800">
-              <Truck className="h-4 w-4" />
-              Delivery partner
-            </h2>
-            <p className="font-medium">{order.delivery_agent_name}</p>
-            {order.delivery_agent_phone ? (
-              <a href={`tel:${order.delivery_agent_phone}`} className="mt-1 flex items-center gap-1 text-sm text-purple-700">
-                <Phone className="h-3.5 w-3.5" />
-                {order.delivery_agent_phone}
-              </a>
-            ) : null}
-            {order.delivery_agent_vehicle ? (
-              <p className="mt-1 text-xs text-muted-foreground">{order.delivery_agent_vehicle}</p>
-            ) : null}
-          </section>
-        ) : null}
-
-        {order.status === "out_for_delivery" ? (
-          <section className="mb-4 overflow-hidden rounded-2xl border bg-card">
-            <div className="flex h-40 items-center justify-center bg-gradient-to-br from-orange-50 to-slate-100">
-              <div className="text-center">
-                <MapPin className="mx-auto mb-2 h-8 w-8 text-[#f05a28]" />
-                <p className="text-sm font-medium">Live tracking map</p>
-                <p className="text-xs text-muted-foreground">Map integration coming soon</p>
+                {showTrackCta ? (
+                  <Link to={trackPath} className="shrink-0">
+                    <Button className="h-11 w-full rounded-xl bg-[#f05a28] px-6 text-white hover:bg-[#d94f21] sm:w-auto">
+                      <Navigation className="mr-2 h-4 w-4" />
+                      Track live
+                    </Button>
+                  </Link>
+                ) : null}
               </div>
             </div>
-          </section>
-        ) : null}
+          ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          {canCustomerCancel(order.status) ? (
-            <Button
-              variant="outline"
-              className="text-destructive border-destructive/30"
-              disabled={cancelMutation.isPending}
-              onClick={() => void cancelMutation.mutateAsync()}
-            >
-              {cancelMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <X className="mr-2 h-4 w-4" />
-              )}
-              Cancel order
-            </Button>
+          {order.status === "cancelled" || order.status === "rejected" ? (
+            <div className="border-t border-red-100 bg-red-50 px-5 py-4 text-sm text-red-800">
+              {order.cancelled_reason || order.rejection_reason || "This order is no longer active."}
+            </div>
           ) : null}
-          {!canCustomerCancel(order.status) &&
-          ["confirmed", "preparing", "ready", "out_for_delivery", "picked_up"].includes(order.status) ? (
-            <Link to={trackPath}>
-              <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]">Track live</Button>
-            </Link>
-          ) : null}
-          <OrderReviewActions
-            order={order}
-            onReviewed={handleReviewed}
-            buttonSize="default"
-          />
         </div>
 
-        {!canCustomerCancel(order.status) && order.status !== "cancelled" ? (
-          <p className="mt-3 text-xs text-muted-foreground">
-            {order.status === "pending"
-              ? null
-              : "This order can no longer be cancelled because the restaurant has accepted it."}
-          </p>
+        {/* Order number strip for active pickup */}
+        {isPickup && isActive ? (
+          <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div className="bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-5 py-5">
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
+                <div className="text-center sm:text-left">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">
+                    Pickup code
+                  </p>
+                  <p className="mt-1 font-mono text-3xl font-extrabold tracking-wider text-white">
+                    {order.order_number}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl border-gray-600 bg-gray-800/50 text-gray-200 hover:bg-gray-700 hover:text-white"
+                  onClick={() => void copyOrderNumber(order.order_number)}
+                >
+                  {copied ? (
+                    <>
+                      <Check className="mr-1.5 h-3.5 w-3.5" />
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="mr-1.5 h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
         ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-5">
+          {/* Main column */}
+          <div className="space-y-5 lg:col-span-3">
+            {/* Timeline */}
+            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+              <div className="mb-5 flex items-center justify-between">
+                <h3 className="font-heading text-base font-bold text-gray-900">Order timeline</h3>
+                {isActive ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                    Live
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="space-y-0">
+                {timelineSteps.map((step, index) => {
+                  const isDone = index < activeStep;
+                  const isCurrent =
+                    index === activeStep && !["cancelled", "rejected"].includes(order.status);
+                  const isLast = index === timelineSteps.length - 1;
+                  const ts = timestampForStep(step.keys, order.status_logs);
+
+                  return (
+                    <div key={step.label} className="flex gap-4">
+                      <div className="flex flex-col items-center">
+                        <div
+                          className={cn(
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
+                            isDone
+                              ? "border-[#f05a28] bg-[#f05a28] text-white"
+                              : isCurrent
+                                ? "border-[#f05a28] bg-orange-50 shadow-[0_0_0_4px_rgba(240,90,40,0.15)]"
+                                : "border-gray-200 bg-white",
+                          )}
+                        >
+                          {isDone ? (
+                            <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                          ) : isCurrent ? (
+                            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#f05a28]" />
+                          ) : (
+                            <span className="h-2 w-2 rounded-full bg-gray-200" />
+                          )}
+                        </div>
+                        {!isLast ? (
+                          <div
+                            className={cn(
+                              "my-1 min-h-[28px] w-0.5 flex-1 transition-colors duration-300",
+                              isDone ? "bg-[#f05a28]" : "bg-gray-200",
+                            )}
+                          />
+                        ) : null}
+                      </div>
+
+                      <div className={cn("pb-6", isLast && "pb-0")}>
+                        <p
+                          className={cn(
+                            "text-sm font-semibold",
+                            isDone || isCurrent ? "text-gray-900" : "text-gray-400",
+                            isCurrent && "text-[#f05a28]",
+                          )}
+                        >
+                          {step.label}
+                        </p>
+                        {ts ? (
+                          <p className="mt-0.5 text-xs text-gray-400">{formatTs(ts)}</p>
+                        ) : isCurrent ? (
+                          <p className="mt-0.5 text-xs font-medium text-[#f05a28]">In progress</p>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Delivery address */}
+            {isDelivery && order.delivery_address_text ? (
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <h3 className="mb-2 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+                  <MapPin className="h-4 w-4 text-[#f05a28]" />
+                  Delivering to
+                </h3>
+                {order.delivery_address_label ? (
+                  <p className="text-sm font-medium capitalize text-gray-900">
+                    {order.delivery_address_label}
+                  </p>
+                ) : null}
+                <p className="mt-0.5 text-sm leading-relaxed text-gray-600">
+                  {order.delivery_address_text}
+                </p>
+                {order.delivery_instructions ? (
+                  <p className="mt-2 rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-500">
+                    Note: {order.delivery_instructions}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* Restaurant location for pickup */}
+            {isPickup && order.branch_address ? (
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <h3 className="mb-2 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+                  <MapPin className="h-4 w-4 text-[#f05a28]" />
+                  Pickup location
+                </h3>
+                <p className="text-sm leading-relaxed text-gray-600">{order.branch_address}</p>
+                {directionsUrl ? (
+                  <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-3 block">
+                    <Button variant="outline" className="h-10 rounded-xl">
+                      <Navigation className="mr-2 h-4 w-4" />
+                      Get directions
+                      <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-50" />
+                    </Button>
+                  </a>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* Delivery partner */}
+            {order.delivery_agent_name ? (
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Delivery partner</h3>
+                <div className="flex items-center gap-4">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-orange-50">
+                    <Truck className="h-6 w-6 text-[#f05a28]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-gray-900">{order.delivery_agent_name}</p>
+                    {order.delivery_agent_vehicle ? (
+                      <p className="mt-0.5 text-sm capitalize text-gray-500">
+                        {order.delivery_agent_vehicle}
+                      </p>
+                    ) : null}
+                  </div>
+                  {order.delivery_agent_phone ? (
+                    <a href={`tel:${order.delivery_agent_phone}`}>
+                      <Button
+                        size="sm"
+                        className="h-10 rounded-xl bg-[#f05a28] px-4 text-white hover:bg-[#d94f21]"
+                      >
+                        <Phone className="mr-1.5 h-4 w-4" />
+                        Call
+                      </Button>
+                    </a>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+
+            {/* Map placeholder */}
+            {order.status === "out_for_delivery" ? (
+              <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+                <div className="relative flex h-48 items-center justify-center bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100">
+                  <div
+                    className="absolute inset-0 opacity-[0.35]"
+                    style={{
+                      backgroundImage:
+                        "radial-gradient(circle at 1px 1px, #d1d5db 1px, transparent 0)",
+                      backgroundSize: "24px 24px",
+                    }}
+                  />
+                  <div className="relative text-center">
+                    <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-md ring-1 ring-black/5">
+                      <MapPin className="h-7 w-7 text-[#f05a28]" />
+                    </div>
+                    <p className="font-heading text-base font-bold text-gray-900">On the way to you</p>
+                    <p className="mt-0.5 text-sm text-gray-500">Live map tracking coming soon</p>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
+
+          {/* Sidebar */}
+          <div className="space-y-5 lg:col-span-2">
+            {/* Items + bill */}
+            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
+              <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Order summary</h3>
+
+              <div className="space-y-3">
+                {order.items.map((item) => (
+                  <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-gray-900">{item.quantity}×</span>{" "}
+                      <span className="text-gray-700">{item.menu_item_name}</span>
+                      {item.variant_name ? (
+                        <p className="text-xs text-gray-400">{item.variant_name}</p>
+                      ) : null}
+                      {item.selected_addons?.length ? (
+                        <p className="text-xs text-gray-400">
+                          {item.selected_addons.map((a) => a.name).join(", ")}
+                        </p>
+                      ) : null}
+                    </div>
+                    <span className="shrink-0 font-medium text-gray-900">
+                      ₹{parseFloat(item.item_total).toFixed(0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <Separator className="my-4" />
+
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-gray-500">
+                  <span>Subtotal</span>
+                  <span>₹{parseFloat(order.subtotal).toFixed(0)}</span>
+                </div>
+                {isDelivery ? (
+                  <div className="flex justify-between text-gray-500">
+                    <span>Delivery fee</span>
+                    <span>
+                      {parseFloat(order.delivery_fee ?? "0") === 0
+                        ? "FREE"
+                        : `₹${parseFloat(order.delivery_fee ?? "0").toFixed(0)}`}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="flex justify-between text-gray-500">
+                  <span>Tax</span>
+                  <span>₹{parseFloat(order.tax_amount).toFixed(0)}</span>
+                </div>
+                {parseFloat(order.discount_amount) > 0 ? (
+                  <div className="flex justify-between text-emerald-600">
+                    <span>Discount</span>
+                    <span>−₹{parseFloat(order.discount_amount).toFixed(0)}</span>
+                  </div>
+                ) : null}
+                {order.loyalty_discount_amount && parseFloat(order.loyalty_discount_amount) > 0 ? (
+                  <div className="flex justify-between text-emerald-600">
+                    <span>Loyalty points</span>
+                    <span>−₹{parseFloat(order.loyalty_discount_amount).toFixed(0)}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-4">
+                <span className="font-heading text-base font-bold text-gray-900">Total paid</span>
+                <span className="font-heading text-lg font-bold text-gray-900">
+                  ₹{parseFloat(order.total_amount).toFixed(0)}
+                </span>
+              </div>
+
+              {order.payment_method ? (
+                <p className="mt-2 text-xs capitalize text-gray-400">
+                  {order.payment_method}
+                  {order.payment_status ? ` · ${order.payment_status}` : ""}
+                </p>
+              ) : null}
+
+              {order.estimated_loyalty_points ? (
+                <div className="mt-4 flex items-start gap-2 rounded-xl bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                  <Crown className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {order.status === "delivered" || order.status === "completed" || order.status === "picked_up"
+                      ? `You earned ${order.estimated_loyalty_points} loyalty points`
+                      : `Earn up to ${order.estimated_loyalty_points} points when this order completes`}
+                  </span>
+                </div>
+              ) : null}
+            </section>
+
+            {/* Actions */}
+            <div className="space-y-3">
+              {showTrackCta ? (
+                <Link to={trackPath} className="block lg:hidden">
+                  <Button className="h-11 w-full rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
+                    <Navigation className="mr-2 h-4 w-4" />
+                    Track live
+                  </Button>
+                </Link>
+              ) : null}
+
+              {canCustomerCancel(order.status) ? (
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-xl border-red-200 text-red-500 hover:bg-red-50"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => void cancelMutation.mutateAsync()}
+                >
+                  {cancelMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <X className="mr-2 h-4 w-4" />
+                  )}
+                  Cancel order
+                </Button>
+              ) : null}
+
+              <OrderReviewActions order={order} onReviewed={handleReviewed} buttonSize="default" />
+
+              {!canCustomerCancel(order.status) && order.status !== "cancelled" && order.status !== "pending" ? (
+                <p className="rounded-xl bg-gray-50 px-4 py-3 text-center text-xs text-gray-500">
+                  This order can no longer be cancelled because the restaurant has accepted it.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </PageContainer>
     </AppLayout>
   );

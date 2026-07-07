@@ -5,9 +5,14 @@ export const offerApi = {
   list: (restaurantId: number) =>
     api.get<Offer[]>('/api/offers/', { params: { restaurantId } }),
 
-  listPublic: (restaurantId: number, serviceType?: string) =>
+  listPublic: (restaurantId: number, serviceType?: string, branchId?: number) =>
     api.get<Offer[]>('/api/offers/', {
-      params: { restaurantId, public: 'true', ...(serviceType ? { serviceType } : {}) },
+      params: {
+        restaurantId,
+        public: 'true',
+        ...(serviceType ? { serviceType } : {}),
+        ...(typeof branchId === 'number' ? { branchId } : {}),
+      },
     }),
 
   listMarketplace: (serviceType: string, city?: string) =>
@@ -34,6 +39,7 @@ export const offerApi = {
     code: string,
     params: {
       restaurantId: number;
+      branchId?: number;
       orderAmount: number;
       deliveryFee?: number;
       menuItemIds?: number[];
@@ -44,6 +50,7 @@ export const offerApi = {
     api.get<OfferValidateResult>(`/api/offers/${encodeURIComponent(code)}/validate/`, {
       params: {
         restaurantId: params.restaurantId,
+        ...(typeof params.branchId === 'number' ? { branchId: params.branchId } : {}),
         orderAmount: params.orderAmount,
         deliveryFee: params.deliveryFee ?? 0,
         menuItemIds: params.menuItemIds?.join(',') ?? '',

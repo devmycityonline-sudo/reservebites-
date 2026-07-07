@@ -86,13 +86,31 @@ export const reorderMenuCategories = (branchId: number, payload: CategoryReorder
     )
     .then(unwrap);
 
+export const importMenuFromBranch = (
+  branchId: number,
+  sourceBranchId: number,
+  overwrite = false,
+) =>
+  api
+    .post<
+      ApiEnvelope<{
+        source_branch_id: number;
+        target_branch_id: number;
+        created_items: number;
+        updated_items: number;
+        overwrite: boolean;
+      }>
+    >(`/api/menu/branches/${branchId}/import-menu/`, {
+      source_branch_id: sourceBranchId,
+      overwrite,
+    })
+    .then(unwrap);
+
 export const uploadMenuItemImage = (branchId: number, file: File) => {
   const formData = new FormData();
   formData.append('image', file);
   return api
-    .post<ApiEnvelope<{ url: string }>>(`/api/menu/branches/${branchId}/items/upload-image/`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    .post<ApiEnvelope<{ url: string }>>(`/api/menu/branches/${branchId}/items/upload-image/`, formData)
     .then(unwrap);
 };
 

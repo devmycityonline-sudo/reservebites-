@@ -13,6 +13,7 @@ from rb.admin_platform_dashboard import (
     AdminAnalyticsView,
     AdminDashboardView,
     AdminPermissionsMeView,
+    AdminProfileMeView,
     AdminSettingsView,
 )
 from rb.loyalty_admin_views import (
@@ -230,7 +231,19 @@ from rb.kiosk_payment_views import (
     KioskPaymentVerifyView,
     RazorpayWebhookView,
 )
-from rb.kds_views import KdsItemStatusView, KdsOrderDetailView, KdsOrderStatusView, KdsQueueView
+from rb.kds_views import (
+    KdsAggregateView,
+    KdsBatchMarkReadyView,
+    KdsBatchStartPrepView,
+    KdsItemStatusView,
+    KdsMenuItemEightySixView,
+    KdsMenuItemRestockView,
+    KdsOrderBumpView,
+    KdsOrderDetailView,
+    KdsOrderStatusView,
+    KdsQueueView,
+    KdsUnavailableMenuItemsView,
+)
 from rb.walkin_views import (
     BranchWalkInAvailableTablesView,
     BranchWalkInQueueView,
@@ -404,6 +417,7 @@ urlpatterns = [
     path('admin/loyalty/customers/<int:user_id>/', AdminLoyaltyCustomerDetailView.as_view()),
     path('admin/loyalty/adjustments/', AdminLoyaltyAdjustmentCreateView.as_view()),
     path('admin/permissions/me/', AdminPermissionsMeView.as_view()),
+    path('admin/profile/me/', AdminProfileMeView.as_view()),
     path('admin/marketing/banners/', AdminBannerListCreateView.as_view()),
     path('admin/marketing/banners/<int:pk>/', AdminBannerDetailView.as_view()),
     path('admin/marketing/offers/', AdminOfferListCreateView.as_view()),
@@ -609,12 +623,36 @@ urlpatterns = [
         KdsOrderDetailView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/bump/',
+        KdsOrderBumpView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/orders/<int:pk>/status/',
         KdsOrderStatusView.as_view(),
     ),
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/items/<int:item_id>/status/',
         KdsItemStatusView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/aggregate/',
+        KdsAggregateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/batches/<int:batch_id>/start-prep/',
+        KdsBatchStartPrepView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/menu-items/unavailable/',
+        KdsUnavailableMenuItemsView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/menu-items/<int:menu_item_id>/eighty-six/',
+        KdsMenuItemEightySixView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/menu-items/<int:menu_item_id>/restock/',
+        KdsMenuItemRestockView.as_view(),
     ),
 
     path(

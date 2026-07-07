@@ -5,6 +5,7 @@ import {
   BellRing,
   ChefHat,
   Clock,
+  Columns3,
   LayoutGrid,
   List,
   Loader2,
@@ -20,6 +21,9 @@ import { toast } from "sonner";
 
 import LiveOrdersKanbanView from "@/components/live-orders/LiveOrdersKanbanView";
 import LiveOrdersTableView from "@/components/live-orders/LiveOrdersTableView";
+import StaffKdsAggregateStrip from "@/components/kds-staff/StaffKdsAggregateStrip";
+import StaffKdsTicketRail from "@/components/kds-staff/StaffKdsTicketRail";
+import { filterActiveKdsOrders } from "@/components/kds-staff/staffKdsUtils";
 import {
   orderMatchesSearch,
   readOwnerLiveViewMode,
@@ -39,6 +43,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useBranchKdsLiveUpdates } from "@/hooks/useBranchKdsLiveUpdates";
+import type { KdsAggregateTile } from "@/lib/branchKdsWebSocket";
 import { formatOrderItemsList } from "@/lib/orderItems";
 import {
   deliveryNextAction,
@@ -49,7 +55,7 @@ import {
   type OrderTabKey,
   type ServiceChannel,
 } from "@/lib/ownerOrderHub";
-import { getTakeawayQueueAction } from "@/lib/takeawayQueue";
+import { getTakeawayCustomerLabel, getTakeawayQueueAction } from "@/lib/takeawayQueue";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
@@ -96,6 +102,7 @@ const viewModes: { key: OwnerLiveViewMode; label: string; icon: typeof LayoutGri
   { key: "cards", label: "Cards", icon: LayoutGrid },
   { key: "kanban", label: "Board", icon: List },
   { key: "table", label: "Table", icon: Table2 },
+  { key: "rail", label: "Kitchen", icon: Columns3 },
 ];
 
 const OwnerLiveOrders = () => {
@@ -117,6 +124,7 @@ const OwnerLiveOrders = () => {
     [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
   );
   const prevPendingCount = useRef(0);
+  const [aggregateTiles, setAggregateTiles] = useState<KdsAggregateTile[]>([]);
 
   useEffect(() => {
     try {
@@ -128,12 +136,34 @@ const OwnerLiveOrders = () => {
 
   const enabled = Boolean(restaurantId && branchId);
 
+  const invalidate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-kds-rail", restaurantId, branchId] });
+    void queryClient.invalidateQueries({ queryKey: ["owner-kds-aggregate", restaurantId, branchId] });
+  }, [queryClient, restaurantId, branchId]);
+
+  const { pollIntervalMs: livePollMs } = useBranchKdsLiveUpdates({
+    restaurantId,
+    branchId,
+    enabled,
+    pollIntervalMs: OWNER_POLL.LIVE_ORDERS_MS,
+    onUpdate: (payload) => {
+      if (payload.aggregates) {
+        setAggregateTiles(payload.aggregates);
+      }
+      invalidate();
+    },
+  });
+
   const queueQueries = useQueries({
     queries: tabs.map((tab) => ({
       queryKey: ["delivery-orders", restaurantId, branchId, tab.key],
       queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: tab.key }),
       enabled: enabled && serviceChannel === "delivery",
-      refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+      refetchInterval: livePollMs,
     })),
   });
 
@@ -141,27 +171,47 @@ const OwnerLiveOrders = () => {
     queryKey: ["owner-hub-takeaway", restaurantId, branchId],
     queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!),
     enabled: enabled && serviceChannel === "takeaway",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    refetchInterval: livePollMs,
   });
 
   const driveThroughQuery = useQuery({
     queryKey: ["owner-hub-drive-through", restaurantId, branchId],
     queryFn: () => driveThroughApi.getOwnerQueue(restaurantId!, branchId!),
     enabled: enabled && serviceChannel === "drive_through",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    refetchInterval: livePollMs,
   });
 
   const dineInQuery = useQuery({
     queryKey: ["owner-hub-kds", restaurantId, branchId],
     queryFn: () => kdsApi.getQueue(restaurantId!, branchId!),
-    enabled: enabled && serviceChannel === "dine_in",
-    refetchInterval: OWNER_POLL.LIVE_ORDERS_MS,
+    enabled: enabled && serviceChannel === "dine_in" && viewMode !== "rail",
+    refetchInterval: livePollMs,
+  });
+
+  const kdsRailQuery = useQuery({
+    queryKey: ["owner-kds-rail", restaurantId, branchId],
+    queryFn: () => kdsApi.getQueue(restaurantId!, branchId!),
+    enabled: enabled && viewMode === "rail",
+    refetchInterval: livePollMs,
+  });
+
+  useQuery({
+    queryKey: ["owner-kds-aggregate", restaurantId, branchId],
+    queryFn: async () => {
+      const tiles = await kdsApi.getAggregate(restaurantId!, branchId!);
+      setAggregateTiles(tiles);
+      return tiles;
+    },
+    enabled: enabled && viewMode === "rail",
+    refetchInterval: livePollMs,
   });
 
   const channelOrders = useMemo(() => {
     if (serviceChannel === "takeaway") return takeawayQuery.data ?? [];
     if (serviceChannel === "drive_through") return driveThroughQuery.data ?? [];
-    if (serviceChannel === "dine_in") return dineInQuery.data ?? [];
+    if (serviceChannel === "dine_in") {
+      return (dineInQuery.data ?? []).filter((order) => order.service_type === "dine_in");
+    }
     return [];
   }, [serviceChannel, takeawayQuery.data, driveThroughQuery.data, dineInQuery.data]);
 
@@ -190,8 +240,27 @@ const OwnerLiveOrders = () => {
   }, [tabData, search]);
 
   const orders = filteredTabData[activeTab] ?? [];
+
+  const railOrders = useMemo(() => {
+    const term = search.toLowerCase().trim();
+    return filterActiveKdsOrders(kdsRailQuery.data ?? []).filter((order) => {
+      if (order.service_type !== serviceChannel) return false;
+      if (!term) return true;
+      return (
+        order.order_number.toLowerCase().includes(term) ||
+        getTakeawayCustomerLabel(order).toLowerCase().includes(term) ||
+        (order.customer_phone ?? "").includes(term) ||
+        (order.table_number ?? "").toLowerCase().includes(term) ||
+        String(order.token_number ?? "").includes(term) ||
+        (order.kiosk_name ?? "").toLowerCase().includes(term)
+      );
+    });
+  }, [kdsRailQuery.data, serviceChannel, search]);
+
   const isLoading =
-    serviceChannel === "delivery"
+    viewMode === "rail"
+      ? kdsRailQuery.isLoading
+      : serviceChannel === "delivery"
       ? queueQueries.some((q) => q.isLoading)
       : serviceChannel === "takeaway"
         ? takeawayQuery.isLoading
@@ -199,7 +268,9 @@ const OwnerLiveOrders = () => {
           ? driveThroughQuery.isLoading
           : dineInQuery.isLoading;
   const isError =
-    serviceChannel === "delivery"
+    viewMode === "rail"
+      ? kdsRailQuery.isError
+      : serviceChannel === "delivery"
       ? queueQueries.some((q) => q.isError)
       : serviceChannel === "takeaway"
         ? takeawayQuery.isError
@@ -227,13 +298,6 @@ const OwnerLiveOrders = () => {
         ? (tableStatusFilter as TabKey)
         : activeTab;
 
-  const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
-  }, [queryClient, restaurantId, branchId]);
-
   useEffect(() => {
     if (!soundOn) return;
     const pending = tabData.new?.filter((o) => o.status === "pending").length ?? 0;
@@ -243,11 +307,43 @@ const OwnerLiveOrders = () => {
     prevPendingCount.current = pending;
   }, [tabData.new, soundOn]);
 
-  const handleDriveThroughAction = async (order: TakeawayOrder, action: string) => {
+  const handleDriveThroughAction = async (
+    order: TakeawayOrder,
+    action: string,
+    prepMinutes?: number,
+  ) => {
     if (!restaurantId || !branchId) return;
+    if (action === "accept") {
+      const prep = prepMinutes ?? resolveAcceptPrepMinutes(order.id, prepState);
+      if (!prep) {
+        toast.error("Select a prep time before accepting");
+        return;
+      }
+      setUpdatingId(order.id);
+      try {
+        await driveThroughApi.queueAction(restaurantId, branchId, order.id, action, {
+          prep_minutes: prep,
+        });
+        toast.success("Order updated");
+        setSelected(null);
+        invalidate();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Update failed");
+      } finally {
+        setUpdatingId(null);
+      }
+      return;
+    }
+
     setUpdatingId(order.id);
     try {
-      await driveThroughApi.queueAction(restaurantId, branchId, order.id, action);
+      await driveThroughApi.queueAction(
+        restaurantId,
+        branchId,
+        order.id,
+        action,
+        action === "reject" ? { rejection_reason: "Rejected by restaurant" } : undefined,
+      );
       toast.success("Order updated");
       setSelected(null);
       invalidate();
@@ -364,6 +460,45 @@ const OwnerLiveOrders = () => {
     );
   };
 
+  const renderPendingDriveThroughAccept = (order: TakeawayOrder) => {
+    const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
+    return (
+      <div className="space-y-2">
+        <OrderAcceptPrepSelector
+          orderId={order.id}
+          state={prepState}
+          {...prepSelectorHandlers}
+        />
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+            disabled={updatingId === order.id || !prepMinutes}
+            onClick={() => {
+              if (!prepMinutes) return;
+              void handleDriveThroughAction(order, "accept", prepMinutes);
+            }}
+          >
+            {updatingId === order.id ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              "Accept"
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
+            disabled={updatingId === order.id}
+            onClick={() => void handleDriveThroughAction(order, "reject")}
+          >
+            Reject
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   const resolveCardAction = (order: TakeawayOrder) => {
     if (serviceChannel === "takeaway") {
       const action = getTakeawayQueueAction(order.status);
@@ -382,10 +517,6 @@ const OwnerLiveOrders = () => {
   };
 
   const handleAdvanceOrder = async (order: TakeawayOrder) => {
-    if (order.status === "pending" && serviceChannel === "drive_through") {
-      await handleDriveThroughAction(order, "accept");
-      return;
-    }
     const cardAction = resolveCardAction(order);
     if (!cardAction) return;
     if (cardAction.type === "drive_action") {
@@ -396,6 +527,10 @@ const OwnerLiveOrders = () => {
   };
 
   const handleStatClick = (tab: TabKey) => {
+    if (viewMode === "table" && tableStatusFilter === tab) {
+      setTableStatusFilter("all");
+      return;
+    }
     setActiveTab(tab);
     if (viewMode === "table") {
       setTableStatusFilter(tab);
@@ -422,25 +557,59 @@ const OwnerLiveOrders = () => {
   return (
     <OwnerPanelLayout>
       <motion.div
-        className="space-y-5"
+        className="space-y-3"
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-slate-800">Live Orders</h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
-                Live
-              </span>
-            </div>
-            <p className="mt-0.5 text-sm text-slate-500">{channelSubtitle[serviceChannel]}</p>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-slate-800">Live Orders</h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+              Live
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+          <p className="mt-0.5 text-sm text-slate-500">{channelSubtitle[serviceChannel]}</p>
+        </div>
+
+        {/* Toolbar: channel filters · search · view toggles */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            {SERVICE_CHANNELS.map((channel) => (
+              <Button
+                key={channel.key}
+                size="sm"
+                variant={serviceChannel === channel.key ? "default" : "outline"}
+                className={cn(
+                  "h-8 rounded-lg px-2.5 text-xs",
+                  serviceChannel === channel.key && "bg-[#f05a28] hover:bg-[#d94f21]",
+                )}
+                onClick={() => {
+                  setServiceChannel(channel.key);
+                  setActiveTab("new");
+                  setTableStatusFilter("new");
+                  setSelected(null);
+                }}
+              >
+                {channel.label}
+              </Button>
+            ))}
+          </div>
+
+          <div className="relative min-w-0 flex-1 basis-[200px] sm:max-w-[340px]">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Input
+              placeholder="Search order #, customer, phone..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-8 rounded-lg border-slate-200 bg-white pl-8 text-sm"
+            />
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
               {viewModes.map((mode) => {
                 const Icon = mode.icon;
                 return (
@@ -449,92 +618,78 @@ const OwnerLiveOrders = () => {
                     type="button"
                     onClick={() => handleViewModeChange(mode.key)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all sm:px-3",
+                      "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-all",
                       viewMode === mode.key
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900",
                     )}
                   >
                     <Icon className="h-3.5 w-3.5" />
-                    {mode.label}
+                    <span className="hidden sm:inline">{mode.label}</span>
                   </button>
                 );
               })}
             </div>
-            <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
-              <BellRing className="mr-2 h-4 w-4" />
-              {soundOn ? "Sound On" : "Sound Off"}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-lg px-2.5 text-xs"
+              onClick={() => setSoundOn((v) => !v)}
+            >
+              <BellRing className="h-3.5 w-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">{soundOn ? "Sound On" : "Sound Off"}</span>
             </Button>
           </div>
         </div>
 
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input
-            placeholder="Search order #, customer, phone, table..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 rounded-xl border-slate-200 bg-white pl-9"
-          />
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {SERVICE_CHANNELS.map((channel) => (
-            <Button
-              key={channel.key}
-              size="sm"
-              variant={serviceChannel === channel.key ? "default" : "outline"}
-              className={cn(serviceChannel === channel.key && "bg-[#f05a28] hover:bg-[#d94f21]")}
-              onClick={() => {
-                setServiceChannel(channel.key);
-                setActiveTab("new");
-                setTableStatusFilter("new");
-                setSelected(null);
-              }}
-            >
-              {channel.label}
-            </Button>
-          ))}
-        </div>
-
-        {/* Stats strip */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {tabs.map((tab) => {
+        {/* Compact status stat bar — hidden in kitchen rail monitor view */}
+        {viewMode !== "rail" ? (
+        <div className="flex overflow-hidden rounded-lg border border-slate-200 bg-white">
+          {tabs.map((tab, index) => {
             const Icon = tab.icon;
             const count = tabCounts[tab.key];
+            const isActive = highlightedStat === tab.key;
+            const isNew = tab.key === "new";
             return (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => handleStatClick(tab.key)}
                 className={cn(
-                  "rounded-2xl border p-4 text-left transition-all",
-                  highlightedStat === tab.key
-                    ? "border-[#f05a28] bg-orange-50/80 shadow-sm ring-1 ring-[#f05a28]/20"
-                    : "border-slate-100 bg-white hover:border-orange-200 hover:bg-orange-50/30",
+                  "flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 transition-colors sm:gap-2 sm:px-3",
+                  index > 0 && "border-l border-slate-200",
+                  isActive && "bg-orange-50",
+                  !isActive && isNew && count > 0 && "bg-orange-50/40",
+                  !isActive && !isNew && "hover:bg-slate-50",
                 )}
               >
-                <div className="flex items-center justify-between">
-                  <Icon
-                    className={cn(
-                      "h-5 w-5",
-                      highlightedStat === tab.key ? "text-[#f05a28]" : "text-slate-400",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "text-2xl font-bold",
-                      highlightedStat === tab.key ? "text-[#f05a28]" : "text-slate-800",
-                    )}
-                  >
-                    {count}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs font-semibold text-slate-600">{tab.label}</p>
+                <Icon
+                  className={cn(
+                    "h-3.5 w-3.5 shrink-0",
+                    isActive || (isNew && count > 0) ? "text-[#f05a28]" : "text-slate-400",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "truncate text-xs font-medium",
+                    isActive || (isNew && count > 0) ? "text-[#f05a28]" : "text-slate-600",
+                  )}
+                >
+                  {tab.label}
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 text-sm font-bold tabular-nums",
+                    isActive || (isNew && count > 0) ? "text-[#f05a28]" : "text-slate-800",
+                  )}
+                >
+                  {count}
+                </span>
               </button>
             );
           })}
         </div>
+        ) : null}
 
         {/* Order list */}
         {isLoading ? (
@@ -543,9 +698,19 @@ const OwnerLiveOrders = () => {
           </div>
         ) : isError ? (
           <p className="py-10 text-center text-red-600">Failed to load orders</p>
+        ) : viewMode === "rail" ? (
+          <div className="flex flex-col gap-2">
+            <StaffKdsAggregateStrip tiles={aggregateTiles} readOnly />
+            <div className="min-h-0 flex-1">
+              <StaffKdsTicketRail
+                orders={railOrders}
+                readOnly
+                onSelectOrder={(order) => setSelected(order)}
+              />
+            </div>
+          </div>
         ) : viewMode === "kanban" ? (
-          <div className="min-h-[420px]">
-            <LiveOrdersKanbanView
+          <LiveOrdersKanbanView
               tabData={filteredTabData}
               updatingId={updatingId}
               prepState={prepState}
@@ -554,20 +719,17 @@ const OwnerLiveOrders = () => {
               onPrepCustomChange={prepSelectorHandlers.onCustomChange}
               onStatus={handleStatus}
               onAdvanceOrder={handleAdvanceOrder}
+              onDriveThroughAction={handleDriveThroughAction}
               onSelectOrder={setSelected}
-            />
-          </div>
+          />
         ) : viewMode === "table" ? (
-          <div className="min-h-[420px]">
-            <LiveOrdersTableView
+          <LiveOrdersTableView
               tabData={filteredTabData}
               statusFilter={tableStatusFilter}
-              onStatusFilterChange={setTableStatusFilter}
               updatingId={updatingId}
               onAdvanceOrder={handleAdvanceOrder}
               onSelectOrder={setSelected}
-            />
-          </div>
+          />
         ) : orders.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-14 text-center">
             <ChefHat className="mx-auto mb-3 h-12 w-12 text-slate-200" />
@@ -614,7 +776,7 @@ const OwnerLiveOrders = () => {
 
                     <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-slate-700">
                       <UserRound className="h-3.5 w-3.5 text-slate-400" />
-                      {order.customer_name}
+                      {getTakeawayCustomerLabel(order)}
                     </p>
 
                     <div className="rounded-xl border border-orange-100/80 bg-gradient-to-br from-orange-50/80 to-white p-3">
@@ -664,25 +826,7 @@ const OwnerLiveOrders = () => {
                             : "confirmed",
                       )
                     ) : order.status === "pending" && serviceChannel === "drive_through" ? (
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          className="flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                          disabled={updatingId === order.id}
-                          onClick={() => void handleDriveThroughAction(order, "accept")}
-                        >
-                          Accept
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
-                          disabled={updatingId === order.id}
-                          onClick={() => void handleDriveThroughAction(order, "reject")}
-                        >
-                          Reject
-                        </Button>
-                      </div>
+                      renderPendingDriveThroughAccept(order)
                     ) : action ? (
                       <Button
                         size="sm"
@@ -723,7 +867,7 @@ const OwnerLiveOrders = () => {
               <div className="mt-4 space-y-4 text-sm">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-semibold">{selected.customer_name}</p>
+                    <p className="font-semibold">{getTakeawayCustomerLabel(selected)}</p>
                     {selected.customer_phone ? (
                       <p className="text-muted-foreground">{selected.customer_phone}</p>
                     ) : null}
@@ -767,23 +911,7 @@ const OwnerLiveOrders = () => {
 
                 <div className={selected.status === "pending" ? "w-full" : "flex gap-2"}>
                   {selected.status === "pending" && serviceChannel === "drive_through" ? (
-                    <>
-                      <Button
-                        className="flex-1 bg-[#f05a28] text-white"
-                        disabled={updatingId === selected.id}
-                        onClick={() => void handleDriveThroughAction(selected, "accept")}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="flex-1 text-destructive"
-                        disabled={updatingId === selected.id}
-                        onClick={() => void handleDriveThroughAction(selected, "reject")}
-                      >
-                        Reject
-                      </Button>
-                    </>
+                    renderPendingDriveThroughAccept(selected)
                   ) : selected.status === "pending" ? (
                     renderPendingAccept(
                       selected,

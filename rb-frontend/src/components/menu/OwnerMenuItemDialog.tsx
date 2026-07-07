@@ -1,0 +1,960 @@
+import { useMemo, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  IndianRupee,
+  Layers,
+  Loader2,
+  Package,
+  Plus,
+  Sparkles,
+  Star,
+  Trash2,
+  UtensilsCrossed,
+} from "lucide-react";
+
+import UploadDropzone from "@/components/panel/UploadDropzone";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { getMenuItemImage } from "@/lib/menuItemImage";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
+import type { FoodType, MenuCategory, MenuItem } from "@/types/menu";
+
+export type ItemFormState = {
+  name: string;
+  description: string;
+  image: string;
+  food_type: FoodType;
+  base_price: string;
+  discount_percent: string;
+  category: string;
+  is_available: boolean;
+  is_featured: boolean;
+  prep_time_minutes: string;
+  calories: string;
+  tags: string;
+};
+
+export const emptyItemForm = (categoryId?: number): ItemFormState => ({
+  name: "",
+  description: "",
+  image: "",
+  food_type: "veg",
+  base_price: "",
+  discount_percent: "0",
+  category: categoryId ? String(categoryId) : "",
+  is_available: true,
+  is_featured: false,
+  prep_time_minutes: "",
+  calories: "",
+  tags: "",
+});
+
+export const itemToForm = (item: MenuItem): ItemFormState => ({
+  name: item.name,
+  description: item.description,
+  image: item.image,
+  food_type: item.food_type,
+  base_price: item.base_price,
+  discount_percent: item.discount_percent,
+  category: String(item.category),
+  is_available: item.is_available,
+  is_featured: item.is_featured,
+  prep_time_minutes: item.prep_time_minutes != null ? String(item.prep_time_minutes) : "",
+  calories: item.calories != null ? String(item.calories) : "",
+  tags: (item.tags || []).join(", "),
+});
+
+export const DEFAULT_EXTRAS_GROUP_NAME = "Extras";
+
+const isExtrasGroupName = (name: string) => name.trim().toLowerCase() === "extras";
+
+const FOOD_TYPES: { value: FoodType; label: string; symbol: string; ring: string }[] = [
+  { value: "veg", label: "Veg", symbol: "●", ring: "border-emerald-600 text-emerald-600" },
+  { value: "non_veg", label: "Non-Veg", symbol: "▲", ring: "border-red-600 text-red-600" },
+  { value: "egg", label: "Egg", symbol: "◆", ring: "border-amber-500 text-amber-500" },
+  { value: "jain", label: "Jain", symbol: "✦", ring: "border-lime-600 text-lime-600" },
+  { value: "vegan", label: "Vegan", symbol: "♣", ring: "border-green-700 text-green-700" },
+];
+
+type DisplayVariant = { key: string; name: string; price: string; is_default: boolean };
+type DisplayAddonGroup = {
+  key: string;
+  name: string;
+  is_required: boolean;
+  options: { key: string; name: string; price: string }[];
+};
+
+type FormTab = "details" | "variants" | "addons";
+
+type OwnerMenuItemDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  editingItem: MenuItem | null;
+  itemForm: ItemFormState;
+  setItemForm: React.Dispatch<React.SetStateAction<ItemFormState>>;
+  imageFile: File | null;
+  setImageFile: (file: File | null) => void;
+  selectableCategories: MenuCategory[];
+  saving: boolean;
+  onSave: () => void;
+  displayVariants: DisplayVariant[];
+  variantForm: { name: string; price: string; is_default: boolean };
+  setVariantForm: React.Dispatch<
+    React.SetStateAction<{ name: string; price: string; is_default: boolean }>
+  >;
+  onAddVariant: () => void;
+  onRemoveVariant: (key: string) => void;
+  displayAddonGroups: DisplayAddonGroup[];
+  extraForm: { name: string; price: string };
+  setExtraForm: React.Dispatch<React.SetStateAction<{ name: string; price: string }>>;
+  onAddExtra: () => void;
+  groupForm: { name: string; is_required: boolean };
+  setGroupForm: React.Dispatch<React.SetStateAction<{ name: string; is_required: boolean }>>;
+  onAddAddonGroup: () => void;
+  onRemoveAddonGroup: (key: string) => void;
+  optionForms: Record<string, { name: string; price: string }>;
+  setOptionForms: React.Dispatch<React.SetStateAction<Record<string, { name: string; price: string }>>>;
+  onAddAddonOption: (groupKey: string) => void;
+  onRemoveAddonOption: (groupKey: string, optionKey: string) => void;
+};
+
+const SectionCard = ({
+  title,
+  description,
+  children,
+  className,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  className?: string;
+}) => (
+  <section className={cn("rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm", className)}>
+    <div className="mb-4">
+      <h3 className="text-sm font-bold text-slate-800">{title}</h3>
+      {description ? <p className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
+    </div>
+    {children}
+  </section>
+);
+
+const Field = ({
+  label,
+  hint,
+  required,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) => (
+  <div className="space-y-1.5">
+    <Label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+      {label}
+      {required ? <span className="text-red-500"> *</span> : null}
+    </Label>
+    {children}
+    {hint ? <p className="text-[11px] text-slate-400">{hint}</p> : null}
+  </div>
+);
+
+const OwnerMenuItemDialog = ({
+  open,
+  onOpenChange,
+  editingItem,
+  itemForm,
+  setItemForm,
+  imageFile,
+  setImageFile,
+  selectableCategories,
+  saving,
+  onSave,
+  displayVariants,
+  variantForm,
+  setVariantForm,
+  onAddVariant,
+  onRemoveVariant,
+  displayAddonGroups,
+  extraForm,
+  setExtraForm,
+  onAddExtra,
+  groupForm,
+  setGroupForm,
+  onAddAddonGroup,
+  onRemoveAddonGroup,
+  optionForms,
+  setOptionForms,
+  onAddAddonOption,
+  onRemoveAddonOption,
+}: OwnerMenuItemDialogProps) => {
+  const [formTab, setFormTab] = useState<FormTab>("details");
+  const [showAdvancedAddons, setShowAdvancedAddons] = useState(false);
+
+  const previewImage = useMemo(() => {
+    if (imageFile) return URL.createObjectURL(imageFile);
+    return itemForm.image ? resolveMediaUrl(itemForm.image) : null;
+  }, [imageFile, itemForm.image]);
+
+  const finalPrice = useMemo(() => {
+    const base = parseFloat(itemForm.base_price) || 0;
+    const disc = parseFloat(itemForm.discount_percent) || 0;
+    return Math.max(0, base * (1 - disc / 100));
+  }, [itemForm.base_price, itemForm.discount_percent]);
+
+  const categoryName =
+    selectableCategories.find((c) => String(c.id) === itemForm.category)?.name ?? "—";
+
+  const extrasGroup = displayAddonGroups.find((g) => isExtrasGroupName(g.name));
+  const customAddonGroups = displayAddonGroups.filter((g) => !isExtrasGroupName(g.name));
+  const totalAddonCount = displayAddonGroups.reduce((n, g) => n + g.options.length, 0);
+
+  const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] = [
+    { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
+    {
+      id: "variants",
+      label: "Variants",
+      icon: <Layers className="h-4 w-4" />,
+      count: displayVariants.length,
+    },
+    {
+      id: "addons",
+      label: "Add-ons",
+      icon: <Package className="h-4 w-4" />,
+      count: totalAddonCount,
+    },
+  ];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) setFormTab("details");
+      }}
+    >
+      <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden rounded-2xl border-slate-200 p-0">
+        {/* Header — pr-12 keeps content clear of the dialog close (X) button */}
+        <div className="border-b border-slate-100 bg-gradient-to-r from-orange-50 via-white to-white px-6 py-5 pr-12">
+          <div>
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-orange-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-700">
+              <Sparkles className="h-3 w-3" />
+              {editingItem ? "Edit item" : "New menu item"}
+            </p>
+            <h2 className="mt-2 font-heading text-xl font-bold text-slate-900">
+              {editingItem ? `Edit — ${editingItem.name}` : "Add menu item"}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Set pricing, food type, variants and add-ons — like a POS menu builder.
+            </p>
+            {!editingItem ? (
+              <p className="mt-2 text-xs font-medium text-orange-700/90">
+                Item, variants and add-ons save together when you click Create.
+              </p>
+            ) : null}
+          </div>
+
+          {/* Tab nav */}
+          <div className="mt-5 flex flex-wrap gap-2">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFormTab(tab.id)}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all",
+                  formTab === tab.id
+                    ? "bg-orange-500 text-white shadow-md shadow-orange-200"
+                    : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-orange-50 hover:text-orange-700",
+                )}
+              >
+                {tab.icon}
+                {tab.label}
+                {tab.count != null && tab.count > 0 ? (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+                      formTab === tab.id ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          {/* Form body */}
+          <div className="min-h-0 flex-1 overflow-y-auto p-6">
+            {formTab === "details" ? (
+              <div className="space-y-4">
+                <SectionCard title="Basic information" description="Name, category and dietary type">
+                  <div className="space-y-4">
+                    <Field label="Item name" required>
+                      <Input
+                        value={itemForm.name}
+                        onChange={(e) => setItemForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder="e.g. Margherita Pizza, Masala Dosa"
+                        className="h-11 rounded-xl"
+                      />
+                    </Field>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Category" required>
+                        <Select
+                          value={itemForm.category}
+                          onValueChange={(v) => setItemForm((f) => ({ ...f, category: v }))}
+                        >
+                          <SelectTrigger className="h-11 rounded-xl">
+                            <SelectValue placeholder="Select category" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {selectableCategories.map((c) => (
+                              <SelectItem key={c.id} value={String(c.id)}>
+                                {c.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+
+                    <Field label="Food type" hint="Shown to customers as veg / non-veg indicator">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                        {FOOD_TYPES.map((ft) => (
+                          <button
+                            key={ft.value}
+                            type="button"
+                            onClick={() => setItemForm((f) => ({ ...f, food_type: ft.value }))}
+                            className={cn(
+                              "flex flex-col items-center gap-2 rounded-xl border-2 px-2 py-3 text-xs font-semibold transition-all",
+                              itemForm.food_type === ft.value
+                                ? "border-orange-500 bg-orange-50 text-orange-800 shadow-sm"
+                                : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white",
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "flex h-6 w-6 items-center justify-center rounded border-2 text-[10px] font-bold",
+                                ft.ring,
+                              )}
+                            >
+                              {ft.symbol}
+                            </span>
+                            {ft.label}
+                          </button>
+                        ))}
+                      </div>
+                    </Field>
+                  </div>
+                </SectionCard>
+
+                <SectionCard title="Pricing" description="Base price and optional discount">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Base price" required>
+                      <div className="relative">
+                        <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={itemForm.base_price}
+                          onChange={(e) => setItemForm((f) => ({ ...f, base_price: e.target.value }))}
+                          placeholder="0"
+                          className="h-11 rounded-xl pl-9"
+                        />
+                      </div>
+                    </Field>
+                    <Field label="Discount %" hint="Leave 0 for no discount">
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={itemForm.discount_percent}
+                        onChange={(e) => setItemForm((f) => ({ ...f, discount_percent: e.target.value }))}
+                        className="h-11 rounded-xl"
+                      />
+                    </Field>
+                  </div>
+                  {itemForm.base_price ? (
+                    <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
+                      <span className="text-sm font-medium text-emerald-800">Customer pays</span>
+                      <div className="text-right">
+                        <p className="font-heading text-xl font-bold text-emerald-700">
+                          ₹{finalPrice.toFixed(0)}
+                        </p>
+                        {Number(itemForm.discount_percent) > 0 ? (
+                          <p className="text-xs text-emerald-600/80 line-through">
+                            ₹{parseFloat(itemForm.base_price).toFixed(0)}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+                </SectionCard>
+
+                <SectionCard title="Photo" description="High-quality images increase orders">
+                  <UploadDropzone
+                    label=""
+                    value={imageFile}
+                    existingUrl={!imageFile && itemForm.image ? resolveMediaUrl(itemForm.image) : null}
+                    onChange={setImageFile}
+                  />
+                </SectionCard>
+
+                <SectionCard title="More details" description="Optional — helps customers decide">
+                  <div className="space-y-4">
+                    <Field label="Description">
+                      <Textarea
+                        value={itemForm.description}
+                        onChange={(e) => setItemForm((f) => ({ ...f, description: e.target.value }))}
+                        placeholder="Ingredients, portion size, spice level…"
+                        className="min-h-[88px] rounded-xl resize-none"
+                      />
+                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Prep time (mins)">
+                        <Input
+                          type="number"
+                          min="0"
+                          value={itemForm.prep_time_minutes}
+                          onChange={(e) =>
+                            setItemForm((f) => ({ ...f, prep_time_minutes: e.target.value }))
+                          }
+                          placeholder="15"
+                          className="h-11 rounded-xl"
+                        />
+                      </Field>
+                      <Field label="Calories (kcal)">
+                        <Input
+                          type="number"
+                          min="0"
+                          value={itemForm.calories}
+                          onChange={(e) => setItemForm((f) => ({ ...f, calories: e.target.value }))}
+                          placeholder="350"
+                          className="h-11 rounded-xl"
+                        />
+                      </Field>
+                    </div>
+                    <Field label="Tags" hint="Comma separated — e.g. bestseller, spicy, new">
+                      <Input
+                        value={itemForm.tags}
+                        onChange={(e) => setItemForm((f) => ({ ...f, tags: e.target.value }))}
+                        placeholder="bestseller, spicy, chef special"
+                        className="h-11 rounded-xl"
+                      />
+                    </Field>
+                  </div>
+                </SectionCard>
+
+                <SectionCard title="Visibility">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-800">Available to order</p>
+                        <p className="text-xs text-slate-500">Turn off when out of stock</p>
+                      </div>
+                      <Switch
+                        checked={itemForm.is_available}
+                        onCheckedChange={(v) => setItemForm((f) => ({ ...f, is_available: v }))}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <Star className="h-4 w-4 text-amber-500" />
+                        <div>
+                          <p className="text-sm font-semibold text-slate-800">Featured item</p>
+                          <p className="text-xs text-slate-500">Highlight on menu</p>
+                        </div>
+                      </div>
+                      <Switch
+                        checked={itemForm.is_featured}
+                        onCheckedChange={(v) => setItemForm((f) => ({ ...f, is_featured: v }))}
+                      />
+                    </label>
+                  </div>
+                </SectionCard>
+              </div>
+            ) : null}
+
+            {formTab === "variants" ? (
+              <div className="space-y-4">
+                <SectionCard
+                  title="Size / portion variants"
+                  description="e.g. Half, Full, Regular, Large — each with its own price"
+                >
+                  {displayVariants.length > 0 ? (
+                    <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
+                      <table className="w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          <tr>
+                            <th className="px-4 py-2.5">Name</th>
+                            <th className="px-4 py-2.5">Price</th>
+                            <th className="px-4 py-2.5">Default</th>
+                            <th className="px-4 py-2.5 w-12" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {displayVariants.map((variant) => (
+                            <tr key={variant.key} className="bg-white">
+                              <td className="px-4 py-3 font-medium text-slate-800">{variant.name}</td>
+                              <td className="px-4 py-3 text-slate-600">₹{variant.price}</td>
+                              <td className="px-4 py-3">
+                                {variant.is_default ? (
+                                  <Badge className="rounded-full bg-orange-100 text-orange-700 hover:bg-orange-100">
+                                    Default
+                                  </Badge>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 text-red-500 hover:bg-red-50 hover:text-red-600"
+                                  onClick={() => onRemoveVariant(variant.key)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="mb-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center">
+                      <Layers className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                      <p className="text-sm font-medium text-slate-600">No variants yet</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Add sizes or portions if this item has multiple options
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+                    <p className="mb-3 text-xs font-bold uppercase tracking-wide text-orange-700">
+                      Add variant
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <Input
+                        placeholder="e.g. Regular, Large"
+                        value={variantForm.name}
+                        onChange={(e) => setVariantForm((f) => ({ ...f, name: e.target.value }))}
+                        className="h-10 rounded-xl bg-white"
+                      />
+                      <div className="relative">
+                        <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <Input
+                          placeholder="Price"
+                          type="number"
+                          value={variantForm.price}
+                          onChange={(e) => setVariantForm((f) => ({ ...f, price: e.target.value }))}
+                          className="h-10 rounded-xl bg-white pl-8"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
+                        onClick={onAddVariant}
+                      >
+                        <Plus className="mr-1 h-4 w-4" />
+                        Add
+                      </Button>
+                    </div>
+                    <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+                      <Checkbox
+                        checked={variantForm.is_default}
+                        onCheckedChange={(v) =>
+                          setVariantForm((f) => ({ ...f, is_default: Boolean(v) }))
+                        }
+                      />
+                      Set as default variant
+                    </label>
+                  </div>
+                </SectionCard>
+              </div>
+            ) : null}
+
+            {formTab === "addons" ? (
+              <div className="space-y-4">
+                <SectionCard
+                  title="Extras"
+                  description="Like PetPooja — add paid extras directly. Customers see these under “Extras” when ordering."
+                >
+                  {extrasGroup && extrasGroup.options.length > 0 ? (
+                    <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
+                      <table className="w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          <tr>
+                            <th className="px-4 py-2.5">Extra name</th>
+                            <th className="px-4 py-2.5">Price</th>
+                            <th className="w-12 px-4 py-2.5" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {extrasGroup.options.map((opt) => (
+                            <tr key={opt.key} className="bg-white">
+                              <td className="px-4 py-3 font-medium text-slate-800">{opt.name}</td>
+                              <td className="px-4 py-3 text-slate-600">
+                                {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 text-red-500 hover:bg-red-50"
+                                  onClick={() => onRemoveAddonOption(extrasGroup.key, opt.key)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="mb-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center">
+                      <Package className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                      <p className="text-sm font-medium text-slate-600">No extras yet</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        e.g. Extra cheese ₹30, Dip ₹20, Coke ₹40
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+                    <p className="mb-3 text-xs font-bold uppercase tracking-wide text-orange-700">
+                      Add extra
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <Input
+                        placeholder="e.g. Extra cheese, Dip, Coke"
+                        value={extraForm.name}
+                        onChange={(e) => setExtraForm((f) => ({ ...f, name: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") onAddExtra();
+                        }}
+                        className="h-10 rounded-xl bg-white"
+                      />
+                      <div className="relative">
+                        <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <Input
+                          placeholder="Extra price"
+                          type="number"
+                          min="0"
+                          value={extraForm.price}
+                          onChange={(e) => setExtraForm((f) => ({ ...f, price: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") onAddExtra();
+                          }}
+                          className="h-10 rounded-xl bg-white pl-8"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
+                        onClick={onAddExtra}
+                      >
+                        <Plus className="mr-1 h-4 w-4" />
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </SectionCard>
+
+                {/* Advanced: choice sections */}
+                <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between px-4 py-3.5 text-left"
+                    onClick={() => setShowAdvancedAddons((v) => !v)}
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">Choice sections (advanced)</p>
+                      <p className="text-xs text-slate-500">
+                        Only if customer must pick one — e.g. “Choose bread”, “Select dip”
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={cn(
+                        "h-5 w-5 shrink-0 text-slate-400 transition-transform",
+                        showAdvancedAddons && "rotate-180",
+                      )}
+                    />
+                  </button>
+
+                  {showAdvancedAddons ? (
+                    <div className="space-y-4 border-t border-slate-100 px-4 pb-4 pt-3">
+                      {customAddonGroups.length > 0 ? (
+                        customAddonGroups.map((group) => (
+                          <div
+                            key={group.key}
+                            className="rounded-xl border border-slate-100 bg-slate-50/50 p-3"
+                          >
+                            <div className="mb-3 flex items-center justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-slate-800">{group.name}</p>
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "mt-1 rounded-full text-[10px]",
+                                    group.is_required
+                                      ? "border-red-200 bg-red-50 text-red-700"
+                                      : "border-slate-200 text-slate-600",
+                                  )}
+                                >
+                                  {group.is_required ? "Must pick one" : "Optional — pick one"}
+                                </Badge>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 text-red-500 hover:bg-red-50"
+                                onClick={() => onRemoveAddonGroup(group.key)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+
+                            {group.options.length > 0 ? (
+                              <div className="mb-3 space-y-1.5">
+                                {group.options.map((opt) => (
+                                  <div
+                                    key={opt.key}
+                                    className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm"
+                                  >
+                                    <span className="font-medium text-slate-700">{opt.name}</span>
+                                    <div className="flex items-center gap-3">
+                                      <span className="text-slate-500">
+                                        {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="text-xs font-medium text-red-500"
+                                        onClick={() => onRemoveAddonOption(group.key, opt.key)}
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                              <Input
+                                placeholder="Choice name"
+                                value={optionForms[group.key]?.name ?? ""}
+                                onChange={(e) =>
+                                  setOptionForms((prev) => ({
+                                    ...prev,
+                                    [group.key]: {
+                                      name: e.target.value,
+                                      price: prev[group.key]?.price ?? "",
+                                    },
+                                  }))
+                                }
+                                className="h-9 rounded-lg bg-white text-sm"
+                              />
+                              <Input
+                                placeholder="Price"
+                                type="number"
+                                value={optionForms[group.key]?.price ?? ""}
+                                onChange={(e) =>
+                                  setOptionForms((prev) => ({
+                                    ...prev,
+                                    [group.key]: {
+                                      name: prev[group.key]?.name ?? "",
+                                      price: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className="h-9 rounded-lg bg-white text-sm"
+                              />
+                              <Button
+                                size="sm"
+                                type="button"
+                                className="h-9 rounded-lg"
+                                onClick={() => onAddAddonOption(group.key)}
+                              >
+                                Add
+                              </Button>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="text-xs text-slate-500">
+                          No choice sections yet. Use this only when the customer must pick from a
+                          named group.
+                        </p>
+                      )}
+
+                      <div className="rounded-xl border border-dashed border-slate-200 p-4">
+                        <Field label="New choice section">
+                          <Input
+                            placeholder='e.g. "Choose your bread", "Select dip"'
+                            value={groupForm.name}
+                            onChange={(e) => setGroupForm((f) => ({ ...f, name: e.target.value }))}
+                            className="h-10 rounded-xl"
+                          />
+                        </Field>
+                        <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+                          <Checkbox
+                            checked={groupForm.is_required}
+                            onCheckedChange={(v) =>
+                              setGroupForm((f) => ({ ...f, is_required: Boolean(v) }))
+                            }
+                          />
+                          Customer must pick one option
+                        </label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="mt-3 h-9 rounded-xl"
+                          onClick={onAddAddonGroup}
+                        >
+                          <Plus className="mr-1.5 h-3.5 w-3.5" />
+                          Add choice section
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Live preview sidebar */}
+          <aside className="hidden w-72 shrink-0 border-l border-slate-100 bg-slate-50/80 p-5 lg:block">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live preview</p>
+            <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="aspect-[4/3] bg-slate-100">
+                {previewImage ? (
+                  <img src={previewImage} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-slate-300">
+                    <UtensilsCrossed className="h-10 w-10" />
+                  </div>
+                )}
+              </div>
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold text-slate-900 line-clamp-2">
+                    {itemForm.name || "Item name"}
+                  </p>
+                  <span
+                    className={cn(
+                      "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[8px] font-bold",
+                      FOOD_TYPES.find((f) => f.value === itemForm.food_type)?.ring,
+                    )}
+                  >
+                    {FOOD_TYPES.find((f) => f.value === itemForm.food_type)?.symbol}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">{categoryName}</p>
+                <p className="mt-2 font-heading text-lg font-bold text-orange-600">
+                  {itemForm.base_price ? `₹${finalPrice.toFixed(0)}` : "₹—"}
+                  {Number(itemForm.discount_percent) > 0 && itemForm.base_price ? (
+                    <span className="ml-1.5 text-sm font-normal text-slate-400 line-through">
+                      ₹{parseFloat(itemForm.base_price).toFixed(0)}
+                    </span>
+                  ) : null}
+                </p>
+                {itemForm.description ? (
+                  <p className="mt-2 line-clamp-3 text-xs text-slate-500">{itemForm.description}</p>
+                ) : null}
+                {itemForm.tags ? (
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    {itemForm.tags
+                      .split(",")
+                      .map((t) => t.trim())
+                      .filter(Boolean)
+                      .slice(0, 4)
+                      .map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                  </div>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {!itemForm.is_available ? (
+                    <Badge variant="secondary" className="text-[10px]">
+                      Out of stock
+                    </Badge>
+                  ) : null}
+                  {itemForm.is_featured ? (
+                    <Badge className="bg-amber-100 text-[10px] text-amber-800 hover:bg-amber-100">
+                      Featured
+                    </Badge>
+                  ) : null}
+                  {displayVariants.length > 0 ? (
+                    <Badge variant="outline" className="text-[10px]">
+                      {displayVariants.length} variants
+                    </Badge>
+                  ) : null}
+                  {totalAddonCount > 0 ? (
+                    <Badge variant="outline" className="text-[10px]">
+                      {totalAddonCount} extras
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white px-6 py-4">
+          <p className="text-xs text-slate-500">
+            {editingItem
+              ? "Changes apply immediately after save."
+              : "Variants & add-ons are saved together with the item."}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="outline" className="rounded-xl" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="min-w-[120px] rounded-xl bg-orange-500 hover:bg-orange-600"
+              disabled={saving}
+              onClick={onSave}
+            >
+              {saving ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="mr-2 h-4 w-4" />
+              )}
+              {editingItem ? "Save changes" : "Create item"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default OwnerMenuItemDialog;

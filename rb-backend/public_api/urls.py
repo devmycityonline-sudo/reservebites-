@@ -2,7 +2,9 @@ from django.urls import path
 
 from public_api.views import (
     PublicBranchMenuView,
+    PublicMarqueeCategoryListView,
     PublicMenuItemSearchView,
+    PublicNearbyRestaurantsView,
     PublicRestaurantDetailView,
     PublicRestaurantListView,
     PublicRestaurantReviewsView,
@@ -10,6 +12,8 @@ from public_api.views import (
 )
 
 urlpatterns = [
+    path('home/nearby-restaurants/', PublicNearbyRestaurantsView.as_view(), name='public-home-nearby-restaurants'),
+    path('home/marquee-categories/', PublicMarqueeCategoryListView.as_view(), name='public-home-marquee-categories'),
     path('search/suggestions/', PublicSearchSuggestionsView.as_view(), name='public-search-suggestions'),
     path('menu-items/search/', PublicMenuItemSearchView.as_view(), name='public-menu-item-search'),
     path('restaurants/', PublicRestaurantListView.as_view(), name='public-restaurant-list'),

@@ -43,6 +43,8 @@ export interface TakeawayOrderItem {
 
 export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
 
+export type KdsAgeingTier = 'new' | 'on_track' | 'warning' | 'critical';
+
 export interface UpdateKdsItemStatusPayload {
   kitchen_status: Exclude<KitchenItemStatus, 'pending'>;
   table_number: string;
@@ -124,6 +126,14 @@ export interface TakeawayOrder {
   created_at: string;
   updated_at: string;
 }
+
+export type KdsQueueOrder = TakeawayOrder & {
+  elapsed_seconds?: number | null;
+  prep_minutes?: number | null;
+  accepted_at?: string | null;
+  ageing_tier?: KdsAgeingTier;
+  is_overdue?: boolean;
+};
 
 export interface OrderAmendment {
   id: number;

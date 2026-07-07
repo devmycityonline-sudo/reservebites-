@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
+import { useBranchKdsLiveUpdates } from "@/hooks/useBranchKdsLiveUpdates";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { OWNER_POLL } from "@/lib/ownerPanelPolling";
+import { getMenuItemImage } from "@/lib/menuItemImage";
+import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
 import { cn } from "@/lib/utils";
 import { getMenuCategories, getMenuItems, toggleMenuItemAvailability } from "@/services/menuService";
 import type { FoodType, MenuItem } from "@/types/menu";
@@ -33,11 +37,23 @@ const foodTypeTone: Record<FoodType, string> = {
 
 const RestaurantStaffMenuManagement = () => {
   const panel = useStaffPanelProps("Menu Management");
-  const { ctx, branchId, isReady } = useStaffBranchIds();
+  const { ctx, branchId, restaurantId, isReady } = useStaffBranchIds();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<number | "all">("all");
   const [activeChip, setActiveChip] = useState<"all" | "available" | "unavailable">("all");
+
+  useBranchKdsLiveUpdates({
+    restaurantId,
+    branchId,
+    enabled: isReady && Boolean(restaurantId && branchId),
+    pollIntervalMs: OWNER_POLL.LIVE_ORDERS_MS,
+    onUpdate: (payload) => {
+      if (MENU_AVAILABILITY_WS_EVENTS.has(payload.event)) {
+        invalidateBranchMenuQueries(queryClient, branchId);
+      }
+    },
+  });
 
   const { data: categories = [], isLoading: categoriesLoading } = useQuery({
     queryKey: ["staff-menu-categories", branchId],
@@ -183,7 +199,7 @@ const RestaurantStaffMenuManagement = () => {
                       >
                         <div
                           className="h-28 bg-cover bg-center bg-slate-100"
-                          style={item.image ? { backgroundImage: `url(${item.image})` } : undefined}
+                          style={{ backgroundImage: `url(${getMenuItemImage(item.image)})` }}
                         />
                         <div className="space-y-3 p-4">
                           <div className="flex items-start justify-between gap-3">

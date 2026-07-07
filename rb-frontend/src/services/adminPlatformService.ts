@@ -187,6 +187,29 @@ export type AdminPermissionsMe = {
   is_super_admin: boolean;
 };
 
+export type AdminAreaCoverage = {
+  states: string[];
+  cities: string[];
+  areas: string[];
+};
+
+export type AdminProfile = {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string;
+  username: string;
+  role: string;
+  role_label: string;
+  auth_provider: string;
+  auth_provider_label: string;
+  created_at: string | null;
+  is_active: boolean;
+  permissions: string[];
+  is_super_admin: boolean;
+  area_coverage?: AdminAreaCoverage;
+};
+
 type Paginated<T> = {
   results: T[];
   page: number;
@@ -228,6 +251,11 @@ export const adminPlatformApi = {
     api.patch<PlatformSettings>("/api/admin/settings/", data),
 
   permissionsMe: () => api.get<AdminPermissionsMe>("/api/admin/permissions/me/"),
+
+  profileMe: () => api.get<AdminProfile>("/api/admin/profile/me/"),
+
+  updateProfileMe: (data: { full_name?: string; phone?: string }) =>
+    api.patch<AdminProfile>("/api/admin/profile/me/", data),
 
   banners: () => api.get<{ results: PlatformBanner[] }>("/api/admin/marketing/banners/"),
 

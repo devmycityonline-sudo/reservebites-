@@ -77,7 +77,11 @@ def get_public_menu_categories_for_branch(branch):
         .annotate(
             available_item_count=Count(
                 'items',
-                filter=Q(items__is_active=True, items__is_available=True),
+                filter=Q(
+                    items__is_active=True,
+                    items__is_available=True,
+                    items__branch=branch,
+                ),
                 distinct=True,
             ),
         )
@@ -343,7 +347,11 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'items']
 
     def get_items(self, obj):
-        items = obj.items.filter(is_active=True, is_available=True).prefetch_related(
+        items = obj.items.filter(
+            is_active=True,
+            is_available=True,
+            branch_id=obj.branch_id,
+        ).prefetch_related(
             'variants', 'addon_groups__options'
         )
         return PublicMenuItemSerializer(items, many=True).data
@@ -718,6 +726,10 @@ class PlaceOrderSerializer(serializers.Serializer):
             ).first()
             if not offer:
                 raise serializers.ValidationError({'offer_code': 'Invalid offer code.'})
+            from rb.offer_services import offer_applies_to_branch
+
+            if not offer_applies_to_branch(offer, cart.branch_id):
+                raise serializers.ValidationError({'offer_code': 'This offer is not valid for this branch.'})
 
             subtotal = Decimal('0')
             for cart_item in cart.items.select_related('menu_item', 'variant').all():

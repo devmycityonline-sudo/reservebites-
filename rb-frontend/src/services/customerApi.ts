@@ -39,6 +39,16 @@ function toPublicListParams(params?: RestaurantListParams) {
 // ── Public (unauthenticated) discovery API ───────────────────────────────
 
 export const publicApi = {
+  getHomeNearbyRestaurants: (params?: { city?: string; limit?: number }, signal?: AbortSignal) =>
+    api
+      .get<{ results: PublicRestaurantListItem[] }>('/api/public/home/nearby-restaurants/', { params, signal })
+      .then((res) => res.data.results.map(mapPublicListItemToCard)),
+
+  getHomeMarqueeCategories: (params?: { city?: string; limit?: number }, signal?: AbortSignal) =>
+    api
+      .get<{ results: MarqueeCategory[] }>('/api/public/home/marquee-categories/', { params, signal })
+      .then((res) => res.data.results),
+
   getPublicRestaurants: async (params?: RestaurantListParams, signal?: AbortSignal) => {
     const res = await api.get<PaginatedRestaurants<PublicRestaurantListItem>>(
       '/api/public/restaurants/',
@@ -91,6 +101,13 @@ export interface SearchSuggestionsResponse {
   city: string | null;
   popular_near_you: string[];
   explore_cuisines: string[];
+}
+
+export interface MarqueeCategory {
+  id: number;
+  name: string;
+  image: string | null;
+  restaurant_count: number;
 }
 
 // ── Cart ─────────────────────────────────────────────────────────────────

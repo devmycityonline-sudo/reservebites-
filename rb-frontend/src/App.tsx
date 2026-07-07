@@ -116,6 +116,7 @@ import AdminDeliveryAgentDetail from "./pages/admin/AdminDeliveryAgentDetail";
 import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminProfile from "./pages/admin/AdminProfile";
 import AdminLoyalty from "./pages/admin/AdminLoyalty";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
 import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
@@ -376,6 +377,7 @@ const App = () => {
                   <Route path="/admin/permissions" element={<AdminPermissions />} />
                 </Route>
                 <Route path="/admin/users" element={<AdminUsers />} />
+                <Route path="/admin/profile" element={<AdminProfile />} />
                 <Route path="/admin/restaurants" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/pending" element={<AdminRestaurants />} />
                 <Route path="/admin/restaurants/incomplete" element={<AdminRestaurants />} />

@@ -18,6 +18,7 @@ import type { APIMenuItem, CartItemAPI, CartServiceType } from "@/types/customer
 import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { cn } from "@/lib/utils";
 
@@ -237,9 +238,9 @@ const Cart = () => {
               <div className="bg-card rounded-xl border divide-y">
                 {items.map((cartItem) => (
                   <div key={cartItem.id} className="flex items-center gap-3 p-4">
-                    {cartItem.menu_item_image ? (
+                    {cartItem.menu_item_image?.trim() ? (
                       <img
-                        src={cartItem.menu_item_image}
+                        src={resolveMediaUrl(cartItem.menu_item_image)}
                         alt=""
                         className="h-12 w-12 rounded-lg object-cover shrink-0"
                       />

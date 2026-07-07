@@ -3,9 +3,10 @@ import type { LucideIcon } from "lucide-react";
 import { BellRing, ChefHat, Clock, Package } from "lucide-react";
 
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
+import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 
 export type KdsQueueKey = "new" | "preparing" | "ready" | "completed";
-export type KdsViewMode = "kanban" | "table";
+export type KdsViewMode = "kanban" | "table" | "rail";
 export type OwnerLiveViewMode = "cards" | KdsViewMode;
 export type TableStatusFilter = "all" | KdsQueueKey | "cancelled";
 
@@ -15,7 +16,7 @@ export const OWNER_LIVE_VIEW_STORAGE_KEY = "rb-owner-live-view-mode";
 export function readOwnerLiveViewMode(): OwnerLiveViewMode {
   try {
     const value = localStorage.getItem(OWNER_LIVE_VIEW_STORAGE_KEY);
-    if (value === "cards" || value === "kanban" || value === "table") return value;
+    if (value === "cards" || value === "kanban" || value === "table" || value === "rail") return value;
   } catch {
     // ignore
   }
@@ -27,7 +28,7 @@ export function orderMatchesSearch(order: TakeawayOrder, term: string): boolean 
   if (!q) return true;
   return (
     order.order_number.toLowerCase().includes(q) ||
-    order.customer_name.toLowerCase().includes(q) ||
+    getTakeawayCustomerLabel(order).toLowerCase().includes(q) ||
     (order.customer_phone ?? "").includes(q) ||
     (order.table_number ?? "").toLowerCase().includes(q) ||
     String(order.token_number ?? "").includes(q)

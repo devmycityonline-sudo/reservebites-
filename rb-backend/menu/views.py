@@ -2,6 +2,7 @@ import os
 
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
 from rest_framework import status
@@ -10,6 +11,7 @@ from rest_framework.views import APIView
 
 from menu.banned_words import contains_banned_word
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from menu.platform_category_utils import get_or_create_platform_menu_category
 from menu.permissions import (
     IsRestaurantOwner,
     IsRestaurantOwnerOrStaffMenuRead,
@@ -172,15 +174,11 @@ class MenuCategoryToggleView(APIView):
             enabled = enabled.lower() in ('1', 'true', 'yes')
 
         food_category = get_object_or_404(FoodCategory, pk=food_category_id)
-        menu_category, _created = MenuCategory.objects.get_or_create(
+        menu_category, _created = get_or_create_platform_menu_category(
             branch=branch,
             food_category=food_category,
-            defaults={'name': food_category.name, 'is_active': bool(enabled)},
+            is_active=bool(enabled),
         )
-        if not _created:
-            menu_category.is_active = bool(enabled)
-            menu_category.name = food_category.name
-            menu_category.save(update_fields=['is_active', 'name', 'slug', 'updated_at'])
 
         return success_response(
             MenuCategorySerializer(menu_category).data,
@@ -322,6 +320,150 @@ class MenuCategoryReorderView(APIView):
         )
 
 
+class MenuBranchImportView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    @staticmethod
+    def _to_bool(value, default=False):
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+    def post(self, request, branch_id):
+        from menu.models import MenuCategory, MenuItem
+
+        target_branch = get_owner_branch(request.user, branch_id)
+        source_branch_id = request.data.get('source_branch_id')
+        if not source_branch_id:
+            return error_response('source_branch_id is required.', status.HTTP_400_BAD_REQUEST)
+
+        try:
+            source_branch_id = int(source_branch_id)
+        except (TypeError, ValueError):
+            return error_response('source_branch_id must be an integer.', status.HTTP_400_BAD_REQUEST)
+
+        if source_branch_id == target_branch.id:
+            return error_response('Source and target branch cannot be the same.', status.HTTP_400_BAD_REQUEST)
+
+        source_branch = get_owner_branch(request.user, source_branch_id)
+        if source_branch.restaurant_id != target_branch.restaurant_id:
+            return error_response('Source branch must belong to the same restaurant.', status.HTTP_400_BAD_REQUEST)
+
+        overwrite = self._to_bool(request.data.get('overwrite'), default=False)
+
+        source_categories = (
+            MenuCategory.objects.filter(branch_id=source_branch.id)
+            .prefetch_related('items__variants', 'items__addon_groups__options')
+            .order_by('sort_order', 'id')
+        )
+
+        created_items = 0
+        updated_items = 0
+        with transaction.atomic():
+            if overwrite:
+                MenuCategory.objects.filter(branch_id=target_branch.id).delete()
+
+            category_map: dict[int, MenuCategory] = {}
+            for source_category in source_categories:
+                if source_category.food_category_id:
+                    target_category, _ = get_or_create_platform_menu_category(
+                        branch=target_branch,
+                        food_category=source_category.food_category,
+                        is_active=source_category.is_active,
+                    )
+                    target_category.description = source_category.description
+                    target_category.image = source_category.image
+                    target_category.sort_order = source_category.sort_order
+                    target_category.is_active = source_category.is_active
+                    target_category.save(
+                        update_fields=['description', 'image', 'sort_order', 'is_active', 'updated_at']
+                    )
+                else:
+                    target_category = MenuCategory.objects.filter(
+                        branch_id=target_branch.id,
+                        food_category__isnull=True,
+                        name__iexact=source_category.name,
+                    ).first()
+                    if not target_category:
+                        target_category = MenuCategory.objects.create(
+                            branch=target_branch,
+                            name=source_category.name,
+                            description=source_category.description,
+                            image=source_category.image,
+                            sort_order=source_category.sort_order,
+                            is_active=source_category.is_active,
+                        )
+                    else:
+                        target_category.name = source_category.name
+                        target_category.description = source_category.description
+                        target_category.image = source_category.image
+                        target_category.sort_order = source_category.sort_order
+                        target_category.is_active = source_category.is_active
+                        target_category.save()
+
+                category_map[source_category.id] = target_category
+
+            for source_category in source_categories:
+                target_category = category_map[source_category.id]
+                for source_item in source_category.items.all().order_by('sort_order', 'id'):
+                    target_item = MenuItem.objects.filter(
+                        branch_id=target_branch.id,
+                        category_id=target_category.id,
+                        name__iexact=source_item.name,
+                    ).first()
+                    if not target_item:
+                        target_item = MenuItem(branch=target_branch, category=target_category)
+                        created_items += 1
+                    else:
+                        updated_items += 1
+
+                    target_item.name = source_item.name
+                    target_item.description = source_item.description
+                    target_item.image = source_item.image
+                    target_item.food_type = source_item.food_type
+                    target_item.base_price = source_item.base_price
+                    target_item.discount_percent = source_item.discount_percent
+                    target_item.is_available = source_item.is_available
+                    target_item.is_featured = source_item.is_featured
+                    target_item.is_active = source_item.is_active
+                    target_item.sort_order = source_item.sort_order
+                    target_item.prep_time_minutes = source_item.prep_time_minutes
+                    target_item.calories = source_item.calories
+                    target_item.tags = source_item.tags
+                    target_item.save()
+
+                    target_item.variants.all().delete()
+                    target_item.addon_groups.all().delete()
+
+                    for source_variant in source_item.variants.all().order_by('sort_order', 'id'):
+                        source_variant.pk = None
+                        source_variant.item = target_item
+                        source_variant.save()
+
+                    for source_group in source_item.addon_groups.all().order_by('sort_order', 'id'):
+                        source_options = list(source_group.options.all().order_by('sort_order', 'id'))
+                        source_group.pk = None
+                        source_group.item = target_item
+                        source_group.save()
+                        for source_option in source_options:
+                            source_option.pk = None
+                            source_option.group = source_group
+                            source_option.save()
+
+        return success_response(
+            {
+                'source_branch_id': source_branch.id,
+                'target_branch_id': target_branch.id,
+                'created_items': created_items,
+                'updated_items': updated_items,
+                'overwrite': overwrite,
+            },
+            message='Menu imported successfully',
+        )
+
+
 class MenuItemImageUploadView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
@@ -341,7 +483,9 @@ class MenuItemImageUploadView(APIView):
             f'menu/branches/{branch.id}/items/{safe_name}{ext}',
             image,
         )
-        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+        from rb.media_url_utils import build_media_absolute_url
+
+        url = build_media_absolute_url(request, path)
         return success_response({'url': url}, message='Image uploaded successfully')
 
 

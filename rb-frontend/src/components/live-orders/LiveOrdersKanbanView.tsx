@@ -4,6 +4,7 @@ import { UserRound } from "lucide-react";
 import { getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { formatOrderItemsList } from "@/lib/orderItems";
+import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 import { cn } from "@/lib/utils";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
@@ -33,6 +34,11 @@ type LiveOrdersKanbanViewProps = {
     options?: { rejectionReason?: string; prepMinutes?: number },
   ) => void;
   onAdvanceOrder?: (order: TakeawayOrder) => void | Promise<void>;
+  onDriveThroughAction?: (
+    order: TakeawayOrder,
+    action: string,
+    prepMinutes?: number,
+  ) => void | Promise<void>;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
 
@@ -49,6 +55,7 @@ const LiveOrdersKanbanView = ({
   onPrepCustomChange,
   onStatus,
   onAdvanceOrder,
+  onDriveThroughAction,
   onSelectOrder,
 }: LiveOrdersKanbanViewProps) => {
   return (
@@ -122,7 +129,7 @@ const LiveOrdersKanbanView = ({
 
                         <p className="mb-0.5 flex flex-wrap items-center gap-1.5 text-sm font-medium text-slate-800">
                           <UserRound className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          <span className="truncate">{order.customer_name}</span>
+                          <span className="truncate">{getTakeawayCustomerLabel(order)}</span>
                           {tableLabel ? (
                             <Badge
                               variant="outline"
@@ -188,6 +195,7 @@ const LiveOrdersKanbanView = ({
                           onPrepCustomChange={onPrepCustomChange}
                           onStatus={onStatus}
                           onAdvanceOrder={onAdvanceOrder}
+                          onDriveThroughAction={onDriveThroughAction}
                         />
                       </div>
                     </article>

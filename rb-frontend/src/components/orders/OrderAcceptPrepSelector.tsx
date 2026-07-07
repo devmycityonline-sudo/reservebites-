@@ -28,6 +28,7 @@ type OrderAcceptPrepSelectorProps = {
   onSelectCustom: (orderId: number) => void;
   onCustomChange: (orderId: number, value: string) => void;
   className?: string;
+  compact?: boolean;
 };
 
 const OrderAcceptPrepSelector = ({
@@ -37,40 +38,45 @@ const OrderAcceptPrepSelector = ({
   onSelectCustom,
   onCustomChange,
   className,
+  compact = false,
 }: OrderAcceptPrepSelectorProps) => {
   const isCustom = Boolean(state.showCustomPrepByOrder[orderId]);
   const selectedPreset = state.prepByOrder[orderId];
 
   return (
-    <div className={cn("space-y-2", className)}>
-      <p className="text-[10px] font-medium text-slate-500">Prep time (required)</p>
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cn(compact ? "space-y-1" : "space-y-2", className)}>
+      {!compact ? (
+        <p className="text-[10px] font-medium text-slate-500">Prep time (required)</p>
+      ) : null}
+      <div className={cn("flex flex-wrap items-center", compact ? "gap-1" : "gap-1.5")}>
         {ORDER_PREP_PRESETS.map((mins) => (
           <button
             key={mins}
             type="button"
             onClick={() => onSelectPreset(orderId, mins)}
             className={cn(
-              "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              "border font-semibold transition-colors",
+              compact ? "rounded-md px-2 py-0.5 text-[10px]" : "rounded-lg px-2.5 py-1 text-[11px]",
               !isCustom && selectedPreset === mins
                 ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
                 : "border-slate-200 bg-white text-slate-700 hover:border-slate-300",
             )}
           >
-            {mins} min
+            {compact ? `${mins}m` : `${mins} min`}
           </button>
         ))}
         <button
           type="button"
           onClick={() => onSelectCustom(orderId)}
           className={cn(
-            "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+            "border font-semibold transition-colors",
+            compact ? "rounded-md px-2 py-0.5 text-[10px]" : "rounded-lg px-2.5 py-1 text-[11px]",
             isCustom
               ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28]"
               : "border-slate-200 bg-white text-slate-700 hover:border-slate-300",
           )}
         >
-          Custom
+          {compact ? "Other" : "Custom"}
         </button>
         {isCustom ? (
           <Input
@@ -78,7 +84,10 @@ const OrderAcceptPrepSelector = ({
             min={1}
             max={999}
             inputMode="numeric"
-            className="h-7 w-[4.5rem] px-2 text-xs tabular-nums"
+            className={cn(
+              "tabular-nums",
+              compact ? "h-6 w-12 px-1.5 text-xs" : "h-7 w-[4.5rem] px-2 text-xs",
+            )}
             placeholder="min"
             aria-label="Custom prep time in minutes"
             value={state.customPrepByOrder[orderId] ?? ""}

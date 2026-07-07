@@ -168,6 +168,26 @@ class DeliveryOrderStatusUpdateView(APIView):
         order.save(update_fields=update_fields)
         log_order_status_change(order, old_status, new_status, changed_by=request.user)
 
+        if new_status in (Order.Status.CONFIRMED, Order.Status.ACCEPTED):
+            from rb.kds_aggregation_service import on_order_became_eligible_for_aggregation
+            from rb.kds_realtime import broadcast_kds_aggregates_for_branch
+
+            on_order_became_eligible_for_aggregation(order)
+            broadcast_kds_aggregates_for_branch(
+                restaurant_id=order.restaurant_id,
+                branch_id=order.branch_id,
+                event='order_accepted',
+            )
+
+        if new_status in (Order.Status.CANCELLED, Order.Status.REJECTED):
+            from rb.kds_realtime import broadcast_kds_aggregates_for_branch
+
+            broadcast_kds_aggregates_for_branch(
+                restaurant_id=order.restaurant_id,
+                branch_id=order.branch_id,
+                event='order_removed',
+            )
+
         if new_status == Order.Status.READY:
             notify_order_ready_to_customer(order)
 

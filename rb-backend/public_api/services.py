@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Count, Q
 
 from rb.customer_serializers import (
     filter_branches_by_menu_category,
@@ -10,6 +10,7 @@ from public_api.search import build_search_match_metadata, filter_branches_by_se
 
 __all__ = [
     'apply_public_restaurant_filters',
+    'get_public_marquee_categories',
     'get_public_branch_menu',
     'paginate_queryset',
     'public_branch_queryset',
@@ -94,3 +95,34 @@ def apply_public_restaurant_filters(qs, params):
 
 def get_public_branch_menu(branch):
     return get_public_menu_categories_for_branch(branch)
+
+
+def get_public_marquee_categories(*, city=None, limit=20):
+    from rb.models import FoodCategory
+
+    active_branch_filter = Q(
+        branch_menu_categories__is_active=True,
+        branch_menu_categories__is_disabled_by_admin=False,
+        branch_menu_categories__branch__is_active=True,
+        branch_menu_categories__branch__restaurant__is_active=True,
+        branch_menu_categories__branch__restaurant__approval_status='approved',
+    )
+    if city:
+        active_branch_filter &= (
+            Q(branch_menu_categories__branch__city__icontains=city)
+            | Q(branch_menu_categories__branch__restaurant__city__icontains=city)
+            | Q(branch_menu_categories__branch__restaurant__locality__icontains=city)
+        )
+
+    cleaned_limit = max(1, min(int(limit or 20), 50))
+    return (
+        FoodCategory.objects.annotate(
+            restaurant_count=Count(
+                'branch_menu_categories__branch__restaurant_id',
+                filter=active_branch_filter,
+                distinct=True,
+            ),
+        )
+        .filter(restaurant_count__gt=0)
+        .order_by('-restaurant_count', 'name')[:cleaned_limit]
+    )

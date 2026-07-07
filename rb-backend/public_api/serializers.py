@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from rb.models import FoodCategory
 from rb.customer_serializers import (
     PublicBranchSerializer,
     PublicRestaurantBranchCardSerializer,
@@ -8,6 +9,18 @@ from rb.customer_serializers import (
     _is_branch_open,
 )
 from rb.review_display import read_avg_rating, read_review_count
+
+
+def _absolute_image_url(request, image_field):
+    if not image_field:
+        return None
+    try:
+        url = image_field.url
+    except (ValueError, AttributeError):
+        return None
+    if request and not url.startswith(('http://', 'https://')):
+        return request.build_absolute_uri(url)
+    return url
 
 
 class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
@@ -127,7 +140,11 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'items']
 
     def get_items(self, obj):
-        items = obj.items.filter(is_active=True, is_available=True).order_by('sort_order', 'id')
+        items = obj.items.filter(
+            is_active=True,
+            is_available=True,
+            branch_id=obj.branch_id,
+        ).order_by('sort_order', 'id')
         return PublicMenuItemSerializer(items, many=True, context=self.context).data
 
 
@@ -199,3 +216,15 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
         if hasattr(obj, 'restaurant_review_count'):
             return int(obj.restaurant_review_count or 0)
         return read_review_count(obj.branch)
+
+
+class PublicMarqueeCategorySerializer(serializers.ModelSerializer):
+    image = serializers.SerializerMethodField()
+    restaurant_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = FoodCategory
+        fields = ['id', 'name', 'image', 'restaurant_count']
+
+    def get_image(self, obj):
+        return _absolute_image_url(self.context.get('request'), obj.image)

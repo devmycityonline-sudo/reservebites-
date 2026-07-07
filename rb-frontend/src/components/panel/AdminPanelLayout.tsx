@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 
 import PanelLayout, { type PanelNotification } from '@/components/panel/PanelLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { fetchPendingRestaurants, getNotifications } from '@/services/ownerRegisterService';
+import { adminPlatformApi } from '@/services/adminPlatformService';
 
 type AdminPanelLayoutProps = {
   children: React.ReactNode;
@@ -15,6 +17,14 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
   const { user, logout } = useAuth();
   const { permissions, isSuperAdmin, isAreaAdmin } = useAdminPermissions();
   const [notifications, setNotifications] = useState<PanelNotification[]>([]);
+
+  const { data: profile } = useQuery({
+    queryKey: ['admin-profile'],
+    queryFn: async () => {
+      const { data } = await adminPlatformApi.profileMe();
+      return data;
+    },
+  });
 
   const loadNotifications = useCallback(async () => {
     if (!isSuperAdmin) return;
@@ -66,15 +76,22 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
   }, [loadNotifications]);
 
   const profileName = useMemo(
-    () => user?.full_name || user?.username || user?.email?.split('@')[0] || 'Admin',
-    [user],
+    () =>
+      profile?.full_name ||
+      user?.full_name ||
+      user?.username ||
+      user?.email?.split('@')[0] ||
+      'Admin',
+    [profile?.full_name, user],
   );
 
   const handleLogout = async () => {
     await logout('/admin/login');
   };
 
-  const profileRole = isSuperAdmin ? 'Super Admin' : isAreaAdmin ? 'Area Admin' : 'Admin';
+  const profileRole =
+    profile?.role_label ||
+    (isSuperAdmin ? 'Super Admin' : isAreaAdmin ? 'Area Admin' : 'Admin');
 
   return (
     <PanelLayout
