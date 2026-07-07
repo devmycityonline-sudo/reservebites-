@@ -107,7 +107,7 @@ const OrderTracking = () => {
 
   const isDelivery = order?.service_type === "delivery";
   const activeStep = useMemo(
-    () => (order ? timelineStepIndex(order.status) : 0),
+    () => (order ? timelineStepIndex(order.status, deliveryTimelineSteps) : 0),
     [order],
   );
 

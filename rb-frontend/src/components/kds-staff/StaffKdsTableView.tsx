@@ -1,4 +1,5 @@
-import { Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,15 +7,16 @@ import { cn } from "@/lib/utils";
 import type { KitchenItemStatus } from "@/types/order";
 
 import {
-  buildKdsTableGroups,
-  dishMatchesTableFilter,
-  getTableBadgeLabel,
+  buildFlatKdsRows,
+  getOrderTypeTag,
+  getOrderTypeTagClass,
   KITCHEN_STATUS_BADGE,
   KITCHEN_STATUS_LABEL,
   kitchenActionLabel,
   nextKitchenStatus,
   staffKdsColumns,
   type ClubbedKdsDish,
+  type FlatKdsRow,
   type StaffKdsTableFilter,
 } from "./staffKdsUtils";
 
@@ -23,12 +25,34 @@ const TABLE_FILTERS: { key: StaffKdsTableFilter; label: string }[] = [
   ...staffKdsColumns.map((c) => ({ key: c.key as StaffKdsTableFilter, label: c.title })),
 ];
 
-const FILTER_ACTIVE: Record<StaffKdsTableFilter, string> = {
-  all: "border-orange-500 bg-orange-500 text-white",
-  pending: "border-slate-400 bg-slate-500 text-white",
-  accepted: "border-blue-500 bg-blue-600 text-white",
-  preparing: "border-amber-500 bg-amber-500 text-white",
-  ready: "border-green-500 bg-green-600 text-white",
+type SortKey = "table" | "dish" | "qty" | "status";
+type SortDir = "asc" | "desc";
+
+const COLUMNS: { key: SortKey; label: string; align?: "right" | "center" }[] = [
+  { key: "table", label: "Table / Order" },
+  { key: "dish", label: "Dish" },
+  { key: "qty", label: "Qty", align: "center" },
+  { key: "status", label: "Status" },
+];
+
+const getSortValue = (row: FlatKdsRow, key: SortKey): string | number => {
+  switch (key) {
+    case "table":
+      return row.displayLabel.toLowerCase();
+    case "dish":
+      return row.dish.name.toLowerCase();
+    case "qty":
+      return row.dish.quantity;
+    case "status":
+      return row.dish.kitchenStatus;
+  }
+};
+
+const getRowAccent = (status: KitchenItemStatus) => {
+  if (status === "pending") return "border-l-[#f05a28]";
+  if (status === "preparing") return "border-l-amber-400";
+  if (status === "ready") return "border-l-emerald-500";
+  return "border-l-slate-200";
 };
 
 type StaffKdsTableViewProps = {
@@ -46,126 +70,235 @@ const StaffKdsTableView = ({
   busyItemKey,
   onItemStatusAdvance,
 }: StaffKdsTableViewProps) => {
-  const tableGroups = buildKdsTableGroups(orders);
+  const [sortKey, setSortKey] = useState<SortKey>("table");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
 
-  const visibleGroups = tableGroups
-    .map((group) => ({
-      ...group,
-      dishes: group.dishes.filter((dish) =>
-        dishMatchesTableFilter(dish, group.orders, statusFilter),
-      ),
-    }))
-    .filter((group) => group.dishes.length > 0);
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
+
+  const flatRows = useMemo(() => {
+    const rows = buildFlatKdsRows(orders, statusFilter);
+    return [...rows].sort((a, b) => {
+      const aVal = getSortValue(a, sortKey);
+      const bVal = getSortValue(b, sortKey);
+      const cmp =
+        typeof aVal === "number" && typeof bVal === "number"
+          ? aVal - bVal
+          : String(aVal).localeCompare(String(bVal), undefined, { numeric: true });
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [orders, statusFilter, sortKey, sortDir]);
+
+  const filterCounts = useMemo(() => {
+    const allRows = buildFlatKdsRows(orders, "all");
+    const counts: Record<StaffKdsTableFilter, number> = {
+      all: allRows.length,
+      pending: 0,
+      accepted: 0,
+      preparing: 0,
+      ready: 0,
+    };
+    for (const filter of TABLE_FILTERS) {
+      if (filter.key === "all") continue;
+      counts[filter.key] = buildFlatKdsRows(orders, filter.key).length;
+    }
+    return counts;
+  }, [orders]);
+
+  const SortIcon = ({ column }: { column: SortKey }) => {
+    if (sortKey !== column) return <ArrowUpDown className="h-3 w-3 opacity-40" />;
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-[#f05a28]" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-[#f05a28]" />
+    );
+  };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex shrink-0 flex-wrap gap-1.5">
-        {TABLE_FILTERS.map((filter) => {
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-orange-100/80 bg-white shadow-sm ring-1 ring-slate-900/[0.03]">
+      {/* Compact status filter bar */}
+      <div className="flex shrink-0 overflow-hidden border-b border-orange-100/60">
+        {TABLE_FILTERS.map((filter, index) => {
           const isActive = statusFilter === filter.key;
-
+          const count = filterCounts[filter.key];
           return (
             <button
               key={filter.key}
               type="button"
               onClick={() => onStatusFilterChange(filter.key)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                isActive
-                  ? FILTER_ACTIVE[filter.key]
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300",
+                "flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 transition-colors sm:gap-2 sm:px-3",
+                index > 0 && "border-l border-slate-200",
+                isActive ? "bg-orange-50" : "hover:bg-slate-50",
+                filter.key === "pending" && !isActive && count > 0 && "bg-orange-50/40",
               )}
             >
-              {filter.label}
+              <span
+                className={cn(
+                  "truncate text-xs font-medium",
+                  isActive || (filter.key === "pending" && count > 0)
+                    ? "text-[#f05a28]"
+                    : "text-slate-600",
+                )}
+              >
+                {filter.label}
+              </span>
+              <span
+                className={cn(
+                  "shrink-0 text-sm font-bold tabular-nums",
+                  isActive || (filter.key === "pending" && count > 0)
+                    ? "text-[#f05a28]"
+                    : "text-slate-800",
+                )}
+              >
+                {count}
+              </span>
             </button>
           );
         })}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto rounded-xl border border-slate-200 bg-white p-3">
-        {visibleGroups.length === 0 ? (
-          <p className="py-12 text-center text-sm text-slate-500">No dishes match this filter</p>
-        ) : (
-          visibleGroups.map((group) => (
-            <section
-              key={group.tableNumber || "__no_table__"}
-              className="overflow-hidden rounded-xl border border-slate-200"
-            >
-              <header className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
-                <p className="text-sm font-bold text-slate-900">
-                  {group.displayLabel ?? getTableBadgeLabel(group.tableNumber) ?? "Table"}
-                </p>
-                <span className="text-xs text-slate-500">
-                  {group.orders.length} order{group.orders.length !== 1 ? "s" : ""}
-                </span>
-              </header>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="sticky top-0 z-10 bg-gradient-to-r from-slate-50 via-orange-50/30 to-slate-50">
+            <tr className="border-b border-orange-100/70">
+              {COLUMNS.map((col) => (
+                <th
+                  key={col.key}
+                  className={cn(
+                    "h-8 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500",
+                    col.align === "center" && "text-center",
+                    col.align === "right" && "text-right",
+                    col.key === "table" && "pl-4",
+                    sortKey === col.key && "text-[#f05a28]",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort(col.key)}
+                    className={cn(
+                      "inline-flex items-center gap-1 transition-colors hover:text-[#f05a28]",
+                      col.align === "center" && "mx-auto",
+                      sortKey === col.key && "text-[#f05a28]",
+                    )}
+                  >
+                    {col.label}
+                    <SortIcon column={col.key} />
+                  </button>
+                </th>
+              ))}
+              <th className="h-8 w-[100px] px-2 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Action
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {flatRows.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center">
+                  <p className="text-sm font-medium text-slate-500">No dishes match this filter</p>
+                  <p className="mt-1 text-xs text-slate-400">Try another status or clear your search</p>
+                </td>
+              </tr>
+            ) : (
+              flatRows.map((row, rowIndex) => {
+                const { dish, tableNumber, displayLabel, orders: groupOrders } = row;
+                const nextStatus = nextKitchenStatus(dish.kitchenStatus);
+                const isBusy = busyItemKey === `${tableNumber}:${dish.key}`;
+                const hasAction = nextStatus !== null;
+                const isDineIn = groupOrders[0]?.service_type === "dine_in";
+                const showItemAction = hasAction && isDineIn;
+                const typeTag = getOrderTypeTag(groupOrders[0]);
+                const typeClass = getOrderTypeTagClass(groupOrders[0]);
 
-              <table className="w-full text-sm">
-                <thead className="bg-white">
-                  <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
-                    <th className="px-3 py-2 text-left font-semibold">Dish</th>
-                    <th className="w-16 px-3 py-2 text-center font-semibold">Qty</th>
-                    <th className="w-28 px-3 py-2 text-left font-semibold">Status</th>
-                    <th className="w-32 px-3 py-2 text-left font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {group.dishes.map((dish) => {
-                    const nextStatus = nextKitchenStatus(dish.kitchenStatus);
-                    const isBusy = busyItemKey === `${group.tableNumber}:${dish.key}`;
-                    const hasAction = nextStatus !== null;
-
-                    return (
-                      <tr key={dish.key} className="border-b border-slate-50 last:border-0">
-                        <td className="px-3 py-2.5">
-                          <p className="font-semibold text-slate-900">{dish.name}</p>
-                          {dish.specialInstructions.length > 0 ? (
-                            <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
-                              {dish.specialInstructions.map((note) => (
-                                <li key={note}>• {note}</li>
-                              ))}
-                            </ul>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-bold tabular-nums text-slate-900">
-                          {dish.quantity}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <Badge
-                            className={cn(
-                              "border-0 text-[10px] font-semibold",
-                              KITCHEN_STATUS_BADGE[dish.kitchenStatus as KitchenItemStatus],
-                            )}
-                          >
-                            {KITCHEN_STATUS_LABEL[dish.kitchenStatus as KitchenItemStatus]}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          {hasAction ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                              disabled={isBusy}
-                              onClick={() => onItemStatusAdvance(dish, group.tableNumber)}
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                kitchenActionLabel(dish.kitchenStatus)
-                              )}
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
+                return (
+                  <tr
+                    key={row.key}
+                    className={cn(
+                      "group h-10 border-b border-slate-100/80 border-l-[3px] transition-colors",
+                      getRowAccent(dish.kitchenStatus),
+                      rowIndex % 2 === 1 && "bg-slate-50/50",
+                      dish.kitchenStatus === "pending" && "bg-gradient-to-r from-orange-50/40 to-white",
+                      "hover:bg-orange-50/50",
+                    )}
+                  >
+                    <td className="max-w-[200px] pl-3 pr-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-slate-800">{displayLabel}</span>
+                        <Badge
+                          className={cn(
+                            "shrink-0 border px-1.5 py-0 text-[9px] font-semibold",
+                            typeClass,
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
-          ))
-        )}
+                        >
+                          {typeTag}
+                        </Badge>
+                      </div>
+                    </td>
+                    <td className="max-w-[260px] px-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium text-slate-800">{dish.name}</span>
+                        {dish.specialInstructions.length > 0 ? (
+                          <span
+                            className="shrink-0 max-w-[120px] truncate text-[10px] italic text-slate-400"
+                            title={dish.specialInstructions.join("; ")}
+                          >
+                            · {dish.specialInstructions.join(" · ")}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="px-2 text-center">
+                      <span className="inline-flex min-w-[1.5rem] items-center justify-center rounded-md bg-slate-100/80 px-1.5 py-0.5 text-xs font-bold tabular-nums text-slate-700">
+                        {dish.quantity}
+                      </span>
+                    </td>
+                    <td className="px-2">
+                      <Badge
+                        className={cn(
+                          "border-0 px-2 py-0.5 text-[10px] font-semibold shadow-sm",
+                          KITCHEN_STATUS_BADGE[dish.kitchenStatus as KitchenItemStatus],
+                        )}
+                      >
+                        {KITCHEN_STATUS_LABEL[dish.kitchenStatus as KitchenItemStatus]}
+                      </Badge>
+                    </td>
+                    <td className="px-2">
+                      {showItemAction ? (
+                        <Button
+                          size="sm"
+                          className={cn(
+                            "h-7 rounded-md px-2.5 text-xs font-semibold shadow-sm",
+                            dish.kitchenStatus === "pending"
+                              ? "bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                              : "border border-orange-200 bg-orange-50/50 text-[#f05a28] hover:border-orange-300 hover:bg-orange-100",
+                          )}
+                          variant={dish.kitchenStatus === "pending" ? "default" : "outline"}
+                          disabled={isBusy}
+                          onClick={() => onItemStatusAdvance(dish, tableNumber)}
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            kitchenActionLabel(dish.kitchenStatus)
+                          )}
+                        </Button>
+                      ) : (
+                        <span className="block px-2 text-center text-xs text-slate-300">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );

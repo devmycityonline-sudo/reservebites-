@@ -1002,6 +1002,7 @@ from rb.order_models import (  # noqa: E402, F401
     CustomerVehicle,
     RestaurantFavorite,
     DriveThroughQueue,
+    KitchenPrepBatch,
 )
 
 from rb.delivery_earnings_models import (  # noqa: E402, F401

@@ -96,6 +96,7 @@ export function getTakeawayOrderSourceBadge(order: {
 
 export function getTakeawayCustomerLabel(order: {
   order_source?: string;
+  service_type?: string;
   customer_name?: string;
   kiosk_name?: string | null;
 }): string {
@@ -103,8 +104,14 @@ export function getTakeawayCustomerLabel(order: {
   if (order.order_source === 'kiosk') {
     return order.kiosk_name || 'Kiosk Guest';
   }
-  if (order.order_source === 'pos' || !name) {
-    return 'Walk-in';
+  if (order.order_source === 'pos') {
+    if (order.service_type === 'delivery') {
+      return name || 'Delivery Guest';
+    }
+    return name || 'Walk-in';
+  }
+  if (!name) {
+    return 'Guest';
   }
   return name;
 }

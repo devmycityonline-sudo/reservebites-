@@ -24,8 +24,6 @@ import {
 
   getOwnerRefreshToken,
 
-  getUser,
-
   isAdminPath,
 
   isAdminPanelRole,
@@ -35,6 +33,9 @@ import {
   isOwnerPortalPath,
 
   getPreferredSessionRole,
+  logoutAll as clearAllAuthSessions,
+  resolveIdentity,
+  type ActivePortalRole,
 
   saveAuth,
 
@@ -53,13 +54,18 @@ type AuthContextValue = {
 
   user: AuthUser | null;
 
+  activeRole: ActivePortalRole | null;
+
   isAuthenticated: boolean;
 
   isLoading: boolean;
 
   login: (access: string, refresh: string, user: AuthUser) => void;
 
-  logout: (redirectTo?: string) => Promise<void>;
+  logout: (redirectTo?: string, roleOverride?: SessionRole) => Promise<void>;
+  logoutRoleStayOnPage: (role: SessionRole) => Promise<void>;
+
+  logoutAll: () => void;
 
   setUser: (user: AuthUser | null) => void;
 
@@ -77,26 +83,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const navigate = useNavigate();
 
-  const [user, setUserState] = useState<AuthUser | null>(null);
+  const [identityVersion, setIdentityVersion] = useState(0);
 
-  const [isLoading, setIsLoading] = useState(true);
-
-
-
-  useEffect(() => {
+  const { user, activeRole } = useMemo(() => {
     if (isKioskRoute(location.pathname)) {
-      setUserState(null);
-      setIsLoading(false);
-      return;
+      return { user: null, activeRole: null as ActivePortalRole | null };
     }
-    if (isAdminPath(location.pathname)) {
-      setUserState(getAdminUser());
-      setIsLoading(false);
-      return;
-    }
-    setUserState(getUser());
-    setIsLoading(false);
-  }, [location.pathname]);
+    const identity = resolveIdentity(location.pathname);
+    return { user: identity.user, activeRole: identity.role };
+  }, [location.pathname, identityVersion]);
+
+  const isLoading = false;
 
 
 
@@ -169,15 +166,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
 
   const setUser = useCallback((nextUser: AuthUser | null) => {
-
-    setUserState(nextUser);
-
     if (!nextUser) {
 
       const role = getPreferredSessionRole() ?? user?.role;
 
       if (role) clearAuth(role);
-
+      setIdentityVersion((prev) => prev + 1);
       return;
     }
 
@@ -188,7 +182,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         saveAuth(access, refresh, nextUser);
       }
     }
-
+    setIdentityVersion((prev) => prev + 1);
   }, [user?.role]);
 
 
@@ -197,17 +191,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     saveAuth(access, refresh, nextUser);
 
-    setUserState(nextUser);
-
+    setIdentityVersion((prev) => prev + 1);
   }, []);
 
 
 
-  const logout = useCallback(async (redirectTo?: string) => {
+  const logout = useCallback(async (redirectTo?: string, roleOverride?: SessionRole) => {
 
     const pathRole = getPreferredSessionRole();
 
     const role: SessionRole =
+
+      roleOverride ??
 
       pathRole ?? (user?.role as SessionRole | undefined) ?? 'customer';
 
@@ -237,7 +232,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
         : role === 'delivery_agent'
 
-          ? '/delivery/login'
+          ? '/delivery-agent/login'
 
           : role === 'customer'
 
@@ -264,14 +259,46 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       clearAuth(role);
-
-      setUserState(null);
+      setIdentityVersion((prev) => prev + 1);
 
       navigate(destination);
 
     }
 
   }, [navigate, user]);
+
+  const logoutRoleStayOnPage = useCallback(async (role: SessionRole) => {
+    const refresh =
+      role === 'super_admin' || role === 'area_admin'
+        ? getAdminRefreshToken()
+        : role === 'restaurant_owner'
+          ? getOwnerRefreshToken()
+          : role === 'delivery_agent'
+            ? getDeliveryAgentRefreshToken()
+            : getCustomerRefreshToken();
+
+    try {
+      if (refresh) {
+        await api.post('/api/auth/logout/', { refresh });
+      }
+    } catch {
+      // ignore
+    } finally {
+      if (role === 'restaurant_owner') {
+        clearActiveRestaurantAndBranch();
+      }
+      clearAuth(role);
+      // Force auth context to re-resolve identity for the current pathname.
+      setIdentityVersion((prev) => prev + 1);
+    }
+  }, []);
+
+  const logoutAll = useCallback(() => {
+    clearAllAuthSessions();
+    clearActiveRestaurantAndBranch();
+    setIdentityVersion((prev) => prev + 1);
+    navigate('/');
+  }, [navigate]);
 
 
 
@@ -280,22 +307,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     () => ({
 
       user,
+      activeRole,
 
-      isAuthenticated:
-        Boolean(user) ||
-        (isAdminPath(location.pathname) && Boolean(getAdminAccessToken() && getAdminUser())),
+      isAuthenticated: Boolean(user),
 
       isLoading,
 
       login,
 
       logout,
+      logoutRoleStayOnPage,
+      logoutAll,
 
       setUser,
 
     }),
 
-    [user, isLoading, login, logout, setUser, location.pathname],
+    [user, activeRole, isLoading, login, logout, logoutRoleStayOnPage, logoutAll, setUser],
 
   );
 

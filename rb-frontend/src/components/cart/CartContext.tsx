@@ -155,6 +155,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       try {
         const res = await offerApi.validate(code.trim(), {
           restaurantId: currentCart.restaurant.id,
+          branchId: currentCart.branch ?? undefined,
           orderAmount: subtotal,
           deliveryFee: parseFloat(currentCart.delivery_fee ?? '0'),
           menuItemIds: cartItems.map((item) => item.menu_item),

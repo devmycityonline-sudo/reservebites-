@@ -48,15 +48,8 @@ import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
+import { getMenuItemImage } from "@/lib/menuItemImage";
 const ALL_CATEGORY_ID = "all";
-
-const realMenuFallbacks = [
-  "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=800&q=80&auto=format&fit=crop",
-  "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&q=80&auto=format&fit=crop",
-  "https://images.unsplash.com/photo-1559847844-5315695dadae?w=800&q=80&auto=format&fit=crop",
-  "https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=800&q=80&auto=format&fit=crop",
-  "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?w=800&q=80&auto=format&fit=crop",
-];
 
 const priceRangeLabels: Record<string, string> = {
   budget: "₹",
@@ -146,10 +139,10 @@ const RestaurantDetail = () => {
     }
     const serviceType = offerServiceType;
     offerApi
-      .listPublic(restaurant.id, serviceType)
+      .listPublic(restaurant.id, serviceType, selectedBranchId ?? undefined)
       .then((res) => setPageOffers(res.data))
       .catch(() => setPageOffers([]));
-  }, [restaurant?.id, currentMode, offerServiceType]);
+  }, [restaurant?.id, currentMode, offerServiceType, selectedBranchId]);
 
   useEffect(() => {
     if (!offerParam || !restaurant?.id) return;
@@ -157,23 +150,8 @@ const RestaurantDetail = () => {
   }, [offerParam, restaurant?.id]);
 
   useEffect(() => {
-    if (!slug || !restaurant || !cart?.branch) return;
-    if (cart.restaurant?.id !== restaurant.id) return;
-    if (cart.branch === selectedBranchId) return;
-
-    const branch = restaurant.branches.find((b) => b.id === cart.branch && b.is_active);
-    if (!branch) return;
-
-    setMenuLoading(true);
-    publicApi
-      .getPublicBranchMenu(branch.id)
-      .then((res) => {
-        setMenuCategories(filterMenuCategoriesWithItems(res.data));
-        setSelectedBranchId(branch.id);
-      })
-      .catch(() => toast.error("Failed to load cart branch menu"))
-      .finally(() => setMenuLoading(false));
-  }, [slug, restaurant, cart?.branch, cart?.restaurant?.id, selectedBranchId]);
+    // Intentionally disabled: do not auto-switch menu based on cart branch.
+  }, []);
 
   useEffect(() => {
     const focus = query.get("focus");
@@ -370,13 +348,6 @@ const RestaurantDetail = () => {
         : currentMode === "drive-through"
           ? "drive_through"
           : "delivery";
-
-  const getMenuImage = (imageUrl: string | undefined, index: number) => {
-    if (imageUrl && imageUrl.includes("images.unsplash.com")) {
-      return imageUrl;
-    }
-    return realMenuFallbacks[index % realMenuFallbacks.length];
-  };
 
   const openReservationPage = () => {
     const target = resolveRestaurantReserveNavigation(restaurantSlug, selectedBranchId);
@@ -650,7 +621,7 @@ const RestaurantDetail = () => {
                   {dineOutFoodGallery.map((item, index) => (
                     <img
                       key={item.id}
-                      src={getMenuImage(item.image, index)}
+                      src={getMenuItemImage(item.image)}
                       alt={item.name}
                       className="h-20 w-full rounded-lg object-cover"
                     />
@@ -779,7 +750,7 @@ const RestaurantDetail = () => {
                             </div>
 
                             <div className="relative w-28 shrink-0">
-                              <img src={getMenuImage(item.image, index)} alt={item.name} className="h-24 w-28 rounded-xl object-cover" />
+                              <img src={getMenuItemImage(item.image)} alt={item.name} className="h-24 w-28 rounded-xl object-cover" />
                               {qty > 0 ? (
                                 <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2 py-1 shadow">
                                   <button type="button" onClick={() => void handleDecreaseItem(item.id)}>

@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
@@ -41,7 +42,6 @@ class MenuCategory(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['branch', 'food_category'],
-                condition=models.Q(food_category__isnull=False),
                 name='unique_branch_food_category',
             ),
         ]
@@ -96,6 +96,8 @@ class MenuItem(models.Model):
         return self.base_price
 
     def save(self, *args, **kwargs):
+        if self.category_id and self.branch_id and self.category.branch_id != self.branch_id:
+            raise ValidationError('Menu item category must belong to the same branch as the item.')
         if self.name and self.branch_id:
             self.slug = unique_slug_for_branch(MenuItem, self.branch_id, self.name, self.pk)
         super().save(*args, **kwargs)

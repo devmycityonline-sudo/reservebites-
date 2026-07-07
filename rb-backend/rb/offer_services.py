@@ -107,6 +107,57 @@ def offer_applies_to_service(offer: Offer, service_type: str | None) -> bool:
     return any(normalize_service_type(t) == normalized for t in allowed)
 
 
+def offer_applies_to_branch(offer: Offer, branch_id: int | None) -> bool:
+    """
+    Ensure an offer can be used for the selected branch.
+    Offers with no scoped targets are considered branch-agnostic.
+    """
+    if not branch_id:
+        return True
+
+    try:
+        normalized_ids = [int(x) for x in (offer.applicable_to or []) if int(x) > 0]
+    except (TypeError, ValueError):
+        return False
+
+    if not normalized_ids:
+        return True
+
+    from menu.models import MenuCategory, MenuItem
+
+    if offer.type == Offer.OfferType.CATEGORY:
+        return MenuCategory.objects.filter(
+            id__in=normalized_ids,
+            branch_id=branch_id,
+            is_active=True,
+            is_disabled_by_admin=False,
+        ).exists()
+
+    if offer.type in (Offer.OfferType.ITEM, Offer.OfferType.BOGO):
+        return MenuItem.objects.filter(
+            id__in=normalized_ids,
+            branch_id=branch_id,
+            is_active=True,
+            is_available=True,
+        ).exists()
+
+    # For generic offer types, support either item IDs or category IDs when provided.
+    return (
+        MenuItem.objects.filter(
+            id__in=normalized_ids,
+            branch_id=branch_id,
+            is_active=True,
+            is_available=True,
+        ).exists()
+        or MenuCategory.objects.filter(
+            id__in=normalized_ids,
+            branch_id=branch_id,
+            is_active=True,
+            is_disabled_by_admin=False,
+        ).exists()
+    )
+
+
 def validate_offer_for_checkout(
     offer: Offer,
     *,

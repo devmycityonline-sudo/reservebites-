@@ -15,12 +15,17 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Loader2, PenLine, Plus, Trash2, FileUp } from "lucide-react";
+import { GripVertical, Loader2, PenLine, Plus, Sparkles, Trash2, FileUp } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
+import OwnerMenuItemDialog, {
+  DEFAULT_EXTRAS_GROUP_NAME,
+  emptyItemForm,
+  itemToForm,
+  type ItemFormState,
+} from "@/components/menu/OwnerMenuItemDialog";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
-import UploadDropzone from "@/components/panel/UploadDropzone";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -37,16 +42,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { getMenuItemImage } from "@/lib/menuItemImage";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import {
   createAddOnGroup,
   createAddOnOption,
@@ -68,6 +67,7 @@ import {
   updateMenuCategory,
   updateMenuItem,
   uploadMenuItemImage,
+  importMenuFromBranch,
 } from "@/services/menuService";
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
 import type {
@@ -102,9 +102,6 @@ type DraftAddonGroup = {
 };
 
 const newTempId = () => `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-const PLACEHOLDER_IMAGE =
-  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&q=80&auto=format&fit=crop";
 
 const FOOD_TYPES: { value: FoodType; label: string; dot: string }[] = [
   { value: "veg", label: "Veg", dot: "bg-emerald-600" },
@@ -204,7 +201,7 @@ function SortableMenuItemCard({
         </button>
       </div>
       <img
-        src={item.image || PLACEHOLDER_IMAGE}
+        src={getMenuItemImage(item.image)}
         alt={item.name}
         className="h-36 w-full rounded-xl object-cover"
       />
@@ -269,53 +266,9 @@ function SortableMenuItemCard({
   );
 }
 
-type ItemFormState = {
-  name: string;
-  description: string;
-  image: string;
-  food_type: FoodType;
-  base_price: string;
-  discount_percent: string;
-  category: string;
-  is_available: boolean;
-  is_featured: boolean;
-  prep_time_minutes: string;
-  calories: string;
-  tags: string;
-};
-
-const emptyItemForm = (categoryId?: number): ItemFormState => ({
-  name: "",
-  description: "",
-  image: "",
-  food_type: "veg",
-  base_price: "",
-  discount_percent: "0",
-  category: categoryId ? String(categoryId) : "",
-  is_available: true,
-  is_featured: false,
-  prep_time_minutes: "",
-  calories: "",
-  tags: "",
-});
-
-const itemToForm = (item: MenuItem): ItemFormState => ({
-  name: item.name,
-  description: item.description,
-  image: item.image,
-  food_type: item.food_type,
-  base_price: item.base_price,
-  discount_percent: item.discount_percent,
-  category: String(item.category),
-  is_available: item.is_available,
-  is_featured: item.is_featured,
-  prep_time_minutes: item.prep_time_minutes != null ? String(item.prep_time_minutes) : "",
-  calories: item.calories != null ? String(item.calories) : "",
-  tags: (item.tags || []).join(", "),
-});
-
 const OwnerMenuManagement = () => {
   const { branchId } = useBranchContext();
+  const ownerCtx = useOwnerPanelContext(true);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -340,13 +293,18 @@ const OwnerMenuManagement = () => {
   const [categoryNameInput, setCategoryNameInput] = useState("");
   const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
   const [categorySaving, setCategorySaving] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importSourceBranchId, setImportSourceBranchId] = useState<number | null>(null);
+  const [importOverwrite, setImportOverwrite] = useState(false);
+  const [importingMenu, setImportingMenu] = useState(false);
 
   const [variants, setVariants] = useState<MenuItemVariant[]>([]);
   const [addonGroups, setAddonGroups] = useState<AddOnGroup[]>([]);
   const [pendingVariants, setPendingVariants] = useState<DraftVariant[]>([]);
   const [pendingAddonGroups, setPendingAddonGroups] = useState<DraftAddonGroup[]>([]);
   const [variantForm, setVariantForm] = useState({ name: "", price: "", is_default: false });
-  const [groupForm, setGroupForm] = useState({ name: "", is_required: false, min_select: "0", max_select: "1" });
+  const [groupForm, setGroupForm] = useState({ name: "", is_required: false });
+  const [extraForm, setExtraForm] = useState({ name: "", price: "" });
   const [optionForms, setOptionForms] = useState<Record<string, { name: string; price: string }>>({});
 
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -381,6 +339,11 @@ const OwnerMenuManagement = () => {
     () => categories.find((c) => c.id === activeCategoryId) ?? null,
     [categories, activeCategoryId],
   );
+
+  const importableBranches = useMemo(() => {
+    const branches = ownerCtx?.activeRestaurant?.branches ?? [];
+    return branches.filter((b) => b.id !== branchId);
+  }, [ownerCtx?.activeRestaurant?.branches, branchId]);
 
   useEffect(() => {
     setCategories([]);
@@ -595,7 +558,32 @@ const OwnerMenuManagement = () => {
     setPendingVariants([]);
     setPendingAddonGroups([]);
     setOptionForms({});
+    setExtraForm({ name: "", price: "" });
     setItemModalOpen(true);
+  };
+
+  const openImportDialog = () => {
+    setImportSourceBranchId(importableBranches[0]?.id ?? null);
+    setImportOverwrite(false);
+    setImportDialogOpen(true);
+  };
+
+  const confirmImportMenu = async () => {
+    if (!branchId || !importSourceBranchId) return;
+    setImportingMenu(true);
+    try {
+      const result = await importMenuFromBranch(branchId, importSourceBranchId, importOverwrite);
+      toast.success(
+        `Imported menu. ${result.created_items} created, ${result.updated_items} updated.`,
+      );
+      setImportDialogOpen(false);
+      await loadCategories();
+      await loadItems();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to import menu");
+    } finally {
+      setImportingMenu(false);
+    }
   };
 
   const openEditItem = async (item: MenuItem) => {
@@ -605,6 +593,7 @@ const OwnerMenuManagement = () => {
     setPendingVariants([]);
     setPendingAddonGroups([]);
     setOptionForms({});
+    setExtraForm({ name: "", price: "" });
     setItemModalOpen(true);
     await loadItemExtras(item.id);
   };
@@ -813,9 +802,86 @@ const OwnerMenuManagement = () => {
     }
   };
 
+  const isExtrasGroupName = (name: string) => name.trim().toLowerCase() === "extras";
+
+  const ensureExtrasGroup = async (): Promise<string> => {
+    if (editingItem) {
+      const existing = addonGroups.find((g) => isExtrasGroupName(g.name));
+      if (existing) return String(existing.id);
+      const created = await createAddOnGroup(editingItem.id, {
+        name: DEFAULT_EXTRAS_GROUP_NAME,
+        is_required: false,
+        min_select: 0,
+        max_select: 1,
+      });
+      await loadItemExtras(editingItem.id);
+      return String(created.id);
+    }
+
+    const existing = pendingAddonGroups.find((g) => isExtrasGroupName(g.name));
+    if (existing) return existing.tempId;
+
+    const tempId = newTempId();
+    setPendingAddonGroups((prev) => [
+      ...prev,
+      {
+        tempId,
+        name: DEFAULT_EXTRAS_GROUP_NAME,
+        is_required: false,
+        min_select: 0,
+        max_select: 1,
+        options: [],
+      },
+    ]);
+    return tempId;
+  };
+
+  const addExtra = async () => {
+    if (!extraForm.name.trim()) {
+      toast.error("Extra name is required");
+      return;
+    }
+    try {
+      const groupKey = await ensureExtrasGroup();
+      if (!editingItem) {
+        setPendingAddonGroups((prev) =>
+          prev.map((group) =>
+            group.tempId === groupKey
+              ? {
+                  ...group,
+                  options: [
+                    ...group.options,
+                    {
+                      tempId: newTempId(),
+                      name: extraForm.name.trim(),
+                      price: extraForm.price || "0",
+                    },
+                  ],
+                }
+              : group,
+          ),
+        );
+      } else {
+        await createAddOnOption(Number(groupKey), {
+          name: extraForm.name.trim(),
+          price: extraForm.price || "0",
+        });
+        await loadItemExtras(editingItem.id);
+      }
+      setExtraForm({ name: "", price: "" });
+      toast.success("Extra added");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add extra");
+    }
+  };
+
   const addAddonGroup = async () => {
     if (!groupForm.name.trim()) {
-      toast.error("Group name is required");
+      toast.error("Section name is required");
+      return;
+    }
+    if (isExtrasGroupName(groupForm.name)) {
+      toast.error(`Use the Extras section above for simple add-ons. "${DEFAULT_EXTRAS_GROUP_NAME}" is reserved.`);
       return;
     }
     if (!editingItem) {
@@ -826,12 +892,12 @@ const OwnerMenuManagement = () => {
           tempId,
           name: groupForm.name.trim(),
           is_required: groupForm.is_required,
-          min_select: Number(groupForm.min_select) || 0,
-          max_select: Number(groupForm.max_select) || 1,
+          min_select: groupForm.is_required ? 1 : 0,
+          max_select: 1,
           options: [],
         },
       ]);
-      setGroupForm({ name: "", is_required: false, min_select: "0", max_select: "1" });
+      setGroupForm({ name: "", is_required: false });
       toast.success("Add-on group added");
       return;
     }
@@ -839,10 +905,10 @@ const OwnerMenuManagement = () => {
       await createAddOnGroup(editingItem.id, {
         name: groupForm.name.trim(),
         is_required: groupForm.is_required,
-        min_select: Number(groupForm.min_select) || 0,
-        max_select: Number(groupForm.max_select) || 1,
+        min_select: groupForm.is_required ? 1 : 0,
+        max_select: 1,
       });
-      setGroupForm({ name: "", is_required: false, min_select: "0", max_select: "1" });
+      setGroupForm({ name: "", is_required: false });
       await loadItemExtras(editingItem.id);
       toast.success("Add-on group created");
     } catch (err) {
@@ -983,9 +1049,26 @@ const OwnerMenuManagement = () => {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-800">Menu Management</h1>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-100/70 bg-white p-5 shadow-sm">
+          <div>
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-600">
+              <Sparkles className="h-3 w-3" />
+              Menu builder
+            </p>
+            <h1 className="mt-2 text-2xl font-bold text-slate-800">Menu Management</h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Organize categories, add items, set prices and availability.
+            </p>
+          </div>
           <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={!branchId || importableBranches.length === 0}
+              onClick={openImportDialog}
+            >
+              Import from branch
+            </Button>
             <Button
               variant="outline"
               className="rounded-xl"
@@ -1053,7 +1136,7 @@ const OwnerMenuManagement = () => {
                         }
                       >
                         <img
-                          src={category.image || CATEGORY_PLACEHOLDER}
+                          src={category.image ? resolveMediaUrl(category.image) : CATEGORY_PLACEHOLDER}
                           alt={category.name}
                           className="h-8 w-8 rounded-full object-cover shrink-0"
                         />
@@ -1140,8 +1223,21 @@ const OwnerMenuManagement = () => {
                 Enable a category from the list to add menu items.
               </div>
             ) : items.length === 0 ? (
-              <div className="rounded-2xl bg-white p-8 text-center text-slate-500 shadow-sm">
-                No items in {activeCategory?.name}. Click &quot;Add Item&quot; to create one.
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-8 py-16 text-center shadow-sm">
+                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50">
+                  <Plus className="h-7 w-7 text-orange-500" />
+                </div>
+                <p className="font-semibold text-slate-800">No items in {activeCategory?.name}</p>
+                <p className="mt-1 max-w-sm text-sm text-slate-500">
+                  Add your first dish with pricing, variants and add-ons.
+                </p>
+                <Button
+                  className="mt-5 rounded-xl bg-orange-500 hover:bg-orange-600"
+                  onClick={openCreateItem}
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add first item
+                </Button>
               </div>
             ) : (
               <div className="space-y-2">
@@ -1177,278 +1273,35 @@ const OwnerMenuManagement = () => {
         </div>
       </motion.div>
 
-      <Dialog open={itemModalOpen} onOpenChange={setItemModalOpen}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto rounded-2xl border-slate-200">
-          <DialogHeader>
-            <DialogTitle>{editingItem ? "Edit Menu Item" : "Add Menu Item"}</DialogTitle>
-          </DialogHeader>
-
-          <Tabs defaultValue="details">
-            <TabsList className="mb-4">
-              <TabsTrigger value="details">Details</TabsTrigger>
-              <TabsTrigger value="variants">Variants</TabsTrigger>
-              <TabsTrigger value="addons">Add-ons</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="details" className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <Label>Name</Label>
-                  <Input
-                    value={itemForm.name}
-                    onChange={(e) => setItemForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="Item name"
-                  />
-                </div>
-                <div>
-                  <Label>Base price (₹)</Label>
-                  <Input
-                    type="number"
-                    value={itemForm.base_price}
-                    onChange={(e) => setItemForm((f) => ({ ...f, base_price: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label>Discount %</Label>
-                  <Input
-                    type="number"
-                    value={itemForm.discount_percent}
-                    onChange={(e) => setItemForm((f) => ({ ...f, discount_percent: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label>Category</Label>
-                  <Select
-                    value={itemForm.category}
-                    onValueChange={(v) => setItemForm((f) => ({ ...f, category: v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {selectableCategories.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>Food type</Label>
-                  <Select
-                    value={itemForm.food_type}
-                    onValueChange={(v) => setItemForm((f) => ({ ...f, food_type: v as FoodType }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {FOOD_TYPES.map((ft) => (
-                        <SelectItem key={ft.value} value={ft.value}>
-                          {ft.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="sm:col-span-2">
-                  <UploadDropzone label="Item image" value={imageFile} onChange={setImageFile} />
-                  {!imageFile && itemForm.image ? (
-                    <img
-                      src={itemForm.image}
-                      alt="Current item"
-                      className="mt-2 h-28 w-full rounded-xl object-cover"
-                    />
-                  ) : null}
-                </div>
-                <div className="sm:col-span-2">
-                  <Label>Description</Label>
-                  <Textarea
-                    value={itemForm.description}
-                    onChange={(e) => setItemForm((f) => ({ ...f, description: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label>Prep time (mins)</Label>
-                  <Input
-                    type="number"
-                    value={itemForm.prep_time_minutes}
-                    onChange={(e) => setItemForm((f) => ({ ...f, prep_time_minutes: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label>Calories</Label>
-                  <Input
-                    type="number"
-                    value={itemForm.calories}
-                    onChange={(e) => setItemForm((f) => ({ ...f, calories: e.target.value }))}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label>Tags (comma separated)</Label>
-                  <Input
-                    value={itemForm.tags}
-                    onChange={(e) => setItemForm((f) => ({ ...f, tags: e.target.value }))}
-                    placeholder="bestseller, spicy, new"
-                  />
-                </div>
-                <div className="flex items-center gap-4 sm:col-span-2">
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={itemForm.is_available}
-                      onCheckedChange={(v) => setItemForm((f) => ({ ...f, is_available: Boolean(v) }))}
-                    />
-                    Available
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={itemForm.is_featured}
-                      onCheckedChange={(v) => setItemForm((f) => ({ ...f, is_featured: Boolean(v) }))}
-                    />
-                    Featured
-                  </label>
-                </div>
-              </div>
-              {!editingItem ? (
-                <p className="text-xs text-slate-500">
-                  Variants and add-ons can be configured on the other tabs — everything saves when you click Save Item.
-                </p>
-              ) : null}
-            </TabsContent>
-
-            <TabsContent value="variants" className="space-y-4">
-              {displayVariants.map((variant) => (
-                <div
-                  key={variant.key}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-sm"
-                >
-                  <span>
-                    {variant.name} — ₹{variant.price}
-                    {variant.is_default ? " (default)" : ""}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-red-600"
-                    onClick={() => void removeVariant(variant.key)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-              {displayVariants.length === 0 ? (
-                <p className="text-sm text-slate-500">No variants yet. Add sizes or portions below.</p>
-              ) : null}
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Input
-                  placeholder="Variant name"
-                  value={variantForm.name}
-                  onChange={(e) => setVariantForm((f) => ({ ...f, name: e.target.value }))}
-                />
-                <Input
-                  placeholder="Price"
-                  type="number"
-                  value={variantForm.price}
-                  onChange={(e) => setVariantForm((f) => ({ ...f, price: e.target.value }))}
-                />
-                <Button onClick={() => void addVariant()}>Add variant</Button>
-              </div>
-            </TabsContent>
-
-            <TabsContent value="addons" className="space-y-4">
-              {displayAddonGroups.map((group) => (
-                <div key={group.key} className="rounded-xl border border-slate-100 p-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="font-medium text-slate-800">
-                      {group.name}
-                      {group.is_required ? " (required)" : ""}
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-red-600"
-                      onClick={() => void removeAddonGroup(group.key)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="space-y-1 pl-2">
-                    {group.options.map((opt) => (
-                      <div key={opt.key} className="flex items-center justify-between text-sm text-slate-600">
-                        <span>
-                          {opt.name} — ₹{opt.price}
-                        </span>
-                        <button
-                          type="button"
-                          className="text-xs text-red-500"
-                          onClick={() => void removeAddonOption(group.key, opt.key)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                    <Input
-                      placeholder="Option name"
-                      value={optionForms[group.key]?.name ?? ""}
-                      onChange={(e) =>
-                        setOptionForms((prev) => ({
-                          ...prev,
-                          [group.key]: {
-                            name: e.target.value,
-                            price: prev[group.key]?.price ?? "",
-                          },
-                        }))
-                      }
-                    />
-                    <Input
-                      placeholder="Price"
-                      type="number"
-                      value={optionForms[group.key]?.price ?? ""}
-                      onChange={(e) =>
-                        setOptionForms((prev) => ({
-                          ...prev,
-                          [group.key]: { name: prev[group.key]?.name ?? "", price: e.target.value },
-                        }))
-                      }
-                    />
-                    <Button size="sm" onClick={() => void addAddonOption(group.key)}>
-                      Add option
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {displayAddonGroups.length === 0 ? (
-                <p className="text-sm text-slate-500">No add-on groups yet.</p>
-              ) : null}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Input
-                  placeholder="Group name (e.g. Extra Toppings)"
-                  value={groupForm.name}
-                  onChange={(e) => setGroupForm((f) => ({ ...f, name: e.target.value }))}
-                />
-                <Button onClick={() => void addAddonGroup()}>Add group</Button>
-              </div>
-            </TabsContent>
-          </Tabs>
-
-          <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4">
-            <Button variant="outline" onClick={() => setItemModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              className="bg-orange-500 text-white hover:bg-orange-600"
-              disabled={saving}
-              onClick={() => void saveItem()}
-            >
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Item
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <OwnerMenuItemDialog
+        open={itemModalOpen}
+        onOpenChange={setItemModalOpen}
+        editingItem={editingItem}
+        itemForm={itemForm}
+        setItemForm={setItemForm}
+        imageFile={imageFile}
+        setImageFile={setImageFile}
+        selectableCategories={selectableCategories}
+        saving={saving}
+        onSave={() => void saveItem()}
+        displayVariants={displayVariants}
+        variantForm={variantForm}
+        setVariantForm={setVariantForm}
+        onAddVariant={() => void addVariant()}
+        onRemoveVariant={(key) => void removeVariant(key)}
+        displayAddonGroups={displayAddonGroups}
+        extraForm={extraForm}
+        setExtraForm={setExtraForm}
+        onAddExtra={() => void addExtra()}
+        groupForm={groupForm}
+        setGroupForm={setGroupForm}
+        onAddAddonGroup={() => void addAddonGroup()}
+        onRemoveAddonGroup={(key) => void removeAddonGroup(key)}
+        optionForms={optionForms}
+        setOptionForms={setOptionForms}
+        onAddAddonOption={(key) => void addAddonOption(key)}
+        onRemoveAddonOption={(groupKey, optionKey) => void removeAddonOption(groupKey, optionKey)}
+      />
 
       <Dialog
         open={importModalOpen}
@@ -1611,6 +1464,52 @@ const OwnerMenuManagement = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Import menu from another branch</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="import-source-branch">Source branch</Label>
+            <select
+              id="import-source-branch"
+              value={importSourceBranchId ?? ""}
+              onChange={(e) => setImportSourceBranchId(Number(e.target.value))}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              {importableBranches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.city || "—"})
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <Checkbox
+                checked={importOverwrite}
+                onCheckedChange={(checked) => setImportOverwrite(Boolean(checked))}
+              />
+              Replace this branch menu before import
+            </label>
+            <p className="text-xs text-slate-500">
+              If unchecked, items are merged by category and item name.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setImportDialogOpen(false)} disabled={importingMenu}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-orange-500 text-white hover:bg-orange-600"
+              disabled={importingMenu || !importSourceBranchId}
+              onClick={() => void confirmImportMenu()}
+            >
+              {importingMenu ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Import menu
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </OwnerPanelLayout>
   );
 };

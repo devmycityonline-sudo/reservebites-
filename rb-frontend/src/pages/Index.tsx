@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
+import { useLocation2 } from "@/components/location/LocationContext";
 import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
 import TrendingRestaurants from "@/components/home/TrendingRestaurants";
 import RestaurantCard from "@/components/home/RestaurantCard";
-import { categoryApi, type FoodCategory } from "@/services/catalogService";
-import { publicApi } from "@/services/customerApi";
+import { publicApi, type MarqueeCategory } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { platformApi, type PlatformOfferPublic } from "@/services/platformService";
 import { buildRestaurantOfferMap } from "@/hooks/useMarketplaceOffers";
@@ -19,6 +19,7 @@ import type { MarketplaceOffer } from "@/types/offer";
 
 const CATEGORY_PLACEHOLDER =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=80&auto=format&fit=crop";
+const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
 
 const formatPlatformValidUntil = (value: string | null) => {
   if (!value) return "Limited time";
@@ -29,7 +30,8 @@ const formatPlatformValidUntil = (value: string | null) => {
 
 const Index = () => {
   const navigate = useNavigate();
-  const [categories, setCategories] = useState<FoodCategory[]>([]);
+  const { location } = useLocation2();
+  const [categories, setCategories] = useState<MarqueeCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [discoverRestaurants, setDiscoverRestaurants] = useState<RestaurantCardType[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
@@ -37,22 +39,61 @@ const Index = () => {
   const [topOffersLoading, setTopOffersLoading] = useState(true);
   const [platformOffers, setPlatformOffers] = useState<PlatformOfferPublic[]>([]);
   const [platformOffersLoading, setPlatformOffersLoading] = useState(true);
+  const cityFilter = useMemo(() => {
+    const trimmed = location?.city?.trim();
+    if (!trimmed) return undefined;
+    return PLACEHOLDER_CITIES.has(trimmed.toLowerCase()) ? undefined : trimmed;
+  }, [location?.city]);
 
   useEffect(() => {
-    categoryApi
-      .list()
-      .then((res) => setCategories(res.data))
-      .catch(() => setCategories([]))
-      .finally(() => setCategoriesLoading(false));
-  }, []);
+    let cancelled = false;
+    setCategoriesLoading(true);
+
+    const loadCategories = async () => {
+      try {
+        let data = await publicApi.getHomeMarqueeCategories({ city: cityFilter, limit: 20 });
+        // Geocoded locality may not match branch city strings; fallback to global marquee categories.
+        if (cityFilter && data.length === 0) {
+          data = await publicApi.getHomeMarqueeCategories({ limit: 20 });
+        }
+        if (!cancelled) setCategories(data);
+      } catch {
+        if (!cancelled) setCategories([]);
+      } finally {
+        if (!cancelled) setCategoriesLoading(false);
+      }
+    };
+
+    void loadCategories();
+    return () => {
+      cancelled = true;
+    };
+  }, [cityFilter]);
 
   useEffect(() => {
-    publicApi
-      .getPublicRestaurants({ page_size: 20 })
-      .then((res) => setDiscoverRestaurants(res.data))
-      .catch(() => setDiscoverRestaurants([]))
-      .finally(() => setRestaurantsLoading(false));
-  }, []);
+    let cancelled = false;
+    setRestaurantsLoading(true);
+
+    const loadNearbyRestaurants = async () => {
+      try {
+        let data = await publicApi.getHomeNearbyRestaurants({ city: cityFilter, limit: 20 });
+        // Same fallback logic as service listing pages: never show an empty home just due to strict city text mismatch.
+        if (cityFilter && data.length === 0) {
+          data = await publicApi.getHomeNearbyRestaurants({ limit: 20 });
+        }
+        if (!cancelled) setDiscoverRestaurants(data);
+      } catch {
+        if (!cancelled) setDiscoverRestaurants([]);
+      } finally {
+        if (!cancelled) setRestaurantsLoading(false);
+      }
+    };
+
+    void loadNearbyRestaurants();
+    return () => {
+      cancelled = true;
+    };
+  }, [cityFilter]);
 
   useEffect(() => {
     offerApi

@@ -1,8 +1,10 @@
+import { useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 import { cn } from "@/lib/utils";
 import type { TakeawayOrder } from "@/types/order";
 
@@ -14,112 +16,166 @@ import {
   getTableStatusBadge,
   isCancelledOrder,
   matchesTableFilter,
-  serviceTypeBadgeClass,
-  serviceTypeLabel,
   type KdsQueueKey,
   type TableStatusFilter,
 } from "./liveOrderKdsUtils";
 
-const TABLE_FILTERS: { key: TableStatusFilter; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "new", label: "New" },
-  { key: "preparing", label: "Preparing" },
-  { key: "ready", label: "Ready" },
-  { key: "completed", label: "Completed" },
-  { key: "cancelled", label: "Cancelled" },
+type SortKey = "order_number" | "customer" | "items" | "total" | "status" | "time";
+type SortDir = "asc" | "desc";
+
+const COLUMNS: { key: SortKey; label: string; align?: "right" }[] = [
+  { key: "order_number", label: "Order #" },
+  { key: "customer", label: "Customer" },
+  { key: "items", label: "Items", align: "right" },
+  { key: "total", label: "Total", align: "right" },
+  { key: "status", label: "Status" },
+  { key: "time", label: "Time" },
 ];
 
 type LiveOrdersTableViewProps = {
   tabData: Record<KdsQueueKey, TakeawayOrder[]>;
   statusFilter: TableStatusFilter;
-  onStatusFilterChange: (filter: TableStatusFilter) => void;
   updatingId: number | null;
   onAdvanceOrder: (order: TakeawayOrder) => void | Promise<void>;
   onSelectOrder: (order: TakeawayOrder) => void;
 };
 
+const getSortValue = (order: TakeawayOrder, key: SortKey): string | number => {
+  switch (key) {
+    case "order_number":
+      return order.order_number;
+    case "customer":
+      return getTakeawayCustomerLabel(order).toLowerCase();
+    case "items":
+      return order.items.length;
+    case "total":
+      return parseFloat(order.total_amount) || 0;
+    case "status":
+      return order.status;
+    case "time":
+      return new Date(order.created_at).getTime();
+  }
+};
+
+const getRowAccent = (order: TakeawayOrder) => {
+  if (isCancelledOrder(order)) return "border-l-red-400";
+  if (order.status === "pending") return "border-l-[#f05a28]";
+  if (["confirmed", "accepted", "preparing"].includes(order.status)) return "border-l-amber-400";
+  if (["ready", "ready_for_pickup"].includes(order.status)) return "border-l-emerald-500";
+  return "border-l-slate-200";
+};
+
+const getRowHover = (order: TakeawayOrder) => {
+  if (isCancelledOrder(order)) return "hover:bg-red-50/80";
+  if (order.status === "pending") return "hover:bg-orange-50/70";
+  if (["ready", "ready_for_pickup"].includes(order.status)) return "hover:bg-emerald-50/50";
+  return "hover:bg-orange-50/40";
+};
+
 const LiveOrdersTableView = ({
   tabData,
   statusFilter,
-  onStatusFilterChange,
   updatingId,
   onAdvanceOrder,
   onSelectOrder,
 }: LiveOrdersTableViewProps) => {
-  const allOrders = (Object.values(tabData) as TakeawayOrder[][])
-    .flat()
-    .filter((order, index, arr) => arr.findIndex((o) => o.id === order.id) === index)
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const [sortKey, setSortKey] = useState<SortKey>("time");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
 
-  const filteredOrders = allOrders.filter((order) => matchesTableFilter(order, statusFilter));
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "time" ? "desc" : "asc");
+    }
+  };
 
-  const formatItemsCell = (order: TakeawayOrder) => {
-    if (!order.items.length) return "—";
-    const first = order.items[0];
-    const firstLabel = first.variant_name
-      ? `${first.menu_item_name} (${first.variant_name})`
-      : first.menu_item_name;
-    if (order.items.length === 1) return `${first.quantity}× ${firstLabel}`;
-    return `${first.quantity}× ${firstLabel} + ${order.items.length - 1} more`;
+  const filteredOrders = useMemo(() => {
+    const allOrders = (Object.values(tabData) as TakeawayOrder[][])
+      .flat()
+      .filter((order, index, arr) => arr.findIndex((o) => o.id === order.id) === index)
+      .filter((order) => matchesTableFilter(order, statusFilter));
+
+    return [...allOrders].sort((a, b) => {
+      const aVal = getSortValue(a, sortKey);
+      const bVal = getSortValue(b, sortKey);
+      const cmp =
+        typeof aVal === "number" && typeof bVal === "number"
+          ? aVal - bVal
+          : String(aVal).localeCompare(String(bVal), undefined, { numeric: true });
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [tabData, statusFilter, sortKey, sortDir]);
+
+  const SortIcon = ({ column }: { column: SortKey }) => {
+    if (sortKey !== column) {
+      return <ArrowUpDown className="h-3 w-3 opacity-40" />;
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-[#f05a28]" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-[#f05a28]" />
+    );
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex shrink-0 flex-wrap gap-1.5">
-        {TABLE_FILTERS.map((filter) => (
-          <button
-            key={filter.key}
-            type="button"
-            onClick={() => onStatusFilterChange(filter.key)}
-            className={cn(
-              "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-              statusFilter === filter.key
-                ? "border-[#f05a28] bg-orange-50 text-[#f05a28]"
-                : "border-slate-200 bg-white text-slate-600 hover:border-orange-200 hover:bg-orange-50/50",
-            )}
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
+    <div className="overflow-hidden rounded-xl border border-orange-100/80 bg-white shadow-sm ring-1 ring-slate-900/[0.03]">
+      {filteredOrders.length > 0 ? (
+        <div className="flex items-center justify-between border-b border-orange-100/60 bg-gradient-to-r from-orange-50/90 via-white to-slate-50/80 px-4 py-1.5">
+          <p className="text-xs font-medium text-slate-500">
+            <span className="font-bold text-[#f05a28]">{filteredOrders.length}</span>
+            {" order"}
+            {filteredOrders.length !== 1 ? "s" : ""}
+            {statusFilter !== "all" ? (
+              <span className="text-slate-400">
+                {" · "}
+                {statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
+              </span>
+            ) : null}
+          </p>
+        </div>
+      ) : null}
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full min-w-[760px] text-sm">
-          <colgroup>
-            <col className="w-[152px]" />
-            <col className="w-[124px]" />
-            <col />
-            <col className="w-[96px]" />
-            <col className="w-[22%]" />
-            <col className="w-[80px]" />
-            <col className="w-[108px]" />
-            <col className="w-[96px]" />
-          </colgroup>
-          <thead className="sticky top-0 z-10 bg-slate-50">
-            <tr className="border-b border-slate-200">
-              {["Order #", "Type", "Customer", "Time", "Items", "Total", "Status", "Action"].map(
-                (col) => (
-                  <th
-                    key={col}
+      <div className="min-h-0 overflow-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="sticky top-0 z-10 bg-gradient-to-r from-slate-50 via-orange-50/30 to-slate-50">
+            <tr className="border-b border-orange-100/70">
+              {COLUMNS.map((col) => (
+                <th
+                  key={col.key}
+                  className={cn(
+                    "h-9 px-3 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500",
+                    col.align === "right" && "text-right",
+                    col.key === "order_number" && "pl-4",
+                    sortKey === col.key && "text-[#d94f21]",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort(col.key)}
                     className={cn(
-                      "py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500",
-                      col === "Order #" && "pl-4 pr-3",
-                      col === "Type" && "pl-2 pr-3",
-                      col !== "Order #" && col !== "Type" && "px-3",
-                      col === "Total" && "text-right",
+                      "inline-flex items-center gap-1 transition-colors hover:text-[#f05a28]",
+                      col.align === "right" && "ml-auto",
+                      sortKey === col.key && "text-[#f05a28]",
                     )}
                   >
-                    {col}
-                  </th>
-                ),
-              )}
+                    {col.label}
+                    <SortIcon column={col.key} />
+                  </button>
+                </th>
+              ))}
+              <th className="h-9 w-[96px] px-2 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Action
+              </th>
             </tr>
           </thead>
           <tbody>
             {filteredOrders.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-sm text-slate-500">
-                  No orders match this filter
+                <td colSpan={7} className="px-4 py-12 text-center">
+                  <p className="text-sm font-medium text-slate-500">No orders match this filter</p>
+                  <p className="mt-1 text-xs text-slate-400">Try another status or clear your search</p>
                 </td>
               </tr>
             ) : (
@@ -127,69 +183,72 @@ const LiveOrdersTableView = ({
                 const statusBadge = getTableStatusBadge(order);
                 const action = getOrderAction(order);
                 const cancelled = isCancelledOrder(order);
+                const isPending = order.status === "pending";
                 const isUpdating = updatingId === order.id;
                 const tableLabel = getTableBadgeLabel(order.table_number);
+                const itemCount = order.items.length;
 
                 return (
                   <tr
                     key={order.id}
                     className={cn(
-                      "h-12 border-b border-slate-100 transition-colors hover:bg-orange-50/30",
-                      rowIndex % 2 === 0 ? "bg-white" : "bg-slate-50/80",
-                      cancelled && "bg-red-50/50 hover:bg-red-50/70",
+                      "group h-11 border-b border-slate-100/80 border-l-[3px] transition-all duration-150",
+                      getRowAccent(order),
+                      getRowHover(order),
+                      rowIndex % 2 === 1 && !cancelled && !isPending && "bg-slate-50/40",
+                      isPending && "bg-gradient-to-r from-orange-50/50 to-white",
+                      cancelled && "bg-red-50/40",
                     )}
                   >
-                    <td className="pl-4 pr-3">
+                    <td className="pl-3 pr-3">
                       <button
                         type="button"
                         onClick={() => onSelectOrder(order)}
-                        className="block max-w-full truncate text-left font-bold text-slate-900 hover:text-[#f05a28]"
+                        className="truncate text-left text-sm font-bold text-slate-800 transition-colors group-hover:text-[#f05a28]"
                         title={`#${order.order_number}`}
                       >
                         #{order.order_number}
                       </button>
                     </td>
-                    <td className="pl-2 pr-3">
-                      <Badge
-                        className={cn(
-                          "border text-[10px] font-medium",
-                          serviceTypeBadgeClass(order.service_type),
-                        )}
-                      >
-                        {serviceTypeLabel(order.service_type)}
-                      </Badge>
-                    </td>
-                    <td className="truncate px-3 font-medium text-slate-800">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate">{order.customer_name}</span>
+                    <td className="max-w-[180px] truncate px-3 text-sm font-medium text-slate-700">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate">{getTakeawayCustomerLabel(order)}</span>
                         {tableLabel ? (
                           <Badge
                             variant="outline"
-                            className="shrink-0 border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600"
+                            className="shrink-0 border-violet-200 bg-violet-50 px-1.5 py-0 text-[10px] font-semibold text-violet-700"
                           >
                             {tableLabel}
                           </Badge>
                         ) : null}
-                      </div>
+                      </span>
                     </td>
-                    <td className="px-3 text-xs text-slate-500">
-                      {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
+                    <td className="px-3 text-right">
+                      <span className="inline-flex min-w-[1.5rem] items-center justify-center rounded-md bg-slate-100/80 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
+                        {itemCount}
+                      </span>
                     </td>
-                    <td className="truncate px-3 text-xs text-slate-600">{formatItemsCell(order)}</td>
-                    <td className="px-3 text-right font-bold tabular-nums text-slate-900">
+                    <td className="px-3 text-right text-sm font-bold tabular-nums text-[#f05a28]">
                       {formatCurrency(order.total_amount)}
                     </td>
                     <td className="px-3">
-                      <Badge className={cn("border text-[10px]", statusBadge.className)}>
+                      <Badge
+                        className={cn(
+                          "border px-2 py-0.5 text-[10px] font-semibold shadow-sm",
+                          statusBadge.className,
+                        )}
+                      >
                         {statusBadge.label}
                       </Badge>
+                    </td>
+                    <td className="whitespace-nowrap px-3 text-xs text-slate-400">
+                      {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
                     </td>
                     <td className="px-2">
                       {action === "pending" ? (
                         <Button
-                          variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs font-semibold text-[#f05a28] hover:bg-orange-50"
+                          className="h-7 rounded-md bg-[#f05a28] px-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#d94f21]"
                           disabled={isUpdating}
                           onClick={() => onSelectOrder(order)}
                         >
@@ -197,9 +256,9 @@ const LiveOrdersTableView = ({
                         </Button>
                       ) : action ? (
                         <Button
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
-                          className="h-7 px-2 text-xs font-semibold text-[#f05a28] hover:bg-orange-50"
+                          className="h-7 rounded-md border-orange-200 bg-orange-50/50 px-2.5 text-xs font-semibold text-[#f05a28] hover:border-orange-300 hover:bg-orange-100"
                           disabled={isUpdating}
                           onClick={() => void onAdvanceOrder(order)}
                         >
@@ -210,7 +269,7 @@ const LiveOrdersTableView = ({
                           )}
                         </Button>
                       ) : (
-                        <span className="block px-2 text-center text-xs text-slate-400">—</span>
+                        <span className="block px-2 text-center text-xs text-slate-300">—</span>
                       )}
                     </td>
                   </tr>

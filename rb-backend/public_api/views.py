@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from public_api.serializers import (
+    PublicMarqueeCategorySerializer,
     PublicMenuCategorySerializer,
     PublicMenuItemSearchResultSerializer,
     PublicRestaurantDetailPublicSerializer,
@@ -12,6 +13,7 @@ from public_api.menu_search import search_public_menu_items
 from public_api.services import (
     apply_public_restaurant_filters,
     build_search_match_metadata,
+    get_public_marquee_categories,
     get_public_branch_menu,
     paginate_queryset,
     public_branch_queryset,
@@ -65,6 +67,45 @@ class PublicRestaurantListView(APIView):
             'total': total,
             'total_pages': total_pages,
         })
+
+
+class PublicNearbyRestaurantsView(APIView):
+    """GET /api/public/home/nearby-restaurants/ — lightweight home feed for nearby cards."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        qs = apply_public_restaurant_filters(public_branch_queryset(), request.query_params)
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 20)), 50))
+        except (TypeError, ValueError):
+            limit = 20
+        serializer = PublicRestaurantListSerializer(
+            qs[:limit],
+            many=True,
+            context={'request': request, 'search_matches': {}},
+        )
+        return Response({'results': serializer.data})
+
+
+class PublicMarqueeCategoryListView(APIView):
+    """GET /api/public/home/marquee-categories/ — marquee categories for home carousel."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        city = (request.query_params.get('city') or '').strip() or None
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 20)), 50))
+        except (TypeError, ValueError):
+            limit = 20
+        categories = get_public_marquee_categories(city=city, limit=limit)
+        serializer = PublicMarqueeCategorySerializer(
+            categories,
+            many=True,
+            context={'request': request},
+        )
+        return Response({'results': serializer.data})
 
 
 class PublicSearchSuggestionsView(APIView):

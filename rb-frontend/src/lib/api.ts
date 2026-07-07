@@ -43,6 +43,14 @@ async function parseListResponse<T>(res: Response): Promise<T[]> {
   return json.data ?? [];
 }
 
+function withTrailingSlash(path: string): string {
+  const [pathname, query] = path.split('?');
+  if (!pathname.startsWith('/api/') || pathname.endsWith('/')) {
+    return path;
+  }
+  return query ? `${pathname}/?${query}` : `${pathname}/`;
+}
+
 async function fetchWithAuth(path: string, options: RequestInit = {}, retried = false): Promise<Response> {
   const token = getAccessToken();
   const headers: Record<string, string> = {
@@ -54,12 +62,13 @@ async function fetchWithAuth(path: string, options: RequestInit = {}, retried = 
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const normalizedPath = withTrailingSlash(path);
+  const res = await fetch(`${API_BASE}${normalizedPath}`, { ...options, headers });
 
-  if (res.status === 401 && !retried && !path.includes('/token/refresh/')) {
+  if (res.status === 401 && !retried && !normalizedPath.includes('/token/refresh/')) {
     const newToken = await refreshAccessToken(getPreferredSessionRole() ?? undefined);
     if (newToken) {
-      return fetchWithAuth(path, options, true);
+      return fetchWithAuth(normalizedPath, options, true);
     }
     throw new ApiRequestError('Unauthorized', 401);
   }

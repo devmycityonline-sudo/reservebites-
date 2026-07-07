@@ -84,9 +84,20 @@ import { refreshAccessToken } from '@/lib/tokenRefresh';
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
+function withTrailingSlash(url: string): string {
+  const [path, query] = url.split('?');
+  if (!path.startsWith('/api/') || path.endsWith('/')) {
+    return url;
+  }
+  return query ? `${path}/?${query}` : `${path}/`;
+}
+
 const api = axios.create();
 
 api.interceptors.request.use((config) => {
+  if (typeof config.url === 'string') {
+    config.url = withTrailingSlash(config.url);
+  }
   const pathname = window.location.pathname;
   if (pathname.startsWith('/kiosk')) {
     const kioskToken = getKioskToken();

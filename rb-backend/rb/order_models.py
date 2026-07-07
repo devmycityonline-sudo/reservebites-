@@ -188,6 +188,55 @@ class Order(models.Model):
         return self.order_number
 
 
+class KitchenPrepBatch(models.Model):
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        PREPARING = 'preparing', 'Preparing'
+        READY = 'ready', 'Ready'
+        CLOSED = 'closed', 'Closed'
+
+    branch = models.ForeignKey(
+        'Branch',
+        on_delete=models.CASCADE,
+        related_name='kitchen_prep_batches',
+    )
+    menu_item = models.ForeignKey('menu.MenuItem', on_delete=models.CASCADE)
+    variant = models.ForeignKey(
+        'menu.MenuItemVariant',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    addons_snapshot_hash = models.CharField(max_length=64, db_index=True)
+    special_instructions_normalized = models.CharField(max_length=500, blank=True, default='')
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.OPEN,
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'kitchen_prep_batches'
+        indexes = [
+            models.Index(fields=['branch', 'status']),
+            models.Index(
+                fields=[
+                    'branch',
+                    'menu_item',
+                    'variant',
+                    'addons_snapshot_hash',
+                    'special_instructions_normalized',
+                    'status',
+                ],
+            ),
+        ]
+
+    def __str__(self):
+        return f'Batch {self.pk} ({self.status})'
+
+
 class OrderItem(models.Model):
     class KitchenStatus(models.TextChoices):
         PENDING = 'pending', 'Pending'
@@ -223,6 +272,13 @@ class OrderItem(models.Model):
         default=ItemStatus.ACTIVE,
     )
     removed_at = models.DateTimeField(null=True, blank=True)
+    prep_batch = models.ForeignKey(
+        'KitchenPrepBatch',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='order_items',
+    )
 
     class Meta:
         db_table = 'order_items'

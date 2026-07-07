@@ -20,6 +20,14 @@ function isApiRestaurant(
   return typeof restaurant.id === "number";
 }
 
+function formatOfferBadgeLabel(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return "Offer";
+  if (/^\d+(\.\d+)?%$/.test(trimmed)) return `${trimmed} OFF`;
+  if (/^\d+(\.\d+)?\s*%$/i.test(trimmed)) return `${trimmed.replace(/\s+/g, "")} OFF`;
+  return trimmed;
+}
+
 const RestaurantCard = ({
   restaurant,
   offerLabel,
@@ -43,8 +51,8 @@ const RestaurantCard = ({
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             />
             {offerLabel ? (
-              <Badge className="absolute left-2 top-2 border-0 bg-[#f05a28] text-white shadow-md">
-                {offerLabel}
+              <Badge className="absolute left-3 top-3 border-0 bg-gradient-to-r from-[#f05a28] to-[#e8471a] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
+                {formatOfferBadgeLabel(offerLabel)}
               </Badge>
             ) : null}
             {!restaurant.is_open_now && (

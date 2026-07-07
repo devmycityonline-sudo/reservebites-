@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from rb.models import User
+from rb.order_customer_utils import resolve_order_customer_name, resolve_order_customer_phone
 from rb.order_models import DeliveryAgentProfile, Order, OrderItem
 
 
@@ -142,8 +143,8 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
     items = DeliveryOrderItemSerializer(many=True, read_only=True)
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     restaurant_address = serializers.CharField(source='branch.address', read_only=True)
-    customer_name = serializers.CharField(source='user.full_name', read_only=True)
-    customer_phone = serializers.CharField(source='user.phone', read_only=True)
+    customer_name = serializers.SerializerMethodField()
+    customer_phone = serializers.SerializerMethodField()
     delivery_address_full = serializers.SerializerMethodField()
     is_cod = serializers.SerializerMethodField()
     cod_amount = serializers.SerializerMethodField()
@@ -166,7 +167,17 @@ class DeliveryOrderSerializer(serializers.ModelSerializer):
     def get_delivery_address_full(self, obj):
         if obj.delivery_address:
             return obj.delivery_address.full_address
+        if (obj.order_source or Order.OrderSource.APP) == Order.OrderSource.POS:
+            from rb.order_customer_utils import _parse_delivery_instruction_field
+
+            return _parse_delivery_instruction_field(obj.delivery_instructions, 'Address:')
         return ''
+
+    def get_customer_name(self, obj):
+        return resolve_order_customer_name(obj)
+
+    def get_customer_phone(self, obj):
+        return resolve_order_customer_phone(obj)
 
     def get_is_cod(self, obj):
         from rb.delivery_earnings_services import is_cod_order

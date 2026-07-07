@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 
 from menu.views import (
     AddOnGroupDetailView,
@@ -11,6 +11,7 @@ from menu.views import (
     MenuCategoryEnableView,
     MenuCategoryListCreateView,
     MenuCategoryReorderView,
+    MenuBranchImportView,
     MenuCategoryToggleView,
     MenuItemDetailView,
     MenuItemImageUploadView,
@@ -24,8 +25,12 @@ from menu.views import (
 urlpatterns = [
     path('categories/all/', MenuCategoryAllListView.as_view()),
     path('branches/<int:branch_id>/categories/', MenuCategoryListCreateView.as_view()),
-    path('branches/<int:branch_id>/categories/toggle/', MenuCategoryToggleView.as_view()),
+    re_path(
+        r'^branches/(?P<branch_id>\d+)/categories/toggle/?$',
+        MenuCategoryToggleView.as_view(),
+    ),
     path('branches/<int:branch_id>/categories/reorder/', MenuCategoryReorderView.as_view()),
+    path('branches/<int:branch_id>/import-menu/', MenuBranchImportView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/disable/', MenuCategoryDisableView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/enable/', MenuCategoryEnableView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/', MenuCategoryDetailView.as_view()),

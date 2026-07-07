@@ -84,7 +84,31 @@ export const deliveryTimelineSteps = [
   { keys: ['delivered', 'completed'], label: 'Delivered' },
 ] as const;
 
-export function timelineStepIndex(status: string, steps = deliveryTimelineSteps): number {
+export const pickupTimelineSteps = [
+  { keys: ['pending'], label: 'Order Placed' },
+  { keys: ['confirmed', 'accepted'], label: 'Confirmed' },
+  { keys: ['preparing'], label: 'Preparing' },
+  { keys: ['ready', 'ready_for_pickup'], label: 'Ready' },
+  { keys: ['picked_up', 'completed'], label: 'Picked Up' },
+] as const;
+
+export const driveThroughTimelineSteps = [
+  { keys: ['pending'], label: 'Order Placed' },
+  { keys: ['confirmed', 'accepted'], label: 'Confirmed' },
+  { keys: ['preparing'], label: 'Preparing' },
+  { keys: ['ready', 'ready_for_pickup'], label: 'Ready at Lane' },
+  { keys: ['picked_up', 'completed'], label: 'Collected' },
+] as const;
+
+export type TimelineStep = { readonly keys: readonly string[]; readonly label: string };
+
+export function timelineStepsForService(serviceType: string): readonly TimelineStep[] {
+  if (serviceType === 'delivery') return deliveryTimelineSteps;
+  if (serviceType === 'drive_through') return driveThroughTimelineSteps;
+  return pickupTimelineSteps;
+}
+
+export function timelineStepIndex(status: string, steps: readonly TimelineStep[]): number {
   const idx = steps.findIndex((step) => step.keys.includes(status as never));
   return idx >= 0 ? idx : 0;
 }

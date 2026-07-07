@@ -121,6 +121,7 @@ import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminCoupons from "./pages/admin/AdminCoupons";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminProfile from "./pages/admin/AdminProfile";
 import AdminLoyalty from "./pages/admin/AdminLoyalty";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
 import AdminRestaurantDetail from "./pages/admin/AdminRestaurantDetail";
@@ -390,6 +391,7 @@ const App = () => {
                   <Route path="/admin/permissions" element={<AdminPermissions />} />
                 </Route>
                 <Route path="/admin/users" element={<AdminUsers />} />
+                <Route path="/admin/profile" element={<AdminProfile />} />
                 <Route element={<AdminRequireSuperAdmin />}>
                   <Route path="/admin/restaurants/add" element={<AdminAddRestaurant />} />
                 </Route>

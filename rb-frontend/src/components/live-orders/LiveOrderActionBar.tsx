@@ -22,8 +22,13 @@ type LiveOrderActionBarProps = {
     status: TakeawayOrderStatus,
     options?: { rejectionReason?: string; prepMinutes?: number },
   ) => void;
-  /** When set, non-pending actions and drive-through accept/reject use this instead of onStatus. */
+  /** When set, non-pending drive-through actions use this instead of onStatus. */
   onAdvanceOrder?: (order: TakeawayOrder) => void | Promise<void>;
+  onDriveThroughAction?: (
+    order: TakeawayOrder,
+    action: string,
+    prepMinutes?: number,
+  ) => void | Promise<void>;
   compact?: boolean;
   onClick?: (e: React.MouseEvent) => void;
 };
@@ -37,6 +42,7 @@ const LiveOrderActionBar = ({
   onPrepCustomChange,
   onStatus,
   onAdvanceOrder,
+  onDriveThroughAction,
   compact = false,
   onClick,
 }: LiveOrderActionBarProps) => {
@@ -49,37 +55,7 @@ const LiveOrderActionBar = ({
   };
 
   if (action === "pending") {
-    if (order.service_type === "drive_through" && onAdvanceOrder) {
-      return (
-        <div className={cn("flex gap-1.5", compact && "gap-1")} onClick={stop}>
-          <Button
-            size="sm"
-            className={cn(
-              "flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]",
-              compact && "h-7 text-xs",
-            )}
-            disabled={isUpdating}
-            onClick={() => void onAdvanceOrder(order)}
-          >
-            {isUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Accept"}
-          </Button>
-          {!compact ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
-              disabled={isUpdating}
-              onClick={() =>
-                void onStatus(order, "rejected", { rejectionReason: "Rejected by restaurant" })
-              }
-            >
-              Reject
-            </Button>
-          ) : null}
-        </div>
-      );
-    }
-
+    const isDriveThrough = order.service_type === "drive_through";
     const acceptStatus: TakeawayOrderStatus =
       order.service_type === "dine_in" || order.service_type === "takeaway"
         ? "accepted"
@@ -107,7 +83,11 @@ const LiveOrderActionBar = ({
             disabled={isUpdating || !prepMinutes}
             onClick={() => {
               if (!prepMinutes) return;
-              void onStatus(order, acceptStatus, { prepMinutes });
+              if (isDriveThrough && onDriveThroughAction) {
+                void onDriveThroughAction(order, "accept", prepMinutes);
+              } else {
+                void onStatus(order, acceptStatus, { prepMinutes });
+              }
             }}
           >
             {isUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Accept"}
@@ -118,9 +98,13 @@ const LiveOrderActionBar = ({
               variant="outline"
               className="flex-1 border-red-200 text-red-600 hover:bg-red-50"
               disabled={isUpdating}
-              onClick={() =>
-                void onStatus(order, "rejected", { rejectionReason: "Rejected by restaurant" })
-              }
+              onClick={() => {
+                if (isDriveThrough && onDriveThroughAction) {
+                  void onDriveThroughAction(order, "reject");
+                } else {
+                  void onStatus(order, "rejected", { rejectionReason: "Rejected by restaurant" });
+                }
+              }}
             >
               Reject
             </Button>

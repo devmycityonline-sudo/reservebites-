@@ -18,6 +18,7 @@ import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import CustomerNotificationBell from "@/components/layout/CustomerNotificationBell";
+import { hasCustomerSession, isSuperAdminRole, type SessionRole } from "@/lib/auth";
 
 const HEADER_SEARCH_MIN_LENGTH = 2;
 const HEADER_SEARCH_DEBOUNCE_MS = 400;
@@ -72,7 +73,7 @@ function getDisplayInfo(result: NominatimResult): { area: string; city: string; 
 const Header = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
-  const { isAuthenticated, user, logout } = useAuth();
+  const { isAuthenticated, user, activeRole, logout, logoutRoleStayOnPage } = useAuth();
   const { openLogin, openSignup } = useAuthModal();
   const { totalItems } = useCartContext();
   const { location, status, setManualLocation, history } = useLocation2();
@@ -226,17 +227,60 @@ const Header = () => {
   const locationLabel =
     status === "loading" ? "Detecting..." : location ? location.area : "Set Location";
 
+  const handleProfileLogout = () => {
+    if (activeRole && activeRole !== "customer") {
+      const roleMap: Record<"admin" | "owner" | "delivery", SessionRole> = {
+        admin: user?.role === "area_admin" ? "area_admin" : "super_admin",
+        owner: "restaurant_owner",
+        delivery: "delivery_agent",
+      };
+      void logoutRoleStayOnPage(roleMap[activeRole]);
+      return;
+    }
+    void logout("/");
+  };
+
+  const isSuperAdminSession =
+    activeRole === "admin" && isSuperAdminRole(user?.role, user?.is_super_admin === true);
+  const adminSessionLabel = isSuperAdminSession ? "Super Admin" : "Area Admin";
+  const adminPanelPath = isSuperAdminSession ? "/admin" : "/admin/restaurants/pending";
+
   const profileMenuItems = isAuthenticated ? (
     <>
       <div className="hidden px-2 py-1.5 md:block">
         <p className="text-sm font-semibold text-foreground">{user?.full_name}</p>
         <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+        {activeRole === "admin" ? (
+          <p className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+            {adminSessionLabel}
+          </p>
+        ) : null}
       </div>
       <DropdownMenuSeparator className="hidden md:block" />
-      <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
-      <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
+
+      {activeRole === "admin" ? (
+        <>
+          <DropdownMenuItem onClick={() => navigate(adminPanelPath)}>Admin Panel</DropdownMenuItem>
+          {hasCustomerSession() ? (
+            <>
+              <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
+            </>
+          ) : null}
+        </>
+      ) : activeRole === "owner" ? (
+        <DropdownMenuItem onClick={() => navigate("/restaurant-panel")}>Restaurant Panel</DropdownMenuItem>
+      ) : activeRole === "delivery" ? (
+        <DropdownMenuItem onClick={() => navigate("/delivery-agent")}>Delivery Dashboard</DropdownMenuItem>
+      ) : (
+        <>
+          <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
+        </>
+      )}
+
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => logout("/")} className="text-destructive focus:text-destructive">
+      <DropdownMenuItem onClick={handleProfileLogout} className="text-destructive focus:text-destructive">
         Logout
       </DropdownMenuItem>
     </>

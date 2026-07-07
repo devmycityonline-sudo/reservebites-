@@ -567,7 +567,13 @@ const PanelLayout = ({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem>Profile</DropdownMenuItem>
+                {role === "admin" ? (
+                  <DropdownMenuItem asChild className="cursor-pointer">
+                    <Link to="/admin/profile">Profile</Link>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem disabled>Profile</DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-red-600 focus:text-red-600"

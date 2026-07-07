@@ -1,18 +1,19 @@
 import type { LucideIcon } from "lucide-react";
 import { ChefHat, Clock, Package, Timer } from "lucide-react";
 
-import type { KitchenItemStatus, TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from "@/types/order";
+import type { KitchenItemStatus, KdsAgeingTier, KdsQueueOrder, TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from "@/types/order";
 
 export type StaffKdsColumnKey = "pending" | "accepted" | "preparing" | "ready";
-export type StaffKdsViewMode = "kanban" | "table";
+export type StaffKdsViewMode = "rail" | "table";
 export type StaffKdsTableFilter = "all" | StaffKdsColumnKey;
-export type KdsChannelFilter = "all" | "dine_in" | "delivery" | "takeaway";
+export type KdsChannelFilter = "all" | "dine_in" | "delivery" | "takeaway" | "drive_through";
 
 export const KDS_CHANNEL_FILTERS: { key: KdsChannelFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "dine_in", label: "Dine-in" },
   { key: "delivery", label: "Delivery" },
   { key: "takeaway", label: "Takeaway" },
+  { key: "drive_through", label: "Drive-through" },
 ];
 
 export const STAFF_KDS_VIEW_STORAGE_KEY = "kds-staff-view";
@@ -101,10 +102,115 @@ export const columnKeyForStatus = (status: TakeawayOrderStatus): StaffKdsColumnK
 
 export const readStaffKdsViewMode = (): StaffKdsViewMode => {
   try {
-    return localStorage.getItem(STAFF_KDS_VIEW_STORAGE_KEY) === "table" ? "table" : "kanban";
+    const stored = localStorage.getItem(STAFF_KDS_VIEW_STORAGE_KEY);
+    if (stored === "table") return "table";
+    return "rail";
   } catch {
-    return "kanban";
+    return "rail";
   }
+};
+
+export const kdsTicketMonitorBadge = (
+  order: Pick<KdsQueueOrder, "status" | "ageing_tier">,
+): { label: string; className: string } => {
+  const tier = order.ageing_tier ?? "new";
+  if (tier === "critical") {
+    return { label: "Overdue", className: "bg-red-100 text-red-700" };
+  }
+  if (tier === "warning") {
+    return { label: "Overdue", className: "bg-amber-100 text-amber-800" };
+  }
+  if (order.status === "pending") {
+    return { label: "New", className: "bg-slate-200 text-slate-700" };
+  }
+  const columnKey = columnKeyForStatus(order.status);
+  if (columnKey === "accepted" || columnKey === "preparing") {
+    return { label: "Preparing", className: "bg-amber-100 text-amber-800" };
+  }
+  if (columnKey === "ready") {
+    return { label: "Ready", className: "bg-green-100 text-green-700" };
+  }
+  return { label: "In progress", className: "bg-slate-100 text-slate-600" };
+};
+
+export const kdsCanBump = (order: TakeawayOrder): boolean => {
+  const key = columnKeyForStatus(order.status);
+  return key === "accepted" || key === "preparing";
+};
+
+export const formatKdsElapsed = (totalSeconds: number): string => {
+  if (totalSeconds < 0) return "0:00";
+  if (totalSeconds < 3600) {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+  }
+  if (totalSeconds < 86400) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+};
+
+export const formatKdsWaitLabel = (createdAt: string): string => {
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 1000));
+  if (seconds < 3600) {
+    const minutes = Math.max(1, Math.floor(seconds / 60));
+    return `${minutes}m waiting`;
+  }
+  if (seconds < 86400) {
+    const hours = Math.floor(seconds / 3600);
+    return `${hours}h waiting`;
+  }
+  const days = Math.floor(seconds / 86400);
+  return `${days}d waiting`;
+};
+
+export const kdsAgeingTicketClass = (tier: KdsAgeingTier | undefined): string => {
+  switch (tier) {
+    case "warning":
+      return "border-amber-400 shadow-amber-100/80";
+    case "critical":
+      return "border-red-500 shadow-red-100/80";
+    case "on_track":
+      return "border-slate-200";
+    default:
+      return "border-slate-200";
+  }
+};
+
+export const kdsAgeingHeaderClass = (tier: KdsAgeingTier | undefined): string => {
+  switch (tier) {
+    case "warning":
+      return "bg-amber-50 text-amber-900";
+    case "critical":
+      return "bg-red-50 text-red-900";
+    case "on_track":
+      return "bg-slate-50 text-slate-900";
+    default:
+      return "bg-white text-slate-900";
+  }
+};
+
+export const getKdsTicketTitle = (order: TakeawayOrder): string => {
+  if (order.service_type === "dine_in" && order.table_number) {
+    const table = getTableBadgeLabel(order.table_number);
+    return table ?? getTokenOrOrderLabel(order);
+  }
+  return getTokenOrOrderLabel(order);
+};
+
+export const formatKdsTicketItem = (item: TakeawayOrderItem): string => {
+  const base = item.variant_name
+    ? `${item.menu_item_name} · ${item.variant_name}`
+    : item.menu_item_name;
+  const addons = item.selected_addons?.length
+    ? ` (+ ${item.selected_addons.map((addon) => addon.name).join(", ")})`
+    : "";
+  return `${item.quantity}× ${base}${addons}`;
 };
 
 export const getTokenOrOrderLabel = (order: TakeawayOrder) => {
@@ -115,6 +221,7 @@ export const getTokenOrOrderLabel = (order: TakeawayOrder) => {
 export const getOrderTypeTag = (order: TakeawayOrder) => {
   if (order.service_type === "delivery") return "Delivery";
   if (order.service_type === "takeaway") return "Takeaway";
+  if (order.service_type === "drive_through") return "Drive-through";
   if (order.order_source === "app" && order.service_type === "dine_in") return "QR Order";
   if (order.kiosk_name || order.order_source === "kiosk") return "Kiosk";
   return "Dine-in";
@@ -126,6 +233,9 @@ export const getOrderTypeTagClass = (order: TakeawayOrder) => {
   }
   if (order.service_type === "takeaway") {
     return "border-amber-200 bg-amber-50 text-amber-700";
+  }
+  if (order.service_type === "drive_through") {
+    return "border-violet-200 bg-violet-50 text-violet-700";
   }
   if (order.order_source === "app" && order.service_type === "dine_in") {
     return "border-teal-200 bg-teal-50 text-teal-700";
@@ -144,6 +254,7 @@ export const getOrderChannelBadge = (order: TakeawayOrder): string => {
   }
   if (order.service_type === "delivery") return "Delivery";
   if (order.service_type === "takeaway") return "Takeaway";
+  if (order.service_type === "drive_through") return "Drive-through";
   return getOrderTypeTag(order);
 };
 
@@ -372,6 +483,36 @@ export const buildKdsTableGroups = (orders: TakeawayOrder[]): KdsTableGroup[] =>
       if (!b.tableNumber) return -1;
       return a.tableNumber.localeCompare(b.tableNumber, undefined, { numeric: true });
     });
+};
+
+export type FlatKdsRow = {
+  key: string;
+  tableNumber: string;
+  displayLabel: string;
+  serviceType: TakeawayOrder["service_type"];
+  orders: TakeawayOrder[];
+  dish: ClubbedKdsDish;
+};
+
+export const buildFlatKdsRows = (
+  orders: TakeawayOrder[],
+  statusFilter: StaffKdsTableFilter,
+): FlatKdsRow[] => {
+  const rows: FlatKdsRow[] = [];
+  for (const group of buildKdsTableGroups(orders)) {
+    for (const dish of group.dishes) {
+      if (!dishMatchesTableFilter(dish, group.orders, statusFilter)) continue;
+      rows.push({
+        key: `${group.tableNumber || group.displayLabel}:${dish.key}`,
+        tableNumber: group.tableNumber,
+        displayLabel: group.displayLabel,
+        serviceType: group.orders[0]?.service_type ?? "dine_in",
+        orders: group.orders,
+        dish,
+      });
+    }
+  }
+  return rows;
 };
 
 export const dishMatchesTableFilter = (

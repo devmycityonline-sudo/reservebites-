@@ -8,6 +8,7 @@ from rest_framework import serializers
 from menu.models import MenuItem
 from rb.customer_serializers import OrderItemSerializer, OrderStatusLogSerializer
 from rb.models import Branch
+from rb.order_customer_utils import resolve_order_customer_name, resolve_order_customer_phone
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
 from rb.offer_services import record_offer_redemption, resolve_offer_for_order
 from rb.checkout_payment_constants import reject_direct_online_payment
@@ -277,8 +278,8 @@ class OrderStatusLogSerializer(serializers.ModelSerializer):
 class TakeawayOrderSerializer(serializers.ModelSerializer):
     items = TakeawayOrderItemSerializer(many=True, read_only=True)
     status_logs = OrderStatusLogSerializer(many=True, read_only=True)
-    customer_name = serializers.CharField(source='user.full_name', read_only=True)
-    customer_phone = serializers.CharField(source='user.phone', read_only=True)
+    customer_name = serializers.SerializerMethodField()
+    customer_phone = serializers.SerializerMethodField()
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
@@ -367,6 +368,12 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
 
+    def get_customer_name(self, obj):
+        return resolve_order_customer_name(obj)
+
+    def get_customer_phone(self, obj):
+        return resolve_order_customer_phone(obj)
+
     def get_branch_address(self, obj):
         branch = obj.branch
         if not branch:
@@ -380,7 +387,13 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
 
     def get_delivery_address_text(self, obj):
         addr = obj.delivery_address
-        return addr.full_address if addr else ''
+        if addr:
+            return addr.full_address
+        if (obj.order_source or Order.OrderSource.APP) == Order.OrderSource.POS:
+            from rb.order_customer_utils import _parse_delivery_instruction_field
+
+            return _parse_delivery_instruction_field(obj.delivery_instructions, 'Address:')
+        return ''
 
     def get_delivery_agent_name(self, obj):
         if not obj.delivery_agent_id:

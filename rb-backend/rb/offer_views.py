@@ -10,7 +10,7 @@ from menu.permissions import IsRestaurantOwner
 from rb.models import Branch, Restaurant, User
 from rb.offer_models import Offer
 from rb.offer_serializers import OfferPublicSerializer, OfferSerializer, PublicMarketplaceOfferSerializer
-from rb.offer_services import validate_offer_for_checkout
+from rb.offer_services import offer_applies_to_branch, validate_offer_for_checkout
 
 
 def get_owner_restaurant(user, restaurant_id):
@@ -27,6 +27,13 @@ class OfferListCreateView(APIView):
         restaurant_id = request.query_params.get('restaurantId')
         public_only = request.query_params.get('public') == 'true'
         service_type = request.query_params.get('serviceType')
+        branch_id_raw = request.query_params.get('branchId')
+        branch_id = None
+        if branch_id_raw not in (None, ''):
+            try:
+                branch_id = int(branch_id_raw)
+            except (TypeError, ValueError):
+                return Response({'detail': 'branchId must be an integer.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if public_only and service_type and not restaurant_id:
             return self._marketplace_public_offers(request)
@@ -46,6 +53,8 @@ class OfferListCreateView(APIView):
                 offers = [o for o in offers if offer_applies_to_service(o, normalized)]
             else:
                 offers = list(offers)
+            if branch_id is not None:
+                offers = [o for o in offers if offer_applies_to_branch(o, branch_id)]
             serializer = OfferPublicSerializer(offers, many=True)
             return Response(serializer.data)
 
@@ -198,6 +207,13 @@ class OfferValidateView(APIView):
         menu_item_ids = request.query_params.get('menuItemIds', '')
         category_ids = request.query_params.get('categoryIds', '')
         service_type = request.query_params.get('serviceType')
+        branch_id_raw = request.query_params.get('branchId')
+        branch_id = None
+        if branch_id_raw not in (None, ''):
+            try:
+                branch_id = int(branch_id_raw)
+            except (TypeError, ValueError):
+                return Response({'detail': 'branchId must be an integer.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if not restaurant_id:
             return Response({'detail': 'restaurantId is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -210,6 +226,16 @@ class OfferValidateView(APIView):
             return Response(
                 {'valid': False, 'errors': ['Invalid offer code.'], 'discount_amount': '0', 'free_delivery': False},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        if branch_id is not None and not offer_applies_to_branch(offer, branch_id):
+            return Response(
+                {
+                    'valid': False,
+                    'errors': ['This offer is not valid for the selected branch.'],
+                    'discount_amount': '0',
+                    'free_delivery': False,
+                },
+                status=status.HTTP_200_OK,
             )
 
         cart_menu_item_ids = [int(x) for x in menu_item_ids.split(',') if x.strip().isdigit()]

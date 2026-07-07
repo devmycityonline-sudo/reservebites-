@@ -4,21 +4,23 @@ import { Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
+import { hasCustomerSession } from "@/lib/auth";
 
 type CustomerRequireAuthProps = {
   children: React.ReactNode;
 };
 
 const CustomerRequireAuth = ({ children }: CustomerRequireAuthProps) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isLoading } = useAuth();
   const { openLogin } = useAuthModal();
   const promptedRef = useRef(false);
+  const customerAuthenticated = hasCustomerSession();
 
   useEffect(() => {
-    if (isLoading || isAuthenticated || promptedRef.current) return;
+    if (isLoading || customerAuthenticated || promptedRef.current) return;
     promptedRef.current = true;
     openLogin();
-  }, [isAuthenticated, isLoading, openLogin]);
+  }, [customerAuthenticated, isLoading, openLogin]);
 
   if (isLoading) {
     return (
@@ -28,7 +30,7 @@ const CustomerRequireAuth = ({ children }: CustomerRequireAuthProps) => {
     );
   }
 
-  if (!isAuthenticated) {
+  if (!customerAuthenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
         <div className="max-w-md space-y-4 text-center">

@@ -300,3 +300,85 @@ class AdminPermissionsMeView(APIView):
         if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
             return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
         return Response(get_user_admin_permissions_payload(request.user))
+
+
+ADMIN_ROLE_LABELS = {
+    User.Role.SUPER_ADMIN: 'Super Admin',
+    User.Role.AREA_ADMIN: 'Area Admin',
+}
+
+ADMIN_AUTH_PROVIDER_LABELS = {
+    User.AuthProvider.EMAIL_OTP: 'Email OTP',
+    User.AuthProvider.GOOGLE: 'Google',
+    User.AuthProvider.USERNAME_PASSWORD: 'Username & Password',
+}
+
+
+def serialize_admin_profile(user):
+    payload = {
+        'id': user.id,
+        'full_name': user.full_name,
+        'email': user.email or '',
+        'phone': user.phone or '',
+        'username': user.username,
+        'role': user.role,
+        'role_label': ADMIN_ROLE_LABELS.get(user.role, user.role),
+        'auth_provider': user.auth_provider,
+        'auth_provider_label': ADMIN_AUTH_PROVIDER_LABELS.get(
+            user.auth_provider,
+            user.auth_provider,
+        ),
+        'created_at': user.created_at.isoformat() if user.created_at else None,
+        'is_active': user.is_active,
+    }
+    payload.update(get_user_admin_permissions_payload(user))
+
+    profile = getattr(user, 'area_admin_profile', None)
+    if profile is not None:
+        payload['area_coverage'] = {
+            'states': profile.states or [],
+            'cities': profile.cities or [],
+            'areas': profile.areas or [],
+        }
+
+    return payload
+
+
+class AdminProfileMeView(APIView):
+    """Current super/area admin profile."""
+
+    def get(self, request):
+        if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response(serialize_admin_profile(request.user))
+
+    def patch(self, request):
+        if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
+
+        user = request.user
+        updates = {}
+
+        if 'full_name' in request.data:
+            full_name = str(request.data['full_name']).strip()
+            if not full_name:
+                return Response(
+                    {'full_name': ['This field may not be blank.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            updates['full_name'] = full_name
+
+        if 'phone' in request.data:
+            phone = str(request.data['phone']).strip()
+            updates['phone'] = phone or None
+
+        if not updates:
+            return Response(
+                {'detail': 'No valid fields to update.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        for field, value in updates.items():
+            setattr(user, field, value)
+        user.save(update_fields=list(updates.keys()))
+        return Response(serialize_admin_profile(user))
