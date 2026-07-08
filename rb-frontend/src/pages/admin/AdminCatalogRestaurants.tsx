@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -178,7 +179,7 @@ export default function AdminCatalogRestaurants() {
                   <tr key={restaurant.id} className="border-b last:border-0">
                     <td className="px-4 py-3">
                       <img
-                        src={restaurant.image || PLACEHOLDER_IMG}
+                        src={restaurant.image ? resolveMediaUrl(restaurant.image) : PLACEHOLDER_IMG}
                         alt={restaurant.name}
                         className="h-12 w-16 rounded-lg object-cover border"
                       />

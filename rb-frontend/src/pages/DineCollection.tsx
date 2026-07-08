@@ -105,7 +105,7 @@ const DineCollection = () => {
                     key={`${restaurant.id}-${restaurant.branch_id}`}
                     type="button"
                     onClick={() => navigate(getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, { mode: "dine-in" }))}
-                    className="text-left [&>a]:pointer-events-none"
+                    className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
                   >
                     <RestaurantCard restaurant={restaurant} />
                   </button>

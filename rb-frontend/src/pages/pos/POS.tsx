@@ -38,6 +38,7 @@ import {
   type PosCartItem,
 } from '@/lib/posMenu';
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
+import { randomUUID } from '@/lib/uuid';
 import { resolvePosResumePhase } from '@/lib/posSession';
 import { computePosTotals } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
@@ -535,9 +536,9 @@ function PosWorkspace() {
   const buildCreateOrderPayload = (holdOnCreate = false): import('@/types/pos').CreatePosOrderPayload => {
     if (!branchId) throw new Error('Branch not configured');
     if (session.orderType === 'delivery') {
-      const { name, phone, address } = session.deliveryCustomer;
-      if (!name.trim() || !phone.trim() || !address.trim()) {
-        throw new Error('Enter customer name, phone, and delivery address');
+      const { name, phone, address, city } = session.deliveryCustomer;
+      if (!name.trim() || !phone.trim() || !address.trim() || !city.trim()) {
+        throw new Error('Enter customer name, phone, city, and delivery address');
       }
       if (deliveryFeeNotConfigured) {
         throw new Error('Delivery fee not configured for this branch — contact admin');
@@ -561,13 +562,14 @@ function PosWorkspace() {
       table_id: session.selectedTable?.id ?? null,
       table_number: session.selectedTable?.table_number ?? '',
       guest_count: session.guestCount,
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: randomUUID(),
       hold_on_create: holdOnCreate,
       ...(session.orderType === 'delivery'
         ? {
             customer_name: session.deliveryCustomer.name.trim(),
             customer_phone: session.deliveryCustomer.phone.trim(),
             delivery_address_text: session.deliveryCustomer.address.trim(),
+            delivery_city: session.deliveryCustomer.city.trim(),
           }
         : {}),
       ...(session.orderType === 'drive_through'

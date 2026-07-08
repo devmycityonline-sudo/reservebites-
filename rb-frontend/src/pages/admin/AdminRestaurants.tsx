@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import ApplicationReadOnlyPanel from "@/components/restaurant-register/ApplicationReadOnlyPanel";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   Dialog,
   DialogContent,
@@ -50,7 +51,7 @@ const RestaurantLogo = ({ url, name }: { url?: string | null; name: string }) =>
   }
   return (
     <img
-      src={url}
+      src={resolveMediaUrl(url)}
       alt={name}
       className="h-9 w-9 rounded-lg object-cover ring-1 ring-orange-100"
       onError={() => setFailed(true)}

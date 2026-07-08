@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -181,7 +182,7 @@ export default function AdminFoodItems() {
                 <tr key={item.id} className="border-b last:border-0">
                   <td className="p-3">
                     <img
-                      src={item.image || PLACEHOLDER_IMG}
+                      src={item.image ? resolveMediaUrl(item.image) : PLACEHOLDER_IMG}
                       alt={item.name}
                       className="h-12 w-12 rounded-lg object-cover"
                     />

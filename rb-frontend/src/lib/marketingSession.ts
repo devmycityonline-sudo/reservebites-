@@ -1,10 +1,9 @@
+import { randomUUID } from '@/lib/uuid';
+
 const STORAGE_KEY = 'rb_marketing_session_id';
 
 function randomSessionId() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID().replace(/-/g, '').slice(0, 32);
-  }
-  return `rb${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return randomUUID().replace(/-/g, '').slice(0, 32);
 }
 
 export function getMarketingSessionId(): string {

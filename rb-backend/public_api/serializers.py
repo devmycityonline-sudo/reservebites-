@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from rb.media_url_utils import build_media_absolute_url, build_media_absolute_url_from_field
 from rb.models import FoodCategory
 from rb.customer_serializers import (
     PublicBranchSerializer,
@@ -12,15 +13,9 @@ from rb.review_display import read_avg_rating, read_review_count
 
 
 def _absolute_image_url(request, image_field):
-    if not image_field:
-        return None
-    try:
-        url = image_field.url
-    except (ValueError, AttributeError):
-        return None
-    if request and not url.startswith(('http://', 'https://')):
-        return request.build_absolute_uri(url)
-    return url
+    if image_field and hasattr(image_field, 'url'):
+        return build_media_absolute_url_from_field(request, image_field)
+    return build_media_absolute_url(request, image_field) or None
 
 
 class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
@@ -101,6 +96,7 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
     variants = serializers.SerializerMethodField()
     addon_groups = serializers.SerializerMethodField()
     discounted_price = serializers.ReadOnlyField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -123,6 +119,9 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
             'addon_groups',
         ]
 
+    def get_image(self, obj):
+        return _absolute_image_url(self.context.get('request'), obj.image) or ''
+
     def get_variants(self, obj):
         variants = obj.variants.filter(is_active=True).order_by('sort_order', 'id')
         return PublicMenuItemVariantSerializer(variants, many=True).data
@@ -134,10 +133,14 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):
     items = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuCategory
         fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'items']
+
+    def get_image(self, obj):
+        return _absolute_image_url(self.context.get('request'), obj.image) or ''
 
     def get_items(self, obj):
         items = obj.items.filter(
@@ -157,12 +160,13 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
     restaurant_id = serializers.IntegerField(source='branch.restaurant_id', read_only=True)
     restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
     restaurant_slug = serializers.CharField(source='branch.restaurant.slug', read_only=True)
-    restaurant_logo = serializers.CharField(source='branch.restaurant.logo', read_only=True)
+    restaurant_logo = serializers.SerializerMethodField()
     restaurant_avg_rating = serializers.SerializerMethodField()
     restaurant_review_count = serializers.SerializerMethodField()
     branch_id = serializers.IntegerField(source='branch.id', read_only=True)
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -192,6 +196,12 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
 
     def get_price(self, obj):
         return str(obj.discounted_price)
+
+    def get_image(self, obj):
+        return _absolute_image_url(self.context.get('request'), obj.image) or ''
+
+    def get_restaurant_logo(self, obj):
+        return _absolute_image_url(self.context.get('request'), obj.branch.restaurant.logo)
 
     def get_needs_customization(self, obj):
         active_variants = [variant for variant in obj.variants.all() if variant.is_active]

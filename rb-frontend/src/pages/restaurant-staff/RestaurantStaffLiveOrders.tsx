@@ -553,6 +553,8 @@ const StaffKdsWorkspace = ({
 
           onItemStatusAdvance={onItemStatusAdvance}
 
+          onSelectOrder={onOpenOrderChange}
+
         />
 
       )}

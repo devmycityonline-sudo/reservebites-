@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, MapPin } from 'lucide-react';
+import { Loader2, MapPin, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 import { addressService } from '@/services/addressService';
 import type { CustomerAddress } from '@/types/profile';
 
@@ -12,6 +14,13 @@ const labelMeta: Record<string, { icon: string; title: string }> = {
   work: { icon: '💼', title: 'Work' },
   other: { icon: '📍', title: 'Other' },
 };
+
+function formatAddressLines(address: CustomerAddress) {
+  const line1 = [address.house_no, address.building].filter(Boolean).join(', ');
+  const line2 = [address.area, address.city].filter(Boolean).join(', ');
+  const line3 = [address.state, address.pincode ? `- ${address.pincode}` : ''].filter(Boolean).join(' ');
+  return { line1, line2, line3 };
+}
 
 const AddressList = () => {
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
@@ -95,7 +104,7 @@ const AddressList = () => {
   if (loading) {
     return (
       <div className="flex justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <Loader2 className="h-6 w-6 animate-spin text-[#f05a28]" />
       </div>
     );
   }
@@ -103,64 +112,95 @@ const AddressList = () => {
   return (
     <div className="space-y-3">
       {addresses.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-200 p-8 text-center">
-          <MapPin className="mx-auto h-10 w-10 text-muted-foreground/50 mb-3" />
-          <p className="text-sm font-medium text-muted-foreground">No saved addresses yet</p>
-          <button
+        <div className="rounded-2xl border border-dashed border-orange-200 bg-orange-50/40 px-6 py-10 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#f05a28] shadow-sm">
+            <MapPin className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-slate-800">No saved addresses yet</p>
+          <p className="mt-1 text-xs text-slate-500">Add one for faster delivery checkout</p>
+          <Button
             type="button"
             onClick={openAdd}
-            className="mt-4 text-sm font-semibold text-primary hover:underline"
+            className="mt-4 rounded-xl bg-[#f05a28] hover:bg-[#d94f21]"
           >
-            + Add New Address
-          </button>
+            <Plus className="mr-1.5 h-4 w-4" />
+            Add address
+          </Button>
         </div>
       ) : (
         addresses.map((address) => {
           const meta = labelMeta[address.label] ?? labelMeta.other;
+          const lines = formatAddressLines(address);
+          const busy = busyId === address.id;
           return (
             <div
               key={address.id}
-              className="border border-gray-200 rounded-xl p-4 hover:shadow-sm transition"
+              className={cn(
+                'rounded-2xl border p-4 transition-all',
+                address.is_default
+                  ? 'border-orange-200 bg-gradient-to-br from-orange-50/80 to-white shadow-sm'
+                  : 'border-slate-100 bg-slate-50/40 hover:border-orange-100 hover:bg-white hover:shadow-sm',
+              )}
             >
-              <div className="flex items-start justify-between gap-2 mb-2">
+              <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-lg">{meta.icon}</span>
-                  <span className="text-sm font-semibold">{meta.title}</span>
-                  {address.is_default && (
-                    <span className="bg-green-100 text-green-700 text-xs font-semibold px-2 py-0.5 rounded-full">
-                      DEFAULT
-                    </span>
-                  )}
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-base shadow-sm ring-1 ring-slate-100">
+                    {meta.icon}
+                  </span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900">{meta.title}</span>
+                      {address.is_default ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                          <Star className="h-2.5 w-2.5 fill-current" />
+                          Default
+                        </span>
+                      ) : null}
+                    </div>
+                    {address.landmark ? (
+                      <p className="text-[11px] text-slate-400">Near {address.landmark}</p>
+                    ) : null}
+                  </div>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground leading-relaxed mb-3">
-                {address.full_address}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {!address.is_default && (
+
+              <div className="space-y-0.5 text-sm leading-relaxed text-slate-600">
+                {lines.line1 ? <p className="font-medium text-slate-800">{lines.line1}</p> : null}
+                {lines.line2 ? <p>{lines.line2}</p> : null}
+                {lines.line3 ? <p className="text-xs text-slate-400">{lines.line3}</p> : null}
+                {!lines.line1 && !lines.line2 ? (
+                  <p className="text-muted-foreground">{address.full_address}</p>
+                ) : null}
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {!address.is_default ? (
                   <button
                     type="button"
-                    disabled={busyId === address.id}
+                    disabled={busy}
                     onClick={() => void handleSetDefault(address.id)}
-                    className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 hover:border-primary hover:text-primary transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-[#f05a28] hover:text-[#f05a28] disabled:opacity-50"
                   >
-                    Set Default
+                    <Star className="h-3 w-3" />
+                    Set default
                   </button>
-                )}
+                ) : null}
                 <button
                   type="button"
-                  disabled={busyId === address.id}
+                  disabled={busy}
                   onClick={() => openEdit(address)}
-                  className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 hover:border-primary hover:text-primary transition disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-[#f05a28] hover:text-[#f05a28] disabled:opacity-50"
                 >
+                  <Pencil className="h-3 w-3" />
                   Edit
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === address.id}
+                  disabled={busy}
                   onClick={() => void handleDelete(address)}
-                  className="text-xs font-medium px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-100 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                 >
+                  <Trash2 className="h-3 w-3" />
                   Delete
                 </button>
               </div>
@@ -169,18 +209,19 @@ const AddressList = () => {
         })
       )}
 
-      {addresses.length > 0 && (
+      {addresses.length > 0 ? (
         <button
           type="button"
           onClick={openAdd}
-          className="w-full rounded-xl border border-gray-300 py-3 text-sm font-semibold text-primary hover:bg-primary/5 transition"
+          className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-orange-200 bg-orange-50/30 py-3.5 text-sm font-semibold text-[#f05a28] transition hover:bg-orange-50"
         >
-          + Add New Address
+          <Plus className="h-4 w-4" />
+          Add new address
         </button>
-      )}
+      ) : null}
 
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto p-0 border-0 bg-transparent shadow-none">
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto border-0 bg-transparent p-0 shadow-none">
           <DialogHeader className="sr-only">
             <DialogTitle>{editingAddress ? 'Edit Address' : 'Add Address'}</DialogTitle>
           </DialogHeader>

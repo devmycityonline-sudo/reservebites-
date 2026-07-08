@@ -8,6 +8,7 @@ from rest_framework import serializers
 from menu.models import MenuItem
 from rb.customer_serializers import OrderItemSerializer, OrderStatusLogSerializer
 from rb.models import Branch
+from rb.media_url_utils import build_media_absolute_url
 from rb.order_customer_utils import resolve_order_customer_name, resolve_order_customer_phone
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
 from rb.offer_services import record_offer_redemption, resolve_offer_for_order
@@ -262,7 +263,7 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
 
     def get_menu_item_image(self, obj):
         if obj.menu_item_id and getattr(obj, 'menu_item', None):
-            return obj.menu_item.image or ''
+            return build_media_absolute_url(self.context.get('request'), obj.menu_item.image) or ''
         return ''
 
     def get_selected_addons(self, obj):
@@ -281,7 +282,7 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
     customer_phone = serializers.SerializerMethodField()
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
-    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    restaurant_logo = serializers.SerializerMethodField()
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     branch_address = serializers.SerializerMethodField()
     estimated_ready_time = serializers.DateTimeField(source='estimated_ready_at', read_only=True)
@@ -373,6 +374,9 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
 
     def get_customer_phone(self, obj):
         return resolve_order_customer_phone(obj)
+
+    def get_restaurant_logo(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.restaurant.logo)
 
     def get_branch_address(self, obj):
         branch = obj.branch
@@ -507,7 +511,7 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     estimated_wait_minutes = serializers.SerializerMethodField()
     arrived = serializers.SerializerMethodField()
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
-    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    restaurant_logo = serializers.SerializerMethodField()
     items = OrderItemSerializer(many=True, read_only=True)
     status_logs = OrderStatusLogSerializer(many=True, read_only=True)
     delivery_address_text = serializers.SerializerMethodField()
@@ -573,6 +577,9 @@ class OrderTrackSerializer(serializers.ModelSerializer):
         from rb.loyalty_services import estimate_points_for_order
 
         return estimate_points_for_order(obj, obj.user)
+
+    def get_restaurant_logo(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.restaurant.logo)
 
     def get_delivery_agent_name(self, obj):
         if not obj.delivery_agent_id:

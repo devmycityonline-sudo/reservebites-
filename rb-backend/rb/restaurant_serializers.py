@@ -3,6 +3,7 @@ import re
 from django.conf import settings
 from rest_framework import serializers
 
+from rb.media_url_utils import build_media_absolute_url, normalize_media_storage_path
 from rb.models import Branch, Restaurant, User
 from rb.reservation_utils import WEEKDAY_KEYS
 
@@ -122,12 +123,14 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     notification_preferences = serializers.DictField(required=False)
 
     def to_representation(self, instance):
+        request = self.context.get('request')
+        image_source = instance.logo or instance.banner or ''
         return {
             'id': instance.id,
             'name': instance.name,
             'cuisine_type': _cuisine_types_to_string(instance.cuisine_types),
             'address': _format_restaurant_address(instance),
-            'image': instance.logo or instance.banner or '',
+            'image': build_media_absolute_url(request, image_source) if image_source else '',
             'operating_hours': _normalize_operating_hours(instance.operating_hours),
             'service_modes': _service_types_to_modes(instance.service_types),
             'max_party_size': instance.max_party_size,
@@ -237,7 +240,8 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.address_line1 = validated_data['address'].strip()
 
         if 'image' in validated_data:
-            instance.logo = validated_data['image'] or None
+            image_value = validated_data['image'] or None
+            instance.logo = normalize_media_storage_path(image_value) if image_value else None
 
         if 'operating_hours' in validated_data:
             current = _normalize_operating_hours(instance.operating_hours)
@@ -286,6 +290,8 @@ class RestaurantSettingsSerializer(serializers.Serializer):
 
 class OwnerRestaurantListSerializer(serializers.ModelSerializer):
     branch_count = serializers.SerializerMethodField()
+    logo = serializers.SerializerMethodField()
+    banner = serializers.SerializerMethodField()
 
     class Meta:
         model = Restaurant
@@ -308,10 +314,18 @@ class OwnerRestaurantListSerializer(serializers.ModelSerializer):
     def get_branch_count(self, obj):
         return obj.branches.count()
 
+    def get_logo(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.logo) or ''
+
+    def get_banner(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.banner) or ''
+
 
 class OwnerRestaurantDetailSerializer(serializers.ModelSerializer):
     approved_by_name = serializers.SerializerMethodField()
     branch_count = serializers.SerializerMethodField()
+    logo = serializers.SerializerMethodField()
+    banner = serializers.SerializerMethodField()
 
     class Meta:
         model = Restaurant
@@ -372,6 +386,12 @@ class OwnerRestaurantDetailSerializer(serializers.ModelSerializer):
     def get_branch_count(self, obj):
         return obj.branches.count()
 
+    def get_logo(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.logo) or ''
+
+    def get_banner(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.banner) or ''
+
 
 class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
     VALID_SERVICE_TYPES = frozenset({'delivery', 'dine_in', 'takeaway', 'drive_through'})
@@ -395,6 +415,16 @@ class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
             'restaurant_gallery',
             'food_gallery',
         )
+
+    def validate_logo(self, value):
+        if not value:
+            return value
+        return normalize_media_storage_path(value)
+
+    def validate_banner(self, value):
+        if not value:
+            return value
+        return normalize_media_storage_path(value)
 
     def validate_service_types(self, value):
         if not value:

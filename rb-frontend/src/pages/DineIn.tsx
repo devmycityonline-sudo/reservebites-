@@ -636,7 +636,7 @@ const DineIn = () => {
                     }),
                   );
                 }}
-                className="text-left [&>a]:pointer-events-none"
+                className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
                 variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
               >
                 <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />

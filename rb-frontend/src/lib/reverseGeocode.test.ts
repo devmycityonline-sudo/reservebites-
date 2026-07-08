@@ -28,6 +28,27 @@ describe("extractAreaFromAddress", () => {
     expect(result.city).toBe("Gandhinagar");
     expect(result.city).not.toBe("Gujarat");
   });
+
+  it("maps Sarkhej town to Ahmedabad city and keeps locality as area", () => {
+    const result = extractAreaFromAddress({
+      suburb: "Makarba",
+      town: "Sarkhej",
+      state_district: "Ahmedabad",
+      state: "Gujarat",
+    });
+    expect(result.city).toBe("Ahmedabad");
+    expect(result.rawArea).toBe("Makarba");
+  });
+
+  it("maps city=Sarkhej to Ahmadabad parent city", () => {
+    const result = extractAreaFromAddress({
+      city: "Sarkhej",
+      state_district: "Ahmedabad",
+      state: "Gujarat",
+    });
+    expect(result.city).toBe("Ahmedabad");
+    expect(result.rawArea.toLowerCase()).toBe("sarkhej");
+  });
 });
 
 describe("cleanAreaLabel", () => {
@@ -55,6 +76,11 @@ describe("resolveCanonicalCity", () => {
 
   it("matches partial city names in either direction", () => {
     expect(resolveCanonicalCity("New Mumbai", ["Mumbai"])).toBe("Mumbai");
+  });
+
+  it("maps Ahmedabad localities to Ahmedabad", () => {
+    expect(resolveCanonicalCity("Sarkhej", known)).toBe("Ahmedabad");
+    expect(resolveCanonicalCity("Makarba", known)).toBe("Ahmedabad");
   });
 
   it("returns undefined when geocoded city cannot be confirmed", () => {

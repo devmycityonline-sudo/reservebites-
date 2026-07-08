@@ -6,6 +6,37 @@ export const GEOLOCATION_OPTIONS: PositionOptions = {
   maximumAge: 0,
 };
 
+/** Geocoders often put localities in `city`/`town`. Map them to the parent city. */
+export const LOCALITY_TO_PARENT_CITY: Record<string, string> = {
+  sarkhej: "Ahmedabad",
+  makarba: "Ahmedabad",
+  bopal: "Ahmedabad",
+  thaltej: "Ahmedabad",
+  satellite: "Ahmedabad",
+  vastrapur: "Ahmedabad",
+  navrangpura: "Ahmedabad",
+  maninagar: "Ahmedabad",
+  chandkheda: "Ahmedabad",
+  paldi: "Ahmedabad",
+  bodakdev: "Ahmedabad",
+  "sg highway": "Ahmedabad",
+  "prahlad nagar": "Ahmedabad",
+  prahladnagar: "Ahmedabad",
+  gota: "Ahmedabad",
+  ambli: "Ahmedabad",
+  shela: "Ahmedabad",
+  memnagar: "Ahmedabad",
+  naranpura: "Ahmedabad",
+  ellisbridge: "Ahmedabad",
+  isanpur: "Ahmedabad",
+  vatva: "Ahmedabad",
+  naroda: "Ahmedabad",
+  juhapura: "Ahmedabad",
+  amdavad: "Ahmedabad",
+  ahemdabad: "Ahmedabad",
+  ahmadabad: "Ahmedabad",
+};
+
 const AREA_FIELD_PRIORITY = [
   "neighbourhood",
   "suburb",
@@ -30,11 +61,11 @@ const AREA_FIELD_PRIORITY = [
 
 const CITY_FIELD_PRIORITY = [
   "city",
-  "town",
   "municipality",
-  "district",
-  "county",
   "state_district",
+  "county",
+  "district",
+  "town",
 ] as const;
 
 const JUNK_AREA_PATTERN = /^[A-Z]{0,3}\s*\d+$/;
@@ -48,9 +79,63 @@ function firstPresent(addr: Record<string, string>, keys: readonly string[]): st
   return undefined;
 }
 
+function parentCityForLocality(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  return LOCALITY_TO_PARENT_CITY[value.trim().toLowerCase()];
+}
+
 export function extractAreaFromAddress(addr: Record<string, string>): { rawArea: string; city: string } {
-  const rawArea = firstPresent(addr, AREA_FIELD_PRIORITY) ?? "Your Area";
-  const city = firstPresent(addr, CITY_FIELD_PRIORITY) ?? "Your City";
+  const neighbourhood = firstPresent(addr, [
+    "neighbourhood",
+    "suburb",
+    "city_district",
+    "quarter",
+    "residential",
+    "locality",
+  ]);
+  const townish = firstPresent(addr, ["town", "village", "hamlet"]);
+  const cityField = firstPresent(addr, ["city", "municipality"]);
+  const district = firstPresent(addr, ["state_district", "county", "district"]);
+
+  // Prefer admin city/district over OSM town/village (Sarkhej often lands in town).
+  let city =
+    cityField ??
+    district ??
+    townish ??
+    firstPresent(addr, CITY_FIELD_PRIORITY) ??
+    "Your City";
+
+  // If geocoder put a known locality into city/town, promote parent city.
+  const localityHit = parentCityForLocality(cityField) ?? parentCityForLocality(townish) ?? parentCityForLocality(city);
+  if (localityHit) {
+    city = localityHit;
+  } else if (district && townish && !cityField && district.toLowerCase() !== townish.toLowerCase()) {
+    city = district;
+  }
+
+  let rawArea =
+    neighbourhood ??
+    townish ??
+    firstPresent(addr, AREA_FIELD_PRIORITY) ??
+    "Your Area";
+
+  // Keep Sarkhej/Makarba as area when it was wrongly used as city.
+  if (
+    (rawArea === "Your Area" || rawArea.toLowerCase() === city.toLowerCase()) &&
+    townish &&
+    townish.toLowerCase() !== city.toLowerCase()
+  ) {
+    rawArea = townish;
+  }
+  if (
+    (rawArea === "Your Area" || rawArea.toLowerCase() === city.toLowerCase()) &&
+    cityField &&
+    parentCityForLocality(cityField) &&
+    cityField.toLowerCase() !== city.toLowerCase()
+  ) {
+    rawArea = cityField;
+  }
+
   return { rawArea, city };
 }
 
@@ -88,6 +173,15 @@ export function resolveCanonicalCity(
   }
 
   const lower = normalized.toLowerCase();
+  const mappedParent = LOCALITY_TO_PARENT_CITY[lower];
+  if (mappedParent) {
+    const mappedLower = mappedParent.toLowerCase();
+    for (const known of knownCities) {
+      if (known.toLowerCase() === mappedLower) return known;
+    }
+    return mappedParent;
+  }
+
   for (const known of knownCities) {
     if (known.toLowerCase() === lower) return known;
   }
@@ -105,24 +199,52 @@ export function normalizeGeocodedLocation(
   city: string,
   knownCities: readonly string[],
 ): { area: string; city: string } {
-  const canonicalCity = resolveCanonicalCity(city, knownCities);
+  const trimmedCity = city.trim();
+  const trimmedArea = area.trim();
+  const localityParent = LOCALITY_TO_PARENT_CITY[trimmedCity.toLowerCase()];
+  const canonicalCity =
+    resolveCanonicalCity(localityParent ?? trimmedCity, knownCities) ??
+    localityParent ??
+    trimmedCity;
+
+  let nextArea = trimmedArea;
+  if (
+    !nextArea ||
+    PLACEHOLDER_LOCATION_LABELS.has(nextArea.toLowerCase()) ||
+    nextArea.toLowerCase() === canonicalCity.toLowerCase()
+  ) {
+    // Preserve locality (e.g. Sarkhej) in area when city was remapped to Ahmedabad.
+    if (localityParent && trimmedCity.toLowerCase() !== canonicalCity.toLowerCase()) {
+      nextArea = trimmedCity;
+    } else {
+      nextArea = trimmedArea || canonicalCity || trimmedCity;
+    }
+  }
+
   return {
-    area: area.trim() || canonicalCity || city,
-    city: canonicalCity ?? city,
+    area: nextArea,
+    city: canonicalCity,
   };
 }
 
-const geocodeCache = new Map<string, { area: string; city: string }>();
+export type ReverseGeocodeResult = {
+  area: string;
+  city: string;
+  state?: string;
+  pincode?: string;
+};
 
-function cacheResult(key: string, result: { area: string; city: string }) {
+const geocodeCache = new Map<string, ReverseGeocodeResult>();
+
+function cacheResult(key: string, result: ReverseGeocodeResult) {
   geocodeCache.set(key, result);
   return result;
 }
 
-function buildGoogleResult(components: Array<{ types: string[]; long_name: string }>) {
+function buildGoogleResult(components: Array<{ types: string[]; long_name: string }>): ReverseGeocodeResult {
   const get = (type: string) => components.find((c) => c.types.includes(type))?.long_name;
 
-  const area =
+  let area =
     get("sublocality_level_2") ??
     get("sublocality_level_1") ??
     get("sublocality") ??
@@ -130,15 +252,44 @@ function buildGoogleResult(components: Array<{ types: string[]; long_name: strin
     get("locality") ??
     "Your Area";
 
-  const city =
-    get("locality") ??
+  let city =
     get("administrative_area_level_2") ??
+    get("locality") ??
     "Your City";
 
-  return { area, city };
+  const localityParent = parentCityForLocality(city) ?? parentCityForLocality(area);
+  if (localityParent) {
+    if (city.toLowerCase() !== localityParent.toLowerCase()) {
+      if (!area || area === "Your Area" || area.toLowerCase() === localityParent.toLowerCase()) {
+        area = city !== "Your City" ? city : area;
+      }
+      city = localityParent;
+    }
+  }
+
+  const state = get("administrative_area_level_1");
+  const postal = components.find((c) => c.types.includes("postal_code"))?.long_name;
+
+  return {
+    area,
+    city,
+    state: state || undefined,
+    pincode: postal?.replace(/\D/g, "").slice(0, 6) || undefined,
+  };
 }
 
-export async function reverseGeocode(lat: number, lng: number): Promise<{ area: string; city: string }> {
+function withAdminFields(
+  result: { area: string; city: string },
+  addr: Record<string, string>,
+): ReverseGeocodeResult {
+  return {
+    ...result,
+    state: addr.state?.trim() || undefined,
+    pincode: (addr.postcode || "").replace(/\D/g, "").slice(0, 6) || undefined,
+  };
+}
+
+export async function reverseGeocode(lat: number, lng: number): Promise<ReverseGeocodeResult> {
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   const cached = geocodeCache.get(key);
   if (cached) return cached;
@@ -156,7 +307,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<{ area: 
         const { rawArea, city } = extractAreaFromAddress(addr);
         const area = cleanAreaLabel(rawArea, city, addr);
         if (!isVagueArea(area, city, addr)) {
-          return cacheResult(key, { area, city });
+          return cacheResult(key, withAdminFields({ area, city }, addr));
         }
       }
     }
@@ -182,7 +333,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<{ area: 
       }
       const { rawArea, city } = extractAreaFromAddress(addr);
       const area = cleanAreaLabel(rawArea, city, addr);
-      return cacheResult(key, { area, city });
+      return cacheResult(key, withAdminFields({ area, city }, addr));
     }
   } catch {
     /* fall through */

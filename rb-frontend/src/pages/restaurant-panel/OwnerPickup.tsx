@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from "@/components/orders/OrderAcceptPrepSelector";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import {
@@ -86,6 +90,13 @@ const OwnerPickup = () => {
   const [cancelReason, setCancelReason] = useState("");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Partial<TakeawaySettings>>({});
+  const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
+  const [customPrepByOrder, setCustomPrepByOrder] = useState<Record<number, string>>({});
+  const [showCustomPrepByOrder, setShowCustomPrepByOrder] = useState<Record<number, boolean>>({});
+  const prepState = useMemo<OrderAcceptPrepState>(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
 
   const settingsQuery = useQuery({
     queryKey: ["owner-takeaway-settings", restaurantId, branchId],
@@ -132,11 +143,19 @@ const OwnerPickup = () => {
     const action = getTakeawayQueueAction(order.status);
     if (!action || !restaurantId || !branchId) return;
 
+    const isAccept = action.nextStatus === "accepted" || action.nextStatus === "confirmed";
+    const prepMinutes = isAccept ? resolveAcceptPrepMinutes(order.id, prepState) : null;
+    if (isAccept && !prepMinutes) {
+      toast.error("Select a prep time before accepting");
+      return;
+    }
+
     setBusyOrderId(order.id);
     try {
       await takeawayApi.updateOrderStatus(restaurantId, branchId, order.id, {
         status: action.nextStatus,
         version: order.version,
+        ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
       });
       toast.success(action.actionLabel);
       void queryClient.invalidateQueries({ queryKey: ["owner-takeaway-orders"] });
@@ -484,29 +503,52 @@ const OwnerPickup = () => {
                         </div>
 
                         {!isTerminal ? (
-                          <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
-                            {action ? (
+                          <div className="space-y-2 border-t border-slate-100 pt-2">
+                            {order.status === "pending" ? (
+                              <OrderAcceptPrepSelector
+                                orderId={order.id}
+                                state={prepState}
+                                compact
+                                onSelectPreset={(orderId, minutes) => {
+                                  setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+                                  setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+                                }}
+                                onSelectCustom={(orderId) => {
+                                  setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+                                }}
+                                onCustomChange={(orderId, value) => {
+                                  setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+                                }}
+                              />
+                            ) : null}
+                            <div className="flex flex-wrap gap-1.5">
+                              {action ? (
+                                <Button
+                                  size="sm"
+                                  className="h-7 rounded-lg bg-orange-500 px-2.5 text-xs hover:bg-orange-600"
+                                  disabled={
+                                    busyOrderId === order.id ||
+                                    (order.status === "pending" &&
+                                      !resolveAcceptPrepMinutes(order.id, prepState))
+                                  }
+                                  onClick={() => void handleAdvance(order)}
+                                >
+                                  {busyOrderId === order.id ? (
+                                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                  ) : null}
+                                  {action.actionLabel}
+                                </Button>
+                              ) : null}
                               <Button
                                 size="sm"
-                                className="h-7 rounded-lg bg-orange-500 px-2.5 text-xs hover:bg-orange-600"
+                                variant="outline"
+                                className="h-7 rounded-lg border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50"
                                 disabled={busyOrderId === order.id}
-                                onClick={() => void handleAdvance(order)}
+                                onClick={() => setCancelTarget(order)}
                               >
-                                {busyOrderId === order.id ? (
-                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                ) : null}
-                                {action.actionLabel}
+                                Cancel
                               </Button>
-                            ) : null}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 rounded-lg border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50"
-                              disabled={busyOrderId === order.id}
-                              onClick={() => setCancelTarget(order)}
-                            >
-                              Cancel
-                            </Button>
+                            </div>
                           </div>
                         ) : null}
                       </div>

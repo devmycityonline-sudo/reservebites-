@@ -380,6 +380,17 @@ const PosOrderPanel = ({
               />
             </div>
             <div className="relative">
+              <MapPin className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={deliveryCustomer.city}
+                onChange={(e) =>
+                  setDeliveryCustomer((prev) => ({ ...prev, city: e.target.value }))
+                }
+                placeholder="City (required)"
+                className={fieldClass + ' pl-7'}
+              />
+            </div>
+            <div className="relative">
               <MapPin className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400" />
               <textarea
                 value={deliveryCustomer.address}

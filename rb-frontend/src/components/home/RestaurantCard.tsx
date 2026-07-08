@@ -2,6 +2,7 @@ import { Star, Clock, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Restaurant as MockRestaurant } from "@/data/mockData";
 import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
+import RestaurantFavoriteButton from "@/components/home/RestaurantFavoriteButton";
 import { getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
@@ -41,52 +42,55 @@ const RestaurantCard = ({
     const ratingSummary = formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count);
 
     return (
-      <Link to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)} className="group block">
-        <div className="relative overflow-hidden rounded-xl bg-card border transition-shadow hover:shadow-lg hover:shadow-primary/5">
-          <div className="relative h-44 overflow-hidden">
-            <img
-              src={image}
-              alt={restaurant.name}
-              loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            />
-            {offerLabel ? (
-              <Badge className="absolute left-3 top-3 border-0 bg-gradient-to-r from-[#f05a28] to-[#e8471a] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
-                {formatOfferBadgeLabel(offerLabel)}
-              </Badge>
-            ) : null}
-            {!restaurant.is_open_now && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
-                Closed
-              </div>
-            )}
-          </div>
-          <div className="p-3">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="font-heading font-semibold text-foreground truncate">{restaurant.name}</h3>
-              {ratingSummary.hasReviews ? (
-                <div className="flex items-center gap-1 bg-green-600 text-primary-foreground px-1.5 py-0.5 rounded-md text-xs font-bold shrink-0">
-                  <Star className="h-3 w-3 fill-current" />
-                  {ratingSummary.avgText}
-                </div>
+      <div className="group relative">
+        <RestaurantFavoriteButton restaurantId={restaurant.id} className="z-20" />
+        <Link to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)} className="block">
+          <div className="relative overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-lg hover:shadow-primary/5">
+            <div className="relative h-44 overflow-hidden">
+              <img
+                src={image}
+                alt={restaurant.name}
+                loading="lazy"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              {offerLabel ? (
+                <Badge className="absolute left-3 top-3 z-[1] border-0 bg-gradient-to-r from-[#f05a28] to-[#e8471a] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
+                  {formatOfferBadgeLabel(offerLabel)}
+                </Badge>
               ) : null}
+              {!restaurant.is_open_now && (
+                <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
+                  Closed
+                </div>
+              )}
             </div>
-            <p className="text-xs font-medium text-[#f05a28] mt-1 truncate">{branchLabel}</p>
-            <p className="text-xs text-muted-foreground mt-1 truncate">{restaurant.cuisine_types.join(", ")}</p>
-            <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                ~30 min
-              </span>
-              <span className="flex items-center gap-1 truncate">
-                <MapPin className="h-3 w-3 shrink-0" />
-                {restaurant.branch_city || restaurant.locality}
-              </span>
-              <span>{priceRangeLabel[restaurant.price_range] ?? "₹₹"}</span>
+            <div className="p-3">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="truncate font-heading font-semibold text-foreground">{restaurant.name}</h3>
+                {ratingSummary.hasReviews ? (
+                  <div className="flex shrink-0 items-center gap-1 rounded-md bg-green-600 px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
+                    <Star className="h-3 w-3 fill-current" />
+                    {ratingSummary.avgText}
+                  </div>
+                ) : null}
+              </div>
+              <p className="mt-1 truncate text-xs font-medium text-[#f05a28]">{branchLabel}</p>
+              <p className="mt-1 truncate text-xs text-muted-foreground">{restaurant.cuisine_types.join(", ")}</p>
+              <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  ~30 min
+                </span>
+                <span className="flex items-center gap-1 truncate">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  {restaurant.branch_city || restaurant.locality}
+                </span>
+                <span>{priceRangeLabel[restaurant.price_range] ?? "₹₹"}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </Link>
+        </Link>
+      </div>
     );
   }
 

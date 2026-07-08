@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from rb.kiosk_auth import IsKioskDevice, KioskJWTAuthentication
+from rb.media_url_utils import build_media_absolute_url
 from rb.kiosk_payments import get_branch_upi_vpa
 from rb.kiosk_serializers import (
     KioskActivateSerializer,
@@ -131,8 +132,8 @@ class KioskContextView(APIView):
                     'id': restaurant.id,
                     'name': restaurant.name,
                     'slug': restaurant.slug,
-                    'logo': restaurant.logo or '',
-                    'banner': restaurant.banner or '',
+                    'logo': build_media_absolute_url(request, restaurant.logo) if restaurant.logo else '',
+                    'banner': build_media_absolute_url(request, restaurant.banner) if restaurant.banner else '',
                 },
                 'payment': {
                     'upi_vpa': get_branch_upi_vpa(kiosk),

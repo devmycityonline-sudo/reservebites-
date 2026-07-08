@@ -13,6 +13,7 @@ from rb.delivery_agent_notifications import (
     schedule_delivery_agent_resubmit_notifications,
 )
 from rb.delivery_agent_utils import sync_delivery_agent_profile
+from rb.media_url_utils import build_media_absolute_url
 from rb.otp_delivery import deliver_otp_email, generate_otp_code
 from rb.otp_delivery import deliver_otp_email, generate_otp_code
 from rb.models import OTP, User
@@ -328,9 +329,7 @@ class DeliveryAgentSelfSerializer(serializers.ModelSerializer):
         if not file_field:
             return None
         request = self.context.get('request')
-        url = file_field.url
-        if request:
-            url = request.build_absolute_uri(url)
+        url = build_media_absolute_url(request, file_field.url)
         updated = getattr(obj, 'updated_at', None)
         if updated:
             ts = int(updated.timestamp())
@@ -483,9 +482,7 @@ class DeliveryAgentAdminDetailSerializer(serializers.ModelSerializer):
         if not file_field:
             return None
         request = self.context.get('request')
-        url = file_field.url
-        if request:
-            url = request.build_absolute_uri(url)
+        url = build_media_absolute_url(request, file_field.url)
         updated = getattr(obj, 'updated_at', None)
         if updated:
             ts = int(updated.timestamp())

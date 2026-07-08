@@ -30,6 +30,7 @@ import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { orderApi, publicApi } from "@/services/customerApi";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail } from "@/types/customer";
 
 const MENU_IMAGE_FALLBACKS = [
@@ -52,7 +53,7 @@ function getDisplayPrice(item: APIMenuItem) {
 }
 
 function getMenuImage(imageUrl: string | undefined, index: number) {
-  if (imageUrl && imageUrl.trim()) return imageUrl;
+  if (imageUrl && imageUrl.trim()) return resolveMediaUrl(imageUrl);
   return MENU_IMAGE_FALLBACKS[index % MENU_IMAGE_FALLBACKS.length];
 }
 

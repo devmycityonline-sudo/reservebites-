@@ -45,6 +45,14 @@ class PosOrderCreateSerializer(serializers.Serializer):
     customer_name = serializers.CharField(required=False, allow_blank=True, default='')
     customer_phone = serializers.CharField(required=False, allow_blank=True, default='')
     delivery_address_text = serializers.CharField(required=False, allow_blank=True, default='')
+    delivery_city = serializers.CharField(required=False, allow_blank=True, default='')
+    delivery_area = serializers.CharField(required=False, allow_blank=True, default='')
+    delivery_latitude = serializers.DecimalField(
+        max_digits=10, decimal_places=7, required=False, allow_null=True
+    )
+    delivery_longitude = serializers.DecimalField(
+        max_digits=10, decimal_places=7, required=False, allow_null=True
+    )
     vehicle_number = serializers.CharField(required=False, allow_blank=True, default='')
     vehicle_type = serializers.CharField(required=False, allow_blank=True, default='sedan')
     vehicle_color = serializers.CharField(required=False, allow_blank=True, default='')
@@ -72,6 +80,10 @@ class PosOrderCreateSerializer(serializers.Serializer):
             if not (attrs.get('delivery_address_text') or '').strip():
                 raise serializers.ValidationError(
                     {'delivery_address_text': 'Delivery address is required.'}
+                )
+            if not (attrs.get('delivery_city') or '').strip():
+                raise serializers.ValidationError(
+                    {'delivery_city': 'Delivery city is required.'}
                 )
         elif service_type == 'drive_through':
             if not (attrs.get('vehicle_number') or '').strip():
@@ -125,6 +137,20 @@ class PosOrderCreateView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             return validation_error_response({'items': str(msg)})
+
+        if serializer.validated_data['service_type'] == 'delivery':
+            from rb.delivery_zone_services import validate_delivery_zone_fields
+
+            zone_error = validate_delivery_zone_fields(
+                branch=branch,
+                restaurant=branch.restaurant,
+                city=serializer.validated_data.get('delivery_city', ''),
+                area=serializer.validated_data.get('delivery_area', ''),
+                latitude=serializer.validated_data.get('delivery_latitude'),
+                longitude=serializer.validated_data.get('delivery_longitude'),
+            )
+            if zone_error:
+                return validation_error_response({'delivery_city': zone_error})
 
         try:
             order = create_pos_order(

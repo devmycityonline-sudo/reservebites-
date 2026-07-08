@@ -75,9 +75,24 @@ def _takeaway_queue_queryset(branch):
             service_type=Order.ServiceType.TAKEAWAY,
         )
         .exclude(status__in=TERMINAL_STATUSES)
-        .exclude(payment_status=Order.PaymentStatus.PAID)
         .select_related('user', 'restaurant', 'branch', 'kiosk')
         .prefetch_related('items', 'status_logs')
+    )
+
+
+def _takeaway_completed_queryset(branch, *, limit=100):
+    """Terminal takeaway orders for today (Completed tab), capped for the live hub."""
+    today = timezone.localdate()
+    return (
+        Order.objects.filter(
+            branch=branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+            status__in=TERMINAL_STATUSES,
+            created_at__date=today,
+        )
+        .select_related('user', 'restaurant', 'branch', 'kiosk')
+        .prefetch_related('items', 'status_logs')
+        .order_by('-updated_at')[:limit]
     )
 
 
@@ -523,12 +538,21 @@ class OwnerTakeawayOrderCancelView(APIView):
 
 
 class TakeawayQueueView(APIView):
-    """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway/queue/"""
+    """GET /api/restaurants/my/<rid>/branches/<bid>/takeaway/queue/
+
+    Optional ``?queue=completed`` returns today's terminal takeaway orders
+    (for Owner Live Orders Completed tab) instead of the active queue.
+    """
 
     permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+
+        if request.query_params.get('queue') == 'completed':
+            qs = _takeaway_completed_queryset(branch)
+            return success_response(TakeawayOrderSerializer(qs, many=True).data)
+
         qs = _takeaway_queue_queryset(branch).filter(status__in=QUEUE_STATUSES)
 
         since = request.query_params.get('since')

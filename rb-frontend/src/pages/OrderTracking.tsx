@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ordersApi } from "@/services/ordersApi";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
@@ -168,7 +169,7 @@ const OrderTracking = () => {
           <div className="flex items-center gap-4 p-5">
             {order.restaurant_logo ? (
               <img
-                src={order.restaurant_logo}
+                src={resolveMediaUrl(order.restaurant_logo)}
                 alt=""
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
               />

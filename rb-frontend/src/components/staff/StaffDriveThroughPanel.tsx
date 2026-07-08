@@ -3,6 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CarFront, Loader2, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 
+import OrderAcceptPrepSelector, {
+  resolveAcceptPrepMinutes,
+  type OrderAcceptPrepState,
+} from '@/components/orders/OrderAcceptPrepSelector';
 import StatusPill from '@/components/panel/StatusPill';
 import {
   AlertDialog,
@@ -18,15 +22,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatDriveThroughVehicle } from '@/lib/driveThroughQueue';
+import { driveThroughAction } from '@/lib/ownerOrderHub';
 import { driveThroughApi } from '@/services/driveThroughApi';
 import type { TakeawayOrder } from '@/types/order';
-
-const VEHICLE_ICONS: Record<string, string> = {
-  hatchback: '🚗',
-  sedan: '🚙',
-  suv: '🚐',
-  bike: '🏍️',
-};
 
 const playChime = () => {
   try {
@@ -44,15 +43,6 @@ const playChime = () => {
   }
 };
 
-const formatVehicle = (order: TakeawayOrder) => {
-  const type = (order.customer_vehicle_type || 'sedan').toLowerCase();
-  const icon = VEHICLE_ICONS[type] ?? '🚗';
-  const color = order.customer_vehicle_color || '';
-  const label = type.charAt(0).toUpperCase() + type.slice(1);
-  const number = order.customer_vehicle_number || '—';
-  return `${icon} ${[color, label].filter(Boolean).join(' ')} — ${number}`;
-};
-
 type StaffDriveThroughPanelProps = {
   restaurantId: number;
   branchId: number;
@@ -64,7 +54,15 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
   const [rejectTarget, setRejectTarget] = useState<TakeawayOrder | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actingId, setActingId] = useState<number | null>(null);
+  const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
+  const [customPrepByOrder, setCustomPrepByOrder] = useState<Record<number, string>>({});
+  const [showCustomPrepByOrder, setShowCustomPrepByOrder] = useState<Record<number, boolean>>({});
   const prevPendingIds = useRef<Set<number>>(new Set());
+
+  const prepState = useMemo<OrderAcceptPrepState>(
+    () => ({ prepByOrder, customPrepByOrder, showCustomPrepByOrder }),
+    [prepByOrder, customPrepByOrder, showCustomPrepByOrder],
+  );
 
   const queueQuery = useQuery({
     queryKey: ['staff-drive-through-queue', restaurantId, branchId],
@@ -95,24 +93,106 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
       orderId,
       action,
       rejection_reason,
+      prep_minutes,
     }: {
       orderId: number;
       action: string;
       rejection_reason?: string;
-    }) => driveThroughApi.queueAction(restaurantId, branchId, orderId, action, { rejection_reason }),
+      prep_minutes?: number;
+    }) =>
+      driveThroughApi.queueAction(restaurantId, branchId, orderId, action, {
+        rejection_reason,
+        prep_minutes,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['staff-drive-through-queue'] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const runAction = async (order: TakeawayOrder, action: string, rejection_reason?: string) => {
+  const runAction = async (
+    order: TakeawayOrder,
+    action: string,
+    opts?: { rejection_reason?: string; prep_minutes?: number },
+  ) => {
     setActingId(order.id);
     try {
-      await actionMutation.mutateAsync({ orderId: order.id, action, rejection_reason });
+      await actionMutation.mutateAsync({
+        orderId: order.id,
+        action,
+        rejection_reason: opts?.rejection_reason,
+        prep_minutes: opts?.prep_minutes,
+      });
     } finally {
       setActingId(null);
     }
+  };
+
+  const renderActions = (order: TakeawayOrder) => {
+    const busy = actingId === order.id;
+
+    if (order.status === 'pending') {
+      const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
+      return (
+        <div className="space-y-3 rounded-xl border border-orange-100 bg-orange-50/40 p-3">
+          <OrderAcceptPrepSelector
+            orderId={order.id}
+            state={prepState}
+            onSelectPreset={(orderId, minutes) => {
+              setPrepByOrder((prev) => ({ ...prev, [orderId]: minutes }));
+              setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: false }));
+            }}
+            onSelectCustom={(orderId) => {
+              setShowCustomPrepByOrder((prev) => ({ ...prev, [orderId]: true }));
+            }}
+            onCustomChange={(orderId, value) => {
+              setCustomPrepByOrder((prev) => ({ ...prev, [orderId]: value }));
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              className="rounded-xl"
+              disabled={busy || !prepMinutes}
+              onClick={() => {
+                if (!prepMinutes) {
+                  toast.error('Select a prep time before accepting');
+                  return;
+                }
+                void runAction(order, 'accept', { prep_minutes: prepMinutes });
+              }}
+            >
+              {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
+              Accept
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl"
+              disabled={busy}
+              onClick={() => setRejectTarget(order)}
+            >
+              Reject
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
+    const next = driveThroughAction(order);
+    if (!next || next.action === 'accept') return null;
+
+    return (
+      <Button
+        size="sm"
+        className="rounded-xl"
+        disabled={busy}
+        onClick={() => void runAction(order, next.action)}
+      >
+        {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
+        {next.label}
+      </Button>
+    );
   };
 
   if (queueQuery.isLoading) {
@@ -160,8 +240,13 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
                       {order.queue_position ? (
                         <span className="text-xs text-slate-500">Lane #{order.queue_position}</span>
                       ) : null}
+                      {order.arrived ? (
+                        <Badge className="border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700">
+                          Arrived
+                        </Badge>
+                      ) : null}
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">{formatVehicle(order)}</p>
+                    <p className="mt-1 text-sm text-slate-600">{formatDriveThroughVehicle(order)}</p>
                     <p className="mt-1 text-xs text-slate-500">
                       {order.items?.map((i) => `${i.quantity}× ${i.menu_item_name}`).join(', ')}
                     </p>
@@ -171,48 +256,7 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
                     <StatusPill status={order.status} />
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {order.status === 'pending' ? (
-                    <>
-                      <Button
-                        size="sm"
-                        className="rounded-xl"
-                        disabled={actingId === order.id}
-                        onClick={() => void runAction(order, 'accept')}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="rounded-xl"
-                        onClick={() => setRejectTarget(order)}
-                      >
-                        Reject
-                      </Button>
-                    </>
-                  ) : null}
-                  {order.status === 'preparing' ? (
-                    <Button
-                      size="sm"
-                      className="rounded-xl"
-                      disabled={actingId === order.id}
-                      onClick={() => void runAction(order, 'ready')}
-                    >
-                      Mark ready
-                    </Button>
-                  ) : null}
-                  {order.status === 'ready' || order.queue_status === 'ready' ? (
-                    <Button
-                      size="sm"
-                      className="rounded-xl"
-                      disabled={actingId === order.id}
-                      onClick={() => void runAction(order, 'collected')}
-                    >
-                      Collected
-                    </Button>
-                  ) : null}
-                </div>
+                <div className="mt-3 flex flex-wrap gap-2">{renderActions(order)}</div>
               </article>
             );
           })}
@@ -239,7 +283,7 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
             <AlertDialogAction
               onClick={() => {
                 if (!rejectTarget || !rejectReason.trim()) return;
-                void runAction(rejectTarget, 'reject', rejectReason.trim());
+                void runAction(rejectTarget, 'reject', { rejection_reason: rejectReason.trim() });
                 setRejectTarget(null);
                 setRejectReason('');
               }}

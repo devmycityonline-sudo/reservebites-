@@ -1,5 +1,22 @@
 import type { TakeawayOrder } from '@/types/order';
 
+const VEHICLE_ICONS: Record<string, string> = {
+  hatchback: '🚗',
+  sedan: '🚙',
+  suv: '🚐',
+  bike: '🏍️',
+};
+
+/** Staff / owner lane cards — matches StaffDriveThroughPanel treatment. */
+export function formatDriveThroughVehicle(order: TakeawayOrder): string {
+  const type = (order.customer_vehicle_type || 'sedan').toLowerCase();
+  const icon = VEHICLE_ICONS[type] ?? '🚗';
+  const color = order.customer_vehicle_color || '';
+  const label = type.charAt(0).toUpperCase() + type.slice(1);
+  const number = order.customer_vehicle_number || '—';
+  return `${icon} ${[color, label].filter(Boolean).join(' ')} — ${number}`;
+}
+
 const STATUS_SORT_RANK: Record<string, number> = {
   ready: 0,
   ready_for_pickup: 0,

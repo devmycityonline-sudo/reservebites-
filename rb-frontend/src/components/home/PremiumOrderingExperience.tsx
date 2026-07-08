@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 type Mode = "Delivery" | "Takeaway" | "Dine In" | "Drive Through";
 type DineSubFlow = "Advance Booking" | "Join Queue" | "Direct Seating";
@@ -139,7 +140,7 @@ const PremiumOrderingExperience = ({
           <Card key={item.id} className="rounded-2xl shadow-[0_10px_30px_rgba(229,57,53,0.08)]">
             <CardContent className="p-4">
               <div className={`gap-4 ${singleColumn ? "flex items-center" : "grid grid-cols-[92px_1fr]"}`}>
-                <img src={item.image} alt={item.name} className="h-20 w-24 rounded-xl object-cover" />
+                <img src={resolveMediaUrl(item.image)} alt={item.name} className="h-20 w-24 rounded-xl object-cover" />
                 <div className="w-full">
                   <div className="flex items-start justify-between gap-2">
                     <div>

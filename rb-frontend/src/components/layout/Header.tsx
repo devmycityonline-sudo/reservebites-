@@ -16,6 +16,11 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
+import { getBranchCities } from "@/lib/branchCitiesCache";
+import { CITIES_BY_STATE } from "@/constants/indianGeo";
+import { LOCALITY_TO_PARENT_CITY, normalizeGeocodedLocation } from "@/lib/reverseGeocode";
+
+const KNOWN_INDIA_CITIES = Object.values(CITIES_BY_STATE).flat();
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import CustomerNotificationBell from "@/components/layout/CustomerNotificationBell";
 import { isSuperAdminRole, type SessionRole } from "@/lib/auth";
@@ -47,7 +52,7 @@ interface NominatimResult {
 
 function getDisplayInfo(result: NominatimResult): { area: string; city: string; display: string } {
   const a = result.address;
-  const area =
+  let area =
     a.neighbourhood ??
     a.suburb ??
     a.quarter ??
@@ -58,7 +63,15 @@ function getDisplayInfo(result: NominatimResult): { area: string; city: string; 
     a.municipality ??
     a.county ??
     a.state_district;
-  const city = a.city ?? a.town ?? a.state_district ?? a.state;
+  let city = a.city ?? a.state_district ?? a.town ?? a.state;
+  const localityKey = (a.city ?? a.town ?? "").trim().toLowerCase();
+  const parent = LOCALITY_TO_PARENT_CITY[localityKey];
+  if (parent) {
+    if (!area || area.toLowerCase() === parent.toLowerCase()) {
+      area = a.suburb ?? a.neighbourhood ?? a.town ?? a.city ?? area;
+    }
+    city = parent;
+  }
   const display =
     area && city && area !== city
       ? `${area}, ${city}`
@@ -180,7 +193,10 @@ const Header = () => {
       async (pos) => {
         try {
           const { latitude: lat, longitude: lng } = pos.coords;
-          const { area, city } = await reverseGeocode(lat, lng);
+          const geocoded = await reverseGeocode(lat, lng);
+          const branchCities = await getBranchCities().catch(() => [] as string[]);
+          const knownCities = [...new Set([...KNOWN_INDIA_CITIES, ...branchCities])];
+          const { area, city } = normalizeGeocodedLocation(geocoded.area, geocoded.city, knownCities);
           setManualLocation({ lat, lng, area, city });
           toast.success(`Location set to ${area}, ${city}`);
           setLocationOpen(false);

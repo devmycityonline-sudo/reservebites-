@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -197,12 +198,41 @@ class CreateDriveThroughOrderView(APIView):
 
 
 class OwnerDriveThroughQueueView(APIView):
-    """GET /api/restaurants/my/<rid>/branches/<bid>/drive-through/queue/"""
+    """GET /api/restaurants/my/<rid>/branches/<bid>/drive-through/queue/
+
+    Optional ``?queue=completed`` returns today's collected/cancelled lane
+    orders (for Owner Live Orders Completed tab) instead of the active queue.
+    """
 
     permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+
+        if request.query_params.get('queue') == 'completed':
+            today = timezone.localdate()
+            entries = (
+                DriveThroughQueue.objects.filter(branch=branch)
+                .filter(
+                    Q(status__in=[
+                        DriveThroughQueue.Status.COLLECTED,
+                        DriveThroughQueue.Status.CANCELLED,
+                    ])
+                    | Q(order__status__in=TERMINAL_STATUSES)
+                )
+                .filter(order__created_at__date=today)
+                .select_related(
+                    'order',
+                    'order__user',
+                    'order__restaurant',
+                    'order__branch',
+                )
+                .prefetch_related('order__items')
+                .order_by('-updated_at')[:100]
+            )
+            orders = [entry.order for entry in entries]
+            return success_response(DriveThroughQueueOrderSerializer(orders, many=True).data)
+
         entries = (
             DriveThroughQueue.objects.filter(branch=branch)
             .exclude(status=DriveThroughQueue.Status.COLLECTED)

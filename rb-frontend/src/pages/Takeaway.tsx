@@ -169,7 +169,7 @@ const Takeaway = () => {
                 key={getRestaurantCardKey(restaurant)}
                 type="button"
                 onClick={() => openRestaurant(restaurant)}
-                className="text-left [&>a]:pointer-events-none"
+                className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
               >
                 <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />
               </button>

@@ -38,6 +38,7 @@ import type { CustomerAddress } from "@/types/profile";
 import { cn } from "@/lib/utils";
 import { getTableSession } from "@/context/TableContext";
 import { resolveCartCheckoutPath, shouldRedirectCheckoutAway } from "@/lib/cartCheckoutRouting";
+import { addressMatchesDeliveryCity, preferInZoneAddressId } from "@/lib/deliveryZone";
 import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddress";
 import { loyaltyApi } from "@/services/loyaltyApi";
 import {
@@ -145,6 +146,9 @@ const Checkout = () => {
     [],
   );
 
+  const branchCity = cart?.restaurant?.branch_city ?? null;
+  const restaurantCity = cart?.restaurant?.city ?? null;
+
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
     setAddressesLoading(true);
@@ -152,17 +156,19 @@ const Checkout = () => {
       const data = await addressService.getAll();
       setAddresses(data);
       const lastUsed = getLastUsedAddressId();
-      const preferred =
-        (lastUsed && data.find((a) => a.id === lastUsed)) ??
-        data.find((a) => a.is_default) ??
-        data[0];
-      if (preferred) setSelectedAddressId(preferred.id);
+      const preferredId = preferInZoneAddressId(
+        data,
+        lastUsed,
+        branchCity,
+        restaurantCity,
+      );
+      setSelectedAddressId(preferredId);
     } catch {
       toast.error("Failed to load addresses");
     } finally {
       setAddressesLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, branchCity, restaurantCity]);
 
   useEffect(() => {
     void loadAddresses();
@@ -497,6 +503,15 @@ const Checkout = () => {
                           ) : null}
                         </p>
                         <p className="text-xs text-muted-foreground line-clamp-2">{selectedAddress.full_address}</p>
+                        {!addressMatchesDeliveryCity(
+                          selectedAddress,
+                          branchCity,
+                          restaurantCity,
+                        ) ? (
+                          <p className="mt-1 text-[11px] font-medium text-amber-700">
+                            Outside delivery area for this restaurant
+                          </p>
+                        ) : null}
                         {addresses.length > 1 ? (
                           <p className="mt-1 text-xs font-medium text-[#f05a28]">Change address</p>
                         ) : null}
@@ -733,6 +748,8 @@ const Checkout = () => {
           }}
           loading={addressesLoading}
           onConfirm={(id) => void handlePlaceOrder(id)}
+          branchCity={branchCity}
+          restaurantCity={restaurantCity}
         />
       ) : null}
     </AppLayout>

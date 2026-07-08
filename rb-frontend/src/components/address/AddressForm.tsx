@@ -4,8 +4,17 @@ import { toast } from 'sonner';
 
 import { addressService } from '@/services/addressService';
 import { getApiErrorMessage } from '@/lib/apiErrors';
+import { getBranchCities } from '@/lib/branchCitiesCache';
+import { CITIES_BY_STATE } from '@/constants/indianGeo';
+import {
+  GEOLOCATION_OPTIONS,
+  normalizeGeocodedLocation,
+  reverseGeocode,
+} from '@/lib/reverseGeocode';
 import type { AddressLabel, AddressPayload, CustomerAddress } from '@/types/profile';
 import { cn } from '@/lib/utils';
+
+const KNOWN_INDIA_CITIES = Object.values(CITIES_BY_STATE).flat();
 
 export interface AddressFormProps {
   existingAddress?: CustomerAddress | null;
@@ -123,20 +132,17 @@ const AddressForm = ({ existingAddress, defaultChecked = false, onSuccess, onCan
       async (pos) => {
         const { latitude: lat, longitude: lon } = pos.coords;
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&addressdetails=1`,
-            { headers: { Accept: 'application/json' } },
-          );
-          if (!res.ok) throw new Error('Reverse geocode failed');
-          const data = await res.json();
-          const addr = data.address ?? {};
+          const geocoded = await reverseGeocode(lat, lon);
+          const branchCities = await getBranchCities().catch(() => [] as string[]);
+          const knownCities = [...new Set([...KNOWN_INDIA_CITIES, ...branchCities])];
+          const normalized = normalizeGeocodedLocation(geocoded.area, geocoded.city, knownCities);
 
           setForm((prev) => ({
             ...prev,
-            area: addr.suburb || addr.neighbourhood || addr.road || prev.area,
-            city: addr.city || addr.town || addr.village || prev.city,
-            state: addr.state || prev.state,
-            pincode: (addr.postcode || prev.pincode).slice(0, 6),
+            area: normalized.area || prev.area,
+            city: normalized.city || prev.city,
+            state: geocoded.state || prev.state,
+            pincode: (geocoded.pincode || prev.pincode).slice(0, 6),
             latitude: roundCoordinate(lat),
             longitude: roundCoordinate(lon),
           }));
@@ -152,7 +158,7 @@ const AddressForm = ({ existingAddress, defaultChecked = false, onSuccess, onCan
         setLocating(false);
         toast.error('Enable location permission in browser settings');
       },
-      { enableHighAccuracy: true, timeout: 15000 },
+      { ...GEOLOCATION_OPTIONS, timeout: 15000 },
     );
   };
 

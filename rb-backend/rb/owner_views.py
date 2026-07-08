@@ -24,31 +24,23 @@ User = get_user_model()
 
 
 def _abs_media_url(request, file_field):
-    if not file_field:
-        return None
-    try:
-        url = file_field.url
-    except ValueError:
-        return None
-    if request:
-        return request.build_absolute_uri(url)
-    return url
+    from rb.media_url_utils import build_media_absolute_url_from_field
+
+    return build_media_absolute_url_from_field(request, file_field)
 
 
 def _gallery_urls(request, paths):
     if not paths:
         return []
-    from django.conf import settings
+    from rb.media_url_utils import build_media_absolute_url
 
     urls = []
     for path in paths:
         if not path:
             continue
-        if str(path).startswith('http'):
-            urls.append(path)
-            continue
-        media_path = path if str(path).startswith(settings.MEDIA_URL) else f'{settings.MEDIA_URL}{path}'
-        urls.append(request.build_absolute_uri(media_path) if request else media_path)
+        url = build_media_absolute_url(request, path)
+        if url:
+            urls.append(url)
     return urls
 
 

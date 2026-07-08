@@ -1,3 +1,4 @@
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import type { TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from '@/types/order';
 
 export type OrderHistoryTab = 'all' | 'active' | 'delivered' | 'cancelled';
@@ -91,7 +92,7 @@ export function countOrdersByTab(orders: TakeawayOrder[]): Record<OrderHistoryTa
 
 function itemImage(item: TakeawayOrderItem): string | null {
   const image = item.menu_item_image?.trim();
-  return image ? image : null;
+  return image ? resolveMediaUrl(image) : null;
 }
 
 export function getPrimaryOrderItem(order: TakeawayOrder): TakeawayOrderItem | null {
@@ -113,7 +114,7 @@ export function getPrimaryOrderImage(order: TakeawayOrder): string | null {
   }
 
   const restaurantLogo = order.restaurant_logo?.trim();
-  return restaurantLogo ? restaurantLogo : null;
+  return restaurantLogo ? resolveMediaUrl(restaurantLogo) : null;
 }
 
 export function getExtraItemCount(order: TakeawayOrder): number {

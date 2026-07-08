@@ -507,10 +507,11 @@ class MenuItemImageUploadView(APIView):
             f'menu/branches/{branch.id}/items/{safe_name}{ext}',
             image,
         )
-        from rb.media_url_utils import build_media_absolute_url
+        from rb.media_url_utils import build_media_absolute_url, save_media_storage_path
 
-        url = build_media_absolute_url(request, path)
-        return success_response({'url': url}, message='Image uploaded successfully')
+        relative_url = save_media_storage_path(path)
+        url = build_media_absolute_url(request, relative_url)
+        return success_response({'url': url, 'path': relative_url}, message='Image uploaded successfully')
 
 
 class MenuItemImportView(APIView):
