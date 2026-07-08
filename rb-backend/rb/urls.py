@@ -677,6 +677,10 @@ urlpatterns = [
         KdsBatchStartPrepView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/batches/<int:batch_id>/mark-ready/',
+        KdsBatchMarkReadyView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/menu-items/unavailable/',
         KdsUnavailableMenuItemsView.as_view(),
     ),
