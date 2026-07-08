@@ -66,11 +66,21 @@ export const takeawayApi = {
       ),
     ),
 
-  getQueue: (restaurantId: number, branchId: number, since?: string) =>
+  getQueue: (
+    restaurantId: number,
+    branchId: number,
+    since?: string,
+    options?: { queue?: 'completed' },
+  ) =>
     request(
       api.get<ApiEnvelope<TakeawayOrder[]>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/takeaway/queue/`,
-        { params: since ? { since } : undefined },
+        {
+          params: {
+            ...(since ? { since } : {}),
+            ...(options?.queue ? { queue: options.queue } : {}),
+          },
+        },
       ),
     ),
 

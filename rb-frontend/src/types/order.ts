@@ -108,6 +108,9 @@ export interface TakeawayOrder {
   customer_vehicle_number?: string;
   customer_vehicle_color?: string;
   customer_vehicle_nickname?: string;
+  pickup_slot?: string | null;
+  pickup_minutes?: number | null;
+  platform_fee?: string;
   queue_position?: number | null;
   queue_status?: string;
   arrived?: boolean;

@@ -87,10 +87,15 @@ export const driveThroughApi = {
   imHere: (orderNumber: string) =>
     request(api.post<ApiEnvelope<{ arrived: boolean; queue_status: string }>>(`/api/orders/${orderNumber}/im-here/`)),
 
-  getOwnerQueue: (restaurantId: number, branchId: number) =>
+  getOwnerQueue: (
+    restaurantId: number,
+    branchId: number,
+    options?: { queue?: 'completed' },
+  ) =>
     request(
       api.get<ApiEnvelope<import('@/types/order').TakeawayOrder[]>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/drive-through/queue/`,
+        { params: options?.queue ? { queue: options.queue } : undefined },
       ),
     ),
 

@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import {
   BellRing,
+  CarFront,
   ChefHat,
   Clock,
   Columns3,
@@ -56,7 +57,12 @@ import {
   type OrderTabKey,
   type ServiceChannel,
 } from "@/lib/ownerOrderHub";
-import { getTakeawayCustomerLabel, getTakeawayQueueAction } from "@/lib/takeawayQueue";
+import {
+  getTakeawayCustomerLabel,
+  getTakeawayOrderSourceBadge,
+  getTakeawayQueueAction,
+} from "@/lib/takeawayQueue";
+import { formatDriveThroughVehicle } from "@/lib/driveThroughQueue";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
@@ -140,8 +146,13 @@ const OwnerLiveOrders = () => {
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
     void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
+    void queryClient.invalidateQueries({
+      queryKey: ["owner-hub-takeaway-completed", restaurantId, branchId],
+    });
     void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
+    void queryClient.invalidateQueries({
+      queryKey: ["owner-hub-drive-through-completed", restaurantId, branchId],
+    });
     void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
     void queryClient.invalidateQueries({ queryKey: ["owner-kds-rail", restaurantId, branchId] });
     void queryClient.invalidateQueries({ queryKey: ["owner-kds-aggregate", restaurantId, branchId] });
@@ -185,9 +196,24 @@ const OwnerLiveOrders = () => {
     refetchInterval: pollIntervalMs,
   });
 
+  const takeawayCompletedQuery = useQuery({
+    queryKey: ["owner-hub-takeaway-completed", restaurantId, branchId],
+    queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!, undefined, { queue: "completed" }),
+    enabled: enabled && serviceChannel === "takeaway",
+    refetchInterval: pollIntervalMs,
+  });
+
   const driveThroughQuery = useQuery({
     queryKey: ["owner-hub-drive-through", restaurantId, branchId],
     queryFn: () => driveThroughApi.getOwnerQueue(restaurantId!, branchId!),
+    enabled: enabled && serviceChannel === "drive_through",
+    refetchInterval: pollIntervalMs,
+  });
+
+  const driveThroughCompletedQuery = useQuery({
+    queryKey: ["owner-hub-drive-through-completed", restaurantId, branchId],
+    queryFn: () =>
+      driveThroughApi.getOwnerQueue(restaurantId!, branchId!, { queue: "completed" }),
     enabled: enabled && serviceChannel === "drive_through",
     refetchInterval: pollIntervalMs,
   });
@@ -226,6 +252,12 @@ const OwnerLiveOrders = () => {
     return [];
   }, [serviceChannel, takeawayQuery.data, driveThroughQuery.data, dineInQuery.data]);
 
+  const completedChannelOrders = useMemo(() => {
+    if (serviceChannel === "takeaway") return takeawayCompletedQuery.data ?? [];
+    if (serviceChannel === "drive_through") return driveThroughCompletedQuery.data ?? [];
+    return [];
+  }, [serviceChannel, takeawayCompletedQuery.data, driveThroughCompletedQuery.data]);
+
   const tabData = useMemo(() => {
     if (serviceChannel === "delivery") {
       const map = {} as Record<TabKey, TakeawayOrder[]>;
@@ -237,10 +269,19 @@ const OwnerLiveOrders = () => {
 
     const map = {} as Record<TabKey, TakeawayOrder[]>;
     tabs.forEach((tab) => {
+      if (
+        tab.key === "completed" &&
+        (serviceChannel === "takeaway" || serviceChannel === "drive_through")
+      ) {
+        map[tab.key] = completedChannelOrders.filter((order) =>
+          orderMatchesTab(order, tab.key, serviceChannel),
+        );
+        return;
+      }
       map[tab.key] = channelOrders.filter((order) => orderMatchesTab(order, tab.key, serviceChannel));
     });
     return map;
-  }, [serviceChannel, queueQueries, channelOrders]);
+  }, [serviceChannel, queueQueries, channelOrders, completedChannelOrders]);
 
   const filteredTabData = useMemo(() => {
     const map = {} as Record<TabKey, TakeawayOrder[]>;
@@ -759,6 +800,9 @@ const OwnerLiveOrders = () => {
               const status = getOrderStatusDisplay(order.status);
               const action = resolveCardAction(order);
               const itemLines = formatOrderItemsList(order);
+              const sourceBadge = getTakeawayOrderSourceBadge(order);
+              const isDriveThrough =
+                serviceChannel === "drive_through" || order.service_type === "drive_through";
 
               return (
                 <article
@@ -775,7 +819,19 @@ const OwnerLiveOrders = () => {
                   >
                     <div className="mb-3 flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-bold text-slate-900">#{order.order_number}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-slate-900">#{order.order_number}</p>
+                          {sourceBadge ? (
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                                sourceBadge.className,
+                              )}
+                            >
+                              {sourceBadge.label}
+                            </span>
+                          ) : null}
+                        </div>
                         <p className="text-xs text-slate-500">
                           {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
                         </p>
@@ -785,10 +841,32 @@ const OwnerLiveOrders = () => {
                       </Badge>
                     </div>
 
-                    <p className="mb-3 flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                    <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-slate-700">
                       <UserRound className="h-3.5 w-3.5 text-slate-400" />
                       {getTakeawayCustomerLabel(order)}
                     </p>
+
+                    {isDriveThrough ? (
+                      <div className="mb-3 space-y-1">
+                        <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                          <CarFront className="h-3.5 w-3.5 text-orange-500" />
+                          <span className="font-medium">
+                            {order.customer_vehicle_number || "—"}
+                          </span>
+                          {order.queue_position ? (
+                            <span className="text-xs text-slate-500">
+                              Lane #{order.queue_position}
+                            </span>
+                          ) : null}
+                          {order.arrived ? (
+                            <Badge className="border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700">
+                              Arrived
+                            </Badge>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-slate-500">{formatDriveThroughVehicle(order)}</p>
+                      </div>
+                    ) : null}
 
                     <div className="rounded-xl border border-orange-100/80 bg-gradient-to-br from-orange-50/80 to-white p-3">
                       <p className="mb-2 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#f05a28]">
@@ -876,9 +954,24 @@ const OwnerLiveOrders = () => {
                 <SheetTitle>Order #{selected.order_number}</SheetTitle>
               </SheetHeader>
               <div className="mt-4 space-y-4 text-sm">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="font-semibold">{getTakeawayCustomerLabel(selected)}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-semibold">{getTakeawayCustomerLabel(selected)}</p>
+                      {(() => {
+                        const sheetBadge = getTakeawayOrderSourceBadge(selected);
+                        return sheetBadge ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                              sheetBadge.className,
+                            )}
+                          >
+                            {sheetBadge.label}
+                          </span>
+                        ) : null;
+                      })()}
+                    </div>
                     {selected.customer_phone ? (
                       <p className="text-muted-foreground">{selected.customer_phone}</p>
                     ) : null}
@@ -887,6 +980,64 @@ const OwnerLiveOrders = () => {
                     {getOrderStatusDisplay(selected.status).label}
                   </Badge>
                 </div>
+
+                {(serviceChannel === "drive_through" ||
+                  selected.service_type === "drive_through") && (
+                  <div className="rounded-xl border border-violet-100 bg-violet-50/40 p-3 space-y-2">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-800">
+                      <CarFront className="h-4 w-4 text-orange-500" />
+                      Vehicle
+                    </p>
+                    <p className="text-slate-700">{formatDriveThroughVehicle(selected)}</p>
+                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+                      <p>
+                        Type:{" "}
+                        <span className="font-medium text-slate-800">
+                          {selected.customer_vehicle_type || "—"}
+                        </span>
+                      </p>
+                      <p>
+                        Number:{" "}
+                        <span className="font-medium text-slate-800">
+                          {selected.customer_vehicle_number || "—"}
+                        </span>
+                      </p>
+                      <p>
+                        Color:{" "}
+                        <span className="font-medium text-slate-800">
+                          {selected.customer_vehicle_color || "—"}
+                        </span>
+                      </p>
+                      <p>
+                        Nickname:{" "}
+                        <span className="font-medium text-slate-800">
+                          {selected.customer_vehicle_nickname || "—"}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+                      {selected.queue_position ? (
+                        <span>Lane #{selected.queue_position}</span>
+                      ) : null}
+                      {selected.pickup_slot ? (
+                        <span>Slot: {selected.pickup_slot}</span>
+                      ) : null}
+                      {selected.pickup_minutes != null ? (
+                        <span>Pickup in {selected.pickup_minutes} min</span>
+                      ) : null}
+                      {selected.arrived ? (
+                        <Badge className="border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700">
+                          Arrived
+                          {selected.arrived_at
+                            ? ` · ${formatDistanceToNow(new Date(selected.arrived_at), {
+                                addSuffix: true,
+                              })}`
+                            : ""}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
 
                 <div className="rounded-xl border p-3">
                   <p className="mb-2 font-semibold text-slate-800">Order items</p>
@@ -909,6 +1060,13 @@ const OwnerLiveOrders = () => {
                     Total ₹{parseFloat(selected.total_amount).toFixed(0)}
                   </p>
                 </div>
+
+                {selected.special_instructions?.trim() ? (
+                  <div className="rounded-xl border border-slate-100 bg-white p-3 text-sm text-slate-600">
+                    <p className="text-xs uppercase tracking-wide text-slate-400">Instructions</p>
+                    <p className="mt-1">{selected.special_instructions}</p>
+                  </div>
+                ) : null}
 
                 {selected.delivery_address_text ? (
                   <div className="rounded-xl bg-slate-50 p-3">
