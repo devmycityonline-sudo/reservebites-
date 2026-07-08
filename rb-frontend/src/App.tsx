@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { SESSION_RESET_EVENT } from "@/lib/sessionReset";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -156,7 +157,7 @@ import WalkInStatusPage from "./pages/walkin/WalkInStatusPage";
 
 const App = () => {
   const [queryClient] = useState(
-    () =>
+      () =>
       new QueryClient({
         defaultOptions: {
           queries: {
@@ -166,6 +167,15 @@ const App = () => {
         },
       }),
   );
+
+  // Staff/kiosk login clearAllBrowserSessions() when AuthProvider isn't in the call path.
+  useEffect(() => {
+    const onSessionReset = () => {
+      queryClient.clear();
+    };
+    window.addEventListener(SESSION_RESET_EVENT, onSessionReset);
+    return () => window.removeEventListener(SESSION_RESET_EVENT, onSessionReset);
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -229,9 +239,9 @@ const App = () => {
               <Route path="/orders/:id" element={<CustomerRequireAuth><OrderDetail /></CustomerRequireAuth>} />
               <Route path="/support-tickets" element={<CustomerRequireAuth><SupportTickets /></CustomerRequireAuth>} />
               <Route path="/reservations" element={<CustomerRequireAuth><Reservations /></CustomerRequireAuth>} />
-              <Route path="/profile" element={<Profile />} />
+              <Route path="/profile" element={<CustomerRequireAuth><Profile /></CustomerRequireAuth>} />
               <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
-              <Route path="/saved" element={<SavedRestaurants />} />
+              <Route path="/saved" element={<CustomerRequireAuth><SavedRestaurants /></CustomerRequireAuth>} />
               <Route path="/onboarding" element={<CustomerRequireAuth><Onboarding /></CustomerRequireAuth>} />
               <Route path="/delivery" element={<Delivery />} />
               <Route path="/takeaway" element={<Takeaway />} />

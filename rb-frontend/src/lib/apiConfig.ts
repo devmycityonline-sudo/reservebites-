@@ -6,16 +6,24 @@ function stripTrailingSlash(url: string): string {
 
 /**
  * Resolves API base URL at request time.
- * When opened via LAN IP (e.g. 192.168.1.22:8080), always uses that IP for the API —
- * never localhost, even if VITE_API_BASE_URL points to localhost.
+ *
+ * Dev / LAN rules:
+ * - On localhost → use VITE_API_BASE_URL or http://localhost:8000
+ * - On a LAN IP/hostname (e.g. 192.168.1.35:8080) → use the *same origin*
+ *   as the page so requests go through the Vite proxy (/api, /media, /ws).
+ *   That works even when Django is bound only to 127.0.0.1:8000.
+ *
+ * Flutter / native clients should hit Django directly at
+ * http://<LAN-IP>:8000 (start backend with 0.0.0.0:8000 — see README).
  */
 export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
-    const { hostname } = window.location;
+    const { hostname, origin } = window.location;
     const onLocalMachine = hostname === 'localhost' || hostname === '127.0.0.1';
 
     if (!onLocalMachine) {
-      return `http://${hostname}:${API_PORT}`;
+      // e.g. http://192.168.1.35:8080 — Vite proxies to Django on this machine
+      return stripTrailingSlash(origin);
     }
 
     const envUrl = import.meta.env.VITE_API_BASE_URL?.trim();

@@ -45,13 +45,16 @@ ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
     '192.168.1.22',
-    '*',  # dev fallback for other LAN IPs
+    '192.168.1.35',
+    '*',  # dev fallback for other LAN IPs / Flutter clients
 ]
 
 CSRF_TRUSTED_ORIGINS = [
     'http://localhost:8080',
     'http://127.0.0.1:8080',
     'http://192.168.1.22:8080',
+    'http://192.168.1.35:8080',
+    'http://192.168.1.35:8000',
 ]
 
 
@@ -79,11 +82,17 @@ INSTALLED_APPS = [
 
 AUTH_USER_MODEL = 'rb.User'
 
+# Access: short-lived; frontend refreshAccessToken renews via refresh token.
+# Refresh: long enough for "stay signed in" (default 30 days). Override with env.
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(days=int(os.getenv('JWT_ACCESS_DAYS', '365'))),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.getenv('JWT_REFRESH_DAYS', '3650'))),
+    'ACCESS_TOKEN_LIFETIME': timedelta(
+        minutes=int(os.getenv('JWT_ACCESS_MINUTES', '60')),
+    ),
+    'REFRESH_TOKEN_LIFETIME': timedelta(
+        days=int(os.getenv('JWT_REFRESH_DAYS', '30')),
+    ),
     'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': False,
+    'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'UPDATE_LAST_LOGIN': False,
 }
@@ -219,6 +228,9 @@ CORS_ALLOWED_ORIGINS = [
     'http://192.168.1.22:5173',
     'http://192.168.1.22:8080',
     'http://192.168.1.22:8000',
+    'http://192.168.1.35:5173',
+    'http://192.168.1.35:8080',
+    'http://192.168.1.35:8000',
     'http://127.0.0.1:8081',
 ]
 

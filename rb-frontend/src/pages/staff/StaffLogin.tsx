@@ -315,6 +315,17 @@ const StaffLogin = () => {
         setBranding(data.data);
       } catch (error) {
         if (cancelled) return;
+        const attemptedUrl = `${getApiBaseUrl()}/api/auth/staff-login-info/${restaurantSlug}/${branchCode}/`;
+        if (axios.isAxiosError(error)) {
+          console.error('[StaffLogin] branding request failed', {
+            url: attemptedUrl,
+            status: error.response?.status,
+            code: error.code,
+            message: error.message,
+          });
+        } else {
+          console.error('[StaffLogin] branding request failed', { url: attemptedUrl, error });
+        }
         if (axios.isAxiosError(error) && error.response?.status === 404) {
           setBrandingError(
             'This restaurant or branch was not found. Please check your login link with your manager.',

@@ -18,7 +18,7 @@ import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import CustomerNotificationBell from "@/components/layout/CustomerNotificationBell";
-import { hasCustomerSession, isSuperAdminRole, type SessionRole } from "@/lib/auth";
+import { isSuperAdminRole, type SessionRole } from "@/lib/auth";
 
 const HEADER_SEARCH_MIN_LENGTH = 2;
 const HEADER_SEARCH_DEBOUNCE_MS = 400;
@@ -259,25 +259,17 @@ const Header = () => {
       <DropdownMenuSeparator className="hidden md:block" />
 
       {activeRole === "admin" ? (
-        <>
-          <DropdownMenuItem onClick={() => navigate(adminPanelPath)}>Admin Panel</DropdownMenuItem>
-          {hasCustomerSession() ? (
-            <>
-              <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
-            </>
-          ) : null}
-        </>
+        <DropdownMenuItem onClick={() => navigate(adminPanelPath)}>Admin Panel</DropdownMenuItem>
       ) : activeRole === "owner" ? (
         <DropdownMenuItem onClick={() => navigate("/restaurant-panel")}>Restaurant Panel</DropdownMenuItem>
       ) : activeRole === "delivery" ? (
         <DropdownMenuItem onClick={() => navigate("/delivery-agent")}>Delivery Dashboard</DropdownMenuItem>
-      ) : (
+      ) : activeRole === "customer" ? (
         <>
           <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
           <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
         </>
-      )}
+      ) : null}
 
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={handleProfileLogout} className="text-destructive focus:text-destructive">

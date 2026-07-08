@@ -12,7 +12,8 @@ export default defineConfig(({ mode }) => ({
     hmr: {
       overlay: false,
     },
-    // Other devices on WiFi hit this Vite server; /api is proxied to Django on this PC.
+    // Other devices on WiFi hit this Vite server; /api, /media, /ws are proxied to Django.
+    // Frontend getApiBaseUrl() uses same-origin on LAN so these proxies apply.
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",
@@ -20,6 +21,11 @@ export default defineConfig(({ mode }) => ({
       },
       "/media": {
         target: "http://127.0.0.1:8000",
+        changeOrigin: true,
+      },
+      "/ws": {
+        target: "ws://127.0.0.1:8000",
+        ws: true,
         changeOrigin: true,
       },
     },

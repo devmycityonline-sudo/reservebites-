@@ -172,19 +172,29 @@ export const getUser = (): AuthUser | null => {
   return resolveIdentity(window.location.pathname).user;
 };
 
+/**
+ * Resolve which portal identity is active.
+ * Single-session policy: at most one of admin/owner/delivery/customer exists.
+ * Prefer the path-matching portal when present; otherwise return the sole session.
+ */
 export const resolveIdentity = (
   pathname: string,
 ): { user: AuthUser | null; role: ActivePortalRole | null } => {
   if (isAdminPath(pathname)) {
-    return { user: getAdminUser(), role: getAdminUser() ? 'admin' : null };
-  }
-  if (isOwnerPortalPath(pathname)) {
-    return { user: getOwnerUser(), role: getOwnerUser() ? 'owner' : null };
-  }
-  if (isDeliveryAgentPath(pathname)) {
-    return { user: getDeliveryAgentUser(), role: getDeliveryAgentUser() ? 'delivery' : null };
+    const adminUser = getAdminUser();
+    if (adminUser) return { user: adminUser, role: 'admin' };
+  } else if (isOwnerPortalPath(pathname)) {
+    const ownerUser = getOwnerUser();
+    if (ownerUser) return { user: ownerUser, role: 'owner' };
+  } else if (isDeliveryAgentPath(pathname)) {
+    const deliveryUser = getDeliveryAgentUser();
+    if (deliveryUser) return { user: deliveryUser, role: 'delivery' };
+  } else {
+    const customerUser = getCustomerUser();
+    if (customerUser) return { user: customerUser, role: 'customer' };
   }
 
+  // Sole remaining session (e.g. admin briefly on marketplace after login)
   const adminUser = getAdminUser();
   if (adminUser) return { user: adminUser, role: 'admin' };
   const ownerUser = getOwnerUser();
@@ -214,11 +224,17 @@ export const getPreferredSessionRole = (): SessionRole | null => {
     const adminUser = getAdminUser();
     if (adminUser?.role === 'area_admin') return 'area_admin';
     if (adminUser?.role === 'super_admin') return 'super_admin';
-    return 'super_admin';
+    return getAdminUser() ? 'super_admin' : null;
   }
-  if (isOwnerPortalPath(pathname)) return 'restaurant_owner';
-  if (isDeliveryAgentPath(pathname)) return 'delivery_agent';
-  if (isCustomerPath(pathname)) return 'customer';
+  if (isOwnerPortalPath(pathname)) {
+    return getOwnerUser() ? 'restaurant_owner' : null;
+  }
+  if (isDeliveryAgentPath(pathname)) {
+    return getDeliveryAgentUser() ? 'delivery_agent' : null;
+  }
+  if (isCustomerPath(pathname)) {
+    return getCustomerUser() ? 'customer' : null;
+  }
   return null;
 };
 
@@ -237,13 +253,17 @@ export const clearAuth = (role?: string) => {
   }
 };
 
+/** Clear all portal JWT key trios (customer/owner/admin/delivery). Staff/kiosk cleared via sessionReset. */
 export const logoutAll = (): void => {
   clearAuth('super_admin');
   clearAuth('restaurant_owner');
   clearAuth('delivery_agent');
   clearAuth('customer');
+  // Ensure owner key bucket is empty even if role tags were inconsistent.
+  [OW.access, OW.refresh, OW.user].forEach((key) => localStorage.removeItem(key));
 };
 
+/** Persist a portal session. Callers that start a NEW login must clearAllBrowserSessions first. */
 export const saveAuth = (access: string, refresh: string, user: AuthUser) => {
   const k = keys(user.role);
   localStorage.setItem(k.access, access);

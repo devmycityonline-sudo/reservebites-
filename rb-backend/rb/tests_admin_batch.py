@@ -45,13 +45,15 @@ class AdminBulkUserTests(APITestCase):
         self.customer.refresh_from_db()
         self.assertFalse(self.customer.is_active)
 
-    def test_bulk_role_rejects_super_admin_target(self):
+    def test_bulk_role_change_is_disabled(self):
         response = self.client.post(
             '/api/admin/users/bulk-update/',
-            {'user_ids': [self.customer.id], 'action': 'set_role', 'role': 'super_admin'},
+            {'user_ids': [self.customer.id], 'action': 'set_role', 'role': 'restaurant_owner'},
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.role, User.Role.CUSTOMER)
 
 
 class AdminBulkRestaurantTests(APITestCase):

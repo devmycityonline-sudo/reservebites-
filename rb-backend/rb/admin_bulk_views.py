@@ -9,40 +9,33 @@ from rb.admin_platform_views import _users_queryset_for_admin
 from rb.models import Restaurant, User
 from rb.permissions import IsAdminOrAreaAdmin, get_restaurant_queryset_for_admin
 
-# Safe targets for bulk role change — never super_admin or area_admin.
-BULK_ASSIGNABLE_ROLES = {
-    User.Role.CUSTOMER,
-    User.Role.RESTAURANT_OWNER,
-    User.Role.RESTAURANT_STAFF,
-    User.Role.KITCHEN_STAFF,
-    User.Role.DELIVERY_AGENT,
-}
-
 
 class AdminUserBulkUpdateView(APIView):
-    """POST /api/admin/users/bulk-update/"""
+    """POST /api/admin/users/bulk-update/ — activate/deactivate only.
+
+    Bulk role changes from the Users admin page are disabled.
+    """
 
     permission_classes = [HasAdminPermission('users.manage')]
 
     def post(self, request):
         user_ids = request.data.get('user_ids') or []
         action = (request.data.get('action') or '').strip().lower()
-        role = (request.data.get('role') or '').strip().lower()
 
         if not isinstance(user_ids, list) or not user_ids:
             return Response({'user_ids': 'Provide a non-empty list of user IDs.'}, status=400)
-        if action not in {'activate', 'deactivate', 'set_role'}:
-            return Response({'action': 'Use activate, deactivate, or set_role.'}, status=400)
-        if action == 'set_role' and role not in BULK_ASSIGNABLE_ROLES:
+        if action == 'set_role':
             return Response(
                 {
-                    'role': (
-                        'Bulk role change supports customer, restaurant_owner, '
-                        'restaurant_staff, kitchen_staff, delivery_agent only.'
+                    'action': (
+                        'Bulk role changes from the Users admin API are disabled. '
+                        'Use Area Admins or approval flows for role assignment.'
                     ),
                 },
-                status=400,
+                status=status.HTTP_403_FORBIDDEN,
             )
+        if action not in {'activate', 'deactivate'}:
+            return Response({'action': 'Use activate or deactivate.'}, status=400)
 
         updated = 0
         skipped = 0
@@ -65,10 +58,6 @@ class AdminUserBulkUpdateView(APIView):
                     user.is_active = False
                     user.save(update_fields=['is_active'])
                     updated += 1
-            elif action == 'set_role' and user.role != role:
-                user.role = role
-                user.save(update_fields=['role'])
-                updated += 1
 
         return Response({'updated': updated, 'skipped': skipped, 'action': action})
 

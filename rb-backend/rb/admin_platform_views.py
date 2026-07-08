@@ -296,9 +296,26 @@ class AdminUserDetailView(APIView):
 
 
 class AdminUserUpdateView(APIView):
+    """PATCH /api/admin/users/<pk>/update/ — activate/deactivate only.
+
+    Arbitrary role changes from the Users admin page are disabled.
+    Legitimate role assignment (area admins, approvals) uses other endpoints.
+    """
+
     permission_classes = [HasAdminPermission('users.manage')]
 
     def patch(self, request, pk):
+        if 'role' in request.data:
+            return Response(
+                {
+                    'role': (
+                        'Changing user roles from the Users admin API is disabled. '
+                        'Use Area Admins or approval flows for role assignment.'
+                    ),
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         user = _users_queryset_for_admin(request.user).filter(pk=pk).first()
         if not user:
             return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -309,17 +326,6 @@ class AdminUserUpdateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        requested_role = request.data.get('role')
-        if (
-            user.id == request.user.id
-            and user.role == User.Role.SUPER_ADMIN
-            and requested_role
-            and requested_role != User.Role.SUPER_ADMIN
-        ):
-            return Response(
-                {'role': 'Sole Super Admin cannot demote themselves.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         if (
             user.id == request.user.id
             and user.role == User.Role.SUPER_ADMIN
@@ -335,14 +341,6 @@ class AdminUserUpdateView(APIView):
         if 'is_active' in request.data:
             user.is_active = bool(request.data['is_active'])
             update_fields.append('is_active')
-
-        role = request.data.get('role')
-        if role:
-            valid_roles = {c[0] for c in User.Role.choices}
-            if role not in valid_roles:
-                return Response({'role': 'Invalid role.'}, status=status.HTTP_400_BAD_REQUEST)
-            user.role = role
-            update_fields.append('role')
 
         if update_fields:
             try:

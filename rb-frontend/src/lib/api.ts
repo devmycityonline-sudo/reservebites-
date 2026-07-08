@@ -1,7 +1,7 @@
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { getApiBaseUrl } from '@/lib/apiConfig';
 
 export class ApiRequestError extends Error {
   status: number;
@@ -63,7 +63,7 @@ async function fetchWithAuth(path: string, options: RequestInit = {}, retried = 
   }
 
   const normalizedPath = withTrailingSlash(path);
-  const res = await fetch(`${API_BASE}${normalizedPath}`, { ...options, headers });
+  const res = await fetch(`${getApiBaseUrl()}${normalizedPath}`, { ...options, headers });
 
   if (res.status === 401 && !retried && !normalizedPath.includes('/token/refresh/')) {
     const newToken = await refreshAccessToken(getPreferredSessionRole() ?? undefined);

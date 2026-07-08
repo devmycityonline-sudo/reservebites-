@@ -39,30 +39,32 @@ class SuperAdminGuardTests(APITestCase):
             HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.super_admin).access_token}'
         )
 
-    def test_promote_second_super_admin_rejected(self):
+    def test_users_admin_role_change_api_is_disabled(self):
         response = self.client.patch(
             f'/api/admin/users/{self.target_user.id}/update/',
             {'role': User.Role.SUPER_ADMIN},
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(
-            response.data['role'][0],
-            'Only one Super Admin account is allowed. Demote the existing Super Admin first.',
-        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.target_user.refresh_from_db()
         self.assertEqual(self.target_user.role, User.Role.AREA_ADMIN)
 
-    def test_sole_super_admin_cannot_demote_self(self):
+    def test_users_admin_self_demote_api_is_disabled(self):
         response = self.client.patch(
             f'/api/admin/users/{self.super_admin.id}/update/',
             {'role': User.Role.AREA_ADMIN},
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(response.data['role'], 'Sole Super Admin cannot demote themselves.')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.super_admin.refresh_from_db()
         self.assertEqual(self.super_admin.role, User.Role.SUPER_ADMIN)
+
+    def test_model_rejects_second_super_admin(self):
+        with self.assertRaises(ValidationError):
+            self.target_user.role = User.Role.SUPER_ADMIN
+            self.target_user.save(update_fields=['role'])
+        self.target_user.refresh_from_db()
+        self.assertEqual(self.target_user.role, User.Role.AREA_ADMIN)
 
     def test_sole_super_admin_cannot_suspend_self(self):
         response = self.client.patch(

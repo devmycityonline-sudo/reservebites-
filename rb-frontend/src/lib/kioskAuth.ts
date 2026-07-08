@@ -1,3 +1,5 @@
+import { clearAllBrowserSessions } from '@/lib/sessionReset';
+
 export const KIOSK_KEYS = {
   token: 'rb_kiosk_token',
   branchId: 'rb_kiosk_branch_id',
@@ -16,6 +18,9 @@ export function saveKioskSession(data: {
   restaurant: { slug: string; name: string };
   kiosk: { name: string };
 }) {
+  // Force single-session: wipe every other portal / staff session first.
+  clearAllBrowserSessions();
+
   localStorage.setItem(KIOSK_KEYS.token, data.kiosk_token);
   localStorage.setItem(KIOSK_KEYS.branchId, String(data.branch.id));
   localStorage.setItem(KIOSK_KEYS.restaurantSlug, data.restaurant.slug);
@@ -41,5 +46,5 @@ export function isKioskAuthenticated(): boolean {
 
 /** True on /kiosk and /kiosk/setup — customer cart/auth must not run here. */
 export function isKioskRoute(pathname: string): boolean {
-  return pathname === "/kiosk" || pathname.startsWith("/kiosk/");
+  return pathname === '/kiosk' || pathname.startsWith('/kiosk/');
 }

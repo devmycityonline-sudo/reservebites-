@@ -9,6 +9,7 @@ import {
   saveStaffSession,
   type StaffLoginData,
 } from '@/lib/staffAuth';
+import { clearAllBrowserSessions } from '@/lib/sessionReset';
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
@@ -103,6 +104,6 @@ export async function staffLogout() {
   } catch {
     // ignore
   } finally {
-    clearStaffSession();
+    clearAllBrowserSessions();
   }
 }

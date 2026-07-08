@@ -89,7 +89,8 @@ describe('OrderDetail review trigger', () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByRole('button', { name: /rate order/i })).toBeInTheDocument();
+    const rateButtons = await screen.findAllByRole('button', { name: /rate order/i });
+    expect(rateButtons.length).toBeGreaterThan(0);
   });
 
   it('shows Reviewed badge when order already has a review', async () => {

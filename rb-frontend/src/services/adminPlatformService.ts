@@ -279,13 +279,12 @@ export const adminPlatformApi = {
 
   userDetail: (id: number) => api.get<AdminUserDetail>(`/api/admin/users/${id}/`),
 
-  updateUser: (id: number, data: { is_active?: boolean; role?: string }) =>
+  updateUser: (id: number, data: { is_active?: boolean }) =>
     api.patch<{ status: string; id: number }>(`/api/admin/users/${id}/update/`, data),
 
   bulkUpdateUsers: (payload: {
     user_ids: number[];
-    action: "activate" | "deactivate" | "set_role";
-    role?: string;
+    action: "activate" | "deactivate";
   }) => api.post<{ updated: number; skipped: number; action: string }>("/api/admin/users/bulk-update/", payload),
 
   orders: (params?: Record<string, string | number | undefined>) =>

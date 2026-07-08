@@ -41,20 +41,6 @@ const ROLE_FILTER_OPTIONS = [
   { value: "customer", label: "Customer" },
 ];
 
-const ROLE_OPTIONS = [
-  { value: "customer", label: "Customer" },
-  { value: "restaurant_owner", label: "Restaurant Owner" },
-  { value: "restaurant_staff", label: "Restaurant Staff" },
-  { value: "kitchen_staff", label: "Kitchen Staff" },
-  { value: "delivery_agent", label: "Delivery Agent" },
-  { value: "area_admin", label: "Area Admin" },
-  { value: "super_admin", label: "Super Admin" },
-];
-
-const BULK_ROLE_OPTIONS = ROLE_OPTIONS.filter(
-  (option) => option.value !== "super_admin" && option.value !== "area_admin",
-);
-
 const AdminUsers = () => {
   const { user: authUser } = useAuth();
   const isSuperAdmin = authUser?.role === "super_admin";
@@ -67,14 +53,11 @@ const AdminUsers = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [selected, setSelected] = useState<AdminUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjusting, setAdjusting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [bulkRole, setBulkRole] = useState("customer");
   const [bulkSaving, setBulkSaving] = useState(false);
-  const [superAdminExists, setSuperAdminExists] = useState(true);
   const [soleSuperAdminId, setSoleSuperAdminId] = useState<number | null>(null);
 
   const loadUsers = useCallback(async () => {
@@ -89,7 +72,6 @@ const AdminUsers = () => {
       });
       setRows(data.results);
       setTotalPages(data.total_pages);
-      setSuperAdminExists(Boolean(data.super_admin_exists));
       setSoleSuperAdminId(data.sole_super_admin_id ?? null);
       setSelectedIds([]);
     } catch {
@@ -130,22 +112,6 @@ const AdminUsers = () => {
     }
   };
 
-  const updateRole = async (userId: number, role: string) => {
-    setSaving(true);
-    try {
-      await adminPlatformApi.updateUser(userId, { role });
-      toast.success("Role updated.");
-      void loadUsers();
-      void openDetail(userId);
-    } catch {
-      toast.error("Failed to update role. Super admin access required.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const canPromoteToSuperAdmin = !superAdminExists;
-
   const bulkEligibleRows = rows.filter(
     (row) => row.role_raw !== "super_admin" && row.role_raw !== "area_admin",
   );
@@ -154,14 +120,13 @@ const AdminUsers = () => {
     setSelectedIds((prev) => (checked ? [...prev, id] : prev.filter((value) => value !== id)));
   };
 
-  const runBulkAction = async (action: "activate" | "deactivate" | "set_role") => {
+  const runBulkAction = async (action: "activate" | "deactivate") => {
     if (!selectedIds.length) return;
     setBulkSaving(true);
     try {
       const { data } = await adminPlatformApi.bulkUpdateUsers({
         user_ids: selectedIds,
         action,
-        role: action === "set_role" ? bulkRole : undefined,
       });
       toast.success(`Updated ${data.updated} user(s)${data.skipped ? `, skipped ${data.skipped}` : ""}.`);
       void loadUsers();
@@ -259,20 +224,6 @@ const AdminUsers = () => {
               </Button>
               <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkAction("deactivate")}>
                 Deactivate
-              </Button>
-              <select
-                value={bulkRole}
-                onChange={(e) => setBulkRole(e.target.value)}
-                className="h-8 rounded-md border border-gray-200 px-2 text-sm"
-              >
-                {BULK_ROLE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <Button size="sm" className="bg-orange-500 text-white" disabled={bulkSaving} onClick={() => void runBulkAction("set_role")}>
-                Apply role
               </Button>
             </div>
           ) : null}
@@ -453,31 +404,6 @@ const AdminUsers = () => {
                 <p>Joined: {format(new Date(selected.joined), "MMM d, yyyy")}</p>
               </div>
 
-              <div className="rounded-xl border p-3">
-                <p className="mb-2 font-semibold">Role</p>
-                <select
-                  defaultValue={selected.role_raw}
-                  disabled={
-                    saving ||
-                    (selected.role_raw === "super_admin" &&
-                      selected.id === soleSuperAdminId &&
-                      selected.id === authUser?.id)
-                  }
-                  className="h-10 w-full rounded-md border border-gray-200 px-3"
-                  onChange={(event) => void updateRole(selected.id, event.target.value)}
-                >
-                  {ROLE_OPTIONS.filter(
-                    (role) =>
-                      role.value !== "super_admin" ||
-                      canPromoteToSuperAdmin ||
-                      selected.role_raw === "super_admin",
-                  ).map((role) => (
-                    <option key={role.value} value={role.value}>
-                      {role.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               {selected.role_raw === "customer" && selected.loyalty ? (
                 <div className="rounded-xl border p-3">

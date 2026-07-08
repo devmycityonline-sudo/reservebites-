@@ -1,3 +1,5 @@
+import { clearAllBrowserSessions } from '@/lib/sessionReset';
+
 export const STAFF_KEYS = {
   access: 'staff_access',
   refresh: 'staff_refresh',
@@ -167,6 +169,9 @@ export function buildStaffLoginPath(slug?: string | null, code?: string | null):
 }
 
 export function saveStaffSession(data: StaffLoginData) {
+  // Force single-session: wipe customer/owner/admin/delivery/kiosk first.
+  clearAllBrowserSessions();
+
   localStorage.setItem(STAFF_KEYS.access, data.access);
   localStorage.setItem(STAFF_KEYS.refresh, data.refresh);
   localStorage.setItem(STAFF_KEYS.permissions, JSON.stringify(data.permissions));
