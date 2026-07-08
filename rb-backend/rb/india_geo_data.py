@@ -40,7 +40,27 @@ CITIES_BY_STATE = {
 }
 
 AREAS_BY_CITY = {
-    'Ahmedabad': ['Navrangpura', 'Satellite', 'Vastrapur', 'Maninagar', 'Chandkheda', 'Bopal', 'Thaltej', 'Paldi', 'SG Highway', 'Bodakdev'],
+    'Ahmedabad': [
+        'Navrangpura',
+        'Satellite',
+        'Vastrapur',
+        'Maninagar',
+        'Chandkheda',
+        'Bopal',
+        'Thaltej',
+        'Paldi',
+        'SG Highway',
+        'Bodakdev',
+        'Sarkhej',
+        'Makarba',
+        'Prahlad Nagar',
+        'Gota',
+        'Ambli',
+        'Shela',
+        'Juhapura',
+        'Memnagar',
+        'Naranpura',
+    ],
     'Surat': ['Adajan', 'Vesu', 'Athwa', 'Varachha', 'Piplod', 'City Light', 'Pal', 'Udhna'],
     'Vadodara': ['Alkapuri', 'Gotri', 'Manjalpur', 'Fatehgunj', 'Akota', 'Karelibaug', 'Sayajigunj'],
     'Rajkot': ['Kalawad Road', 'University Road', 'Raiya Road', '150 Feet Ring Road', 'Gondal Road'],

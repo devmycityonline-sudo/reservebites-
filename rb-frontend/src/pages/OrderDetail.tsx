@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { ordersApi } from "@/services/ordersApi";
 import type { TakeawayOrder, TakeawayOrderListResponse } from "@/types/order";
 
@@ -184,7 +185,7 @@ const OrderDetail = () => {
           <div className="flex items-center gap-4 p-5">
             {order.restaurant_logo ? (
               <img
-                src={order.restaurant_logo}
+                src={resolveMediaUrl(order.restaurant_logo)}
                 alt=""
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
               />

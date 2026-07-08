@@ -1,27 +1,39 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Headset, Loader2 } from 'lucide-react';
+import { ChevronRight, Headset, Loader2, ReceiptText, Send, Ticket } from 'lucide-react';
 import { toast } from 'sonner';
 
 import AppLayout from '@/components/layout/AppLayout';
 import PageContainer from '@/components/layout/PageContainer';
-import StatusPill from '@/components/panel/StatusPill';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { useSupportTicketLiveUpdates } from '@/hooks/useSupportTicketLiveUpdates';
 import type { SupportTicketWsPayload } from '@/lib/supportTicketWebSocket';
+import { cn } from '@/lib/utils';
 import {
   customerSupportApi,
   type CustomerSupportTicket,
   type CustomerSupportTicketDetail,
 } from '@/services/customerSupportApi';
 
-const statusTone = (status: string) => {
-  if (status === 'resolved' || status === 'closed') return 'green' as const;
-  if (status === 'open') return 'red' as const;
-  return 'amber' as const;
+const statusMeta = (status: string) => {
+  if (status === 'resolved' || status === 'closed') {
+    return { label: status.replace('_', ' '), className: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+  }
+  if (status === 'open') {
+    return { label: 'Open', className: 'bg-rose-100 text-rose-800 border-rose-200' };
+  }
+  return { label: status.replace('_', ' '), className: 'bg-amber-100 text-amber-900 border-amber-200' };
 };
 
 const appendMessage = (
@@ -36,6 +48,8 @@ const SupportTickets = () => {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reply, setReply] = useState('');
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const sheetOpen = selectedId != null;
 
   const ticketsQuery = useQuery({
     queryKey: ['customer-support-tickets'],
@@ -46,12 +60,6 @@ const SupportTickets = () => {
   });
 
   const tickets = ticketsQuery.data ?? [];
-
-  useEffect(() => {
-    if (selectedId == null && tickets.length > 0) {
-      setSelectedId(tickets[0].id);
-    }
-  }, [selectedId, tickets]);
 
   const handleLiveEvent = useCallback(
     (payload: SupportTicketWsPayload) => {
@@ -121,174 +129,226 @@ const SupportTickets = () => {
 
   const ticket = detailQuery.data;
   const canReply = ticket != null && ticket.status !== 'closed';
-  const showDetailLoading = selectedId != null && detailQuery.isFetching && !ticket;
-  const showDetailError = selectedId != null && detailQuery.isError;
 
-  const renderDetailPanel = () => {
-    if (selectedId == null) {
-      return (
-        <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
-          Select a ticket to view the conversation.
-        </div>
-      );
+  useEffect(() => {
+    if (!sheetOpen) return;
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [ticket?.messages?.length, sheetOpen, selectedId]);
+
+  const closeSheet = (open: boolean) => {
+    if (!open) {
+      setSelectedId(null);
+      setReply('');
     }
-
-    if (showDetailLoading) {
-      return (
-        <div className="flex min-h-[240px] items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      );
-    }
-
-    if (showDetailError) {
-      return (
-        <div className="flex min-h-[240px] flex-col items-center justify-center gap-3 text-center">
-          <p className="text-sm text-muted-foreground">Could not load this ticket. Please try again.</p>
-          <Button type="button" variant="outline" onClick={() => void detailQuery.refetch()}>
-            Retry
-          </Button>
-        </div>
-      );
-    }
-
-    if (!ticket) {
-      return (
-        <div className="flex min-h-[240px] items-center justify-center text-sm text-muted-foreground">
-          Ticket not found.
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-bold">{ticket.ticket_number}</h2>
-          <p className="text-sm text-muted-foreground">{ticket.subject}</p>
-          <div className="mt-2">
-            <StatusPill label={ticket.status.replace('_', ' ')} tone={statusTone(ticket.status)} />
-          </div>
-        </div>
-
-        {ticket.order_number ? (
-          <div className="rounded-xl bg-muted/40 p-3 text-sm">
-            <p className="font-medium">{ticket.restaurant_name}</p>
-            <p>Order #{ticket.order_number}</p>
-            {ticket.order_total ? <p>Total: ₹{parseFloat(ticket.order_total).toFixed(0)}</p> : null}
-          </div>
-        ) : null}
-
-        <div className="max-h-72 space-y-2 overflow-y-auto">
-          <p className="text-sm font-semibold">Conversation</p>
-          {(ticket.messages ?? []).map((msg) => (
-            <div
-              key={msg.id}
-              className={`rounded-xl p-3 text-sm ${
-                msg.is_staff ? 'bg-orange-50 text-orange-900' : 'bg-muted/50'
-              }`}
-            >
-              <p className="text-xs font-semibold">
-                {msg.is_staff ? 'Support team' : msg.sender_name}
-              </p>
-              <p className="mt-1">{msg.message}</p>
-              <p className="mt-1 text-[10px] text-muted-foreground">
-                {format(new Date(msg.created_at), 'MMM d, h:mm a')}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {canReply ? (
-          <div className="flex gap-2">
-            <Input
-              placeholder="Type your message"
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && reply.trim()) {
-                  replyMutation.mutate(reply.trim());
-                }
-              }}
-            />
-            <Button
-              className="bg-[#f05a28] hover:bg-[#d94f21]"
-              disabled={!reply.trim() || replyMutation.isPending}
-              onClick={() => replyMutation.mutate(reply.trim())}
-            >
-              Send
-            </Button>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            This ticket is closed. Open a new request from your order if you still need help.
-          </p>
-        )}
-      </div>
-    );
   };
 
   return (
     <AppLayout>
-      <PageContainer className="max-w-3xl py-6 pb-24">
-        <div className="mb-6 flex items-center gap-3">
-          <Headset className="h-6 w-6 text-[#f05a28]" />
-          <div>
-            <h1 className="font-heading text-2xl font-bold">My Support Tickets</h1>
-            <p className="text-sm text-muted-foreground">
-              Chat with our support team about order issues you have reported.
-            </p>
-          </div>
-        </div>
-
-        {ticketsQuery.isLoading ? (
-          <div className="flex min-h-[30vh] items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : tickets.length === 0 ? (
-          <div className="rounded-2xl border border-dashed p-10 text-center">
-            <p className="font-medium">No support requests yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Use &quot;Need help with this order?&quot; on an order to raise an issue.
-            </p>
-            <Button asChild className="mt-4 bg-[#f05a28] hover:bg-[#d94f21]">
-              <Link to="/orders">View my orders</Link>
+      <div className="min-h-[calc(100vh-4rem)] bg-slate-50">
+        <PageContainer className="max-w-3xl py-6 pb-24">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f05a28] text-white">
+                <Headset className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">My support tickets</h1>
+                <p className="text-sm text-slate-500">Tap a ticket to open the conversation.</p>
+              </div>
+            </div>
+            <Button asChild variant="outline" className="rounded-lg border-slate-200">
+              <Link to="/orders">
+                <ReceiptText className="mr-1.5 h-4 w-4" />
+                My orders
+              </Link>
             </Button>
           </div>
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+
+          {ticketsQuery.isLoading ? (
+            <div className="flex min-h-[40vh] items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
+            </div>
+          ) : tickets.length === 0 ? (
+            <div className="mx-auto max-w-md rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
+              <Ticket className="mx-auto h-8 w-8 text-slate-300" />
+              <p className="mt-3 text-base font-semibold text-slate-900">No support requests yet</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Use “Need help with this order?” on any order to open a ticket.
+              </p>
+              <Button asChild className="mt-5 rounded-lg bg-[#f05a28] hover:bg-[#d94f21]">
+                <Link to="/orders">Go to my orders</Link>
+              </Button>
+            </div>
+          ) : (
             <div className="space-y-3">
-              {tickets.map((row: CustomerSupportTicket) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => setSelectedId(row.id)}
-                  className={`w-full rounded-2xl border p-4 text-left transition-colors ${
-                    selectedId === row.id ? 'border-[#f05a28] bg-orange-50/60' : 'bg-card hover:bg-muted/30'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold">{row.ticket_number}</p>
-                      <p className="text-sm text-muted-foreground">{row.category_label || row.subject}</p>
+              <p className="px-0.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {tickets.length} ticket{tickets.length === 1 ? '' : 's'}
+              </p>
+              {tickets.map((row: CustomerSupportTicket) => {
+                const status = statusMeta(row.status);
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() => setSelectedId(row.id)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-orange-200 hover:bg-orange-50/40 hover:shadow-md"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold text-slate-900">{row.ticket_number}</p>
+                        <Badge
+                          className={cn(
+                            'rounded-full border px-2 py-0 text-[10px] font-semibold capitalize',
+                            status.className,
+                          )}
+                        >
+                          {status.label}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-sm text-slate-600">
+                        {row.category_label || row.subject}
+                      </p>
                       {row.order_number ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {row.restaurant_name} • #{row.order_number}
+                        <p className="mt-1 truncate text-xs text-slate-500">
+                          {row.restaurant_name} · #{row.order_number}
                         </p>
                       ) : null}
+                      <p className="mt-2 text-[11px] text-slate-400">
+                        Opened {format(new Date(row.created_at), 'MMM d, yyyy · h:mm a')}
+                      </p>
                     </div>
-                    <StatusPill label={row.status.replace('_', ' ')} tone={statusTone(row.status)} />
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Opened {format(new Date(row.created_at), 'MMM d, yyyy h:mm a')}
-                  </p>
-                </button>
-              ))}
+                    <ChevronRight className="h-5 w-5 shrink-0 text-slate-300" />
+                  </button>
+                );
+              })}
             </div>
+          )}
+        </PageContainer>
+      </div>
 
-            <div className="rounded-2xl border bg-card p-4">{renderDetailPanel()}</div>
-          </div>
-        )}
-      </PageContainer>
+      <Sheet open={sheetOpen} onOpenChange={closeSheet}>
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md"
+        >
+          {selectedId == null ? null : detailQuery.isFetching && !ticket ? (
+            <div className="flex flex-1 items-center justify-center">
+              <Loader2 className="h-7 w-7 animate-spin text-[#f05a28]" />
+            </div>
+          ) : detailQuery.isError || !ticket ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <p className="text-sm text-slate-500">Could not load this ticket.</p>
+              <Button type="button" variant="outline" className="rounded-lg" onClick={() => void detailQuery.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <>
+              <SheetHeader className="space-y-2 border-b border-slate-200 px-4 py-4 text-left sm:px-5">
+                <div className="flex flex-wrap items-center gap-2 pr-6">
+                  <SheetTitle className="text-base font-bold text-slate-900">{ticket.ticket_number}</SheetTitle>
+                  <Badge
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize',
+                      statusMeta(ticket.status).className,
+                    )}
+                  >
+                    {statusMeta(ticket.status).label}
+                  </Badge>
+                </div>
+                <SheetDescription className="text-sm text-slate-600">{ticket.subject}</SheetDescription>
+                {ticket.order_number ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                    <p className="font-semibold text-slate-900">{ticket.restaurant_name}</p>
+                    <p className="text-slate-600">
+                      Order #{ticket.order_number}
+                      {ticket.order_total ? ` · ₹${parseFloat(ticket.order_total).toFixed(0)}` : ''}
+                    </p>
+                  </div>
+                ) : null}
+              </SheetHeader>
+
+              <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/80 px-4 py-4 sm:px-5">
+                {(ticket.messages ?? []).length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-400">
+                    No messages yet. Write below to contact support.
+                  </p>
+                ) : (
+                  (ticket.messages ?? []).map((msg) => {
+                    const isMine = !msg.is_staff;
+                    return (
+                      <div
+                        key={msg.id}
+                        className={cn('flex w-full', isMine ? 'justify-end' : 'justify-start')}
+                      >
+                        <div
+                          className={cn(
+                            'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm',
+                            isMine
+                              ? 'rounded-br-md bg-[#f05a28] text-white'
+                              : 'rounded-bl-md border border-slate-200 bg-white text-slate-800',
+                          )}
+                        >
+                          <p
+                            className={cn(
+                              'text-[10px] font-semibold uppercase tracking-wide',
+                              isMine ? 'text-white/80' : 'text-[#f05a28]',
+                            )}
+                          >
+                            {isMine ? 'You' : 'Support'}
+                          </p>
+                          <p className="mt-1 whitespace-pre-wrap leading-relaxed">{msg.message}</p>
+                          <p className={cn('mt-1.5 text-[10px]', isMine ? 'text-white/70' : 'text-slate-400')}>
+                            {format(new Date(msg.created_at), 'MMM d, h:mm a')}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={threadEndRef} />
+              </div>
+
+              <div className="border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
+                {canReply ? (
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Write a reply…"
+                      value={reply}
+                      autoFocus
+                      className="h-10 rounded-xl border-slate-200"
+                      onChange={(e) => setReply(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && reply.trim()) {
+                          replyMutation.mutate(reply.trim());
+                        }
+                      }}
+                    />
+                    <Button
+                      className="h-10 shrink-0 rounded-xl bg-[#f05a28] px-4 hover:bg-[#d94f21]"
+                      disabled={!reply.trim() || replyMutation.isPending}
+                      onClick={() => replyMutation.mutate(reply.trim())}
+                    >
+                      {replyMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          <Send className="mr-1.5 h-4 w-4" />
+                          Send
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-slate-50 px-3 py-3 text-center text-sm text-slate-500">
+                    This ticket is closed. Raise a new request from your order if you still need help.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </AppLayout>
   );
 };

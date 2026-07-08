@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Loader2, MapPin, Plus } from 'lucide-react';
+import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { addressMatchesDeliveryCity } from '@/lib/deliveryZone';
 import { cn } from '@/lib/utils';
 import type { CustomerAddress } from '@/types/profile';
 
@@ -22,6 +24,8 @@ type Props = {
   onAddressAdded: (address: CustomerAddress) => void;
   loading?: boolean;
   onConfirm?: (addressId: number) => void;
+  branchCity?: string | null;
+  restaurantCity?: string | null;
 };
 
 const AddressPickerModal = ({
@@ -33,11 +37,45 @@ const AddressPickerModal = ({
   onAddressAdded,
   loading,
   onConfirm,
+  branchCity,
+  restaurantCity,
 }: Props) => {
   const [showAddForm, setShowAddForm] = useState(false);
 
+  const sortedAddresses = useMemo(() => {
+    return [...addresses].sort((a, b) => {
+      const aOk = addressMatchesDeliveryCity(a, branchCity, restaurantCity) ? 0 : 1;
+      const bOk = addressMatchesDeliveryCity(b, branchCity, restaurantCity) ? 0 : 1;
+      if (aOk !== bOk) return aOk - bOk;
+      if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+      return 0;
+    });
+  }, [addresses, branchCity, restaurantCity]);
+
+  const trySelect = (address: CustomerAddress) => {
+    const inZone = addressMatchesDeliveryCity(address, branchCity, restaurantCity);
+    if (!inZone) {
+      const ok = window.confirm(
+        'This address looks outside the delivery area for this restaurant. Select it anyway?',
+      );
+      if (!ok) return;
+      toast.warning('Outside delivery area — order may be rejected at checkout');
+    }
+    onSelect(address.id);
+  };
+
   const handleConfirm = () => {
     if (!selectedId) return;
+    const selected = addresses.find((a) => a.id === selectedId);
+    if (
+      selected &&
+      !addressMatchesDeliveryCity(selected, branchCity, restaurantCity)
+    ) {
+      const ok = window.confirm(
+        'Selected address may be outside this restaurant’s delivery area. Continue?',
+      );
+      if (!ok) return;
+    }
     onSelect(selectedId);
     onOpenChange(false);
     onConfirm?.(selectedId);
@@ -66,32 +104,59 @@ const AddressPickerModal = ({
           />
         ) : (
           <div className="space-y-3">
-            {addresses.map((address) => (
-              <button
-                key={address.id}
-                type="button"
-                onClick={() => onSelect(address.id)}
-                className={cn(
-                  'flex w-full items-start gap-3 rounded-xl border p-3 text-left transition',
-                  selectedId === address.id
-                    ? 'border-[#f05a28] bg-orange-50 ring-2 ring-[#f05a28]/30'
-                    : 'border-border hover:border-[#f05a28]/40',
-                )}
-              >
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold capitalize">
-                    {address.label}
-                    {address.is_default ? (
-                      <span className="ml-2 rounded-full bg-[#f05a28]/10 px-2 py-0.5 text-[10px] font-medium text-[#f05a28]">
-                        Default
-                      </span>
+            {sortedAddresses.map((address) => {
+              const inZone = addressMatchesDeliveryCity(address, branchCity, restaurantCity);
+              return (
+                <button
+                  key={address.id}
+                  type="button"
+                  onClick={() => trySelect(address)}
+                  className={cn(
+                    'flex w-full items-start gap-3 rounded-xl border p-3 text-left transition',
+                    selectedId === address.id
+                      ? 'border-[#f05a28] bg-orange-50 ring-2 ring-[#f05a28]/30'
+                      : inZone
+                        ? 'border-border hover:border-[#f05a28]/40'
+                        : 'border-border/60 bg-slate-50 opacity-70 hover:opacity-90',
+                  )}
+                >
+                  <MapPin
+                    className={cn(
+                      'mt-0.5 h-4 w-4 shrink-0',
+                      inZone ? 'text-[#f05a28]' : 'text-slate-400',
+                    )}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        'text-sm font-semibold capitalize',
+                        !inZone && 'text-slate-500',
+                      )}
+                    >
+                      {address.label}
+                      {address.is_default ? (
+                        <span className="ml-2 rounded-full bg-[#f05a28]/10 px-2 py-0.5 text-[10px] font-medium text-[#f05a28]">
+                          Default
+                        </span>
+                      ) : null}
+                    </p>
+                    <p
+                      className={cn(
+                        'mt-0.5 text-xs',
+                        inZone ? 'text-muted-foreground' : 'text-slate-400',
+                      )}
+                    >
+                      {address.full_address}
+                    </p>
+                    {!inZone ? (
+                      <p className="mt-1 text-[11px] font-medium text-amber-700">
+                        Outside delivery area for this restaurant
+                      </p>
                     ) : null}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{address.full_address}</p>
-                </div>
-              </button>
-            ))}
+                  </div>
+                </button>
+              );
+            })}
 
             <Button
               type="button"

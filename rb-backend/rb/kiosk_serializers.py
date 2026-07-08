@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.utils import timezone
 from rest_framework import serializers
 
+from rb.media_url_utils import build_media_absolute_url
 from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret
 from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, get_branch_upi_vpa
 from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order
@@ -151,6 +152,7 @@ class KioskActivateSerializer(serializers.Serializer):
         kiosk.save(update_fields=['last_sync'])
         token = issue_kiosk_token(kiosk)
         restaurant = kiosk.branch.restaurant
+        request = self.context.get('request')
         return {
             'kiosk_token': token,
             'kiosk': {
@@ -168,7 +170,7 @@ class KioskActivateSerializer(serializers.Serializer):
                 'id': restaurant.id,
                 'name': restaurant.name,
                 'slug': restaurant.slug,
-                'logo': restaurant.logo or '',
+                'logo': build_media_absolute_url(request, restaurant.logo) if restaurant.logo else '',
             },
         }
 

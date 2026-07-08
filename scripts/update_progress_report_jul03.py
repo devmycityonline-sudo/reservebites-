@@ -3,9 +3,11 @@ Update ReserveBites progress tracker spreadsheets.
 
 03-Jul pass: ReserveBites_Progress_Report_Jul01_new.xlsx -> Jul03.xlsx
 06-Jul pass: ReserveBites_Progress_Report_Jul03.xlsx -> Jul06.xlsx
+07-Jul pass: ReserveBites_Progress_Report_Jul06.xlsx -> Jul07.xlsx
 
 Run:
-  python scripts/update_progress_report_jul03.py          # 06-Jul (latest)
+  python scripts/update_progress_report_jul03.py --jul07  # 07-Jul (latest)
+  python scripts/update_progress_report_jul03.py          # 06-Jul
   python scripts/update_progress_report_jul03.py --jul03  # regenerate 03-Jul only
 """
 
@@ -20,7 +22,7 @@ from pathlib import Path
 
 import openpyxl
 from openpyxl.formatting.rule import DataBarRule
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -730,6 +732,212 @@ SPRINT_BACKLOG_JUL06_FINAL = [
     (7, "Prod deploy + monitoring", "Staging/prod pipeline (INF-06)"),
 ]
 
+SPRINT_BACKLOG_JUL07 = [
+    (1, "Finish resolveMediaUrl() frontend sweep", "Takeaway, Delivery, PosMenuGrid, ApplicationReadOnlyPanel, OwnerSettings"),
+    (2, "Platform coupon redemption at checkout", "Wire MKT-03 PlatformCoupon into cart/checkout apply"),
+    (3, "Push notifications (FCM/APNs)", "NOTIF-02; agent assignment + live map alerts"),
+    (4, "Manual Razorpay E2E validation", "Live test keys for checkout, POS QR, kiosk (PAY-01/02)"),
+    (5, "RazorpayX Payouts integration", "PAY-03 automated owner settlements"),
+    (6, "Frontend E2E + CI/CD pipeline", "Playwright suite + GitHub Actions (INF-05/06)"),
+    (7, "Prod deploy + monitoring", "Staging/prod pipeline (INF-06)"),
+]
+
+# 07-Jul-2026 session deltas (media URL fix, KDS realtime, menu hardening)
+JUL07_DELTAS: dict[str, dict] = {
+    "INF-05": {
+        "jul07": 0.80,
+        "backend": "Partial",
+        "frontend": "Partial",
+        "overall": "Partial",
+        "whats_done_append": "tests_kds_aggregation.py, tests_order_customer_utils.py added; 62 BE / 36 FE test files.",
+        "whats_pending": "Loyalty test isolation; Playwright E2E; manual Razorpay E2E",
+        "notes": "07-Jul: KDS aggregation + order customer utils test coverage",
+    },
+    "INF-07": {
+        "jul07": 0.96,
+        "backend": "Done",
+        "frontend": "Partial",
+        "overall": "Partial",
+        "whats_done": (
+            "rb/media_url_utils.py centralizes normalize/build/save paths; migration 0073 strips "
+            "http hosts from DB; all upload endpoints save relative /media/ only; serializers "
+            "build host-aware URLs at read time."
+        ),
+        "whats_pending": "5 frontend img src usages still bypass resolveMediaUrl (Takeaway, Delivery, POS grid, etc.)",
+        "api": "rb/media_url_utils.py; migration 0073_normalize_media_url_storage_paths",
+        "notes": "07-Jul: DB audit 0 http-prefixed media rows; upload + read-time host checks pass",
+    },
+    "INF-08": {
+        "jul07": 0.92,
+        "frontend": "Done",
+        "overall": "Partial",
+        "whats_done_append": "mediaUrl.ts resolveMediaUrl() + apiConfig getApiBaseUrl() uses backend port 8000 on LAN.",
+        "whats_pending": "Remaining raw image src in 5 components",
+        "api": "src/lib/mediaUrl.ts, src/lib/apiConfig.ts",
+        "notes": "07-Jul: host-agnostic media rewrite on frontend",
+    },
+    "MENU-02": {
+        "jul07": 0.94,
+        "backend": "Done",
+        "overall": "Done",
+        "whats_done_append": "Migrations 0005-0007 dedupe platform categories, branch-scoped unique, cross-branch item repair.",
+        "whats_pending": "",
+        "api": "menu/migrations/0005-0007",
+        "notes": "07-Jul: menu category data integrity hardening",
+    },
+    "MENU-05": {
+        "jul07": 0.94,
+        "backend": "Done",
+        "frontend": "Done",
+        "overall": "Done",
+        "whats_done_append": "Upload stores /media/ relative path; API response host matches request Host header.",
+        "whats_pending": "",
+        "api": "MenuItemImageUploadView; save_media_storage_path",
+        "notes": "07-Jul: verified upload + read-time URL host consistency",
+    },
+    "MENU-06": {
+        "jul07": 0.93,
+        "backend": "Done",
+        "frontend": "Done",
+        "overall": "Done",
+        "whats_done_append": "menu_availability_service.py; KDS eighty-six/restock sync; StaffKdsUnavailableStrip.",
+        "whats_pending": "",
+        "api": "rb/menu_availability_service.py; useBranchKdsLiveUpdates",
+        "notes": "07-Jul: realtime menu availability on KDS + customer flows",
+    },
+    "CUST-04": {
+        "jul07": 0.94,
+        "frontend": "Partial",
+        "overall": "Partial",
+        "whats_done_append": "RestaurantDetail + menu cards use getMenuItemImage/resolveMediaUrl.",
+        "whats_pending": "Takeaway/Delivery deal.imageUrl still raw when truthy",
+        "notes": "07-Jul: customer menu image host rewrite (partial)",
+    },
+    "CUST-12": {
+        "jul07": 0.94,
+        "frontend": "Done",
+        "overall": "Done",
+        "whats_done_append": "OrderDetail merge resolved; timeline type fix; OrderSupportDialog; ReorderButton retained.",
+        "whats_pending": "",
+        "notes": "07-Jul: order detail page stability + UI polish",
+    },
+    "CUST-18": {
+        "jul07": 0.97,
+        "backend": "Done",
+        "overall": "Done",
+        "whats_done_append": "public_api serializers use build_media_absolute_url for menu/restaurant images.",
+        "whats_pending": "",
+        "api": "public_api/serializers.py, public_api/services.py",
+        "notes": "07-Jul: canonical public menu image URLs",
+    },
+    "STAFF-03": {
+        "jul07": 0.98,
+        "backend": "Done",
+        "frontend": "Done",
+        "overall": "Done",
+        "whats_done": (
+            "KDS aggregation service + queue service + BranchKdsConsumer WebSocket; "
+            "StaffKdsTicketRail, StaffKdsAggregateStrip, StaffKdsUnavailableStrip; "
+            "useBranchKdsLiveUpdates hook; kitchen prep batch model (migration 0066)."
+        ),
+        "whats_pending": "Optional drag-drop polish",
+        "api": "rb/kds_*.py; ws/kds/branch/<id>/; kdsApi.ts",
+        "notes": "07-Jul: full KDS realtime + aggregate ticket rail",
+    },
+    "OWN-OPS-02": {
+        "jul07": 0.90,
+        "frontend": "Done",
+        "overall": "Partial",
+        "whats_done_append": "OwnerLiveOrders aligned with KDS patterns; live order action bar updates.",
+        "whats_pending": "Owner WebSocket dashboard feed",
+        "notes": "07-Jul: owner live orders parity with staff KDS",
+    },
+    "OWN-OPS-03": {
+        "jul07": 0.93,
+        "frontend": "Done",
+        "overall": "Done",
+        "whats_done_append": "OwnerMenuItemDialog; OwnerMenuManagement image helpers; category image resolveMediaUrl.",
+        "whats_pending": "",
+        "notes": "07-Jul: owner menu UX + image URL helpers",
+    },
+    "ADM-14": {
+        "jul07": 0.88,
+        "frontend": "Done",
+        "overall": "Partial",
+        "whats_done_append": "AdminProfile.tsx page added; admin settings polish.",
+        "whats_pending": "Platform settings env validation",
+        "notes": "07-Jul: admin profile page",
+    },
+}
+
+END_TO_END_FLOWS: list[dict] = [
+    {
+        "name": "Customer Marketplace (Discover → Pay → Track)",
+        "steps": "Home → Search → Restaurant Detail → Cart → Checkout → Order Tracking",
+        "prefixes": ["CUST-", "ORD-01", "ORD-02", "ORD-03", "ORD-05", "ORD-08", "PAY-01"],
+    },
+    {
+        "name": "Delivery Order Flow",
+        "steps": "Delivery browse → Restaurant → Cart (delivery) → Place → Agent dispatch → Deliver",
+        "prefixes": ["CUST-05", "CUST-11", "ORD-03", "DEL-", "ORD-08"],
+    },
+    {
+        "name": "Takeaway / Pickup Flow",
+        "steps": "Takeaway browse → Order → Kitchen prep → Ready → Customer pickup",
+        "prefixes": ["CUST-06", "CUST-11", "ORD-03", "OWN-OPS-06", "STAFF-07"],
+    },
+    {
+        "name": "Dine-In & Table QR Flow",
+        "steps": "Dine browse → Reserve OR QR table → Table order → Pay → Close",
+        "prefixes": ["CUST-07", "CUST-09", "RES-", "ORD-03"],
+    },
+    {
+        "name": "Drive-Through Flow",
+        "steps": "Drive-through browse → Order → Queue → I'm here → Handoff",
+        "prefixes": ["CUST-08", "ORD-03", "DEL-"],
+    },
+    {
+        "name": "Restaurant Partner Onboarding",
+        "steps": "Register → Upload docs → Admin review → Approve → Go live",
+        "prefixes": ["PART-", "ADM-APP-"],
+    },
+    {
+        "name": "Owner Operations (Menu → Orders → Analytics)",
+        "steps": "Owner login → Menu CRUD → Live orders → Staff → Settlements",
+        "prefixes": ["OWN-REST-", "OWN-OPS-", "MENU-"],
+    },
+    {
+        "name": "Kitchen / Staff KDS Flow",
+        "steps": "Staff login → KDS queue → Prep → Ready → Eighty-six / restock",
+        "prefixes": ["STAFF-01", "STAFF-03", "MENU-06"],
+    },
+    {
+        "name": "POS Counter Flow",
+        "steps": "POS login → Menu grid → Order → Discount → Pay → Print KOT/Bill",
+        "prefixes": ["POS-", "PAY-02", "PAY-04"],
+    },
+    {
+        "name": "Kiosk Self-Service Flow",
+        "steps": "Activate → Browse menu → Customize → Pay (Razorpay) → Ticket",
+        "prefixes": ["KIOSK-", "PAY-05"],
+    },
+    {
+        "name": "Delivery Agent Portal",
+        "steps": "Register/KYC → Admin approve → Go online → Accept → Deliver → Earnings",
+        "prefixes": ["DEL-"],
+    },
+    {
+        "name": "Admin Platform Operations",
+        "steps": "Admin login → Restaurants → Orders → Marketing → Support → Settings",
+        "prefixes": ["ADM-", "AREA-", "RBAC-", "MKT-"],
+    },
+    {
+        "name": "Payments & Settlements",
+        "steps": "Customer pay → Bill split → Owner settlement → Agent COD/payout",
+        "prefixes": ["PAY-"],
+    },
+]
+
 SPRINT_BACKLOG_JUL06 = [
     (1, "Loyalty test isolation (keepdb + TransactionTestCase flush)", "13 backend tests deferred; seed LoyaltyProgramConfig/TierConfig in setUp"),
     (2, "Manual Razorpay E2E validation", "Live test keys for checkout, POS QR, kiosk (PAY-01/02)"),
@@ -740,6 +948,14 @@ SPRINT_BACKLOG_JUL06 = [
     (7, "Full admin partner onboarding", "ADM-07 backend endpoint for owner login, hours, commission"),
     (8, "Prod deploy + monitoring", "Staging/prod pipeline (INF-06)"),
 ]
+
+
+def progress_col_key(col_header: str) -> str:
+    """Map progress column header to audit dict key, e.g. '06-Jul' -> 'jul06'."""
+    parts = (col_header or "").split("-")
+    if len(parts) == 2 and parts[0].isdigit():
+        return f"{parts[1].lower()}{parts[0]}"
+    return col_header.lower().replace("-", "")
 
 
 def append_text(existing: str | None, addition: str | None) -> str:
@@ -848,7 +1064,8 @@ def apply_audit_to_all_modules(
         mid = str(mid).strip()
         entry = audit.get(mid, {})
         prev_pct = to_float(ws.cell(row, col_map[PREV_COL]).value) if col_map.get(PREV_COL) else None
-        pct = float(entry.get(progress_key, entry.get("jul03", prev_pct or 0.0)))
+        prev_key = progress_col_key(PREV_COL)
+        pct = float(entry.get(progress_key, entry.get(prev_key, prev_pct or 0.0)))
 
         cell = ws.cell(row, col_map[COL_PROGRESS])
         cell.value = round(pct, 2)
@@ -1116,8 +1333,9 @@ def read_workbook_audit(wb) -> dict[str, dict]:
             continue
         mid = str(mid).strip()
         prev_pct = to_float(ws.cell(row, col_map[PREV_COL]).value) if col_map.get(PREV_COL) else 0.0
+        prev_key = progress_col_key(PREV_COL)
         audit[mid] = {
-            "jul06": prev_pct or 0.0,
+            prev_key: prev_pct or 0.0,
             "backend": ws.cell(row, col_map["Backend"]).value,
             "frontend": ws.cell(row, col_map["Frontend"]).value,
             "overall": ws.cell(row, col_map["Overall Status"]).value,
@@ -1150,6 +1368,18 @@ def merge_jul06_final_deltas(audit: dict[str, dict]) -> dict[str, dict]:
         entry.update(patch)
         if "jul06" in patch:
             entry["jul06"] = float(patch["jul06"])
+    return audit
+
+
+def merge_jul07_deltas(audit: dict[str, dict]) -> dict[str, dict]:
+    for mid, delta in JUL07_DELTAS.items():
+        entry = audit.setdefault(mid, {})
+        patch = dict(delta)
+        if append := patch.pop("whats_done_append", None):
+            entry["whats_done"] = append_text(entry.get("whats_done", ""), append)
+        entry.update(patch)
+        if "jul07" in patch:
+            entry["jul07"] = float(patch["jul07"])
     return audit
 
 
@@ -1553,14 +1783,197 @@ def main_admin_batch():
     wb.save(OUTPUT)
 
 
+def flow_matches_module(mid: str, prefixes: list[str]) -> bool:
+    return any(mid.startswith(p) if p.endswith("-") else mid == p for p in prefixes)
+
+
+def build_flow_overview(wb, rows_data: list[dict], *, progress_col: str):
+    """End-to-end business flow completion sheet."""
+    from openpyxl.formatting.rule import DataBarRule
+
+    title_fill = PatternFill("solid", fgColor="F97316")
+    hdr_fill = PatternFill("solid", fgColor="1E293B")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    body_font = Font(name="Calibri", size=10, color="334155")
+    bold_font = Font(name="Calibri", size=10, bold=True, color="334155")
+
+    if "Flow Overview" in wb.sheetnames:
+        del wb["Flow Overview"]
+    ws = wb.create_sheet("Flow Overview", 2)
+
+    ws.merge_cells("A1:J1")
+    ws.cell(1, 1, "END-TO-END FLOW OVERVIEW").fill = title_fill
+    ws.cell(1, 1).font = Font(name="Calibri", size=16, bold=True, color="FFFFFF")
+    ws.row_dimensions[1].height = 30
+
+    ws.merge_cells("A2:J2")
+    ws.cell(2, 1, f"Business flow completion — {REPORT_DATE}  |  Avg % = mean of mapped sub-features")
+    ws.cell(2, 1).fill = PatternFill("solid", fgColor="EA580C")
+    ws.cell(2, 1).font = Font(name="Calibri", size=10, color="FFFFFF")
+
+    headers = [
+        "#", "Business Flow", "Steps", "Modules", "Done", "Partial",
+        "Not Started", f"Avg {progress_col}", "Status", "Key Gaps",
+    ]
+    hr = 4
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(hr, c, h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[hr].height = 28
+
+    by_id = {r["id"]: r for r in rows_data}
+    row = hr + 1
+    flow_avgs: list[float] = []
+
+    for idx, flow in enumerate(END_TO_END_FLOWS, 1):
+        matched = [by_id[mid] for mid in by_id if flow_matches_module(mid, flow["prefixes"])]
+        if not matched:
+            continue
+        done = sum(1 for m in matched if m["status"] == "done")
+        partial = sum(1 for m in matched if m["status"] == "partial")
+        ns = len(matched) - done - partial
+        avg = sum(m["pct"] for m in matched) / len(matched)
+        flow_avgs.append(avg)
+        status = "Strong" if avg >= 0.85 else "On Track" if avg >= 0.60 else "Needs Work"
+
+        gaps = []
+        for m in sorted(matched, key=lambda x: x["pct"]):
+            if m["pct"] < 0.85:
+                entry = m.get("entry") or {}
+                pending = (entry.get("whats_pending") or "").strip()
+                if pending:
+                    gaps.append(f"{m['id']}: {pending[:60]}")
+                elif m["pct"] < 0.70:
+                    gaps.append(m["id"])
+            if len(gaps) >= 3:
+                break
+        gap_text = "; ".join(gaps) if gaps else "—"
+
+        vals = [idx, flow["name"], flow["steps"], len(matched), done, partial, ns, round(avg, 2), status, gap_text]
+        for c, v in enumerate(vals, 1):
+            cell = ws.cell(row, c, v)
+            cell.font = bold_font if c == 2 else body_font
+            cell.alignment = Alignment(vertical="top", wrap_text=c in {2, 3, 10})
+            if c == 8:
+                cell.number_format = "0%"
+                cell.alignment = Alignment(horizontal="center")
+            if c in {4, 5, 6, 7, 9}:
+                cell.alignment = Alignment(horizontal="center")
+        row += 1
+
+    if flow_avgs:
+        ws.merge_cells(start_row=row + 1, start_column=1, end_row=row + 1, end_column=3)
+        ws.cell(row + 1, 1, "PLATFORM OVERALL (flow average)").font = bold_font
+        overall_cell = ws.cell(row + 1, 8, round(sum(flow_avgs) / len(flow_avgs), 2))
+        overall_cell.number_format = "0%"
+        overall_cell.font = Font(name="Calibri", size=12, bold=True, color="EA580C")
+
+    ws.conditional_formatting.add(
+        f"H{hr + 1}:H{row - 1}",
+        DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color=DATA_BAR_COLOR, showValue=True),
+    )
+    widths = [5, 34, 42, 10, 8, 8, 12, 12, 12, 48]
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = f"A{hr + 1}"
+
+
+def update_dashboard_notes_jul07(wb):
+    """Refresh Dashboard area notes for 07-Jul snapshot."""
+    notes = {
+        "Customer Marketplace": "public_api canonical; media URL host rewrite (backend done, 5 FE img gaps remain)",
+        "Menu Management": "Category dedupe migrations; relative /media/ storage; KDS availability sync",
+        "Restaurant Staff Panel": "KDS realtime WS + aggregation + ticket rail + eighty-six strip at 98%",
+        "Orders & Checkout": "OrderDetail merge stable; order customer utils; cart multi-channel live",
+        "Testing & QA": "62 BE test files / 36 FE vitest; KDS + order utils tests added",
+        "DevOps / Production": "No CI/CD yet — highest infra gap",
+    }
+    ws = wb["Dashboard"]
+    for row in range(9, ws.max_row + 1):
+        area = ws.cell(row, 1).value
+        if area in notes:
+            ws.cell(row, 8).value = notes[area]
+
+
+def main_jul07():
+    global SOURCE, OUTPUT, REPORT_DATE, PREV_COL, COL_PROGRESS
+    SOURCE = ROOT / "ReserveBites_Progress_Report_Jul06.xlsx"
+    OUTPUT = ROOT / "ReserveBites_Progress_Report_Jul07.xlsx"
+    REPORT_DATE = "07-Jul-2026"
+    PREV_COL = "06-Jul"
+    COL_PROGRESS = "07-Jul"
+
+    if not SOURCE.exists():
+        raise SystemExit(f"Source workbook not found: {SOURCE}")
+
+    shutil.copy2(SOURCE, OUTPUT)
+    wb = openpyxl.load_workbook(OUTPUT)
+
+    ensure_progress_columns(wb)
+
+    audit = merge_jul07_deltas(read_workbook_audit(wb))
+    updated_ids = set(JUL07_DELTAS)
+
+    before = snapshot_module_cells(wb, updated_ids)
+    rows_data = apply_audit_to_all_modules(
+        wb, audit, progress_key="jul07", updated_ids=updated_ids,
+    )
+    after = snapshot_module_cells(wb, updated_ids)
+    diff_lines = print_cell_diff(before, after, updated_ids)
+
+    apply_audit_to_sheet(wb, "By User Role", audit, progress_key="jul07")
+    apply_audit_to_sheet(
+        wb, "Critical Path", audit,
+        {"whats_pending": "Pending", "api": "API", "notes": "Notes"},
+        progress_key="jul07",
+    )
+    wb["Critical Path"].cell(2, 1).value = f"High/Critical priority items — {REPORT_DATE}"
+    wb["By User Role"].cell(2, 1).value = f"Per-role feature completion — {REPORT_DATE}"
+
+    recompute_phase_overview(wb)
+    recompute_dashboard(
+        wb,
+        rows_data,
+        audit,
+        updated_count=len(JUL07_DELTAS),
+        tests_line="62 BE files / 36 FE tests",
+    )
+    update_dashboard_notes_jul07(wb)
+    build_flow_overview(wb, rows_data, progress_col=COL_PROGRESS)
+    update_sprint_backlog(wb, SPRINT_BACKLOG_JUL07)
+    update_legend(wb)
+    apply_formatting(wb)
+
+    print("=== 07-Jul pass ===")
+    if diff_lines:
+        for line in diff_lines[:40]:
+            print(line.replace("\u2192", "->"))
+    print()
+    wb.save(OUTPUT)
+    avg = sum(r["pct"] for r in rows_data) / len(rows_data) * 100
+    done = sum(1 for r in rows_data if r["status"] == "done")
+    partial = sum(1 for r in rows_data if r["status"] == "partial")
+    fe_complete = sum(1 for r in rows_data if r.get("frontend") in ("Done", "N/A"))
+    print(f"Generated {OUTPUT}")
+    print(f"  Sheets: {', '.join(wb.sheetnames)}")
+    print(f"  Modules: {len(rows_data)} | Updated this pass: {len(JUL07_DELTAS)}")
+    print(f"  Average: {avg:.1f}% | Done: {done} | Partial: {partial} | Not started: {len(rows_data)-done-partial}")
+    print(f"  Frontend complete: {fe_complete}/158")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Update ReserveBites progress tracker")
+    parser.add_argument("--jul07", action="store_true", help="Generate 07-Jul snapshot from Jul06 workbook")
     parser.add_argument("--jul03", action="store_true", help="Regenerate 03-Jul snapshot only")
     parser.add_argument("--final", action="store_true", help="Apply final 06-Jul deltas to Jul06 workbook")
     parser.add_argument("--cust-flow", action="store_true", help="Apply customer-flow deltas to Jul06 workbook")
     parser.add_argument("--admin-batch", action="store_true", help="Apply admin-batch deltas to Jul06 workbook")
     args = parser.parse_args()
-    if args.jul03:
+    if args.jul07:
+        main_jul07()
+    elif args.jul03:
         main_jul03()
     elif args.cust_flow:
         main_cust_flow()

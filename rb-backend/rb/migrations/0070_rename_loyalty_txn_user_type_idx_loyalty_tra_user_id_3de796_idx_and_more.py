@@ -3,6 +3,25 @@
 from django.db import migrations, models
 
 
+def rename_loyalty_indexes_if_needed(apps, schema_editor):
+    if schema_editor.connection.vendor != 'mysql':
+        return
+
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute('SHOW INDEX FROM loyalty_transactions')
+        index_names = {row[2] for row in cursor.fetchall()}
+
+    renames = [
+        ('loyalty_txn_user_type_idx', 'loyalty_tra_user_id_3de796_idx'),
+        ('loyalty_txn_user_idem_idx', 'loyalty_tra_user_id_d4eb59_idx'),
+    ]
+    for old_name, new_name in renames:
+        if old_name in index_names and new_name not in index_names:
+            schema_editor.execute(
+                f'ALTER TABLE loyalty_transactions RENAME INDEX `{old_name}` TO `{new_name}`'
+            )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,15 +29,22 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RenameIndex(
-            model_name='loyaltytransaction',
-            new_name='loyalty_tra_user_id_3de796_idx',
-            old_name='loyalty_txn_user_type_idx',
-        ),
-        migrations.RenameIndex(
-            model_name='loyaltytransaction',
-            new_name='loyalty_tra_user_id_d4eb59_idx',
-            old_name='loyalty_txn_user_idem_idx',
+        migrations.SeparateDatabaseAndState(
+            database_operations=[
+                migrations.RunPython(rename_loyalty_indexes_if_needed, migrations.RunPython.noop),
+            ],
+            state_operations=[
+                migrations.RenameIndex(
+                    model_name='loyaltytransaction',
+                    new_name='loyalty_tra_user_id_3de796_idx',
+                    old_name='loyalty_txn_user_type_idx',
+                ),
+                migrations.RenameIndex(
+                    model_name='loyaltytransaction',
+                    new_name='loyalty_tra_user_id_d4eb59_idx',
+                    old_name='loyalty_txn_user_idem_idx',
+                ),
+            ],
         ),
         migrations.AlterField(
             model_name='notification',

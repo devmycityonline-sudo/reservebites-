@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from rb.media_url_utils import build_media_absolute_url, normalize_media_storage_path
 
 
 class AddOnOptionSerializer(serializers.ModelSerializer):
@@ -36,11 +37,15 @@ class MenuItemSerializer(serializers.ModelSerializer):
     variants = MenuItemVariantSerializer(many=True, read_only=True)
     addon_groups = AddOnGroupSerializer(many=True, read_only=True)
     discounted_price = serializers.ReadOnlyField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
         fields = '__all__'
         read_only_fields = ('id', 'branch', 'slug', 'created_at', 'updated_at')
+
+    def get_image(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.image) or ''
 
 
 class MenuItemWriteSerializer(serializers.ModelSerializer):
@@ -63,12 +68,18 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
             'tags',
         )
 
+    def validate_image(self, value):
+        if not value:
+            return ''
+        return normalize_media_storage_path(value)
+
 
 class MenuCategorySerializer(serializers.ModelSerializer):
     items = MenuItemSerializer(many=True, read_only=True)
     item_count = serializers.SerializerMethodField()
     food_category_id = serializers.IntegerField(read_only=True, allow_null=True)
     is_platform = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuCategory
@@ -85,6 +96,9 @@ class MenuCategorySerializer(serializers.ModelSerializer):
 
     def get_item_count(self, obj):
         return obj.items.count()
+
+    def get_image(self, obj):
+        return build_media_absolute_url(self.context.get('request'), obj.image) or ''
 
     def get_is_platform(self, obj):
         return obj.food_category_id is not None
@@ -125,6 +139,11 @@ class MenuCategoryWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = MenuCategory
         fields = ('name', 'description', 'image', 'sort_order', 'is_active')
+
+    def validate_image(self, value):
+        if not value:
+            return ''
+        return normalize_media_storage_path(value)
 
     def validate_name(self, value):
         from menu.category_validation import validate_owner_category_name

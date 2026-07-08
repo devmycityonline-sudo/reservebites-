@@ -121,7 +121,9 @@ def _save_restaurant_image(request, restaurant, upload, kind: str) -> str | None
         f'restaurants/{restaurant.id}_{slug}/{kind}/{safe_name}{ext}',
         upload,
     )
-    return request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+    from rb.media_url_utils import save_media_storage_path
+
+    return save_media_storage_path(path)
 
 
 def _average_commission(commission_rates: dict | None, service_types: list[str]) -> Decimal:

@@ -101,12 +101,19 @@ def _absolute_media_url(request, path_or_url):
     value = str(path_or_url).strip()
     if not value:
         return None
-    if value.startswith(('http://', 'https://')):
-        return value
-    media_path = value if value.startswith('/media/') else f'/media/{value.lstrip("/")}'
-    if request:
-        return request.build_absolute_uri(media_path)
-    return media_path
+    from rb.media_url_utils import build_media_absolute_url
+
+    return build_media_absolute_url(request, value) or None
+
+
+def _absolute_media_url_list(request, paths):
+    if not paths:
+        return []
+    return [
+        url
+        for path in paths
+        if path and (url := _absolute_media_url(request, path))
+    ]
 
 
 def _restaurant_cover_image(restaurant, request=None):
@@ -160,6 +167,8 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
     review_count = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
     branch_count = serializers.SerializerMethodField()
+    logo = serializers.SerializerMethodField()
+    banner = serializers.SerializerMethodField()
 
     class Meta:
         model = Restaurant
@@ -172,6 +181,12 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj, self.context.get('request'))
+
+    def get_logo(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.logo)
+
+    def get_banner(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.banner)
 
     def get_primary_branch(self, obj):
         branch = self._get_primary_branch(obj)
@@ -203,8 +218,8 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(source='restaurant.id', read_only=True)
     name = serializers.CharField(source='restaurant.name', read_only=True)
     slug = serializers.CharField(source='restaurant.slug', read_only=True)
-    logo = serializers.CharField(source='restaurant.logo', read_only=True)
-    banner = serializers.CharField(source='restaurant.banner', read_only=True)
+    logo = serializers.SerializerMethodField()
+    banner = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
     cuisine_types = serializers.JSONField(source='restaurant.cuisine_types', read_only=True)
     service_types = serializers.JSONField(source='restaurant.service_types', read_only=True)
@@ -236,6 +251,12 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj.restaurant, self.context.get('request'))
+
+    def get_logo(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.restaurant.logo)
+
+    def get_banner(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.restaurant.banner)
 
     def get_locality(self, obj):
         return obj.city or obj.address_line1 or obj.restaurant.locality or obj.restaurant.city
@@ -285,6 +306,11 @@ class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
+    logo = serializers.SerializerMethodField()
+    banner = serializers.SerializerMethodField()
+    restaurant_gallery = serializers.SerializerMethodField()
+    food_gallery = serializers.SerializerMethodField()
+    menu_gallery = serializers.SerializerMethodField()
 
     class Meta:
         model = Restaurant
@@ -300,6 +326,21 @@ class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj, self.context.get('request'))
+
+    def get_logo(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.logo)
+
+    def get_banner(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.banner)
+
+    def get_restaurant_gallery(self, obj):
+        return _absolute_media_url_list(self.context.get('request'), obj.restaurant_gallery)
+
+    def get_food_gallery(self, obj):
+        return _absolute_media_url_list(self.context.get('request'), obj.food_gallery)
+
+    def get_menu_gallery(self, obj):
+        return _absolute_media_url_list(self.context.get('request'), obj.menu_gallery)
 
     def get_avg_rating(self, obj):
         return read_avg_rating(obj)
@@ -332,6 +373,7 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
     variants = PublicMenuItemVariantSerializer(many=True)
     addon_groups = PublicAddOnGroupSerializer(many=True)
     discounted_price = serializers.ReadOnlyField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -342,13 +384,20 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
             'tags', 'variants', 'addon_groups',
         ]
 
+    def get_image(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.image) or ''
+
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):
     items = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuCategory
         fields = ['id', 'name', 'slug', 'description', 'image', 'sort_order', 'items']
+
+    def get_image(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.image) or ''
 
     def get_items(self, obj):
         items = obj.items.filter(
@@ -363,7 +412,7 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
 
 class CartItemReadSerializer(serializers.ModelSerializer):
     menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
-    menu_item_image = serializers.CharField(source='menu_item.image', read_only=True)
+    menu_item_image = serializers.SerializerMethodField()
     menu_category = serializers.IntegerField(source='menu_item.category_id', read_only=True)
     variant_name = serializers.CharField(source='variant.name', read_only=True, allow_null=True)
     addon_labels = serializers.SerializerMethodField()
@@ -378,6 +427,11 @@ class CartItemReadSerializer(serializers.ModelSerializer):
             'selected_addons', 'addon_labels', 'special_instructions',
             'unit_price', 'item_total',
         ]
+
+    def get_menu_item_image(self, obj):
+        if not obj.menu_item_id:
+            return ''
+        return _absolute_media_url(self.context.get('request'), obj.menu_item.image) or ''
 
     def get_addon_labels(self, obj):
         if not obj.selected_addons:
@@ -455,7 +509,15 @@ class CartReadSerializer(serializers.ModelSerializer):
     def get_restaurant(self, obj):
         if obj.branch:
             r = obj.branch.restaurant
-            return {'id': r.id, 'name': r.name, 'slug': r.slug, 'logo': r.logo}
+            request = self.context.get('request')
+            return {
+                'id': r.id,
+                'name': r.name,
+                'slug': r.slug,
+                'logo': _absolute_media_url(request, r.logo),
+                'city': r.city or '',
+                'branch_city': obj.branch.city or '',
+            }
         return None
 
 
@@ -554,7 +616,7 @@ class OrderSerializer(serializers.ModelSerializer):
     status_logs = OrderStatusLogSerializer(many=True, read_only=True)
     estimated_loyalty_points = serializers.SerializerMethodField()
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
-    restaurant_logo = serializers.CharField(source='restaurant.logo', read_only=True)
+    restaurant_logo = serializers.SerializerMethodField()
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     branch_address = serializers.SerializerMethodField()
     delivery_agent_assigned = serializers.SerializerMethodField()
@@ -563,6 +625,9 @@ class OrderSerializer(serializers.ModelSerializer):
     delivery_agent_name = serializers.SerializerMethodField()
     delivery_agent_phone = serializers.SerializerMethodField()
     delivery_agent_vehicle = serializers.SerializerMethodField()
+
+    def get_restaurant_logo(self, obj):
+        return _absolute_media_url(self.context.get('request'), obj.restaurant.logo)
 
     class Meta:
         model = Order

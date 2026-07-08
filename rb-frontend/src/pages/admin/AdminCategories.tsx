@@ -3,6 +3,7 @@ import { isAxiosError } from "axios";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -216,7 +217,7 @@ export default function AdminCategories() {
                   <tr key={category.id} className="border-b last:border-0">
                     <td className="px-4 py-3">
                       <img
-                        src={category.image || PLACEHOLDER_IMG}
+                        src={category.image ? resolveMediaUrl(category.image) : PLACEHOLDER_IMG}
                         alt={category.name}
                         className="h-12 w-12 rounded-full object-cover border"
                       />
@@ -283,7 +284,7 @@ export default function AdminCategories() {
               <Label>Category Image</Label>
               <div className="mt-2 flex items-center gap-4">
                 <img
-                  src={preview || PLACEHOLDER_IMG}
+                  src={preview ? resolveMediaUrl(preview) : PLACEHOLDER_IMG}
                   alt="Preview"
                   className="h-16 w-16 rounded-full object-cover border"
                 />

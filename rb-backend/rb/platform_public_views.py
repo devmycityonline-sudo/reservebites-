@@ -3,6 +3,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from rb.media_url_utils import build_media_absolute_url_from_field
 from rb.platform_models import PlatformBanner, PlatformOffer
 
 
@@ -13,16 +14,10 @@ class PublicPlatformBannerListView(APIView):
         banners = PlatformBanner.objects.filter(is_active=True).order_by('position', '-created_at')
         results = []
         for banner in banners:
-            image_url = None
-            if banner.image:
-                try:
-                    image_url = request.build_absolute_uri(banner.image.url)
-                except (ValueError, AttributeError):
-                    image_url = None
             results.append({
                 'id': banner.id,
                 'title': banner.title,
-                'image': image_url,
+                'image': build_media_absolute_url_from_field(request, banner.image),
                 'link_url': banner.link_url or '',
                 'position': banner.position,
             })

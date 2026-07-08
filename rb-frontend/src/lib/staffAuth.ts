@@ -1,3 +1,5 @@
+import { resolveMediaUrl } from '@/lib/mediaUrl';
+
 export const STAFF_KEYS = {
   access: 'staff_access',
   refresh: 'staff_refresh',
@@ -131,7 +133,8 @@ export function getStaffRestaurantName(): string | null {
 
 export function getStaffRestaurantLogo(): string | null {
   const logo = localStorage.getItem(STAFF_KEYS.restaurantLogo);
-  return logo && logo.length > 0 ? logo : null;
+  if (!logo || logo.length === 0) return null;
+  return resolveMediaUrl(logo) || null;
 }
 
 export function getStaffBranchName(): string | null {

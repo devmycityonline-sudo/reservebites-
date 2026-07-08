@@ -39,6 +39,7 @@ import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/s
 import { randomUUID } from "@/lib/uuid";
 import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
 import { printKioskCustomerTicket } from "@/utils/printReceipt";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 // Types
 interface MenuItem extends KioskMenuItem {}
@@ -997,7 +998,7 @@ export default function KioskApp() {
                         {/* Food Image */}
                         <div className="h-44 w-full overflow-hidden relative bg-gray-100 shrink-0">
                           <ImageWithFallback 
-                            src={item.image} 
+                            src={resolveMediaUrl(item.image)}
                             alt={item.name}
                             className="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
                           />
@@ -1132,7 +1133,7 @@ export default function KioskApp() {
                     >
                       {/* Image Thumbnail */}
                       <ImageWithFallback 
-                        src={item.image} 
+                        src={resolveMediaUrl(item.image)} 
                         alt={item.name} 
                         className="w-20 h-20 rounded-xl object-cover shrink-0 bg-gray-100" 
                       />

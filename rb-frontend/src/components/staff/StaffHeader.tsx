@@ -15,6 +15,7 @@ import {
   getStaffRestaurantName,
   getStaffRestaurantSlug,
 } from '@/lib/staffAuth';
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { staffHttp } from '@/lib/staffHttp';
 
 type MeUser = {
@@ -100,7 +101,7 @@ const StaffHeader = ({ onMenuClick }: StaffHeaderProps) => {
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {restaurantLogo ? (
             <img
-              src={restaurantLogo}
+              src={resolveMediaUrl(restaurantLogo)}
               alt={`${restaurantName} logo`}
               className="h-10 w-10 shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
             />

@@ -6,19 +6,12 @@ from rest_framework import serializers
 
 from menu.banned_words import contains_banned_word
 from menu.models import MenuItem
+from rb.media_url_utils import build_media_absolute_url_from_field
 from rb.models import CatalogRestaurant, FoodCategory, FoodItem
 
 
 def _absolute_image_url(request, image_field):
-    if not image_field:
-        return None
-    try:
-        url = image_field.url
-    except (ValueError, AttributeError):
-        return None
-    if request and not url.startswith(('http://', 'https://')):
-        return request.build_absolute_uri(url)
-    return url
+    return build_media_absolute_url_from_field(request, image_field)
 
 
 class FoodCategorySerializer(serializers.ModelSerializer):
@@ -157,6 +150,8 @@ class FoodItemWriteSerializer(serializers.ModelSerializer):
 
 def list_public_food_items(category=None, request=None):
     """Merge superadmin catalog dishes with live menu items from approved restaurants."""
+    from rb.media_url_utils import build_media_absolute_url
+
     results = []
 
     catalog_qs = FoodItem.objects.filter(is_active=True).select_related('restaurant')
@@ -204,7 +199,7 @@ def list_public_food_items(category=None, request=None):
             'source': 'menu',
             'name': item.name,
             'price': price,
-            'image': item.image or None,
+            'image': build_media_absolute_url(request, item.image) if item.image else None,
             'restaurantId': restaurant.id,
             'restaurantName': restaurant.name,
             'category': item.category.name,

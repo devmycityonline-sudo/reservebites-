@@ -150,7 +150,14 @@ export interface CartAPI {
   id: number;
   branch: number | null;
   service_type: CartServiceType;
-  restaurant: { id: number; name: string; slug: string; logo: string | null } | null;
+  restaurant: {
+    id: number;
+    name: string;
+    slug: string;
+    logo: string | null;
+    city?: string;
+    branch_city?: string;
+  } | null;
   items: CartItemAPI[];
   item_count: number;
   subtotal: string;

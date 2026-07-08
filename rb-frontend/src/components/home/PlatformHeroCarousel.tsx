@@ -7,6 +7,7 @@ import {
 } from "@/lib/marketingSession";
 import { platformApi, type MarketingExperimentAssignment, type PlatformBannerPublic } from "@/services/platformService";
 import { cn } from "@/lib/utils";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 const ROTATE_MS = 4000;
 
@@ -80,7 +81,7 @@ const PlatformHeroCarousel = () => {
     const content = (
       <>
         <img
-          src={experimentVariant.image || heroImage}
+          src={experimentVariant.image ? resolveMediaUrl(experimentVariant.image) : heroImage}
           alt={experimentVariant.title}
           className="absolute inset-0 w-full h-full object-cover"
         />
@@ -152,7 +153,7 @@ const PlatformHeroCarousel = () => {
   const content = (
     <>
       <img
-        src={active.image || heroImage}
+        src={active.image ? resolveMediaUrl(active.image) : heroImage}
         alt={active.title}
         className="absolute inset-0 w-full h-full object-cover"
       />

@@ -61,6 +61,7 @@ type StaffKdsTableViewProps = {
   onStatusFilterChange: (filter: StaffKdsTableFilter) => void;
   busyItemKey: string | null;
   onItemStatusAdvance: (dish: ClubbedKdsDish, tableNumber: string) => void;
+  onSelectOrder: (order: import("@/types/order").TakeawayOrder) => void;
 };
 
 const StaffKdsTableView = ({
@@ -69,6 +70,7 @@ const StaffKdsTableView = ({
   onStatusFilterChange,
   busyItemKey,
   onItemStatusAdvance,
+  onSelectOrder,
 }: StaffKdsTableViewProps) => {
   const [sortKey, setSortKey] = useState<SortKey>("table");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -216,16 +218,33 @@ const StaffKdsTableView = ({
                 const showItemAction = hasAction && isDineIn;
                 const typeTag = getOrderTypeTag(groupOrders[0]);
                 const typeClass = getOrderTypeTagClass(groupOrders[0]);
+                const orderToOpen =
+                  groupOrders.find((order) =>
+                    order.items.some((item) => item.id === dish.representativeItemId),
+                  ) ?? groupOrders[0];
 
                 return (
                   <tr
                     key={row.key}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open order ${orderToOpen?.order_number ?? displayLabel}`}
+                    onClick={() => {
+                      if (orderToOpen) onSelectOrder(orderToOpen);
+                    }}
+                    onKeyDown={(event) => {
+                      if (!orderToOpen) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onSelectOrder(orderToOpen);
+                      }
+                    }}
                     className={cn(
-                      "group h-10 border-b border-slate-100/80 border-l-[3px] transition-colors",
+                      "group h-10 cursor-pointer border-b border-slate-100/80 border-l-[3px] transition-colors",
                       getRowAccent(dish.kitchenStatus),
                       rowIndex % 2 === 1 && "bg-slate-50/50",
                       dish.kitchenStatus === "pending" && "bg-gradient-to-r from-orange-50/40 to-white",
-                      "hover:bg-orange-50/50",
+                      "hover:bg-orange-50/70 focus-visible:bg-orange-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#f05a28]/40",
                     )}
                   >
                     <td className="max-w-[200px] pl-3 pr-2">
@@ -281,7 +300,10 @@ const StaffKdsTableView = ({
                           )}
                           variant={dish.kitchenStatus === "pending" ? "default" : "outline"}
                           disabled={isBusy}
-                          onClick={() => onItemStatusAdvance(dish, tableNumber)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onItemStatusAdvance(dish, tableNumber);
+                          }}
                         >
                           {isBusy ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />

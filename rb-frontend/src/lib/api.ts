@@ -1,7 +1,8 @@
+import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE = getApiBaseUrl();
 
 export class ApiRequestError extends Error {
   status: number;

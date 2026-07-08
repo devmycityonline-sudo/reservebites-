@@ -259,7 +259,7 @@ const Delivery = () => {
                     transition={{ duration: 0.3, delay: index * 0.05 }}
                     layout
                     onClick={() => openRestaurant(restaurant)}
-                    className="cursor-pointer [&>a]:pointer-events-none"
+                    className="cursor-pointer [&_a]:pointer-events-none [&_button]:pointer-events-auto"
                   >
                     <RestaurantCard
                       restaurant={restaurant}

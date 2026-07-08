@@ -7,7 +7,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme="light"
       position="top-right"
-      className="toaster group"
+      // Clear the fixed customer header (cart / profile) so toasts never steal clicks.
+      offset={80}
+      className="toaster group pointer-events-none [&_[data-sonner-toast]]:pointer-events-auto"
       toastOptions={{
         duration: 4000,
         classNames: {

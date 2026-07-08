@@ -79,6 +79,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     name: '',
     phone: '',
     address: '',
+    city: '',
   });
   const [vehicleInfo, setVehicleInfo] = useState<PosVehicleInfo>({
     number: '',
@@ -94,7 +95,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     setActiveBill(null);
     setSessionStartedAt(null);
     setGuestCount(2);
-    setDeliveryCustomer({ name: '', phone: '', address: '' });
+    setDeliveryCustomer({ name: '', phone: '', address: '', city: '' });
     setVehicleInfo({ number: '', color: '', type: 'sedan' });
   }, []);
 
@@ -164,14 +165,14 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
         setDeliveryCustomer(parseDeliveryCustomerFromOrder(detail));
         setVehicleInfo({ number: '', color: '', type: 'sedan' });
       } else if (detail.service_type === 'drive_through') {
-        setDeliveryCustomer({ name: '', phone: '', address: '' });
+        setDeliveryCustomer({ name: '', phone: '', address: '', city: '' });
         setVehicleInfo({
           number: detail.customer_vehicle_number || '',
           color: detail.customer_vehicle_color || '',
           type: detail.customer_vehicle_type || 'sedan',
         });
       } else {
-        setDeliveryCustomer({ name: '', phone: '', address: '' });
+        setDeliveryCustomer({ name: '', phone: '', address: '', city: '' });
         setVehicleInfo({ number: '', color: '', type: 'sedan' });
       }
     },
@@ -183,7 +184,7 @@ export function PosSessionProvider({ children }: { children: ReactNode }) {
     setCart([]);
     setActiveOrder(null);
     setActiveBill(null);
-    setDeliveryCustomer({ name: '', phone: '', address: '' });
+    setDeliveryCustomer({ name: '', phone: '', address: '', city: '' });
     setVehicleInfo({ number: '', color: '', type: 'sedan' });
     setPhase('draft');
     setSessionStartedAt(new Date());

@@ -36,6 +36,7 @@ import { ordersApi } from "@/services/ordersApi";
 import { useAuth } from "@/context/AuthContext";
 import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
 import { cn } from "@/lib/utils";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import type { OrderTrackData, TakeawayOrderStatus } from "@/types/order";
 
 const takeawayTimelineSteps = [
@@ -357,7 +358,7 @@ const PickupTracking = () => {
           <div className="flex items-center gap-4 p-5">
             {track.restaurant_logo ? (
               <img
-                src={track.restaurant_logo}
+                src={resolveMediaUrl(track.restaurant_logo)}
                 alt=""
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
               />

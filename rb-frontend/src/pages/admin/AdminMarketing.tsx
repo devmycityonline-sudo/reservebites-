@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import UploadDropzone from "@/components/panel/UploadDropzone";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -384,7 +385,7 @@ const AdminMarketing = () => {
                     className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm"
                   >
                     {row.image_url ? (
-                      <img src={row.image_url} alt={row.title} className="h-12 w-20 rounded object-cover" />
+                      <img src={resolveMediaUrl(row.image_url)} alt={row.title} className="h-12 w-20 rounded object-cover" />
                     ) : null}
                     <div className="flex-1">
                       <p className="font-semibold">{row.title}</p>

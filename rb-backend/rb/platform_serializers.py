@@ -1,18 +1,11 @@
 from rest_framework import serializers
 
+from rb.media_url_utils import build_media_absolute_url_from_field
 from rb.platform_models import PlatformBanner, PlatformCoupon, PlatformOffer, PlatformSettings, SupportTicket, TicketMessage
 
 
 def absolute_media_url(request, file_field):
-    if not file_field:
-        return None
-    try:
-        url = file_field.url
-    except (ValueError, AttributeError):
-        return None
-    if request and url and not url.startswith(('http://', 'https://')):
-        return request.build_absolute_uri(url)
-    return url
+    return build_media_absolute_url_from_field(request, file_field)
 
 
 class PlatformSettingsSerializer(serializers.ModelSerializer):

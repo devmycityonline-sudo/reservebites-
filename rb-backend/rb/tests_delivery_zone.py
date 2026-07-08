@@ -66,7 +66,33 @@ class DeliveryZoneServiceTests(APITestCase):
             'This restaurant does not deliver to your address city.',
         )
 
-    def test_within_radius_passes_even_when_city_differs(self):
+    def test_ahmedabad_locality_city_matches_parent_city(self):
+        self.restaurant.city = 'Ahmedabad'
+        self.branch.city = 'Ahmedabad'
+        address = CustomerAddress(city='Sarkhej', area='Makarba')
+        self.assertIsNone(
+            validate_delivery_address_zone(address, self.branch, self.restaurant),
+        )
+
+    def test_ahmedabad_area_token_matches_when_city_is_locality(self):
+        self.restaurant.city = 'Ahmedabad'
+        self.branch.city = 'Ahmedabad'
+        address = CustomerAddress(city='Sarkhej', area='Makarba')
+        # Even if area alone carries the locality signal, city alias still passes.
+        self.assertIsNone(
+            validate_delivery_address_zone(address, self.branch, self.restaurant),
+        )
+
+    def test_vadodara_still_rejected_for_ahmedabad_restaurant(self):
+        self.restaurant.city = 'Ahmedabad'
+        self.branch.city = 'Ahmedabad'
+        address = CustomerAddress(city='Vadodara', area='Makarpura')
+        self.assertEqual(
+            validate_delivery_address_zone(address, self.branch, self.restaurant),
+            'This restaurant does not deliver to your address city.',
+        )
+
+    def test_within_radius_still_requires_city_match(self):
         self.branch.latitude = MUMBAI_LAT
         self.branch.longitude = MUMBAI_LNG
         self.branch.delivery_radius_km = 7
@@ -77,8 +103,33 @@ class DeliveryZoneServiceTests(APITestCase):
             latitude=NEARBY_LAT,
             longitude=NEARBY_LNG,
         )
+        self.assertEqual(
+            validate_delivery_address_zone(address, self.branch, self.restaurant),
+            'This restaurant does not deliver to your address city.',
+        )
+
+    def test_within_radius_and_matching_city_passes(self):
+        self.branch.latitude = MUMBAI_LAT
+        self.branch.longitude = MUMBAI_LNG
+        self.branch.delivery_radius_km = 7
+        self.branch.save(update_fields=['latitude', 'longitude', 'delivery_radius_km'])
+
+        address = CustomerAddress(
+            city='Mumbai',
+            latitude=NEARBY_LAT,
+            longitude=NEARBY_LNG,
+        )
         self.assertIsNone(
             validate_delivery_address_zone(address, self.branch, self.restaurant),
+        )
+
+    def test_blank_branch_and_restaurant_city_rejects(self):
+        self.branch.city = ''
+        self.restaurant.city = ''
+        address = CustomerAddress(city='Mumbai')
+        self.assertEqual(
+            validate_delivery_address_zone(address, self.branch, self.restaurant),
+            'This restaurant has not configured a delivery city. Delivery is unavailable.',
         )
 
     def test_outside_radius_rejected(self):

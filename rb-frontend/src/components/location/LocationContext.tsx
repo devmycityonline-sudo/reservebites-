@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
+import { CITIES_BY_STATE } from "@/constants/indianGeo";
 import { getBranchCities } from "@/lib/branchCitiesCache";
 import {
   GEOLOCATION_OPTIONS,
   normalizeGeocodedLocation,
   reverseGeocode,
 } from "@/lib/reverseGeocode";
+
+const KNOWN_INDIA_CITIES = Object.values(CITIES_BY_STATE).flat();
 
 export type { LocationData } from "@/lib/locationTypes";
 export { GEOLOCATION_OPTIONS, reverseGeocode } from "@/lib/reverseGeocode";
@@ -59,7 +62,8 @@ function saveHistory(loc: LocationData) {
 
 async function resolveLocationFromCoords(lat: number, lng: number): Promise<LocationData> {
   const geocoded = await reverseGeocode(lat, lng);
-  const knownCities = await getBranchCities();
+  const branchCities = await getBranchCities().catch(() => [] as string[]);
+  const knownCities = [...new Set([...KNOWN_INDIA_CITIES, ...branchCities])];
   const normalized = normalizeGeocodedLocation(geocoded.area, geocoded.city, knownCities);
   return { lat, lng, area: normalized.area, city: normalized.city };
 }

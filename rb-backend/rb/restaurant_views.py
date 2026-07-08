@@ -118,9 +118,12 @@ class RestaurantSettingsImageUploadView(APIView):
             f'restaurants/{restaurant.id}_{slug}/logo/{safe_name}{ext}',
             image,
         )
-        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
-        restaurant.logo = url
+        from rb.media_url_utils import build_media_absolute_url, save_media_storage_path
+
+        relative_url = save_media_storage_path(path)
+        restaurant.logo = relative_url
         restaurant.save(update_fields=['logo'])
+        url = build_media_absolute_url(request, relative_url)
         return success_response({'url': url}, message='Image uploaded successfully')
 
 
@@ -150,13 +153,16 @@ class OwnerRestaurantImageUploadView(APIView):
             f'restaurants/{restaurant.id}_{slug}/{kind}/{safe_name}{ext}',
             image,
         )
-        url = request.build_absolute_uri(f'{settings.MEDIA_URL}{path}')
+        from rb.media_url_utils import build_media_absolute_url, save_media_storage_path
+
+        relative_url = save_media_storage_path(path)
         if kind == 'banner':
-            restaurant.banner = url
+            restaurant.banner = relative_url
             restaurant.save(update_fields=['banner'])
         else:
-            restaurant.logo = url
+            restaurant.logo = relative_url
             restaurant.save(update_fields=['logo'])
+        url = build_media_absolute_url(request, relative_url)
         return success_response({'url': url, 'kind': kind}, message='Image uploaded successfully')
 
 

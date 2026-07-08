@@ -22,6 +22,7 @@ export interface PosDeliveryCustomer {
   name: string;
   phone: string;
   address: string;
+  city: string;
 }
 
 export interface PosVehicleInfo {
@@ -49,6 +50,10 @@ export interface CreatePosOrderPayload {
   customer_name?: string;
   customer_phone?: string;
   delivery_address_text?: string;
+  delivery_city?: string;
+  delivery_area?: string;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
   vehicle_number?: string;
   vehicle_type?: string;
   vehicle_color?: string;

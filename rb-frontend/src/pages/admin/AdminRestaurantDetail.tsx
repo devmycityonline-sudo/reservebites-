@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
 import { adminRestaurantApi, type AdminRestaurantDetail } from "@/services/adminRestaurantService";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 const statusBadgeClass = (status: string) => {
   if (status === "active") return "bg-green-100 text-green-700";
@@ -85,7 +86,7 @@ const AdminRestaurantDetail = () => {
           <div className="flex flex-wrap gap-5">
             {detail.cover_image_url ? (
               <img
-                src={detail.cover_image_url}
+                src={resolveMediaUrl(detail.cover_image_url)}
                 alt=""
                 className="h-20 w-20 rounded-2xl object-cover ring-1 ring-black/5"
               />
