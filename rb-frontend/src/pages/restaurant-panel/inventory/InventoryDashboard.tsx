@@ -69,7 +69,7 @@ const InventoryDashboard = () => {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setStockInOpen(true)}>
-              Stock in
+              Stock in (no PO)
             </Button>
             <Button variant="outline" onClick={() => setWastageOpen(true)}>
               Log wastage

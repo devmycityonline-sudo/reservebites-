@@ -96,7 +96,7 @@ export default function StockInModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Stock in</DialogTitle>
+          <DialogTitle>Stock in (no PO)</DialogTitle>
         </DialogHeader>
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>

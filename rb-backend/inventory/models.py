@@ -249,6 +249,13 @@ class StockTransaction(models.Model):
         blank=True,
         related_name='stock_transactions',
     )
+    reference_grn = models.ForeignKey(
+        'GRN',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='stock_transactions',
+    )
     supplier_name = models.CharField(max_length=200, blank=True, default='')
     notes = models.TextField(blank=True, default='')
     created_by = models.ForeignKey(
@@ -426,3 +433,164 @@ class StockAuditLine(models.Model):
 
     def __str__(self):
         return f'{self.inventory_item.name}: system={self.system_qty}'
+
+
+class Vendor(models.Model):
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name='vendors',
+    )
+    name = models.CharField(max_length=200)
+    contact_person = models.CharField(max_length=200, blank=True, default='')
+    phone = models.CharField(max_length=20, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+    address = models.TextField(blank=True, default='')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'inventory_vendors'
+        ordering = ['name']
+        unique_together = ('restaurant', 'name')
+
+    def __str__(self):
+        return self.name
+
+
+class VendorItem(models.Model):
+    vendor = models.ForeignKey(
+        Vendor,
+        on_delete=models.CASCADE,
+        related_name='items',
+    )
+    inventory_item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.CASCADE,
+        related_name='vendor_items',
+    )
+    rate = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    is_preferred = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = 'inventory_vendor_items'
+        unique_together = ('vendor', 'inventory_item')
+        ordering = ['inventory_item__name']
+
+    def __str__(self):
+        return f'{self.vendor.name} → {self.inventory_item.name}'
+
+
+class PurchaseOrder(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        SENT = 'sent', 'Sent'
+        PARTIALLY_RECEIVED = 'partially_received', 'Partially Received'
+        RECEIVED = 'received', 'Received'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name='purchase_orders',
+    )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders',
+    )
+    vendor = models.ForeignKey(
+        Vendor,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders_created',
+    )
+    expected_delivery_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'purchase_orders'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'PO #{self.pk} — {self.vendor.name}'
+
+
+class PurchaseOrderLine(models.Model):
+    purchase_order = models.ForeignKey(
+        PurchaseOrder,
+        on_delete=models.CASCADE,
+        related_name='lines',
+    )
+    inventory_item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.PROTECT,
+        related_name='purchase_order_lines',
+    )
+    ordered_qty = models.DecimalField(max_digits=10, decimal_places=3)
+    rate = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    received_qty = models.DecimalField(max_digits=10, decimal_places=3, default=Decimal('0'))
+
+    class Meta:
+        db_table = 'purchase_order_lines'
+        unique_together = ('purchase_order', 'inventory_item')
+        ordering = ['inventory_item__name']
+
+    def __str__(self):
+        return f'{self.inventory_item.name}: {self.ordered_qty}'
+
+
+class GRN(models.Model):
+    purchase_order = models.ForeignKey(
+        PurchaseOrder,
+        on_delete=models.PROTECT,
+        related_name='grns',
+    )
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='grns_received',
+    )
+    received_at = models.DateTimeField(auto_now_add=True)
+    notes = models.TextField(blank=True, default='')
+
+    class Meta:
+        db_table = 'goods_receipt_notes'
+        ordering = ['-received_at']
+
+    def __str__(self):
+        return f'GRN #{self.pk} for PO #{self.purchase_order_id}'
+
+
+class GRNLine(models.Model):
+    grn = models.ForeignKey(
+        GRN,
+        on_delete=models.CASCADE,
+        related_name='lines',
+    )
+    po_line = models.ForeignKey(
+        PurchaseOrderLine,
+        on_delete=models.PROTECT,
+        related_name='grn_lines',
+    )
+    received_qty = models.DecimalField(max_digits=10, decimal_places=3, default=Decimal('0'))
+    rejected_qty = models.DecimalField(max_digits=10, decimal_places=3, default=Decimal('0'))
+    rejection_reason = models.TextField(blank=True, default='')
+
+    class Meta:
+        db_table = 'grn_lines'
+        unique_together = ('grn', 'po_line')
+
+    def __str__(self):
+        return f'GRN line {self.po_line.inventory_item.name}: {self.received_qty}'

@@ -4,16 +4,22 @@ from rest_framework import serializers
 
 from inventory.models import (
     BranchStock,
+    GRN,
+    GRNLine,
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
     MenuItemIngredient,
+    PurchaseOrder,
+    PurchaseOrderLine,
     PurchaseRequest,
     StockAudit,
     StockAuditLine,
     StockTransaction,
     StockTransfer,
     StockTransferItem,
+    Vendor,
+    VendorItem,
 )
 from menu.models import MenuItem
 from rb.models import Branch, Restaurant
@@ -175,6 +181,7 @@ class StockTransactionSerializer(serializers.ModelSerializer):
             'reference_order',
             'reference_transfer',
             'reference_audit',
+            'reference_grn',
             'supplier_name',
             'notes',
             'created_by',
@@ -521,6 +528,212 @@ class StockAuditLineUpdateRowSerializer(serializers.Serializer):
 
 class StockAuditLineUpdateSerializer(serializers.Serializer):
     lines = StockAuditLineUpdateRowSerializer(many=True)
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one line is required.')
+        return value
+
+
+class VendorItemSerializer(serializers.ModelSerializer):
+    inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
+    inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
+
+    class Meta:
+        model = VendorItem
+        fields = (
+            'id',
+            'inventory_item',
+            'inventory_item_name',
+            'inventory_item_unit',
+            'rate',
+            'is_preferred',
+        )
+        read_only_fields = ('id', 'inventory_item_name', 'inventory_item_unit')
+
+
+class VendorSerializer(serializers.ModelSerializer):
+    items = VendorItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Vendor
+        fields = (
+            'id',
+            'restaurant',
+            'name',
+            'contact_person',
+            'phone',
+            'email',
+            'address',
+            'is_active',
+            'created_at',
+            'items',
+        )
+        read_only_fields = ('id', 'restaurant', 'created_at', 'items')
+
+
+class VendorWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Vendor
+        fields = ('name', 'contact_person', 'phone', 'email', 'address', 'is_active')
+
+
+class VendorItemWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VendorItem
+        fields = ('inventory_item', 'rate', 'is_preferred')
+
+    def validate_inventory_item(self, value):
+        restaurant = self.context.get('restaurant')
+        if restaurant and value.restaurant_id != restaurant.id:
+            raise serializers.ValidationError('Item does not belong to this restaurant.')
+        return value
+
+
+class PurchaseOrderLineSerializer(serializers.ModelSerializer):
+    inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
+    inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
+    pending_qty = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PurchaseOrderLine
+        fields = (
+            'id',
+            'inventory_item',
+            'inventory_item_name',
+            'inventory_item_unit',
+            'ordered_qty',
+            'rate',
+            'received_qty',
+            'pending_qty',
+        )
+        read_only_fields = fields
+
+    def get_pending_qty(self, obj):
+        return max(obj.ordered_qty - obj.received_qty, Decimal('0'))
+
+
+class PurchaseOrderLineWriteSerializer(serializers.Serializer):
+    inventory_item = serializers.PrimaryKeyRelatedField(queryset=InventoryItem.objects.all())
+    ordered_qty = serializers.DecimalField(max_digits=10, decimal_places=3)
+    rate = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, default=Decimal('0'))
+
+    def validate_ordered_qty(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('Ordered quantity must be greater than zero.')
+        return value
+
+
+class PurchaseOrderSerializer(serializers.ModelSerializer):
+    vendor_name = serializers.CharField(source='vendor.name', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+    lines = PurchaseOrderLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = PurchaseOrder
+        fields = (
+            'id',
+            'restaurant',
+            'branch',
+            'branch_name',
+            'vendor',
+            'vendor_name',
+            'status',
+            'created_by',
+            'created_by_name',
+            'expected_delivery_date',
+            'notes',
+            'created_at',
+            'updated_at',
+            'lines',
+        )
+        read_only_fields = fields
+
+    def get_created_by_name(self, obj):
+        if obj.created_by_id:
+            return obj.created_by.full_name or obj.created_by.username
+        return None
+
+
+class PurchaseOrderWriteSerializer(serializers.Serializer):
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all())
+    vendor = serializers.PrimaryKeyRelatedField(queryset=Vendor.objects.all())
+    expected_delivery_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    lines = PurchaseOrderLineWriteSerializer(many=True)
+
+    def validate(self, attrs):
+        restaurant = self.context.get('restaurant')
+        branch = attrs['branch']
+        vendor = attrs['vendor']
+        if restaurant:
+            if branch.restaurant_id != restaurant.id:
+                raise serializers.ValidationError({'branch': 'Branch does not belong to this restaurant.'})
+            if vendor.restaurant_id != restaurant.id:
+                raise serializers.ValidationError({'vendor': 'Vendor does not belong to this restaurant.'})
+        lines = attrs.get('lines', [])
+        if not lines:
+            raise serializers.ValidationError({'lines': 'At least one line is required.'})
+        item_ids = [row['inventory_item'].id for row in lines]
+        if len(item_ids) != len(set(item_ids)):
+            raise serializers.ValidationError({'lines': 'Duplicate items are not allowed.'})
+        for row in lines:
+            if row['inventory_item'].restaurant_id != restaurant.id:
+                raise serializers.ValidationError({'lines': 'All items must belong to this restaurant.'})
+        return attrs
+
+
+class GRNLineSerializer(serializers.ModelSerializer):
+    inventory_item_name = serializers.CharField(source='po_line.inventory_item.name', read_only=True)
+    po_line_id = serializers.IntegerField(source='po_line.id', read_only=True)
+
+    class Meta:
+        model = GRNLine
+        fields = (
+            'id',
+            'po_line_id',
+            'inventory_item_name',
+            'received_qty',
+            'rejected_qty',
+            'rejection_reason',
+        )
+        read_only_fields = fields
+
+
+class GRNSerializer(serializers.ModelSerializer):
+    received_by_name = serializers.SerializerMethodField()
+    lines = GRNLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = GRN
+        fields = (
+            'id',
+            'purchase_order',
+            'received_by',
+            'received_by_name',
+            'received_at',
+            'notes',
+            'lines',
+        )
+        read_only_fields = fields
+
+    def get_received_by_name(self, obj):
+        if obj.received_by_id:
+            return obj.received_by.full_name or obj.received_by.username
+        return None
+
+
+class GRNLineWriteSerializer(serializers.Serializer):
+    po_line_id = serializers.IntegerField()
+    received_qty = serializers.DecimalField(max_digits=10, decimal_places=3)
+    rejected_qty = serializers.DecimalField(max_digits=10, decimal_places=3, required=False, default=Decimal('0'))
+    rejection_reason = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class GRNWriteSerializer(serializers.Serializer):
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    lines = GRNLineWriteSerializer(many=True)
 
     def validate_lines(self, value):
         if not value:

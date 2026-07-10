@@ -104,6 +104,9 @@ import TransactionHistoryPage from "./pages/restaurant-panel/inventory/Transacti
 import PurchaseRequestsPage from "./pages/restaurant-panel/inventory/PurchaseRequestsPage";
 import StockTransfersPage from "./pages/restaurant-panel/inventory/StockTransfersPage";
 import StockAuditsPage from "./pages/restaurant-panel/inventory/StockAuditsPage";
+import VendorsPage from "./pages/restaurant-panel/inventory/VendorsPage";
+import PurchaseOrdersPage from "./pages/restaurant-panel/inventory/PurchaseOrdersPage";
+import PoVarianceReportPage from "./pages/restaurant-panel/inventory/PoVarianceReportPage";
 import IngredientsPage from "./pages/restaurant-panel/inventory/IngredientsPage";
 import StaffInventoryPage from "./pages/restaurant-staff/inventory/StaffInventoryPage";
 
@@ -319,6 +322,9 @@ const App = () => {
                 <Route path="/restaurant-panel/inventory/purchase-requests" element={<PurchaseRequestsPage />} />
                 <Route path="/restaurant-panel/inventory/transfers" element={<StockTransfersPage />} />
                 <Route path="/restaurant-panel/inventory/audits" element={<StockAuditsPage />} />
+                <Route path="/restaurant-panel/inventory/vendors" element={<VendorsPage />} />
+                <Route path="/restaurant-panel/inventory/purchase-orders" element={<PurchaseOrdersPage />} />
+                <Route path="/restaurant-panel/inventory/po-variance" element={<PoVarianceReportPage />} />
                 <Route path="/restaurant-panel/inventory/ingredients" element={<IngredientsPage />} />
                 <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
                 <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />

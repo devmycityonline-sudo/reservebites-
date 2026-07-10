@@ -13,6 +13,10 @@ import type {
   StockTransfer,
   TransactionType,
   TransferStatus,
+  Vendor,
+  PurchaseOrder,
+  GRN,
+  POVarianceRow,
 } from '@/types/inventory';
 
 type ApiEnvelope<T> = {
@@ -569,4 +573,143 @@ export function completeAudit(restaurantId: number, auditId: number) {
       { params: { restaurant_id: restaurantId } },
     )
     .then(unwrap);
+}
+
+export function listVendors(restaurantId: number, activeOnly = true) {
+  return api
+    .get<ApiEnvelope<Vendor[]>>('/api/inventory/vendors/', {
+      params: { restaurant_id: restaurantId, ...(activeOnly ? { is_active: 'true' } : {}) },
+    })
+    .then(unwrapList);
+}
+
+export function createVendor(
+  restaurantId: number,
+  payload: Pick<Vendor, 'name' | 'contact_person' | 'phone' | 'email' | 'address' | 'is_active'>,
+) {
+  return api
+    .post<ApiEnvelope<Vendor>>('/api/inventory/vendors/', payload, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function updateVendor(
+  restaurantId: number,
+  vendorId: number,
+  payload: Partial<Pick<Vendor, 'name' | 'contact_person' | 'phone' | 'email' | 'address' | 'is_active'>>,
+) {
+  return api
+    .put<ApiEnvelope<Vendor>>(`/api/inventory/vendors/${vendorId}/`, payload, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function saveVendorItem(
+  restaurantId: number,
+  vendorId: number,
+  payload: { inventory_item: number; rate: string; is_preferred?: boolean },
+) {
+  return api
+    .post<ApiEnvelope<Vendor>>(`/api/inventory/vendors/${vendorId}/items/`, payload, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function removeVendorItem(restaurantId: number, vendorId: number, inventoryItemId: number) {
+  return api
+    .delete<ApiEnvelope<Vendor>>(`/api/inventory/vendors/${vendorId}/items/`, {
+      params: { restaurant_id: restaurantId, inventory_item_id: inventoryItemId },
+    })
+    .then(unwrap);
+}
+
+export function listPurchaseOrders(restaurantId: number, branchId: number, status?: string) {
+  return api
+    .get<ApiEnvelope<PurchaseOrder[]>>('/api/inventory/purchase-orders/', {
+      params: { ...scopeParams(restaurantId, branchId), ...(status ? { status } : {}) },
+    })
+    .then(unwrapList);
+}
+
+export function createPurchaseOrder(
+  restaurantId: number,
+  payload: {
+    branch: number;
+    vendor: number;
+    expected_delivery_date?: string | null;
+    notes?: string;
+    lines: Array<{ inventory_item: number; ordered_qty: string; rate?: string }>;
+  },
+) {
+  return api
+    .post<ApiEnvelope<PurchaseOrder>>('/api/inventory/purchase-orders/', payload, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function getPurchaseOrder(restaurantId: number, poId: number) {
+  return api
+    .get<ApiEnvelope<PurchaseOrder>>(`/api/inventory/purchase-orders/${poId}/`, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function sendPurchaseOrder(restaurantId: number, poId: number) {
+  return api
+    .post<ApiEnvelope<PurchaseOrder>>(
+      `/api/inventory/purchase-orders/${poId}/send/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function cancelPurchaseOrder(restaurantId: number, poId: number) {
+  return api
+    .post<ApiEnvelope<PurchaseOrder>>(
+      `/api/inventory/purchase-orders/${poId}/cancel/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function createGrn(
+  restaurantId: number,
+  purchaseOrderId: number,
+  payload: {
+    notes?: string;
+    lines: Array<{
+      po_line_id: number;
+      received_qty: string;
+      rejected_qty?: string;
+      rejection_reason?: string;
+    }>;
+  },
+) {
+  return api
+    .post<ApiEnvelope<{ grn: GRN; purchase_order: PurchaseOrder }>>('/api/inventory/grns/', payload, {
+      params: { restaurant_id: restaurantId, purchase_order_id: purchaseOrderId },
+    })
+    .then(unwrap);
+}
+
+export function getPoVarianceReport(restaurantId: number, branchId: number) {
+  return api
+    .get<ApiEnvelope<POVarianceRow[]>>('/api/inventory/purchase-orders/variance-report/', {
+      params: scopeParams(restaurantId, branchId),
+    })
+    .then(unwrapList);
+}
+
+export function exportPoVarianceCsv(restaurantId: number, branchId: number) {
+  return api.get('/api/inventory/purchase-orders/variance-report/', {
+    params: { ...scopeParams(restaurantId, branchId), format: 'csv' },
+    responseType: 'blob',
+  });
 }

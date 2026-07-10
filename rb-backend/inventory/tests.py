@@ -8,7 +8,17 @@ from django.test import TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from inventory.models import BranchStock, InventoryItem, LowStockAlert, MenuItemIngredient, StockTransaction, StockTransfer
+from inventory.models import (
+    BranchStock,
+    GRN,
+    InventoryItem,
+    LowStockAlert,
+    MenuItemIngredient,
+    PurchaseOrder,
+    StockTransaction,
+    StockTransfer,
+    Vendor,
+)
 from inventory.services import (
     InsufficientStockError,
     approve_stock_transfer,
@@ -591,3 +601,130 @@ class StockAuditTests(InventoryTestMixin, APITestCase):
             format='json',
         )
         self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class ProcurementTests(InventoryTestMixin, APITestCase):
+    def setUp(self):
+        self.setUpInventory()
+        self.client.force_authenticate(user=self.owner)
+        vendor_resp = self.client.post(
+            f'/api/inventory/vendors/?restaurant_id={self.restaurant.id}',
+            {'name': 'Fresh Farms', 'phone': '9999999999'},
+            format='json',
+        )
+        self.vendor_id = vendor_resp.data['data']['id']
+        self.client.post(
+            f'/api/inventory/vendors/{self.vendor_id}/items/?restaurant_id={self.restaurant.id}',
+            {
+                'inventory_item': self.inventory_item.id,
+                'rate': '45.00',
+                'is_preferred': True,
+            },
+            format='json',
+        )
+
+    def _create_po(self, ordered_qty='20.000'):
+        response = self.client.post(
+            f'/api/inventory/purchase-orders/?restaurant_id={self.restaurant.id}',
+            {
+                'branch': self.branch.id,
+                'vendor': self.vendor_id,
+                'lines': [
+                    {
+                        'inventory_item': self.inventory_item.id,
+                        'ordered_qty': ordered_qty,
+                        'rate': '45.00',
+                    }
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        return response.data['data']['id']
+
+    def test_vendor_crud_and_po_creation(self):
+        po_id = self._create_po()
+        detail = self.client.get(
+            f'/api/inventory/purchase-orders/{po_id}/?restaurant_id={self.restaurant.id}',
+        )
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail.data['data']['status'], 'draft')
+
+    def test_grn_creates_in_transactions_and_partial_po_status(self):
+        before = self._branch_qty(self.branch)
+        po_id = self._create_po('20.000')
+        send = self.client.post(
+            f'/api/inventory/purchase-orders/{po_id}/send/?restaurant_id={self.restaurant.id}',
+            {},
+            format='json',
+        )
+        self.assertEqual(send.status_code, status.HTTP_200_OK)
+        po_line_id = send.data['data']['lines'][0]['id']
+
+        grn = self.client.post(
+            f'/api/inventory/grns/?restaurant_id={self.restaurant.id}&purchase_order_id={po_id}',
+            {
+                'lines': [
+                    {'po_line_id': po_line_id, 'received_qty': '8.000', 'rejected_qty': '1.000'},
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(grn.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(grn.data['data']['purchase_order']['status'], 'partially_received')
+        self.assertEqual(self._branch_qty(self.branch), before + Decimal('8'))
+
+        tx = StockTransaction.objects.filter(
+            reference_grn_id=grn.data['data']['grn']['id'],
+            transaction_type=StockTransaction.Type.IN,
+        ).first()
+        self.assertIsNotNone(tx)
+        self.assertEqual(tx.quantity, Decimal('8'))
+
+    def test_full_grn_marks_po_received(self):
+        po_id = self._create_po('5.000')
+        self.client.post(
+            f'/api/inventory/purchase-orders/{po_id}/send/?restaurant_id={self.restaurant.id}',
+            {},
+            format='json',
+        )
+        po = self.client.get(
+            f'/api/inventory/purchase-orders/{po_id}/?restaurant_id={self.restaurant.id}',
+        ).data['data']
+        po_line_id = po['lines'][0]['id']
+        grn = self.client.post(
+            f'/api/inventory/grns/?restaurant_id={self.restaurant.id}&purchase_order_id={po_id}',
+            {'lines': [{'po_line_id': po_line_id, 'received_qty': '5.000'}]},
+            format='json',
+        )
+        self.assertEqual(grn.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(grn.data['data']['purchase_order']['status'], 'received')
+
+    def test_variance_report_lists_ordered_received_rejected(self):
+        po_id = self._create_po('10.000')
+        self.client.post(
+            f'/api/inventory/purchase-orders/{po_id}/send/?restaurant_id={self.restaurant.id}',
+            {},
+            format='json',
+        )
+        po_line_id = self.client.get(
+            f'/api/inventory/purchase-orders/{po_id}/?restaurant_id={self.restaurant.id}',
+        ).data['data']['lines'][0]['id']
+        self.client.post(
+            f'/api/inventory/grns/?restaurant_id={self.restaurant.id}&purchase_order_id={po_id}',
+            {
+                'lines': [
+                    {'po_line_id': po_line_id, 'received_qty': '6.000', 'rejected_qty': '2.000'},
+                ],
+            },
+            format='json',
+        )
+        report = self.client.get(
+            f'/api/inventory/purchase-orders/variance-report/?restaurant_id={self.restaurant.id}&branch_id={self.branch.id}',
+        )
+        self.assertEqual(report.status_code, status.HTTP_200_OK)
+        row = next(r for r in report.data['data'] if r['purchase_order_id'] == po_id)
+        line = row['lines'][0]
+        self.assertEqual(Decimal(line['ordered_qty']), Decimal('10'))
+        self.assertEqual(Decimal(line['grn_received_qty']), Decimal('6'))
+        self.assertEqual(Decimal(line['grn_rejected_qty']), Decimal('2'))

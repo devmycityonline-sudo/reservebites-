@@ -10,15 +10,20 @@ from rest_framework.views import APIView
 from inventory.branch_context import resolve_branch, staff_branch_ids_for_user
 from inventory.models import (
     BranchStock,
+    GRN,
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
     MenuItemIngredient,
+    PurchaseOrder,
+    PurchaseOrderLine,
     PurchaseRequest,
     StockAudit,
     StockAuditLine,
     StockTransaction,
     StockTransfer,
+    Vendor,
+    VendorItem,
 )
 from inventory.permissions import (
     IsKitchenOrManagerOrOwner,
@@ -41,14 +46,28 @@ from inventory.serializers import (
     PurchaseRequestWriteSerializer,
     StockAuditLineUpdateSerializer,
     StockAuditSerializer,
+    GRNWriteSerializer,
+    GRNSerializer,
+    PurchaseOrderSerializer,
+    PurchaseOrderWriteSerializer,
     StockTransactionSerializer,
     StockTransactionWriteSerializer,
     StockTransferCreateSerializer,
     StockTransferDispatchSerializer,
     StockTransferReceiveSerializer,
     StockTransferSerializer,
+    VendorItemWriteSerializer,
+    VendorSerializer,
+    VendorWriteSerializer,
 )
 from inventory.audit_services import AuditError, complete_stock_audit, start_stock_audit, update_audit_line_counts
+from inventory.procurement_services import (
+    ProcurementError,
+    build_po_variance_report,
+    cancel_purchase_order,
+    create_grn,
+    send_purchase_order,
+)
 from inventory.services import (
     InsufficientStockError,
     TransferError,
@@ -871,3 +890,311 @@ class StockAuditCompleteView(APIView):
             return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
         audit = _get_audit_or_404(restaurant, pk)
         return success_response(StockAuditSerializer(audit).data, message='Stock audit completed')
+
+
+def _get_vendor_or_404(restaurant, pk):
+    return get_object_or_404(
+        Vendor.objects.prefetch_related('items__inventory_item'),
+        pk=pk,
+        restaurant=restaurant,
+    )
+
+
+def _get_po_or_404(restaurant, pk):
+    return get_object_or_404(
+        PurchaseOrder.objects.prefetch_related('lines__inventory_item').select_related(
+            'vendor', 'branch', 'created_by'
+        ),
+        pk=pk,
+        restaurant=restaurant,
+    )
+
+
+class VendorListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def get(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        vendors = Vendor.objects.filter(restaurant=restaurant).prefetch_related('items__inventory_item')
+        active_only = request.query_params.get('is_active')
+        if active_only == 'true':
+            vendors = vendors.filter(is_active=True)
+        return success_list_response(VendorSerializer(vendors, many=True).data)
+
+    def post(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        serializer = VendorWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        vendor = Vendor.objects.create(restaurant=restaurant, **serializer.validated_data)
+        return success_response(
+            VendorSerializer(vendor).data,
+            message='Vendor created',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class VendorDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def get(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        vendor = _get_vendor_or_404(restaurant, pk)
+        return success_response(VendorSerializer(vendor).data)
+
+    def put(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        vendor = _get_vendor_or_404(restaurant, pk)
+        serializer = VendorWriteSerializer(vendor, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        vendor = serializer.save()
+        vendor = _get_vendor_or_404(restaurant, pk)
+        return success_response(VendorSerializer(vendor).data, message='Vendor updated')
+
+
+class VendorItemListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def post(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        vendor = _get_vendor_or_404(restaurant, pk)
+        serializer = VendorItemWriteSerializer(
+            data=request.data,
+            context=_restaurant_context(request, restaurant),
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        item, created = VendorItem.objects.update_or_create(
+            vendor=vendor,
+            inventory_item=serializer.validated_data['inventory_item'],
+            defaults={
+                'rate': serializer.validated_data.get('rate', 0),
+                'is_preferred': serializer.validated_data.get('is_preferred', False),
+            },
+        )
+        vendor = _get_vendor_or_404(restaurant, pk)
+        return success_response(
+            VendorSerializer(vendor).data,
+            message='Vendor item saved',
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    def delete(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        vendor = _get_vendor_or_404(restaurant, pk)
+        item_id = request.query_params.get('inventory_item_id') or request.data.get('inventory_item_id')
+        if not item_id:
+            return error_response('inventory_item_id is required.', status.HTTP_400_BAD_REQUEST)
+        VendorItem.objects.filter(vendor=vendor, inventory_item_id=item_id).delete()
+        vendor = _get_vendor_or_404(restaurant, pk)
+        return success_response(VendorSerializer(vendor).data, message='Vendor item removed')
+
+
+class PurchaseOrderListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def get(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        branch, err = _resolve_branch_or_error(request, restaurant)
+        if err:
+            return err
+        qs = PurchaseOrder.objects.filter(restaurant=restaurant, branch=branch).prefetch_related(
+            'lines__inventory_item'
+        ).select_related('vendor', 'branch', 'created_by')
+        po_status = request.query_params.get('status')
+        if po_status:
+            qs = qs.filter(status=po_status)
+        return success_list_response(PurchaseOrderSerializer(qs, many=True).data)
+
+    def post(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        serializer = PurchaseOrderWriteSerializer(
+            data=request.data,
+            context=_restaurant_context(request, restaurant),
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        data = serializer.validated_data
+        po = PurchaseOrder.objects.create(
+            restaurant=restaurant,
+            branch=data['branch'],
+            vendor=data['vendor'],
+            created_by=request.user,
+            expected_delivery_date=data.get('expected_delivery_date'),
+            notes=data.get('notes', ''),
+        )
+        for line in data['lines']:
+            PurchaseOrderLine.objects.create(
+                purchase_order=po,
+                inventory_item=line['inventory_item'],
+                ordered_qty=line['ordered_qty'],
+                rate=line.get('rate', 0),
+            )
+        po = _get_po_or_404(restaurant, po.pk)
+        return success_response(
+            PurchaseOrderSerializer(po).data,
+            message='Purchase order created',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PurchaseOrderDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def get(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        po = _get_po_or_404(restaurant, pk)
+        return success_response(PurchaseOrderSerializer(po).data)
+
+
+class PurchaseOrderSendView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def post(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        po = _get_po_or_404(restaurant, pk)
+        try:
+            send_purchase_order(po=po)
+        except ProcurementError as exc:
+            return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+        po = _get_po_or_404(restaurant, pk)
+        return success_response(PurchaseOrderSerializer(po).data, message='Purchase order sent')
+
+
+class PurchaseOrderCancelView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def post(self, request, pk):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        po = _get_po_or_404(restaurant, pk)
+        try:
+            cancel_purchase_order(po=po)
+        except ProcurementError as exc:
+            return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+        po = _get_po_or_404(restaurant, pk)
+        return success_response(PurchaseOrderSerializer(po).data, message='Purchase order cancelled')
+
+
+class GRNListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsKitchenOrManagerOrOwner]
+
+    def get(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        po_id = request.query_params.get('purchase_order_id')
+        if not po_id:
+            return error_response('purchase_order_id is required.', status.HTTP_400_BAD_REQUEST)
+        po = _get_po_or_404(restaurant, po_id)
+        grns = GRN.objects.filter(purchase_order=po).prefetch_related('lines__po_line__inventory_item')
+        return success_list_response(GRNSerializer(grns, many=True).data)
+
+    def post(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        po_id = request.query_params.get('purchase_order_id') or request.data.get('purchase_order_id')
+        if not po_id:
+            return error_response('purchase_order_id is required.', status.HTTP_400_BAD_REQUEST)
+        po = _get_po_or_404(restaurant, po_id)
+        serializer = GRNWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        try:
+            grn = create_grn(
+                po=po,
+                received_by=request.user,
+                lines_payload=serializer.validated_data['lines'],
+                notes=serializer.validated_data.get('notes', ''),
+            )
+        except ProcurementError as exc:
+            return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+        grn = GRN.objects.prefetch_related('lines__po_line__inventory_item').get(pk=grn.pk)
+        po = _get_po_or_404(restaurant, po.pk)
+        return success_response(
+            {
+                'grn': GRNSerializer(grn).data,
+                'purchase_order': PurchaseOrderSerializer(po).data,
+            },
+            message='Goods receipt recorded',
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PurchaseOrderVarianceReportView(APIView):
+    permission_classes = [IsAuthenticated, IsOwnerOrManager]
+
+    def get(self, request):
+        restaurant, err = _get_restaurant(request)
+        if err:
+            return err
+        branch = None
+        branch_id = request.query_params.get('branch_id')
+        if branch_id:
+            branch, err = _resolve_branch_or_error(request, restaurant)
+            if err:
+                return err
+        rows = build_po_variance_report(restaurant=restaurant, branch=branch)
+        if request.query_params.get('format') == 'csv':
+            import csv
+            from io import StringIO
+
+            from django.http import HttpResponse
+
+            buffer = StringIO()
+            writer = csv.writer(buffer)
+            writer.writerow(
+                [
+                    'po_id',
+                    'vendor',
+                    'branch',
+                    'status',
+                    'item',
+                    'ordered_qty',
+                    'received_qty',
+                    'rejected_qty',
+                    'pending_qty',
+                ]
+            )
+            for po in rows:
+                for line in po['lines']:
+                    writer.writerow(
+                        [
+                            po['purchase_order_id'],
+                            po['vendor_name'],
+                            po['branch_name'],
+                            po['status'],
+                            line['inventory_item_name'],
+                            line['ordered_qty'],
+                            line['grn_received_qty'],
+                            line['grn_rejected_qty'],
+                            line['pending_qty'],
+                        ]
+                    )
+            response = HttpResponse(buffer.getvalue(), content_type='text/csv')
+            response['Content-Disposition'] = 'attachment; filename="po_grn_variance.csv"'
+            return response
+        return success_list_response(rows)

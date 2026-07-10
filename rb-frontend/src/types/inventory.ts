@@ -10,6 +10,7 @@ export type TransactionType =
 export type PurchaseUrgency = 'low' | 'medium' | 'high';
 export type PurchaseStatus = 'pending' | 'approved' | 'rejected';
 export type AuditStatus = 'draft' | 'in_progress' | 'completed';
+export type POStatus = 'draft' | 'sent' | 'partially_received' | 'received' | 'cancelled';
 
 export interface StockAuditLine {
   id: number;
@@ -78,6 +79,7 @@ export interface StockTransaction {
   reference_order: number | null;
   reference_transfer: number | null;
   reference_audit: number | null;
+  reference_grn: number | null;
   created_by_name: string;
   created_at: string;
 }
@@ -165,3 +167,94 @@ export const TRANSFER_STATUS_LABELS: Record<TransferStatus, string> = {
   received: 'Received',
   cancelled: 'Cancelled',
 };
+
+export interface VendorItem {
+  id: number;
+  inventory_item: number;
+  inventory_item_name: string;
+  inventory_item_unit: string;
+  rate: string;
+  is_preferred: boolean;
+}
+
+export interface Vendor {
+  id: number;
+  restaurant: number;
+  name: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  address: string;
+  is_active: boolean;
+  created_at: string;
+  items: VendorItem[];
+}
+
+export interface PurchaseOrderLine {
+  id: number;
+  inventory_item: number;
+  inventory_item_name: string;
+  inventory_item_unit: string;
+  ordered_qty: string;
+  rate: string;
+  received_qty: string;
+  pending_qty: string;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  restaurant: number;
+  branch: number;
+  branch_name: string;
+  vendor: number;
+  vendor_name: string;
+  status: POStatus;
+  created_by: number;
+  created_by_name: string;
+  expected_delivery_date: string | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+  lines: PurchaseOrderLine[];
+}
+
+export interface GRNLine {
+  id: number;
+  po_line_id: number;
+  inventory_item_name: string;
+  received_qty: string;
+  rejected_qty: string;
+  rejection_reason: string;
+}
+
+export interface GRN {
+  id: number;
+  purchase_order: number;
+  received_by: number;
+  received_by_name: string;
+  received_at: string;
+  notes: string;
+  lines: GRNLine[];
+}
+
+export interface POVarianceLine {
+  po_line_id: number;
+  inventory_item_id: number;
+  inventory_item_name: string;
+  ordered_qty: string;
+  received_qty: string;
+  grn_received_qty: string;
+  grn_rejected_qty: string;
+  pending_qty: string;
+}
+
+export interface POVarianceRow {
+  purchase_order_id: number;
+  vendor_name: string;
+  branch_id: number;
+  branch_name: string;
+  status: POStatus;
+  expected_delivery_date: string | null;
+  created_at: string;
+  lines: POVarianceLine[];
+}

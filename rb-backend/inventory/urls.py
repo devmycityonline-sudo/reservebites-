@@ -23,6 +23,15 @@ from inventory.views import (
     StockAuditDetailView,
     StockAuditLinesUpdateView,
     StockAuditListCreateView,
+    VendorDetailView,
+    VendorItemListCreateView,
+    VendorListCreateView,
+    PurchaseOrderListCreateView,
+    PurchaseOrderDetailView,
+    PurchaseOrderSendView,
+    PurchaseOrderCancelView,
+    PurchaseOrderVarianceReportView,
+    GRNListCreateView,
 )
 
 urlpatterns = [
@@ -48,4 +57,13 @@ urlpatterns = [
     path('audits/<int:pk>/', StockAuditDetailView.as_view()),
     path('audits/<int:pk>/lines/', StockAuditLinesUpdateView.as_view()),
     path('audits/<int:pk>/complete/', StockAuditCompleteView.as_view()),
+    path('vendors/', VendorListCreateView.as_view()),
+    path('vendors/<int:pk>/', VendorDetailView.as_view()),
+    path('vendors/<int:pk>/items/', VendorItemListCreateView.as_view()),
+    path('purchase-orders/', PurchaseOrderListCreateView.as_view()),
+    path('purchase-orders/variance-report/', PurchaseOrderVarianceReportView.as_view()),
+    path('purchase-orders/<int:pk>/', PurchaseOrderDetailView.as_view()),
+    path('purchase-orders/<int:pk>/send/', PurchaseOrderSendView.as_view()),
+    path('purchase-orders/<int:pk>/cancel/', PurchaseOrderCancelView.as_view()),
+    path('grns/', GRNListCreateView.as_view()),
 ]
