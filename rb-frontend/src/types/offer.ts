@@ -173,6 +173,16 @@ export function formatOfferMinOrder(min?: string | number | null): string | null
   return `Min order ₹${value.toFixed(0)}`;
 }
 
+export function formatOfferEndDate(endDate: string): string | null {
+  const end = new Date(endDate);
+  if (Number.isNaN(end.getTime())) return null;
+  const diffDays = Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) return 'Expired';
+  if (diffDays === 0) return 'Ends today';
+  if (diffDays <= 7) return `${diffDays} day${diffDays === 1 ? '' : 's'} left`;
+  return `Valid till ${end.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+}
+
 export function offerServiceTypeLabel(mode: string | null | undefined): string {
   if (!mode || mode === 'delivery') return 'Delivery';
   if (mode === 'dine-in' || mode === 'dine_in') return 'Dine-in';

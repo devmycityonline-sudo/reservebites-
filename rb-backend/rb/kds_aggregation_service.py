@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from rb.order_models import KitchenPrepBatch, Order, OrderItem
@@ -97,14 +98,19 @@ def _item_grouping_key(item: OrderItem) -> tuple:
 
 def _eligible_items_qs(*, branch_id: int):
     day_start = get_branch_day_start(branch_id=branch_id)
+    standard_orders = Q(order__status__in=AGGREGATE_ORDER_STATUSES)
+    ready_with_pending = Q(
+        order__status__in={Order.Status.READY, Order.Status.READY_FOR_PICKUP},
+        kitchen_status=OrderItem.KitchenStatus.PENDING,
+    )
     return (
         OrderItem.objects.filter(
             order__branch_id=branch_id,
             order__service_type__in=KDS_AGGREGATE_SERVICE_TYPES,
-            order__status__in=AGGREGATE_ORDER_STATUSES,
             order__created_at__gte=day_start,
             item_status=OrderItem.ItemStatus.ACTIVE,
         )
+        .filter(standard_orders | ready_with_pending)
         .exclude(order__status__in={
             Order.Status.CANCELLED,
             Order.Status.REJECTED,

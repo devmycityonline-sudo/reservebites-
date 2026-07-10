@@ -23,10 +23,16 @@ export const TOTAL_REGISTER_STEPS = PARTNER_STEPS.length;
 
 export const REQUIRED_DOCS_LIST = [
   {
+    id: 'aadhar',
+    icon: '🪪',
+    title: 'Aadhaar Card',
+    hint: '12-digit number & scanned copy',
+  },
+  {
     id: 'fssai',
     icon: '🛡️',
     title: 'FSSAI License',
-    hint: 'Valid 14-digit food license',
+    hint: 'Optional — valid 14-digit food license',
   },
   {
     id: 'pan',

@@ -21,6 +21,7 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import TableShapeSelect from "@/components/panel/TableShapeSelect";
 import { TableQRModal } from "@/components/tables/TableQRModal";
+import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
 import { WalkInEntranceQR } from "@/components/walkin/WalkInEntranceQR";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,14 +65,13 @@ import type { Table, TableShape, TableStatus } from "@/types/table";
 import { DEFAULT_TABLE_SHAPE, TABLE_SHAPE_LABELS } from "@/constants/tableShapes";
 import {
   MERGE_GROUP_PADDING,
-  SHAPE_CLASS,
-  STATUS_CARD_CLASS,
   STATUS_LABELS,
   STATUS_TONE,
   TABLE_CARD_HEIGHT,
   TABLE_CARD_WIDTH,
   tableMatchesPartySize,
 } from "@/constants/tableManagement";
+import { nextFloorPlanPosition } from "@/lib/tableChairLayout";
 import { useBranchContext, useRole } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
 import { getBranches } from "@/services/restaurantService";
@@ -199,6 +199,7 @@ const OwnerTables = () => {
 
   const positionSaveTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const draggedFloorId = useRef<number | null>(null);
+  const didPickDefaultFloor = useRef(false);
 
   const fetchFloors = useCallback(async () => {
     if (!restaurantId || !branchId) {
@@ -263,6 +264,13 @@ const OwnerTables = () => {
   }, [fetchFloors, fetchTables]);
 
   useEffect(() => {
+    if (floors.length > 0 && !didPickDefaultFloor.current) {
+      didPickDefaultFloor.current = true;
+      setActiveFloor(floors[0].id);
+    }
+  }, [floors]);
+
+  useEffect(() => {
     if (!restaurantId || !branchId) return undefined;
     const timer = window.setInterval(() => {
       void fetchTables(true);
@@ -304,6 +312,7 @@ const OwnerTables = () => {
   );
 
   const currentFloorId = activeFloor === ALL_FLOORS ? null : activeFloor;
+  const canManageCurrentFloor = activeFloor !== ALL_FLOORS;
   const activeFloorName =
     activeFloor === ALL_FLOORS
       ? "All floors"
@@ -359,19 +368,45 @@ const OwnerTables = () => {
     const id = Number(event.dataTransfer.getData("text/plain"));
     if (!Number.isFinite(id)) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const position_x = Math.max(10, event.clientX - rect.left - 34);
-    const position_y = Math.max(10, event.clientY - rect.top - 18);
+    const position_x = Math.max(10, event.clientX - rect.left - TABLE_CARD_WIDTH / 2);
+    const position_y = Math.max(10, event.clientY - rect.top - TABLE_CARD_HEIGHT / 2);
     setTables((prev) =>
       prev.map((table) => (table.id === id ? { ...table, position_x, position_y } : table)),
     );
     schedulePositionSave(id, position_x, position_y);
   };
 
+  const requestAddTable = () => {
+    if (!canManageCurrentFloor) {
+      toast.error("Select a floor tab first. Tables are added to one floor at a time.");
+      return;
+    }
+    if (floors.length === 0) {
+      toast.error("Create a floor before adding tables.");
+      return;
+    }
+    setAddOpen(true);
+  };
+
+  const requestBulkAdd = () => {
+    if (!canManageCurrentFloor) {
+      toast.error("Select a floor tab first. Tables are added to one floor at a time.");
+      return;
+    }
+    if (floors.length === 0) {
+      toast.error("Create a floor before adding tables.");
+      return;
+    }
+    setBulkOpen(true);
+  };
+
   const handleAddTable = async () => {
-    if (!restaurantId || !branchId) return;
+    if (!restaurantId || !branchId || !canManageCurrentFloor) return;
     setSaving(true);
     setAddErrors({});
     try {
+      const tablesOnFloor = tables.filter((table) => table.floor === currentFloorId).length;
+      const { position_x, position_y } = nextFloorPlanPosition(tablesOnFloor);
       const created = await createTable(restaurantId, branchId, {
         table_number: addForm.table_number.trim(),
         capacity: Number(addForm.capacity),
@@ -379,6 +414,8 @@ const OwnerTables = () => {
         zone: addForm.zone.trim(),
         shape: addForm.shape,
         floor: currentFloorId,
+        position_x,
+        position_y,
       });
       setTables((prev) => [...prev, created]);
       setAddOpen(false);
@@ -402,10 +439,11 @@ const OwnerTables = () => {
   };
 
   const handleBulkCreate = async () => {
-    if (!restaurantId || !branchId) return;
+    if (!restaurantId || !branchId || !canManageCurrentFloor) return;
     setSaving(true);
     setBulkErrors({});
     try {
+      const tablesOnFloor = tables.filter((table) => table.floor === currentFloorId).length;
       const created = await bulkCreateTables(restaurantId, branchId, {
         count: Number(bulkForm.count),
         starting_number: parseStartingNumber(bulkForm.starting_number),
@@ -415,7 +453,15 @@ const OwnerTables = () => {
         shape: bulkForm.shape,
         floor: currentFloorId,
       });
-      setTables((prev) => [...prev, ...created].sort((a, b) => a.table_number.localeCompare(b.table_number)));
+      const positioned = await Promise.all(
+        created.map((table, index) => {
+          const { position_x, position_y } = nextFloorPlanPosition(tablesOnFloor, index);
+          return updateTable(restaurantId, branchId, table.id, { position_x, position_y });
+        }),
+      );
+      setTables((prev) =>
+        [...prev, ...positioned].sort((a, b) => a.table_number.localeCompare(b.table_number)),
+      );
       setBulkOpen(false);
       setBulkForm(emptyBulkForm());
       void fetchFloors();
@@ -709,11 +755,22 @@ const OwnerTables = () => {
               <Plus className="mr-1 h-4 w-4" />
               Add Floor
             </Button>
-            <Button variant="outline" className="rounded-xl" onClick={() => setBulkOpen(true)}>
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={!canManageCurrentFloor}
+              title={!canManageCurrentFloor ? "Select a floor tab to add tables" : undefined}
+              onClick={requestBulkAdd}
+            >
               <Layers className="mr-1 h-4 w-4" />
               Add N tables
             </Button>
-            <Button className="rounded-xl bg-orange-500 hover:bg-orange-600" onClick={() => setAddOpen(true)}>
+            <Button
+              className="rounded-xl bg-orange-500 hover:bg-orange-600"
+              disabled={!canManageCurrentFloor}
+              title={!canManageCurrentFloor ? "Select a floor tab to add a table" : undefined}
+              onClick={requestAddTable}
+            >
               <Plus className="mr-1 h-4 w-4" />
               Add Table
             </Button>
@@ -808,11 +865,26 @@ const OwnerTables = () => {
         ) : null}
 
         {activeFloor === ALL_FLOORS ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <p className="font-semibold">All floors overview</p>
+            <p className="mt-0.5 text-amber-900">
+              This view is read-only for layout. Open a specific floor tab to add tables, drag positions,
+              or merge tables on that floor.
+            </p>
+          </div>
+        ) : (
           <p className="text-xs text-slate-500">
-            To merge tables for a large party, open a specific floor tab first — tables on different
-            floors cannot be merged.
+            Adding tables to <span className="font-semibold text-slate-700">{activeFloorName}</span>.
+            Drag tables to arrange chairs and layout on this floor only.
           </p>
-        ) : null}
+        )}
+
+        {activeFloor === ALL_FLOORS ? null : (
+          <p className="text-xs text-slate-500">
+            To merge tables for a large party, stay on this floor tab — tables on different floors
+            cannot be merged.
+          </p>
+        )}
 
         {loading ? (
           <div className="flex min-h-[320px] items-center justify-center rounded-2xl bg-white shadow-sm">
@@ -820,21 +892,44 @@ const OwnerTables = () => {
           </div>
         ) : visibleTables.length === 0 ? (
           <div className="rounded-2xl bg-white p-10 text-center shadow-sm">
-            <p className="text-lg font-semibold text-slate-800">No tables on this floor</p>
-            <p className="mt-2 text-sm text-slate-500">Add tables or switch to another floor tab.</p>
+            <p className="text-lg font-semibold text-slate-800">
+              {floors.length === 0 ? "No floors yet" : "No tables on this floor"}
+            </p>
+            <p className="mt-2 text-sm text-slate-500">
+              {floors.length === 0
+                ? "Create a floor first, then add tables to that floor."
+                : "Add tables on this floor tab or switch to another floor."}
+            </p>
+            {floors.length === 0 ? (
+              <Button className="mt-4 rounded-xl bg-orange-500 hover:bg-orange-600" onClick={() => setFloorDialogOpen(true)}>
+                <Plus className="mr-1 h-4 w-4" />
+                Add Floor
+              </Button>
+            ) : null}
           </div>
         ) : (
           <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
             <div className="rounded-2xl bg-white p-4 shadow-sm">
               <p className="mb-2 text-sm font-semibold text-slate-600">
-                {activeFloor === ALL_FLOORS ? "All floors — combined view" : "Drag tables to build floor layout"}
+                {activeFloor === ALL_FLOORS
+                  ? "All floors — combined floor plan"
+                  : `${activeFloorName} — drag tables to arrange layout`}
               </p>
               <div
-                className="relative h-[500px] overflow-hidden rounded-2xl border border-dashed border-orange-100 bg-[radial-gradient(circle_at_top,#fff7ed_0%,#fff_35%,#fff_100%)]"
-                onDragOver={(e) => e.preventDefault()}
+                className={cn(
+                  "relative min-h-[580px] overflow-auto rounded-3xl border bg-white shadow-inner",
+                  canManageCurrentFloor ? "border-violet-200" : "border-slate-200",
+                )}
+                onDragOver={(event) => event.preventDefault()}
                 onDrop={onDrop}
               >
-                <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(249,115,22,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(249,115,22,0.08)_1px,transparent_1px)] [background-size:48px_48px]" />
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-70"
+                  style={{
+                    backgroundImage: 'radial-gradient(circle, #cbd5e1 1.2px, transparent 1.2px)',
+                    backgroundSize: '24px 24px',
+                  }}
+                />
                 {Array.from(mergeGroupsOnCanvas.entries()).map(([groupId, members]) => {
                   const minX =
                     Math.min(...members.map((table) => table.position_x ?? 40)) - MERGE_GROUP_PADDING;
@@ -886,10 +981,26 @@ const OwnerTables = () => {
                       className="absolute z-10"
                       style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
                     >
-                      <button
-                        type="button"
-                        draggable
-                        onDragStart={(e) => onDragStart(e, table.id)}
+                      <FloorPlanTableNode
+                        tableNumber={table.table_number}
+                        shape={table.shape}
+                        capacity={table.capacity}
+                        status={table.status}
+                        merged={merged}
+                        isPrimary={table.is_merge_primary}
+                        selected={selected}
+                        mergeSelected={mergeMode && mergeSelection.includes(table.id)}
+                        floorName={table.floor_name && activeFloor === ALL_FLOORS ? table.floor_name : null}
+                        groupLabel={groupLabel}
+                        groupCapacity={
+                          merged && groupMin != null && groupMax != null
+                            ? { min: groupMin, max: groupMax }
+                            : null
+                        }
+                        guestCount={table.guest_count}
+                        updatedAt={table.updated_at}
+                        draggable={!mergeMode}
+                        onDragStart={(event) => onDragStart(event, table.id)}
                         onClick={() => {
                           if (mergeMode) {
                             toggleMergeSelection(table);
@@ -897,48 +1008,13 @@ const OwnerTables = () => {
                           }
                           setSelectedId(table.id);
                         }}
-                        className={cn(
-                          "border px-3 py-2 text-left text-xs font-semibold shadow-sm transition-all hover:scale-[1.03] hover:shadow-md",
-                          SHAPE_CLASS[table.shape],
-                          merged ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
-                          selected && "ring-2 ring-orange-400",
-                          merged && "ring-2 ring-violet-500 ring-offset-1",
-                          mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600 ring-offset-2",
-                        )}
-                      >
-                      <div className="flex items-start justify-between gap-1">
-                        <span>{table.table_number}</span>
-                        {merged ? (
-                          <Link2 className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-hidden />
-                        ) : null}
-                      </div>
-                      {merged && groupMin != null && groupMax != null ? (
-                        <div className="text-[10px] font-bold text-violet-700">
-                          Group: {groupMin}–{groupMax} seats
-                        </div>
-                      ) : (
-                        <div className="text-[10px] text-slate-600">
-                          {table.min_capacity}–{table.capacity} seats
-                        </div>
-                      )}
-                      {merged ? (
-                        <div className="truncate text-[10px] text-violet-600">{groupLabel}</div>
-                      ) : null}
-                      {table.floor_name && activeFloor === ALL_FLOORS ? (
-                        <div className="text-[10px] text-slate-500">{table.floor_name}</div>
-                      ) : null}
-                      {merged && table.is_merge_primary ? (
-                        <div className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-violet-700">
-                          Primary
-                        </div>
-                      ) : null}
-                      </button>
+                      />
                       {!mergeMode ? (
                         <button
                           type="button"
                           onClick={() => setQrTable(table)}
                           title="Show QR code"
-                          className="absolute -right-1.5 -top-1.5 z-20 rounded-full border border-slate-200 bg-white p-1 text-slate-600 shadow-sm hover:bg-orange-50 hover:text-orange-600"
+                          className="absolute -right-1 -top-1 z-20 rounded-full border border-slate-200 bg-white p-1 text-slate-600 shadow-sm hover:bg-orange-50 hover:text-orange-600"
                         >
                           <QrCode className="h-3 w-3" />
                         </button>
@@ -950,7 +1026,9 @@ const OwnerTables = () => {
               <p className="mt-2 text-xs text-slate-500">
                 {mergeMode
                   ? "Click tables to add or remove them from the merge selection."
-                  : "Select a table to view details."}
+                  : canManageCurrentFloor
+                    ? "Select a table to view details. Drag to reposition on this floor."
+                    : "Select a table to view details. Drag to reposition in this combined view."}
               </p>
           </div>
 
@@ -1121,7 +1199,9 @@ const OwnerTables = () => {
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="rounded-2xl sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Table</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Add table to {activeFloorName}</DialogTitle>
+          </DialogHeader>
           <div className="space-y-4">
             <div>
               <Label>Table number</Label>
@@ -1156,7 +1236,9 @@ const OwnerTables = () => {
 
       <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
         <DialogContent className="rounded-2xl sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Multiple Tables</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Add multiple tables to {activeFloorName}</DialogTitle>
+          </DialogHeader>
           <div className="space-y-4">
             <div>
               <Label>Count</Label>

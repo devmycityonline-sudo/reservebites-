@@ -13,6 +13,7 @@ export type PartnerDraftImages = {
   diningMenuImages: string[];
   profileImage: string | null;
   fssaiDocument: DraftDocumentStored;
+  aadharDocument: DraftDocumentStored;
   panDocument: DraftDocumentStored;
   gstDocument: DraftDocumentStored;
   cancelledCheque: DraftDocumentStored;

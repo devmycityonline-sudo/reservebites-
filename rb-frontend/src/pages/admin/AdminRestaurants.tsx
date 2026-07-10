@@ -925,14 +925,14 @@ const AdminRestaurants = () => {
       </Dialog>
 
       <div
-        className={`fixed inset-y-0 right-0 z-50 w-full max-w-[640px] bg-[#f8f6f4] shadow-2xl transition-transform duration-300 ${viewTarget ? "translate-x-0" : "translate-x-full"}`}
+        className={`fixed inset-y-0 right-0 z-50 w-full max-w-[min(100vw,720px)] bg-[#f8f6f4] shadow-2xl transition-transform duration-300 ${viewTarget ? "translate-x-0" : "translate-x-full"}`}
       >
         {viewTarget ? (
           <div className="flex h-full flex-col">
-            <div className="flex items-center justify-between border-b bg-white px-5 py-4">
-              <div>
-                <p className="text-lg font-bold">{viewTarget.name}</p>
-                <p className="text-xs text-muted-foreground">{viewTarget.owner_email}</p>
+            <div className="flex items-start justify-between gap-3 border-b bg-white px-5 py-4">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-lg font-bold">{viewTarget.name}</p>
+                <p className="break-all text-xs text-muted-foreground">{viewTarget.owner_email}</p>
               </div>
               <Button
                 variant="outline"
@@ -951,7 +951,7 @@ const AdminRestaurants = () => {
                   <Loader2 className="h-8 w-8 animate-spin text-primary" />
                 </div>
               ) : viewDetail ? (
-                <ApplicationReadOnlyPanel data={viewDetail} showNotice={false} showHero />
+                <ApplicationReadOnlyPanel data={viewDetail} showNotice={false} showHero detailLayout="single" />
               ) : (
                 <p className="py-8 text-center text-sm text-muted-foreground">No details available.</p>
               )}

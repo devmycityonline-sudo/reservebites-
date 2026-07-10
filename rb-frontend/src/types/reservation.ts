@@ -43,6 +43,9 @@ export interface TimeSlot {
   slot_duration_minutes: number;
   max_capacity: number;
   is_active: boolean;
+  booked_count?: number;
+  remaining_capacity?: number;
+  is_full?: boolean;
 }
 
 export interface Reservation {
@@ -84,6 +87,13 @@ export interface CreateReservationPayload {
   reservation_time: string;
   duration_minutes?: number;
   special_requests?: string;
+  source?: 'phone' | 'walk_in' | 'staff';
+}
+
+export interface ReservationSummary {
+  pending: number;
+  confirmed: number;
+  today: number;
 }
 
 export interface PaginatedReservations {

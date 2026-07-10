@@ -16,12 +16,17 @@ function resolveCityFilter(city?: string): string | undefined {
 }
 
 export function restaurantOffersService(restaurant: RestaurantCard, serviceType: string): boolean {
-  if (serviceType === "takeaway") {
-    return restaurant.accepts_takeaway ?? true;
+  const normalized = serviceType.toLowerCase().replace("-", "_");
+  const supported = restaurant.supported_order_modes?.map((mode) => mode.toLowerCase());
+  if (supported?.length) {
+    return supported.includes(normalized);
+  }
+  if (normalized === "takeaway") {
+    const types = (restaurant.service_types ?? []).map((t) => t.toLowerCase());
+    return (restaurant.accepts_takeaway ?? false) && types.includes("takeaway");
   }
   const types = (restaurant.service_types ?? []).map((t) => t.toLowerCase());
   if (!types.length) return false;
-  const normalized = serviceType.toLowerCase().replace("-", "_");
   return types.includes(normalized);
 }
 

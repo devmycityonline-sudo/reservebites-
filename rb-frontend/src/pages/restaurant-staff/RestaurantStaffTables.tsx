@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
 import { Link2, Loader2, QrCode, RefreshCw, Sparkles, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { TableQRModal } from "@/components/tables/TableQRModal";
+import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,9 +27,7 @@ import {
 } from "@/components/ui/select";
 import {
   MERGE_GROUP_PADDING,
-  SHAPE_CLASS,
   getNextStatus,
-  STATUS_CARD_CLASS,
   STATUS_LABELS,
   STATUS_TONE,
   TABLE_CARD_HEIGHT,
@@ -509,8 +507,14 @@ const RestaurantStaffTables = () => {
                   <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
                 </div>
               ) : (
-                <div className="relative h-[580px]">
-                  <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(15,23,42,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.08)_1px,transparent_1px)] [background-size:32px_32px]" />
+                <div className="relative min-h-[580px] overflow-auto rounded-3xl border border-violet-200 bg-white shadow-inner">
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-70"
+                    style={{
+                      backgroundImage: 'radial-gradient(circle, #cbd5e1 1.2px, transparent 1.2px)',
+                      backgroundSize: '24px 24px',
+                    }}
+                  />
                   {Array.from(mergeGroupsOnCanvas.entries()).map(([groupId, members]) => {
                     const minX = Math.min(...members.map((t) => t.position_x ?? 40)) - MERGE_GROUP_PADDING;
                     const minY = Math.min(...members.map((t) => t.position_y ?? 40)) - MERGE_GROUP_PADDING;
@@ -529,46 +533,29 @@ const RestaurantStaffTables = () => {
                       </div>
                     );
                   })}
-                  {visibleTables.map((table, idx) => (
+                  {visibleTables.map((table) => (
                     <div
                       key={table.id}
                       className="absolute z-10"
                       style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
                     >
-                      <motion.button
-                        type="button"
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 0.25, delay: idx * 0.02 }}
+                      <FloorPlanTableNode
+                        tableNumber={table.table_number}
+                        shape={table.shape}
+                        capacity={table.capacity}
+                        status={table.status}
+                        merged={Boolean(table.merge_group_id)}
+                        selected={selectedId === table.id}
+                        mergeSelected={mergeMode && mergeSelection.includes(table.id)}
+                        floorName={table.floor_name && activeFloor === ALL_FLOORS ? table.floor_name : null}
+                        groupLabel={table.merge_group_id ? getMergeGroupLabel(table) : null}
+                        guestCount={table.guest_count}
+                        updatedAt={table.updated_at}
                         onClick={() => {
                           if (mergeMode) toggleMergePick(table);
                           else setSelectedId(table.id);
                         }}
-                        className={cn(
-                          "border px-3 py-2 text-left text-xs font-semibold shadow-md transition-all",
-                          SHAPE_CLASS[table.shape],
-                          table.merge_group_id ? "border-violet-400 bg-violet-50" : STATUS_CARD_CLASS[table.status],
-                          selectedId === table.id && "ring-2 ring-orange-400",
-                          mergeMode && mergeSelection.includes(table.id) && "ring-2 ring-violet-600",
-                        )}
-                      >
-                      <div className="flex items-center justify-between gap-1">
-                        <span>{table.table_number}</span>
-                        {table.status === "occupied" ? (
-                          <motion.span
-                            animate={{ opacity: [0.35, 0.9, 0.35] }}
-                            transition={{ repeat: Infinity, duration: 1.4 }}
-                            className="h-2.5 w-2.5 rounded-full bg-orange-500"
-                          />
-                        ) : null}
-                      </div>
-                      <div className="text-[10px] text-slate-600">
-                        {table.guest_count}/{table.capacity} guests
-                      </div>
-                      {table.floor_name && activeFloor === ALL_FLOORS ? (
-                        <div className="text-[10px] text-slate-500">{table.floor_name}</div>
-                      ) : null}
-                      </motion.button>
+                      />
                       {!mergeMode && table.status !== "inactive" ? (
                         <button
                           type="button"

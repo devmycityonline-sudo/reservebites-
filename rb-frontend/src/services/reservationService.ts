@@ -6,6 +6,7 @@ import type {
   CreateReservationPayload,
   PaginatedReservations,
   Reservation,
+  ReservationSummary,
   ReservationTable,
   TimeSlot,
 } from '@/types/reservation';
@@ -59,11 +60,14 @@ export const getBranchTimeSlots = (branchId: number, date: string) =>
 export const createReservation = (payload: CreateReservationPayload) =>
   api.post<ApiEnvelope<Reservation>>('/api/reservations/create/', payload).then(unwrap);
 
-export const getMyReservations = (status?: string) =>
+export const getMyReservations = (params?: {
+  status?: string;
+  status_group?: 'active' | 'past';
+  page?: number;
+  page_size?: number;
+}) =>
   api
-    .get<ApiEnvelope<Reservation[]>>('/api/reservations/my/', {
-      params: status ? { status } : {},
-    })
+    .get<ApiEnvelope<PaginatedReservations>>('/api/reservations/my/', { params: params ?? {} })
     .then(unwrap);
 
 export const getReservationDetail = (id: number) =>
@@ -71,6 +75,36 @@ export const getReservationDetail = (id: number) =>
 
 export const cancelReservation = (id: number) =>
   api.post<ApiEnvelope<unknown>>(`/api/reservations/${id}/cancel/`).then(unwrap);
+
+export const createStaffReservation = (
+  restaurantId: number,
+  branchId: number,
+  payload: CreateReservationPayload,
+) =>
+  api
+    .post<ApiEnvelope<Reservation>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/`,
+      { ...payload, branch: branchId },
+    )
+    .then(unwrap);
+
+export const getBranchReservationSummary = (restaurantId: number, branchId: number) =>
+  api
+    .get<ApiEnvelope<ReservationSummary>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/summary/`,
+    )
+    .then(unwrap);
+
+export const updateAdminReservation = (
+  id: number,
+  payload: {
+    status: string;
+    table?: number;
+    internal_notes?: string;
+    rejection_reason?: string;
+  },
+) =>
+  api.patch<ApiEnvelope<Reservation>>(`/api/admin/reservations/${id}/`, payload).then(unwrap);
 
 export const getBranchReservations = (
   restaurantId: number,

@@ -46,7 +46,7 @@ const IngredientsPage = () => {
     try {
       const [menu, inv] = await Promise.all([
         getMenuItems(branchId),
-        getItems(restaurantId, { is_active: true }),
+        getItems(restaurantId, branchId, { is_active: true }),
       ]);
       setMenuItems(menu);
       setInventoryItems(inv);
@@ -140,7 +140,7 @@ const IngredientsPage = () => {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Menu ingredients</h1>
           <p className="text-sm text-slate-500">
-            Link dishes to inventory for automatic deduction on confirmed orders
+            Link dishes to inventory for automatic deduction when kitchen accepts the order
           </p>
         </div>
 

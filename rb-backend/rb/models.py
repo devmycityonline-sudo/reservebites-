@@ -7,8 +7,10 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
+from rb.media_url_utils import normalize_media_storage_path
 from rb.storage_paths import (
     restaurant_cheque_upload_to,
+    restaurant_aadhar_upload_to,
     restaurant_fssai_upload_to,
     restaurant_gst_upload_to,
     restaurant_pan_upload_to,
@@ -243,6 +245,8 @@ class Restaurant(models.Model):
     gst_number = models.CharField(max_length=15, blank=True, default='')
     pan_number = models.CharField(max_length=10, blank=True, default='')
     pan_document = models.FileField(upload_to=restaurant_pan_upload_to, null=True, blank=True)
+    aadhar_number = models.CharField(max_length=12, blank=True, default='')
+    aadhar_document = models.FileField(upload_to=restaurant_aadhar_upload_to, null=True, blank=True)
     service_types = models.JSONField(default=default_restaurant_service_types)
     cuisine_types = models.JSONField(default=list)
     avg_cost_for_two = models.PositiveIntegerField(null=True, blank=True)
@@ -253,6 +257,8 @@ class Restaurant(models.Model):
         default='',
     )
     operating_hours = models.JSONField(default=dict)
+    is_temporarily_closed = models.BooleanField(default=False)
+    temporarily_closed_until = models.DateTimeField(null=True, blank=True)
     seating_capacity = models.PositiveIntegerField(null=True, blank=True)
     seating_type = models.CharField(max_length=10, blank=True, default='')
     delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
@@ -301,6 +307,21 @@ class Restaurant(models.Model):
         db_table = 'restaurants'
 
     def save(self, *args, **kwargs):
+        # Keep only /media/... paths in DB for media URL fields.
+        self.logo = normalize_media_storage_path(self.logo) if self.logo else None
+        self.banner = normalize_media_storage_path(self.banner) if self.banner else None
+        if self.restaurant_gallery:
+            self.restaurant_gallery = [
+                normalize_media_storage_path(path) for path in self.restaurant_gallery if path
+            ]
+        if self.food_gallery:
+            self.food_gallery = [
+                normalize_media_storage_path(path) for path in self.food_gallery if path
+            ]
+        if self.menu_gallery:
+            self.menu_gallery = [
+                normalize_media_storage_path(path) for path in self.menu_gallery if path
+            ]
         if not self.slug and self.name:
             base_slug = slugify(self.name)
             slug = base_slug
@@ -337,6 +358,10 @@ class Branch(models.Model):
     operating_hours = models.JSONField(default=dict)
     is_primary = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)
+    is_warehouse = models.BooleanField(
+        default=False,
+        help_text='Central warehouse branch for inventory storage and transfers; not order-facing.',
+    )
     # TODO: replace with full operating-hours logic for takeaway availability
     accepts_takeaway = models.BooleanField(default=True)
     kiosk_upi_vpa = models.CharField(max_length=100, blank=True, default='')
@@ -723,6 +748,28 @@ class Reservation(models.Model):
             datetime.datetime.combine(self.reservation_date, self.reservation_time)
         )
         return reservation_dt > timezone.now() + datetime.timedelta(hours=2)
+
+
+class ReservationStatusAuditLog(models.Model):
+    reservation = models.ForeignKey(
+        Reservation,
+        on_delete=models.CASCADE,
+        related_name='status_audit_logs',
+    )
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reservation_status_changes',
+    )
+    from_status = models.CharField(max_length=20, blank=True, default='')
+    to_status = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'reservation_status_audit_logs'
+        ordering = ['-created_at']
 
 
 class RestaurantStaff(models.Model):

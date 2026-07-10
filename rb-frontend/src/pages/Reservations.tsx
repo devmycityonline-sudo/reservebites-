@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, MapPin, RefreshCw, Users, X } from 'lucide-react';
+import { Calendar, Clock, Loader2, MapPin, RefreshCw, Users, X } from 'lucide-react';
 
 import AppLayout from '@/components/layout/AppLayout';
 import { useCancelReservation, useMyReservations } from '@/hooks/useReservations';
@@ -19,11 +19,12 @@ import {
 import type { Reservation } from '@/types/reservation';
 
 const STATUS_TABS = [
-  { label: 'All', value: undefined },
-  { label: 'Upcoming', value: 'confirmed' },
-  { label: 'Pending', value: 'pending' },
-  { label: 'Past', value: 'completed' },
-  { label: 'Cancelled', value: 'cancelled' },
+  { label: 'All', value: undefined, params: {} as const },
+  { label: 'Active', value: 'active', params: { status_group: 'active' as const } },
+  { label: 'Pending', value: 'pending', params: { status: 'pending' as const } },
+  { label: 'Confirmed', value: 'confirmed', params: { status: 'confirmed' as const } },
+  { label: 'Past', value: 'past', params: { status_group: 'past' as const, page: 1 } },
+  { label: 'Cancelled', value: 'cancelled', params: { status: 'cancelled' as const } },
 ] as const;
 
 const statusBadge = (status: string) => {
@@ -41,8 +42,19 @@ const statusBadge = (status: string) => {
 
 const Reservations = () => {
   const [activeTab, setActiveTab] = useState<string | undefined>(undefined);
+  const [page, setPage] = useState(1);
   const [cancelId, setCancelId] = useState<number | null>(null);
-  const { data: reservations = [], isLoading, refetch } = useMyReservations(activeTab);
+
+  const tabConfig = STATUS_TABS.find((t) => t.value === activeTab) ?? STATUS_TABS[0];
+  const queryParams = {
+    ...tabConfig.params,
+    page: tabConfig.value === 'past' ? page : undefined,
+    page_size: tabConfig.value === 'past' ? 20 : undefined,
+  };
+
+  const { data, isLoading, refetch } = useMyReservations(queryParams);
+  const reservations = data?.results ?? [];
+  const totalPages = data?.total_pages ?? 1;
   const cancelReservation = useCancelReservation();
 
   const handleCancel = async () => {
@@ -71,7 +83,10 @@ const Reservations = () => {
             <button
               key={tab.label}
               type="button"
-              onClick={() => setActiveTab(tab.value)}
+              onClick={() => {
+                setActiveTab(tab.value);
+                setPage(1);
+              }}
               className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-all ${
                 activeTab === tab.value
                   ? 'bg-orange-500 text-white'
@@ -96,19 +111,21 @@ const Reservations = () => {
 
         <div className="space-y-4">
           {reservations.map((reservation: Reservation) => (
-            <Card key={reservation.id} className="overflow-hidden">
+            <Card key={reservation.id} className="overflow-hidden transition hover:shadow-md">
               <CardContent className="p-0">
-                <div className="flex items-start justify-between border-b p-4">
-                  <div>
-                    <p className="text-lg font-bold">{reservation.restaurant_name}</p>
-                    <p className="text-sm text-gray-500">{reservation.branch_name}</p>
+                <Link to={`/reservations/${reservation.id}`} className="block border-b p-4 hover:bg-gray-50/80">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-lg font-bold">{reservation.restaurant_name}</p>
+                      <p className="text-sm text-gray-500">{reservation.branch_name}</p>
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(reservation.status)}`}
+                    >
+                      {reservation.status.replace('_', ' ').toUpperCase()}
+                    </span>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(reservation.status)}`}
-                  >
-                    {reservation.status.replace('_', ' ').toUpperCase()}
-                  </span>
-                </div>
+                </Link>
                 <div className="grid grid-cols-2 gap-3 p-4 text-sm">
                   <div className="flex items-center gap-2 text-gray-600">
                     <Calendar className="h-4 w-4" />
@@ -167,6 +184,24 @@ const Reservations = () => {
             </Card>
           ))}
         </div>
+
+        {activeTab === 'past' && totalPages > 1 ? (
+          <div className="mt-6 flex justify-center gap-2">
+            <Button variant="outline" disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <span className="flex items-center px-4 text-sm text-gray-500">
+              Page {page} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              disabled={page === totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        ) : null}
 
         <AlertDialog open={!!cancelId} onOpenChange={() => setCancelId(null)}>
           <AlertDialogContent>

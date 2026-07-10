@@ -26,6 +26,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restaurantId: number;
+  branchId: number | null;
   items: InventoryItem[];
   preselectedItemId?: number | null;
   onSaved: () => void;
@@ -36,6 +37,7 @@ export default function WastageModal({
   open,
   onOpenChange,
   restaurantId,
+  branchId,
   items,
   preselectedItemId,
   onSaved,
@@ -76,9 +78,9 @@ export default function WastageModal({
         notes: reason.trim() || 'Wastage logged',
       };
       if (staffMode) {
-        await staffCreateTransaction(restaurantId, payload);
+        await staffCreateTransaction(restaurantId, branchId, payload);
       } else {
-        await createTransaction(restaurantId, payload);
+        await createTransaction(restaurantId, branchId, payload);
       }
       toast.success('Wastage logged');
       onSaved();

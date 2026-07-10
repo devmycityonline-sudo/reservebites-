@@ -19,6 +19,11 @@ AMENDABLE_ORDER_STATUSES = {
     Order.Status.READY_FOR_PICKUP,
 }
 
+REGRESS_ON_AMEND_STATUSES = {
+    Order.Status.READY,
+    Order.Status.READY_FOR_PICKUP,
+}
+
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(Decimal('0.01'))
@@ -102,6 +107,8 @@ def amend_pos_order(
 
     kot_added: list[dict] = []
     kot_removed: list[dict] = []
+    status_regressed_from: str | None = None
+    new_order_items: list[OrderItem] = []
 
     with transaction.atomic():
         order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
@@ -124,6 +131,19 @@ def amend_pos_order(
                     special_instructions=line.get('special_instructions', ''),
                 )
                 kot_added.append(_format_kot_line(item, item.quantity))
+                new_order_items.append(item)
+
+            if order.status in REGRESS_ON_AMEND_STATUSES:
+                status_regressed_from = order.status
+                old_status = order.status
+                order.status = Order.Status.PREPARING
+                order.save(update_fields=['status', 'updated_at'])
+                log_order_status_change(
+                    order,
+                    old_status,
+                    Order.Status.PREPARING,
+                    changed_by=user,
+                )
 
         for row in remove_items:
             order_item_id = row['order_item_id']
@@ -181,6 +201,45 @@ def amend_pos_order(
 
         bill_voided = _void_unpaid_bill(order)
         order = _recalculate_order_totals(order)
+
+        if new_order_items:
+            from inventory.services import (
+                deduct_stock_for_order,
+                order_eligible_for_stock_deduction,
+                order_has_stock_been_deducted,
+            )
+
+            if order_eligible_for_stock_deduction(order) or order_has_stock_been_deducted(order):
+                deduct_stock_for_order(
+                    order,
+                    order_items=new_order_items,
+                    kitchen_committed=(
+                        order.order_source == Order.OrderSource.POS
+                        and order.status == Order.Status.PENDING
+                    ),
+                    created_by_id=user.id,
+                )
+
+    if add_items:
+        from rb.kds_aggregation_service import assign_items_to_open_batch
+
+        assign_items_to_open_batch(branch_id=order.branch_id, order_id=order.id)
+
+    if add_items or status_regressed_from:
+        from rb.kds_realtime import broadcast_kds_order_amended
+        from rb.order_realtime import broadcast_order_status_update
+
+        broadcast_order_status_update(
+            order,
+            old_status=status_regressed_from or '',
+        )
+        if add_items:
+            broadcast_kds_order_amended(
+                restaurant_id=order.restaurant_id,
+                branch_id=order.branch_id,
+                order_id=order.id,
+                amend_number=amend_number,
+            )
 
     order = (
         Order.objects.filter(pk=order.pk)

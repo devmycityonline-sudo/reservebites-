@@ -1,6 +1,7 @@
 import re
 
 from django.conf import settings
+from django.utils import timezone
 from rest_framework import serializers
 
 from rb.media_url_utils import build_media_absolute_url, normalize_media_storage_path
@@ -109,7 +110,7 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     id = serializers.IntegerField(read_only=True)
     name = serializers.CharField(max_length=200, required=False)
     cuisine_type = serializers.CharField(required=False, allow_blank=True)
-    address = serializers.CharField(required=False, allow_blank=True)
+    address = serializers.CharField(required=False, allow_blank=True, max_length=255)
     image = serializers.URLField(required=False, allow_blank=True, allow_null=True)
     operating_hours = serializers.DictField(required=False)
     service_modes = serializers.DictField(required=False)
@@ -119,20 +120,27 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     minimum_order_amount = serializers.DecimalField(
         required=False, max_digits=10, decimal_places=2, min_value=0
     )
+    is_temporarily_closed = serializers.BooleanField(required=False)
+    temporarily_closed_until = serializers.DateTimeField(required=False, allow_null=True)
     payout_details = serializers.DictField(required=False)
     notification_preferences = serializers.DictField(required=False)
 
     def to_representation(self, instance):
         request = self.context.get('request')
         image_source = instance.logo or instance.banner or ''
+        from rb.restaurant_closure_utils import clear_expired_temporary_closure
+
+        clear_expired_temporary_closure(instance)
         return {
             'id': instance.id,
             'name': instance.name,
             'cuisine_type': _cuisine_types_to_string(instance.cuisine_types),
-            'address': _format_restaurant_address(instance),
+            'address': (instance.address_line1 or '').strip(),
             'image': build_media_absolute_url(request, image_source) if image_source else '',
             'operating_hours': _normalize_operating_hours(instance.operating_hours),
             'service_modes': _service_types_to_modes(instance.service_types),
+            'is_temporarily_closed': instance.is_temporarily_closed,
+            'temporarily_closed_until': instance.temporarily_closed_until,
             'max_party_size': instance.max_party_size,
             'advance_booking_days': instance.advance_booking_days,
             'delivery_radius_km': instance.delivery_radius_km,
@@ -229,6 +237,17 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             raise serializers.ValidationError(errors)
         return value
 
+    def validate(self, attrs):
+        is_closed = attrs.get('is_temporarily_closed')
+        until = attrs.get('temporarily_closed_until')
+        if is_closed and until and until <= timezone.now():
+            raise serializers.ValidationError(
+                {'temporarily_closed_until': 'Reopen time must be in the future.'}
+            )
+        if is_closed is False:
+            attrs['temporarily_closed_until'] = None
+        return attrs
+
     def update(self, instance, validated_data):
         if 'name' in validated_data:
             instance.name = validated_data['name'].strip()
@@ -237,7 +256,10 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.cuisine_types = _string_to_cuisine_types(validated_data['cuisine_type'])
 
         if 'address' in validated_data:
-            instance.address_line1 = validated_data['address'].strip()
+            new_address = validated_data['address'].strip()
+            # Ignore legacy clients re-posting the old formatted full address string.
+            if new_address != _format_restaurant_address(instance):
+                instance.address_line1 = new_address
 
         if 'image' in validated_data:
             image_value = validated_data['image'] or None
@@ -252,6 +274,9 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             current_modes = _service_types_to_modes(instance.service_types)
             current_modes.update(validated_data['service_modes'])
             instance.service_types = _modes_to_service_types(current_modes)
+            sync_service_flags = True
+        else:
+            sync_service_flags = False
 
         if 'max_party_size' in validated_data:
             instance.max_party_size = validated_data['max_party_size']
@@ -264,6 +289,12 @@ class RestaurantSettingsSerializer(serializers.Serializer):
 
         if 'minimum_order_amount' in validated_data:
             instance.minimum_order_amount = validated_data['minimum_order_amount']
+
+        if 'is_temporarily_closed' in validated_data:
+            instance.is_temporarily_closed = validated_data['is_temporarily_closed']
+
+        if 'temporarily_closed_until' in validated_data:
+            instance.temporarily_closed_until = validated_data['temporarily_closed_until']
 
         payout_details = validated_data.get('payout_details')
         if payout_details:
@@ -285,6 +316,12 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.owner_notification_preferences = current
 
         instance.save()
+
+        if sync_service_flags:
+            from rb.restaurant_service_sync import sync_branch_service_flags
+
+            sync_branch_service_flags(instance)
+
         return instance
 
 
@@ -460,6 +497,7 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'operating_hours',
             'is_primary',
             'is_active',
+            'is_warehouse',
             'accepts_takeaway',
             'kiosk_upi_vpa',
             'walkin_qr_token',
@@ -491,6 +529,7 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             'delivery_radius_km',
             'operating_hours',
             'is_active',
+            'is_warehouse',
             'kiosk_upi_vpa',
         )
 
@@ -500,12 +539,25 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Branch name is required.')
         return name
 
+    def validate_is_warehouse(self, value):
+        if not value:
+            return False
+        return value
+
     def validate(self, attrs):
         lat = attrs.get('latitude', getattr(self.instance, 'latitude', None) if self.instance else None)
         lng = attrs.get('longitude', getattr(self.instance, 'longitude', None) if self.instance else None)
         if (lat is None) ^ (lng is None):
             raise serializers.ValidationError(
                 'Both latitude and longitude are required when setting branch coordinates.',
+            )
+        is_warehouse = attrs.get(
+            'is_warehouse',
+            getattr(self.instance, 'is_warehouse', False) if self.instance else False,
+        )
+        if is_warehouse and attrs.get('is_primary', getattr(self.instance, 'is_primary', False) if self.instance else False):
+            raise serializers.ValidationError(
+                {'is_warehouse': 'A warehouse branch cannot be the primary customer-facing branch.'},
             )
         return attrs
 

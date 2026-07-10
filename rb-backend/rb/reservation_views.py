@@ -11,20 +11,24 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 
 from rb.admin_scope import reservations_queryset_for_admin
-from rb.models import Branch, Reservation, Table, TimeSlot, User
+from rb.models import Branch, Reservation, ReservationStatusAuditLog, Table, TimeSlot, User
 from rb.reservation_notifications import create_reservation_notification
 from rb.reservation_serializers import (
     OwnerReservationUpdateSerializer,
     ReservationCreateSerializer,
     ReservationSerializer,
     ReservationTableSerializer,
+    StaffReservationCreateSerializer,
     TimeSlotSerializer,
     _reservation_overlaps,
 )
+from rb.reservation_services import create_reservation_atomically
+from rb.reservation_table_sync import release_table_if_clear, sync_tables_for_reservation_status
 from rb.permissions import IsAdminOrAreaAdmin, get_branch_queryset_for_admin
 from rb.restaurant_permissions import (
     IsBranchStaffOrOwnerForReservations,
     get_branch_for_user,
+    staff_has_module_for_branch,
     user_owns_branch,
 )
 from rb.utils import error_response, success_response, validation_error_response
@@ -33,7 +37,7 @@ from rb.utils import error_response, success_response, validation_error_response
 def _get_branch_for_time_slot_access(request, restaurant_id, branch_id):
     """
     Resolve branch for owner/staff time-slot CRUD.
-    Out-of-area area admins get 404 (same pattern as admin draft/restaurant endpoints).
+    Staff with reservations module permission may manage time slots.
     """
     if user_owns_branch(request.user, restaurant_id, branch_id):
         branch = Branch.objects.filter(pk=branch_id, restaurant_id=restaurant_id).first()
@@ -57,7 +61,43 @@ def _get_branch_for_time_slot_access(request, restaurant_id, branch_id):
             return None, error_response('Branch not found.', status.HTTP_404_NOT_FOUND)
         return branch, None
 
+    if staff_has_module_for_branch(request.user, restaurant_id, branch_id, 'reservations'):
+        branch = Branch.objects.filter(pk=branch_id, restaurant_id=restaurant_id).first()
+        if branch is None:
+            return None, error_response('Branch not found.', status.HTTP_404_NOT_FOUND)
+        return branch, None
+
     return None, error_response('Access denied.', 403)
+
+
+def _record_reservation_status_audit(reservation, from_status, to_status, user):
+    if from_status == to_status:
+        return
+    ReservationStatusAuditLog.objects.create(
+        reservation=reservation,
+        changed_by=user,
+        from_status=from_status or '',
+        to_status=to_status,
+    )
+
+
+def _apply_reservation_status_update(reservation, new_status, user):
+    old_status = reservation.status
+    extra = {}
+    if new_status == Reservation.Status.CONFIRMED and reservation.status == Reservation.Status.PENDING:
+        extra['confirmed_at'] = timezone.now()
+    elif new_status == Reservation.Status.SEATED:
+        extra['seated_at'] = timezone.now()
+    elif new_status == Reservation.Status.CANCELLED:
+        extra['cancelled_at'] = timezone.now()
+
+    reservation.status = new_status
+    for field, value in extra.items():
+        setattr(reservation, field, value)
+    reservation.save()
+    sync_tables_for_reservation_status(reservation, new_status)
+    _record_reservation_status_audit(reservation, old_status, new_status, user)
+    return reservation, old_status
 
 
 class PublicAvailableTablesView(APIView):
@@ -76,7 +116,7 @@ class PublicAvailableTablesView(APIView):
         except (TypeError, ValueError):
             return error_response('Provide valid date (YYYY-MM-DD) and party_size.', 400)
 
-        branch = get_object_or_404(Branch, pk=branch_id, is_active=True)
+        branch = get_object_or_404(Branch, pk=branch_id, is_active=True, is_warehouse=False)
 
         reservation_time = None
         duration = int(request.query_params.get('duration_minutes', 60))
@@ -127,18 +167,27 @@ class PublicBranchTimeSlotsView(APIView):
             Branch.objects.select_related('restaurant'),
             pk=branch_id,
             is_active=True,
+            is_warehouse=False,
         )
 
-        from rb.reservation_utils import generate_virtual_time_slots
+        from rb.reservation_utils import (
+            annotate_slots_with_capacity,
+            expand_configured_time_slots,
+            generate_virtual_time_slots,
+        )
 
         try:
             slots = TimeSlot.objects.filter(branch=branch, day_of_week=weekday, is_active=True)
             if slots.exists():
-                return success_response(TimeSlotSerializer(slots, many=True).data)
+                expanded = expand_configured_time_slots(slots, reservation_date)
+                return success_response(
+                    annotate_slots_with_capacity(branch, reservation_date, expanded)
+                )
         except Exception:
             pass
 
-        return success_response(generate_virtual_time_slots(branch, reservation_date))
+        virtual = generate_virtual_time_slots(branch, reservation_date)
+        return success_response(annotate_slots_with_capacity(branch, reservation_date, virtual))
 
 
 class CustomerReservationCreateView(generics.CreateAPIView):
@@ -147,14 +196,27 @@ class CustomerReservationCreateView(generics.CreateAPIView):
     serializer_class = ReservationCreateSerializer
     permission_classes = [IsAuthenticated]
 
-    def perform_create(self, serializer):
-        user = self.request.user
-        guest_name = self.request.data.get('guest_name') or user.full_name or user.email
-        reservation = serializer.save(
-            customer=user,
-            source=Reservation.Source.ONLINE,
-            guest_name=guest_name,
-        )
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        user = request.user
+        payload = dict(serializer.validated_data)
+        payload['guest_name'] = request.data.get('guest_name') or user.full_name or user.email
+        try:
+            reservation = create_reservation_atomically(
+                **payload,
+                customer=user,
+                source=Reservation.Source.ONLINE,
+            )
+        except Exception as exc:
+            from rest_framework.exceptions import ValidationError as DRFValidationError
+
+            if isinstance(exc, DRFValidationError):
+                return validation_error_response(exc.detail)
+            if hasattr(exc, 'detail'):
+                return validation_error_response(exc.detail)
+            raise
         try:
             from rb.email_service import send_reservation_confirmation_email
 
@@ -165,13 +227,7 @@ class CustomerReservationCreateView(generics.CreateAPIView):
             create_reservation_notification(reservation, event='created')
         except Exception:
             pass
-
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        if not serializer.is_valid():
-            return validation_error_response(serializer.errors)
-        self.perform_create(serializer)
-        data = ReservationSerializer(serializer.instance).data
+        data = ReservationSerializer(reservation).data
         return success_response(data, 'Reservation created successfully.', status.HTTP_201_CREATED)
 
 
@@ -186,14 +242,44 @@ class CustomerReservationListView(generics.ListAPIView):
             'branch', 'branch__restaurant', 'table'
         )
         status_filter = self.request.query_params.get('status')
+        status_group = self.request.query_params.get('status_group')
         if status_filter:
             qs = qs.filter(status=status_filter)
-        return qs
+        elif status_group == 'active':
+            qs = qs.filter(
+                status__in=(
+                    Reservation.Status.PENDING,
+                    Reservation.Status.CONFIRMED,
+                    Reservation.Status.SEATED,
+                )
+            )
+        elif status_group == 'past':
+            qs = qs.filter(
+                status__in=(
+                    Reservation.Status.COMPLETED,
+                    Reservation.Status.NO_SHOW,
+                    Reservation.Status.REJECTED,
+                    Reservation.Status.CANCELLED,
+                )
+            )
+        return qs.order_by('-reservation_date', '-reservation_time', '-id')
 
     def list(self, request, *args, **kwargs):
         queryset = self.get_queryset()
-        data = ReservationSerializer(queryset, many=True).data
-        return success_response(data)
+        page = max(1, int(request.query_params.get('page', 1)))
+        page_size = min(50, max(1, int(request.query_params.get('page_size', 20))))
+        total = queryset.count()
+        start = (page - 1) * page_size
+        page_qs = queryset[start : start + page_size]
+        return success_response(
+            {
+                'results': ReservationSerializer(page_qs, many=True).data,
+                'total': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': (total + page_size - 1) // page_size if total else 1,
+            }
+        )
 
 
 class CustomerReservationDetailView(generics.RetrieveAPIView):
@@ -224,6 +310,8 @@ class CustomerCancelReservationView(APIView):
         reservation.status = Reservation.Status.CANCELLED
         reservation.cancelled_at = timezone.now()
         reservation.save(update_fields=['status', 'cancelled_at', 'updated_at'])
+        if reservation.table_id:
+            release_table_if_clear(reservation.table, exclude_reservation_id=reservation.id)
         try:
             create_reservation_notification(reservation, event='cancelled_by_customer')
         except Exception:
@@ -232,7 +320,7 @@ class CustomerCancelReservationView(APIView):
 
 
 class BranchReservationListView(APIView):
-    """GET /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/"""
+    """GET/POST /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/"""
 
     permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
 
@@ -269,6 +357,59 @@ class BranchReservationListView(APIView):
             }
         )
 
+    def post(self, request, restaurant_id, branch_id):
+        get_branch_for_user(request.user, restaurant_id, branch_id)
+        payload = {**request.data, 'branch': branch_id}
+        serializer = StaffReservationCreateSerializer(data=payload)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        if serializer.validated_data['branch'].id != branch_id:
+            return error_response('Branch mismatch.', status.HTTP_400_BAD_REQUEST)
+        try:
+            reservation = create_reservation_atomically(**serializer.validated_data, customer=None)
+        except Exception as exc:
+            from rest_framework.exceptions import ValidationError as DRFValidationError
+
+            if isinstance(exc, DRFValidationError):
+                return validation_error_response(exc.detail)
+            if hasattr(exc, 'detail'):
+                return validation_error_response(exc.detail)
+            raise
+        try:
+            create_reservation_notification(reservation, event='created')
+        except Exception:
+            pass
+        return success_response(
+            ReservationSerializer(reservation).data,
+            'Reservation created successfully.',
+            status.HTTP_201_CREATED,
+        )
+
+
+class BranchReservationSummaryView(APIView):
+    """GET /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/summary/"""
+
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
+
+    def get(self, request, restaurant_id, branch_id):
+        get_branch_for_user(request.user, restaurant_id, branch_id)
+        today = timezone.localdate()
+        qs = Reservation.objects.filter(branch_id=branch_id)
+        return success_response(
+            {
+                'pending': qs.filter(status=Reservation.Status.PENDING).count(),
+                'confirmed': qs.filter(status=Reservation.Status.CONFIRMED).count(),
+                'today': qs.filter(reservation_date=today)
+                .exclude(
+                    status__in=(
+                        Reservation.Status.CANCELLED,
+                        Reservation.Status.REJECTED,
+                    )
+                )
+                .count(),
+            }
+        )
+
 
 class BranchReservationUpdateView(APIView):
     """PATCH /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/<pk>/"""
@@ -285,21 +426,24 @@ class BranchReservationUpdateView(APIView):
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
 
-        new_status = serializer.validated_data.get('status', reservation.status)
-        extra = {}
-        if new_status == Reservation.Status.CONFIRMED and reservation.status == Reservation.Status.PENDING:
-            extra['confirmed_at'] = timezone.now()
-        elif new_status == Reservation.Status.SEATED:
-            extra['seated_at'] = timezone.now()
-        elif new_status == Reservation.Status.CANCELLED:
-            extra['cancelled_at'] = timezone.now()
+        old_status = reservation.status
+        new_status = serializer.validated_data.get('status', old_status)
 
-        updated = serializer.save(**extra)
+        for field in ('table', 'internal_notes', 'rejection_reason'):
+            if field in serializer.validated_data:
+                setattr(reservation, field, serializer.validated_data[field])
 
-        try:
-            create_reservation_notification(updated, event=new_status)
-        except Exception:
-            pass
+        if new_status != old_status:
+            updated, _ = _apply_reservation_status_update(reservation, new_status, request.user)
+        else:
+            reservation.save()
+            updated = reservation
+
+        if new_status != old_status:
+            try:
+                create_reservation_notification(updated, event=new_status)
+            except Exception:
+                pass
 
         return success_response(
             ReservationSerializer(updated).data,
@@ -478,4 +622,49 @@ class AdminReservationListView(APIView):
                 'page': page,
                 'total_pages': (total + page_size - 1) // page_size if total else 1,
             }
+        )
+
+
+class AdminReservationUpdateView(APIView):
+    """PATCH /api/admin/reservations/<pk>/"""
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if request.user.role not in (User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN):
+            return error_response('Admin access only.', 403)
+
+        reservation = get_object_or_404(
+            reservations_queryset_for_admin(request.user).select_related('branch', 'table'),
+            pk=pk,
+        )
+
+        serializer = OwnerReservationUpdateSerializer(
+            reservation, data=request.data, partial=True
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        old_status = reservation.status
+        new_status = serializer.validated_data.get('status', old_status)
+
+        for field in ('table', 'internal_notes', 'rejection_reason'):
+            if field in serializer.validated_data:
+                setattr(reservation, field, serializer.validated_data[field])
+
+        if new_status != old_status:
+            updated, _ = _apply_reservation_status_update(reservation, new_status, request.user)
+        else:
+            reservation.save()
+            updated = reservation
+
+        if new_status != old_status:
+            try:
+                create_reservation_notification(updated, event=new_status)
+            except Exception:
+                pass
+
+        return success_response(
+            ReservationSerializer(updated).data,
+            f'Reservation {new_status}.',
         )

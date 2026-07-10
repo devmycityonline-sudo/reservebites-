@@ -70,7 +70,9 @@ from rb.admin_restaurant_views import (
 )
 from rb.reservation_views import (
     AdminReservationListView,
+    AdminReservationUpdateView,
     BranchReservationListView,
+    BranchReservationSummaryView,
     BranchReservationUpdateView,
     BranchTimeSlotListCreateView,
     BranchTimeSlotDetailView,
@@ -342,6 +344,7 @@ from rb.staff_views import (
     RestaurantStaffListCreateView,
     RestaurantStaffResetPasswordView,
     StaffBranchListView,
+    StaffDashboardView,
     BranchStaffOrdersListView,
 )
 from rb.delivery_agent_portal_views import (
@@ -391,6 +394,7 @@ urlpatterns = [
     path('auth/login/restaurant/', RestaurantLoginView.as_view()),
     path('auth/login/staff/', StaffPortalLoginView.as_view()),
     path('staff/branches/', StaffBranchListView.as_view(), name='staff-branches'),
+    path('staff/dashboard/', StaffDashboardView.as_view(), name='staff-dashboard'),
     path(
         'auth/staff-login-info/<slug:restaurant_slug>/<slug:branch_code>/',
         StaffLoginInfoView.as_view(),
@@ -527,6 +531,7 @@ urlpatterns = [
     path('admin/walkin-queues/', AdminWalkInQueueListView.as_view()),
     path('admin/tables/', AdminTableListView.as_view()),
     path('admin/reservations/', AdminReservationListView.as_view()),
+    path('admin/reservations/<int:pk>/', AdminReservationUpdateView.as_view()),
 
     path(
         'reservations/branches/<int:branch_id>/available-tables/',
@@ -544,6 +549,10 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/',
         BranchReservationListView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/summary/',
+        BranchReservationSummaryView.as_view(),
     ),
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/<int:pk>/',
@@ -675,6 +684,10 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/batches/<int:batch_id>/start-prep/',
         KdsBatchStartPrepView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/batches/<int:batch_id>/mark-ready/',
+        KdsBatchMarkReadyView.as_view(),
     ),
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/kds/menu-items/unavailable/',

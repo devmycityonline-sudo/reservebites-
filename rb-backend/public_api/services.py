@@ -34,15 +34,18 @@ def paginate_queryset(request, queryset, default_size=20):
 
 
 def public_branch_queryset():
+    from rb.branch_querysets import exclude_warehouse_branches
     from rb.models import Branch
 
     return annotate_branch_review_stats(
-        Branch.objects.filter(
-            is_active=True,
-            restaurant__is_active=True,
-            restaurant__approval_status='approved',
+        exclude_warehouse_branches(
+            Branch.objects.filter(
+                is_active=True,
+                restaurant__is_active=True,
+                restaurant__approval_status='approved',
+            )
         )
-        .select_related('restaurant')
+        .select_related('restaurant', 'takeaway_settings', 'drive_through_settings')
         .prefetch_related('restaurant__branches')
     )
 

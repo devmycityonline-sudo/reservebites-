@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { addDays, format } from 'date-fns';
+import { addDays, format, parseISO } from 'date-fns';
 import {
-  Calendar,
-  CheckCircle,
+  CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Loader2,
   MapPin,
+  Sparkles,
   Users,
+  Utensils,
 } from 'lucide-react';
 
 import AppLayout from '@/components/layout/AppLayout';
@@ -23,7 +25,6 @@ import {
 import { publicApi } from '@/services/customerApi';
 import type { PublicBranch } from '@/types/customer';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -33,9 +34,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
+import { toast } from 'sonner';
 
-const minDate = format(addDays(new Date(), 1), 'yyyy-MM-dd');
-const STEPS = ['Date & Party', 'Select Time', 'Choose Table', 'Your Details'];
+const STEPS = ['Date & guests', 'Pick a time', 'Table (optional)', 'Confirm'];
+
+function todayIso() {
+  return format(new Date(), 'yyyy-MM-dd');
+}
+
+function quickDateOptions() {
+  const today = new Date();
+  return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
+    const d = addDays(today, offset);
+    return {
+      value: format(d, 'yyyy-MM-dd'),
+      label: offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : format(d, 'EEE d MMM'),
+    };
+  });
+}
+
+function formatTimeLabel(time: string) {
+  const [h, m] = time.slice(0, 5).split(':').map(Number);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}
 
 const RestaurantReserve = () => {
   const navigate = useNavigate();
@@ -63,6 +88,8 @@ const RestaurantReserve = () => {
     reservation_number: string;
     confirmation_code: string;
   } | null>(null);
+
+  const selectedBranch = branches.find((b) => b.id === branchId);
 
   useEffect(() => {
     if (!slug) {
@@ -151,9 +178,10 @@ const RestaurantReserve = () => {
     setSelectedTableId(null);
     setActiveFloorId('all');
   }, [branchId, date, partySize, selectedTime]);
-  const createReservation = useCreateReservation();
 
+  const createReservation = useCreateReservation();
   const selectedTable = tables.find((table) => table.id === selectedTableId);
+  const dateOptions = useMemo(() => quickDateOptions(), []);
 
   const handleConfirm = async () => {
     if (!isAuthenticated) {
@@ -161,12 +189,16 @@ const RestaurantReserve = () => {
       return;
     }
     if (!guestName || !guestPhone || !date || !selectedTime || !branchId) return;
+    if (!isValidIndianPhone(guestPhone)) {
+      toast.error(formatPhoneError());
+      return;
+    }
 
     const result = await createReservation.mutateAsync({
       branch: branchId,
       table: selectedTableId ?? undefined,
       guest_name: guestName,
-      guest_phone: guestPhone,
+      guest_phone: normalizePhoneDigits(guestPhone),
       guest_email: guestEmail,
       party_size: partySize,
       reservation_date: date,
@@ -182,8 +214,8 @@ const RestaurantReserve = () => {
   if (loadingRestaurant) {
     return (
       <AppLayout>
-        <div className="flex min-h-[50vh] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+        <div className="flex min-h-[60vh] items-center justify-center bg-[#f8f8f8]">
+          <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
         </div>
       </AppLayout>
     );
@@ -193,7 +225,8 @@ const RestaurantReserve = () => {
     return (
       <AppLayout>
         <div className="mx-auto max-w-lg px-4 py-16 text-center">
-          <p className="text-gray-500">This restaurant has no active branches for reservations.</p>
+          <Utensils className="mx-auto mb-4 h-12 w-12 text-gray-300" />
+          <p className="text-gray-600">This restaurant has no active branches for reservations.</p>
           <Button asChild variant="outline" className="mt-4">
             <Link to="/dine-in">Browse restaurants</Link>
           </Button>
@@ -205,50 +238,118 @@ const RestaurantReserve = () => {
   if (success) {
     return (
       <AppLayout>
-        <div className="flex min-h-[70vh] items-center justify-center p-4">
-          <Card className="w-full max-w-md text-center">
-            <CardContent className="space-y-4 pb-8 pt-10">
-              <CheckCircle className="mx-auto h-16 w-16 text-green-500" />
-              <h2 className="text-2xl font-bold">Reservation Requested!</h2>
-              <p className="text-gray-600">The restaurant will confirm shortly.</p>
-              <div className="space-y-2 rounded-xl bg-gray-50 p-4">
-                <p className="text-sm text-gray-500">Reservation Number</p>
-                <p className="font-mono text-xl font-bold text-orange-600">
+        <div className="flex min-h-[70vh] items-center justify-center bg-gradient-to-b from-[#fff7f4] to-[#f8f8f8] p-4">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#f8ddd3] bg-white shadow-lg">
+            <div className="bg-gradient-to-r from-[#f05a28] to-[#ff7a45] px-6 py-8 text-center text-white">
+              <CheckCircle2 className="mx-auto mb-3 h-14 w-14" />
+              <h2 className="text-2xl font-bold">Booking requested</h2>
+              <p className="mt-1 text-sm text-white/90">
+                {restaurantName} will confirm your table shortly
+              </p>
+            </div>
+            <div className="space-y-4 p-6">
+              <div className="rounded-2xl bg-[#fff7f4] p-4 text-center">
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Reservation number
+                </p>
+                <p className="mt-1 font-mono text-xl font-bold text-[#f05a28]">
                   {success.reservation_number}
                 </p>
-                <p className="mt-2 text-sm text-gray-500">Check-in Code</p>
-                <p className="font-mono text-2xl font-bold tracking-widest">
+              </div>
+              <div className="rounded-2xl border border-dashed border-[#f8ddd3] bg-white p-4 text-center">
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Check-in code
+                </p>
+                <p className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-gray-900">
                   {success.confirmation_code}
                 </p>
+                <p className="mt-2 text-xs text-gray-500">Show this code when you arrive</p>
               </div>
-              <Button className="w-full" onClick={() => navigate('/reservations')}>
-                View My Reservations
+              <Button className="w-full bg-[#f05a28] hover:bg-[#d94f21]" onClick={() => navigate('/reservations')}>
+                View my reservations
               </Button>
-            </CardContent>
-          </Card>
+              <Button variant="outline" className="w-full" asChild>
+                <Link to={`/restaurant/${slug}`}>Back to restaurant</Link>
+              </Button>
+            </div>
+          </div>
         </div>
       </AppLayout>
     );
   }
 
+  const summaryCard = (
+    <div className="rounded-2xl border border-[#f8ddd3] bg-gradient-to-br from-[#fff7f4] to-white p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <Sparkles className="h-4 w-4 text-[#f05a28]" />
+        <p className="text-sm font-bold text-gray-900">Booking summary</p>
+      </div>
+      <dl className="space-y-2 text-sm">
+        <div className="flex justify-between gap-3">
+          <dt className="text-gray-500">Restaurant</dt>
+          <dd className="text-right font-medium text-gray-900">{restaurantName}</dd>
+        </div>
+        {selectedBranch && branches.length > 1 ? (
+          <div className="flex justify-between gap-3">
+            <dt className="text-gray-500">Branch</dt>
+            <dd className="text-right font-medium text-gray-900">{selectedBranch.name}</dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between gap-3">
+          <dt className="text-gray-500">Date</dt>
+          <dd className="font-medium text-gray-900">
+            {date ? format(parseISO(date), 'EEE, d MMM yyyy') : '—'}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-gray-500">Guests</dt>
+          <dd className="font-medium text-gray-900">{partySize}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-gray-500">Time</dt>
+          <dd className="font-medium text-gray-900">
+            {selectedTime ? formatTimeLabel(selectedTime) : '—'}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-gray-500">Table</dt>
+          <dd className="text-right font-medium text-gray-900">
+            {selectedTable
+              ? selectedTable.display_label || selectedTable.table_number
+              : step >= 2
+                ? 'Restaurant assigns'
+                : '—'}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+
   return (
     <AppLayout>
-      <div className="min-h-screen bg-gray-50 p-4">
-        <div className="mx-auto max-w-2xl">
-          <div className="mb-4">
-            <Button variant="ghost" size="sm" asChild>
+      <div className="min-h-screen bg-[#f8f8f8]">
+        <div className="border-b bg-white">
+          <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
+            <Button variant="ghost" size="icon" asChild className="shrink-0">
               <Link to={`/restaurant/${slug}`}>
-                <ChevronLeft className="mr-1 h-4 w-4" />
-                Back to {restaurantName || 'restaurant'}
+                <ChevronLeft className="h-5 w-5" />
               </Link>
             </Button>
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-wide text-[#f05a28]">
+                Advance booking
+              </p>
+              <h1 className="truncate text-lg font-bold text-gray-900">{restaurantName}</h1>
+            </div>
           </div>
+        </div>
 
-          {branches.length > 1 && (
-            <div className="mb-6">
-              <label className="mb-1 block text-sm font-medium">Branch</label>
+        <div className="mx-auto max-w-5xl px-4 py-6">
+          {branches.length > 1 ? (
+            <div className="mb-6 rounded-2xl border bg-white p-4 shadow-sm">
+              <label className="mb-2 block text-sm font-semibold text-gray-900">Select branch</label>
               <Select value={String(branchId)} onValueChange={(v) => setBranchId(Number(v))}>
-                <SelectTrigger>
+                <SelectTrigger className="h-11">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -260,151 +361,247 @@ const RestaurantReserve = () => {
                 </SelectContent>
               </Select>
             </div>
-          )}
+          ) : null}
 
-          <div className="mb-8 flex items-center justify-between">
-            {STEPS.map((label, index) => (
-              <div key={label} className="flex items-center gap-2">
-                <div
-                  className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${
-                    index <= step ? 'bg-orange-500 text-white' : 'bg-gray-200 text-gray-500'
-                  }`}
-                >
-                  {index + 1}
+          <div className="mb-8">
+            <div className="flex items-center justify-between gap-2">
+              {STEPS.map((label, index) => (
+                <div key={label} className="flex flex-1 items-center">
+                  <div className="flex flex-col items-center gap-1.5">
+                    <div
+                      className={cn(
+                        'flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold transition',
+                        index < step
+                          ? 'bg-[#f05a28] text-white'
+                          : index === step
+                            ? 'bg-[#f05a28] text-white ring-4 ring-[#f05a28]/20'
+                            : 'bg-gray-200 text-gray-500',
+                      )}
+                    >
+                      {index < step ? '✓' : index + 1}
+                    </div>
+                    <span
+                      className={cn(
+                        'hidden text-center text-[11px] font-medium sm:block',
+                        index === step ? 'text-gray-900' : 'text-gray-400',
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                  {index < STEPS.length - 1 ? (
+                    <div
+                      className={cn(
+                        'mx-1 h-0.5 flex-1 rounded-full',
+                        index < step ? 'bg-[#f05a28]' : 'bg-gray-200',
+                      )}
+                    />
+                  ) : null}
                 </div>
-                <span
-                  className={`hidden text-sm sm:block ${
-                    index === step ? 'font-semibold text-gray-800' : 'text-gray-400'
-                  }`}
-                >
-                  {label}
-                </span>
-                {index < STEPS.length - 1 && (
-                  <ChevronRight className="mx-1 h-4 w-4 text-gray-300" />
-                )}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
 
-          <Card>
-            <CardContent className="p-6">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
               {step === 0 && (
                 <div className="space-y-6">
-                  <CardTitle className="flex items-center gap-2">
-                    <Calendar className="h-5 w-5" />
-                    Select Date & Party Size
-                  </CardTitle>
                   <div>
-                    <label className="mb-1 block text-sm font-medium">Reservation Date</label>
-                    <Input
-                      type="date"
-                      min={minDate}
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                    />
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                      <CalendarDays className="h-5 w-5 text-[#f05a28]" />
+                      When are you dining?
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">Pick a date and party size to see available times.</p>
                   </div>
+
                   <div>
-                    <label className="mb-1 block text-sm font-medium">Party Size</label>
-                    <div className="flex items-center gap-3">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        onClick={() => setPartySize((p) => Math.max(1, p - 1))}
-                      >
-                        −
-                      </Button>
-                      <span className="w-8 text-center text-xl font-bold">{partySize}</span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        onClick={() => setPartySize((p) => Math.min(20, p + 1))}
-                      >
-                        +
-                      </Button>
-                      <span className="ml-2 text-gray-500">
-                        <Users className="mr-1 inline h-4 w-4" />
-                        guests
-                      </span>
+                    <label className="mb-2 block text-sm font-semibold text-gray-900">Quick picks</label>
+                    <div className="flex flex-wrap gap-2">
+                      {dateOptions.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setDate(option.value)}
+                          className={cn(
+                            'rounded-full border px-4 py-2 text-sm font-medium transition',
+                            date === option.value
+                              ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28]'
+                              : 'border-gray-200 bg-white text-gray-700 hover:border-[#f8ddd3]',
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <Button className="w-full" disabled={!date} onClick={() => setStep(1)}>
-                    Continue <ChevronRight className="ml-1 h-4 w-4" />
+
+                  <div>
+                    <label className="mb-2 block text-sm font-semibold text-gray-900">Or choose a date</label>
+                    <Input
+                      type="date"
+                      min={todayIso()}
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="h-11"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-sm font-semibold text-gray-900">Party size</label>
+                    <div className="flex flex-wrap gap-2">
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => setPartySize(size)}
+                          className={cn(
+                            'flex h-11 min-w-[3rem] items-center justify-center rounded-xl border px-3 text-sm font-bold transition',
+                            partySize === size
+                              ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28]'
+                              : 'border-gray-200 text-gray-700 hover:border-[#f8ddd3]',
+                          )}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                      <div className="flex items-center gap-2 rounded-xl border border-gray-200 px-3">
+                        <button
+                          type="button"
+                          className="text-lg font-bold text-gray-500"
+                          onClick={() => setPartySize((p) => Math.max(1, p - 1))}
+                        >
+                          −
+                        </button>
+                        <span className="w-6 text-center font-bold">{partySize}</span>
+                        <button
+                          type="button"
+                          className="text-lg font-bold text-gray-500"
+                          onClick={() => setPartySize((p) => Math.min(20, p + 1))}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-2 flex items-center gap-1 text-xs text-gray-500">
+                      <Users className="h-3.5 w-3.5" />
+                      Up to 20 guests supported
+                    </p>
+                  </div>
+
+                  <Button
+                    className="h-11 w-full bg-[#f05a28] hover:bg-[#d94f21]"
+                    disabled={!date}
+                    onClick={() => setStep(1)}
+                  >
+                    Continue to time slots
+                    <ChevronRight className="ml-1 h-4 w-4" />
                   </Button>
                 </div>
               )}
 
               {step === 1 && (
-                <div className="space-y-4">
-                  <CardTitle className="flex items-center gap-2">
-                    <Clock className="h-5 w-5" />
-                    Select Time
-                  </CardTitle>
-                  {loadingSlots && <p className="text-gray-500">Loading available times…</p>}
-                  {timeSlotsError && (
+                <div className="space-y-5">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                      <Clock className="h-5 w-5 text-[#f05a28]" />
+                      Select a time
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      {date ? format(parseISO(date), 'EEEE, d MMMM') : ''} · {partySize} guests
+                    </p>
+                  </div>
+
+                  {loadingSlots ? (
+                    <div className="flex items-center gap-2 py-8 text-gray-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading available times…
+                    </div>
+                  ) : null}
+
+                  {timeSlotsError ? (
                     <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                       <p>Could not load available times.</p>
                       <p className="text-xs text-red-600">
-                        {(timeSlotsErrorObj as Error)?.message ||
-                          'Make sure the backend is running and migrations are applied.'}
+                        {(timeSlotsErrorObj as Error)?.message || 'Please try again.'}
                       </p>
                       <Button type="button" size="sm" variant="outline" onClick={() => refetchTimeSlots()}>
                         Retry
                       </Button>
                     </div>
-                  )}
-                  {!loadingSlots && !timeSlotsError && timeSlots.length === 0 && (
-                    <p className="text-gray-500">
-                      No time slots available on this date. The restaurant may be closed — try another
-                      day.
-                    </p>
-                  )}
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  ) : null}
+
+                  {!loadingSlots && !timeSlotsError && timeSlots.length === 0 ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      No slots on this date. The restaurant may be closed — try another day.
+                    </div>
+                  ) : null}
+
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                     {timeSlots.map((slot) => (
                       <button
-                        key={slot.id}
+                        key={`${slot.id}-${slot.start_time}`}
                         type="button"
+                        disabled={slot.is_full}
                         onClick={() => setSelectedTime(slot.start_time)}
-                        className={`rounded-xl border-2 p-3 text-sm font-medium transition-all ${
-                          selectedTime === slot.start_time
-                            ? 'border-orange-500 bg-orange-50 text-orange-700'
-                            : 'border-gray-200 hover:border-orange-300'
-                        }`}
+                        className={cn(
+                          'rounded-xl border-2 px-2 py-3 text-sm font-semibold transition',
+                          slot.is_full
+                            ? 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+                            : selectedTime === slot.start_time
+                              ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28] shadow-sm'
+                              : 'border-gray-200 bg-white text-gray-800 hover:border-[#f8ddd3] hover:bg-[#fffaf8]',
+                        )}
                       >
-                        {slot.start_time.slice(0, 5)}
+                        {formatTimeLabel(slot.start_time)}
+                        {typeof slot.remaining_capacity === 'number' ? (
+                          <span className="mt-0.5 block text-[10px] font-normal opacity-70">
+                            {slot.is_full ? 'Full' : `${slot.remaining_capacity} left`}
+                          </span>
+                        ) : null}
                       </button>
                     ))}
                   </div>
+
                   <div className="flex gap-3 pt-2">
-                    <Button variant="outline" onClick={() => setStep(0)}>
+                    <Button variant="outline" className="h-11" onClick={() => setStep(0)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
-                    <Button className="flex-1" disabled={!selectedTime} onClick={() => setStep(2)}>
-                      Continue <ChevronRight className="ml-1 h-4 w-4" />
+                    <Button
+                      className="h-11 flex-1 bg-[#f05a28] hover:bg-[#d94f21]"
+                      disabled={!selectedTime}
+                      onClick={() => setStep(2)}
+                    >
+                      Continue
+                      <ChevronRight className="ml-1 h-4 w-4" />
                     </Button>
                   </div>
                 </div>
               )}
 
               {step === 2 && (
-                <div className="space-y-4">
-                  <CardTitle className="flex items-center gap-2">
-                    <MapPin className="h-5 w-5" />
-                    Choose Table
-                  </CardTitle>
+                <div className="space-y-5">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+                      <MapPin className="h-5 w-5 text-[#f05a28]" />
+                      Choose a table
+                    </h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Optional — the restaurant can assign the best table for your party.
+                    </p>
+                  </div>
 
-                  {derivedFloors.length > 1 && (
+                  {derivedFloors.length > 1 ? (
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => setActiveFloorId('all')}
-                        className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+                        className={cn(
+                          'rounded-full px-3 py-1.5 text-sm font-medium',
                           activeFloorId === 'all'
-                            ? 'bg-orange-500 text-white'
-                            : 'bg-gray-100 text-gray-600'
-                        }`}
+                            ? 'bg-[#f05a28] text-white'
+                            : 'bg-gray-100 text-gray-600',
+                        )}
                       >
                         All floors
                       </button>
@@ -413,151 +610,172 @@ const RestaurantReserve = () => {
                           key={floor.id ?? 'general'}
                           type="button"
                           onClick={() => setActiveFloorId(floor.id ?? null)}
-                          className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+                          className={cn(
+                            'rounded-full px-3 py-1.5 text-sm font-medium',
                             activeFloorId === (floor.id ?? null)
-                              ? 'bg-orange-500 text-white'
-                              : 'bg-gray-100 text-gray-600'
-                          }`}
+                              ? 'bg-[#f05a28] text-white'
+                              : 'bg-gray-100 text-gray-600',
+                          )}
                         >
                           {floor.name}
                         </button>
                       ))}
                     </div>
-                  )}
+                  ) : null}
 
-                  {derivedFloors.length === 1 && (
-                    <p className="text-sm text-gray-500">
-                      Floor: <span className="font-medium text-gray-700">{derivedFloors[0].name}</span>
-                    </p>
-                  )}
+                  {loadingTables ? (
+                    <div className="flex items-center gap-2 py-6 text-gray-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Checking table availability…
+                    </div>
+                  ) : null}
 
-                  {loadingTables && <p className="text-gray-500">Checking availability…</p>}
-                  {tablesError && (
+                  {tablesError ? (
                     <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                       <p>Could not load tables.</p>
-                      <p className="text-xs text-red-600">
-                        {(tablesErrorObj as Error)?.message ||
-                          'Check that the backend is running and migrations are applied.'}
-                      </p>
                       <Button type="button" size="sm" variant="outline" onClick={() => refetchTables()}>
                         Retry
                       </Button>
                     </div>
-                  )}
-                  {!loadingTables && !tablesError && visibleTables.length === 0 && (
-                    <p className="text-amber-600">
-                      No tables available for {partySize} guests at this time. You can skip — the
-                      restaurant will assign one.
-                    </p>
-                  )}
+                  ) : null}
+
+                  {!loadingTables && !tablesError && visibleTables.length === 0 ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      No tables match {partySize} guests at this time. You can continue — staff will assign one.
+                    </div>
+                  ) : null}
+
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {visibleTables.map((table) => (
                       <button
                         key={table.id}
                         type="button"
                         onClick={() => setSelectedTableId(table.id)}
-                        className={`rounded-xl border-2 p-4 text-left transition-all ${
+                        className={cn(
+                          'rounded-2xl border-2 p-4 text-left transition',
                           selectedTableId === table.id
-                            ? 'border-orange-500 bg-orange-50'
-                            : 'border-gray-200 hover:border-orange-300'
-                        }`}
+                            ? 'border-[#f05a28] bg-[#fff7f4] shadow-sm'
+                            : 'border-gray-200 hover:border-[#f8ddd3]',
+                        )}
                       >
-                        <p className="font-bold">{table.display_label || table.table_number}</p>
-                        <p className="text-sm text-gray-500">{table.floor || '—'}</p>
-                        <p className="text-sm text-gray-500">
-                          <Users className="mr-1 inline h-3 w-3" />
+                        <p className="font-bold text-gray-900">
+                          {table.display_label || table.table_number}
+                        </p>
+                        <p className="mt-1 text-xs text-gray-500">{table.floor || 'General floor'}</p>
+                        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-gray-600">
+                          <Users className="h-3 w-3" />
                           {table.effective_min_capacity ?? table.min_capacity ?? 1}–
                           {table.effective_capacity ?? table.capacity} seats
-                          {table.is_merged_group ? ' · merged' : ''}
                         </p>
                       </button>
                     ))}
                   </div>
-                  <p className="text-xs text-gray-400">
-                    Table selection is optional — the restaurant can assign one for you.
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTableId(null)}
+                    className={cn(
+                      'w-full rounded-xl border-2 border-dashed px-4 py-3 text-sm font-medium transition',
+                      selectedTableId === null
+                        ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28]'
+                        : 'border-gray-200 text-gray-600 hover:border-[#f8ddd3]',
+                    )}
+                  >
+                    Skip — let the restaurant assign a table
+                  </button>
+
                   <div className="flex gap-3 pt-2">
-                    <Button variant="outline" onClick={() => setStep(1)}>
+                    <Button variant="outline" className="h-11" onClick={() => setStep(1)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
-                    <Button className="flex-1" onClick={() => setStep(3)}>
-                      Continue <ChevronRight className="ml-1 h-4 w-4" />
+                    <Button className="h-11 flex-1 bg-[#f05a28] hover:bg-[#d94f21]" onClick={() => setStep(3)}>
+                      Continue
+                      <ChevronRight className="ml-1 h-4 w-4" />
                     </Button>
                   </div>
                 </div>
               )}
 
               {step === 3 && (
-                <div className="space-y-4">
-                  <CardTitle>Your Details</CardTitle>
-                  <div className="space-y-1 rounded-xl bg-orange-50 p-4 text-sm">
-                    <p>
-                      <span className="font-medium">Date:</span> {date}
-                    </p>
-                    <p>
-                      <span className="font-medium">Time:</span> {selectedTime?.slice(0, 5)}
-                    </p>
-                    <p>
-                      <span className="font-medium">Party:</span> {partySize} guests
-                    </p>
-                    {selectedTable && (
-                      <p>
-                        <span className="font-medium">Table:</span>{' '}
-                        {selectedTable.display_label || selectedTable.table_number}
-                      </p>
-                    )}
-                  </div>
+                <div className="space-y-5">
                   <div>
-                    <label className="mb-1 block text-sm font-medium">Full Name *</label>
-                    <Input
-                      placeholder="Your name"
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                    />
+                    <h2 className="text-lg font-bold text-gray-900">Guest details</h2>
+                    <p className="mt-1 text-sm text-gray-500">We will share these with the restaurant for confirmation.</p>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">Phone Number *</label>
-                    <Input
-                      placeholder="+91 98765 43210"
-                      value={guestPhone}
-                      onChange={(e) => setGuestPhone(e.target.value)}
-                    />
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 block text-sm font-semibold text-gray-900">Full name *</label>
+                      <Input
+                        placeholder="Your name"
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        className="h-11"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-semibold text-gray-900">Phone *</label>
+                      <Input
+                        placeholder="+91 98765 43210"
+                        value={guestPhone}
+                        onChange={(e) => setGuestPhone(e.target.value)}
+                        className="h-11"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-semibold text-gray-900">Email</label>
+                      <Input
+                        type="email"
+                        placeholder="you@email.com"
+                        value={guestEmail}
+                        onChange={(e) => setGuestEmail(e.target.value)}
+                        className="h-11"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 block text-sm font-semibold text-gray-900">Special requests</label>
+                      <Textarea
+                        placeholder="Birthday, dietary needs, window seat…"
+                        value={specialRequests}
+                        onChange={(e) => setSpecialRequests(e.target.value)}
+                        rows={3}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">Email (optional)</label>
-                    <Input
-                      type="email"
-                      placeholder="you@email.com"
-                      value={guestEmail}
-                      onChange={(e) => setGuestEmail(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">Special Requests</label>
-                    <Textarea
-                      placeholder="Dietary requirements, occasion, seating preference…"
-                      value={specialRequests}
-                      onChange={(e) => setSpecialRequests(e.target.value)}
-                    />
-                  </div>
+
                   <div className="flex gap-3 pt-2">
-                    <Button variant="outline" onClick={() => setStep(2)}>
+                    <Button variant="outline" className="h-11" onClick={() => setStep(2)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
                     <Button
-                      className="flex-1 bg-orange-500 hover:bg-orange-600"
+                      className="h-11 flex-1 bg-[#f05a28] hover:bg-[#d94f21]"
                       disabled={!guestName || !guestPhone || createReservation.isPending}
                       onClick={handleConfirm}
                     >
-                      {createReservation.isPending ? 'Booking…' : 'Confirm Reservation'}
+                      {createReservation.isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Booking…
+                        </>
+                      ) : (
+                        'Confirm reservation'
+                      )}
                     </Button>
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+
+            <aside className="hidden lg:block">
+              <div className="sticky top-24 space-y-4">{summaryCard}</div>
+            </aside>
+          </div>
+
+          {step > 0 ? (
+            <div className="mt-4 lg:hidden">{summaryCard}</div>
+          ) : null}
         </div>
       </div>
 

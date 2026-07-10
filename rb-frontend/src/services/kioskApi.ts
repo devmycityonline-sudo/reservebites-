@@ -74,7 +74,9 @@ export const kioskApi = {
     items: Array<{
       menu_item_id: number;
       variant_id?: number | null;
+      addon_ids?: number[];
       quantity: number;
+      special_instructions?: string;
     }>;
     payment_method: 'cash' | 'card' | 'upi' | 'online';
     idempotency_key: string;

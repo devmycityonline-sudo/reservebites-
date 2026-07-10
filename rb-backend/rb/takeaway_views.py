@@ -245,6 +245,14 @@ class TakeawayOrderStatusUpdateView(APIView):
                 400,
             )
 
+        from inventory.services import DEDUCTION_TRIGGER_STATUSES, InsufficientStockError, assert_sufficient_stock_for_order
+
+        if new_status in DEDUCTION_TRIGGER_STATUSES:
+            try:
+                assert_sufficient_stock_for_order(order)
+            except InsufficientStockError as exc:
+                return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
+
         old_status = order.status
         order.status = new_status
         update_fields = ['status', 'version', 'updated_at']

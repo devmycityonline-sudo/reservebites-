@@ -16,7 +16,7 @@ type PosKeyboardShortcutsHelpProps = {
 const SHORTCUT_ROWS = [
   { keys: 'F2 or /', action: 'Focus menu search' },
   { keys: '↑ ↓', action: 'Move highlight in search results' },
-  { keys: 'Enter', action: 'Add highlighted menu item (default variant)' },
+  { keys: 'Enter', action: 'Open highlighted menu item' },
   { keys: 'Tab', action: 'Focus cart line items' },
   { keys: '+ / −', action: 'Increase or decrease qty on focused cart line' },
   { keys: '0–9', action: 'Set quantity on focused cart line (type digits quickly for 10–99)' },

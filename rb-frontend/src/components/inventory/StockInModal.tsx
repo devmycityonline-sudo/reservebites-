@@ -26,6 +26,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restaurantId: number;
+  branchId: number | null;
   items: InventoryItem[];
   preselectedItemId?: number | null;
   onSaved: () => void;
@@ -36,6 +37,7 @@ export default function StockInModal({
   open,
   onOpenChange,
   restaurantId,
+  branchId,
   items,
   preselectedItemId,
   onSaved,
@@ -73,7 +75,7 @@ export default function StockInModal({
     }
     setSaving(true);
     try {
-      await submit(restaurantId, {
+      await submit(restaurantId, branchId, {
         inventory_item: Number(itemId),
         transaction_type: 'IN',
         quantity,
@@ -94,7 +96,7 @@ export default function StockInModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Stock in</DialogTitle>
+          <DialogTitle>Stock in (no PO)</DialogTitle>
         </DialogHeader>
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>

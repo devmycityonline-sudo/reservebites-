@@ -77,6 +77,66 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
     return slots
 
 
+def expand_configured_time_slots(slot_rows, reservation_date):
+    """Expand owner-configured TimeSlot windows into bookable intervals."""
+    slots = []
+    virtual_id = -1
+    for row in slot_rows:
+        start = _parse_time(row.start_time)
+        end = _parse_time(row.end_time)
+        if not start or not end or start >= end:
+            continue
+        interval = row.slot_duration_minutes or 30
+        cursor = datetime.datetime.combine(reservation_date, start)
+        end_dt = datetime.datetime.combine(reservation_date, end)
+        while cursor + datetime.timedelta(minutes=interval) <= end_dt:
+            slot_end = cursor + datetime.timedelta(minutes=interval)
+            slots.append(
+                {
+                    'id': virtual_id,
+                    'day_of_week': row.day_of_week,
+                    'day_name': WEEKDAY_LABELS[row.day_of_week],
+                    'start_time': cursor.time().strftime('%H:%M:%S'),
+                    'end_time': slot_end.time().strftime('%H:%M:%S'),
+                    'slot_duration_minutes': interval,
+                    'max_capacity': row.max_capacity,
+                    'is_active': True,
+                }
+            )
+            virtual_id -= 1
+            cursor = slot_end
+
+    now = timezone.localtime()
+    if reservation_date == now.date():
+        slots = [
+            slot
+            for slot in slots
+            if datetime.time.fromisoformat(slot['start_time']) > now.time()
+        ]
+
+    return slots
+
+
+def annotate_slots_with_capacity(branch, reservation_date, slots):
+    from rb.reservation_services import count_slot_bookings
+
+    annotated = []
+    for slot in slots:
+        start_time = datetime.time.fromisoformat(slot['start_time'])
+        booked = count_slot_bookings(branch.id, reservation_date, start_time)
+        max_capacity = int(slot.get('max_capacity') or 50)
+        remaining = max(0, max_capacity - booked)
+        annotated.append(
+            {
+                **slot,
+                'booked_count': booked,
+                'remaining_capacity': remaining,
+                'is_full': booked >= max_capacity,
+            }
+        )
+    return annotated
+
+
 def _matching_merge_group_ids(branch, party_size):
     """Merge groups whose combined capacity fits the party (ignores live floor status)."""
     return (

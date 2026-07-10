@@ -12,6 +12,7 @@ import { Outlet, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Loader2 } from 'lucide-react';
 
+import { pickOrderEligibleBranch } from '@/lib/branchUtils';
 import {
   getActiveBranchId,
   getActiveRestaurantId,
@@ -42,8 +43,7 @@ const pickBranch = (restaurant: RestaurantWithBranches, preferredBranchId?: numb
     if (match) return match;
   }
   return (
-    restaurant.branches.find((b) => b.is_primary) ??
-    restaurant.branches.find((b) => b.is_active) ??
+    pickOrderEligibleBranch(restaurant.branches) ??
     restaurant.branches[0] ??
     null
   );
@@ -81,11 +81,7 @@ const pickRestaurant = (
 
 export const openOwnerDashboard = async (restaurantId: number) => {
   const branches = await getBranches(restaurantId);
-  const branch =
-    branches.find((b) => b.is_primary) ??
-    branches.find((b) => b.is_active) ??
-    branches[0] ??
-    null;
+  const branch = pickOrderEligibleBranch(branches) ?? branches[0] ?? null;
   if (branch) {
     setActiveRestaurantAndBranch(restaurantId, branch.id);
     return `/restaurant-panel?restaurant=${restaurantId}`;

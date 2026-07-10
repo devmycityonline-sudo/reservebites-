@@ -98,6 +98,7 @@ export type Branch = {
   operating_hours: OperatingHours | Record<string, unknown>;
   is_primary: boolean;
   is_active: boolean;
+  is_warehouse?: boolean;
   kiosk_upi_vpa?: string;
   walkin_qr_token?: string;
   walkin_url?: string;
@@ -121,6 +122,7 @@ export type BranchWrite = Partial<
     | 'delivery_radius_km'
     | 'operating_hours'
     | 'is_active'
+    | 'is_warehouse'
     | 'kiosk_upi_vpa'
   >
 >;

@@ -151,7 +151,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       const subtotal = parseFloat(currentCart.subtotal ?? '0');
       const cartItems = currentCart.items ?? [];
-      const serviceType = toApiServiceType(cart.service_type ?? mode ?? undefined);
+      const serviceType = toApiServiceType(currentCart.service_type ?? mode ?? undefined);
       try {
         const res = await offerApi.validate(code.trim(), {
           restaurantId: currentCart.restaurant.id,

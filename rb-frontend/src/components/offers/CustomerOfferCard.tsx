@@ -1,23 +1,41 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Copy, Percent, Tag, CircleCheck, CircleAlert } from "lucide-react";
+import { Check, Copy, Gift, Percent, Sparkles, Tag, Truck, CircleCheck, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { OfferScopeSummary } from "@/components/offers/OfferScopeSummary";
 import { cn } from "@/lib/utils";
-import type { OfferEligibilityResult } from "@/lib/offerEligibility";
+import type { Offer, OfferType } from "@/types/offer";
 import type { CartItemAPI } from "@/types/customer";
-import type { Offer } from "@/types/offer";
 import {
+  formatOfferEndDate,
   formatOfferMinOrder,
   formatOfferServices,
+  OFFER_TYPE_BADGE,
+  OFFER_TYPE_LABEL,
 } from "@/types/offer";
 import {
   buildCartEligibilityContext,
   checkOfferEligibility,
   type OfferEligibilityResult,
 } from "@/lib/offerEligibility";
+
+const OFFER_TYPE_ACCENT: Record<OfferType, string> = {
+  FLAT: "from-emerald-500 to-teal-500",
+  CATEGORY: "from-blue-500 to-indigo-500",
+  ITEM: "from-violet-500 to-purple-500",
+  BOGO: "from-orange-500 to-amber-500",
+  MIN_ORDER: "from-amber-500 to-yellow-500",
+  FREE_DELIVERY: "from-teal-500 to-cyan-500",
+};
+
+function OfferTypeIcon({ type, className }: { type: OfferType; className?: string }) {
+  if (type === "FREE_DELIVERY") return <Truck className={className} />;
+  if (type === "BOGO") return <Gift className={className} />;
+  if (type === "FLAT" || type === "MIN_ORDER") return <Percent className={className} />;
+  return <Sparkles className={className} />;
+}
 
 type CustomerOfferCardProps = {
   offer: Offer;
@@ -56,6 +74,8 @@ export function CustomerOfferCard({
   const serviceLabel = formatOfferServices(offer.serviceTypes);
   const isAllServices = !offer.serviceTypes?.length;
   const isIneligible = showEligibility && eligibility != null && !eligibility.eligible;
+  const expiryLabel = formatOfferEndDate(offer.endDate);
+  const accent = OFFER_TYPE_ACCENT[offer.type] ?? "from-emerald-500 to-teal-500";
 
   const copyCode = async () => {
     try {
@@ -78,7 +98,8 @@ export function CustomerOfferCard({
         whileTap={{ scale: 0.98 }}
         onClick={() => void copyCode()}
         className={cn(
-          "inline-flex max-w-full items-center gap-2 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-800 transition hover:border-orange-300 hover:bg-orange-100",
+          "inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/60 bg-white/90 px-3 py-1 text-xs font-bold shadow-sm backdrop-blur",
+          OFFER_TYPE_BADGE[offer.type] ?? "bg-emerald-100 text-emerald-700",
           className,
         )}
         title={`Copy ${offer.code}`}
@@ -102,32 +123,39 @@ export function CustomerOfferCard({
     >
       <div
         className={cn(
-          "offer-row-highlight relative overflow-hidden rounded-xl border bg-white transition-all duration-300",
+          "relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 hover:shadow-md",
           selected
-            ? "border-[#f05a28] bg-orange-50/30 shadow-md"
+            ? "border-[#f05a28] ring-2 ring-[#f05a28]/20"
             : isIneligible
               ? "border-slate-200 bg-slate-50/80 opacity-90"
-              : "border-orange-200/80 hover:border-orange-300 hover:shadow-md",
+              : "border-gray-200 hover:border-[#f8ddd3]",
         )}
       >
-        <div className="offer-accent-bar absolute bottom-0 left-0 top-0 w-1 bg-gradient-to-b from-[#f05a28] to-[#ff9f5a]" />
+        <div className={cn("absolute inset-y-0 left-0 w-1 bg-gradient-to-b", accent)} />
 
-        <div className="grid gap-3 p-3 pl-4 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:gap-4 sm:p-3.5">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: index * 0.05 + 0.08, type: "spring", stiffness: 300 }}
-            className="offer-badge-shimmer flex h-11 w-[4.25rem] shrink-0 items-center justify-center rounded-lg px-1 text-center text-[10px] font-black leading-tight text-white shadow-sm"
+        <div className="grid gap-3 p-4 pl-5 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:gap-4">
+          <div
+            className={cn(
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm sm:h-11 sm:w-11",
+              accent,
+            )}
           >
-            <span className="line-clamp-2">{offer.discountLabel}</span>
-          </motion.div>
+            <OfferTypeIcon type={offer.type} className="h-4 w-4" />
+          </div>
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h4 className="text-sm font-semibold text-gray-900">{offer.title || offer.discountLabel}</h4>
+              <h4 className="text-sm font-bold text-gray-900">{offer.title || offer.discountLabel}</h4>
               <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
                 Live
               </span>
+              {expiryLabel ? (
+                <span className="text-[10px] font-medium text-gray-500">
+                  {OFFER_TYPE_LABEL[offer.type]} · {expiryLabel}
+                </span>
+              ) : (
+                <span className="text-[10px] font-medium text-gray-500">{OFFER_TYPE_LABEL[offer.type]}</span>
+              )}
             </div>
 
             {offer.description?.trim() ? (
@@ -152,24 +180,39 @@ export function CustomerOfferCard({
               </p>
             ) : null}
 
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
               <span
                 className={cn(
                   "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                  isAllServices ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700",
+                  isAllServices ? "bg-slate-100 text-slate-600" : "bg-blue-50 text-blue-700",
                 )}
               >
                 {serviceLabel}
               </span>
               {minOrder ? (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
                   {minOrder}
+                </span>
+              ) : null}
+              {selected ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-semibold text-green-700">
+                  <Check className="h-3 w-3" />
+                  Applied
                 </span>
               ) : null}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:justify-end">
+          <div className="flex flex-col items-stretch gap-2 sm:items-end">
+            <span
+              className={cn(
+                "self-start rounded-full px-2.5 py-1 text-[11px] font-bold sm:self-end",
+                OFFER_TYPE_BADGE[offer.type] ?? "bg-emerald-100 text-emerald-700",
+              )}
+            >
+              {offer.discountLabel}
+            </span>
+
             <motion.button
               type="button"
               onClick={() => void copyCode()}
@@ -211,11 +254,11 @@ export function CustomerOfferCard({
               <Button
                 type="button"
                 size="sm"
-                className="h-9 shrink-0 rounded-lg bg-[#f05a28] px-3 text-xs font-bold text-white hover:bg-[#d94f21] disabled:opacity-50"
-                disabled={isIneligible}
+                disabled={isIneligible || selected}
+                className="h-8 bg-[#f05a28] px-3 text-[11px] text-white hover:bg-[#d94f21] disabled:opacity-70"
                 onClick={() => onApply(offer)}
               >
-                Apply
+                {selected ? "Applied" : "Apply"}
               </Button>
             ) : null}
           </div>
@@ -270,7 +313,10 @@ export function CustomerOffersSection({
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-gray-900">{title}</h3>
               <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
-                {subtitle ?? "Tap code to copy · applies at checkout"}
+                {subtitle ??
+                  (showApply
+                    ? "Apply an offer now, or copy the code to use at checkout."
+                    : "Copy a code and apply it in your cart before checkout.")}
               </p>
             </div>
           </div>
@@ -280,7 +326,7 @@ export function CustomerOffersSection({
         </div>
       </div>
 
-      <div className="space-y-2 p-3">
+      <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
         {offers.map((offer, index) => (
           <CustomerOfferCard
             key={offer.id}

@@ -10,6 +10,7 @@ export type AccountType = 'current' | 'savings' | '';
 
 export type RegisterFiles = {
   fssaiDocument: File | null;
+  aadharDocument: File | null;
   panDocument: File | null;
   gstDocument: File | null;
   cancelledCheque: File | null;
@@ -42,6 +43,7 @@ export type RegisterFormState = {
   sameHoursEveryDay: boolean;
   fssaiNumber: string;
   fssaiExpiry: string;
+  aadharNumber: string;
   panNumber: string;
   ownerNameOnPan: string;
   gstNumber: string;
@@ -81,6 +83,7 @@ export const emptyRegisterForm = (): RegisterFormState => ({
   sameHoursEveryDay: true,
   fssaiNumber: '',
   fssaiExpiry: '',
+  aadharNumber: '',
   panNumber: '',
   ownerNameOnPan: '',
   gstNumber: '',
@@ -143,8 +146,9 @@ export const step4Schema = z
   });
 
 export const step5Schema = z.object({
-  fssaiNumber: z.string().min(14).max(14),
-  fssaiExpiry: z.string().min(1),
+  aadharNumber: z.string().regex(/^\d{12}$/, 'Aadhar must be 12 digits'),
+  fssaiNumber: z.string().max(14).optional(),
+  fssaiExpiry: z.string().optional(),
   panNumber: z.string().regex(panRegex, 'Invalid PAN format'),
   ownerNameOnPan: z.string().min(2),
   businessType: z.enum(['sole_proprietorship', 'partnership', 'private_limited', 'llp']),

@@ -43,7 +43,7 @@ class PublicWalkInBranchView(APIView):
     def get(self, request, walkin_qr_token):
         branch = (
             Branch.objects.select_related('restaurant')
-            .filter(walkin_qr_token=walkin_qr_token, is_active=True)
+            .filter(walkin_qr_token=walkin_qr_token, is_active=True, is_warehouse=False)
             .first()
         )
         if branch is None:
@@ -58,7 +58,7 @@ class PublicWalkInJoinView(APIView):
 
     @transaction.atomic
     def post(self, request, branch_id):
-        branch = get_object_or_404(Branch, pk=branch_id, is_active=True)
+        branch = get_object_or_404(Branch, pk=branch_id, is_active=True, is_warehouse=False)
         serializer = PublicWalkInJoinSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)

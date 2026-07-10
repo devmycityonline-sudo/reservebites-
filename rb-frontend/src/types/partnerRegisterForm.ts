@@ -83,6 +83,7 @@ export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
   sameHoursEveryDay: true,
   fssaiNumber: '',
   fssaiExpiry: '',
+  aadharNumber: '',
   panNumber: '',
   ownerNameOnPan: '',
   gstNumber: '',

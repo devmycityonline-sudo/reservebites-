@@ -80,10 +80,14 @@ class OfferListCreateView(APIView):
 
         city = (request.query_params.get('city') or '').strip()
 
-        branch_qs = Branch.objects.filter(
-            is_active=True,
-            restaurant__is_active=True,
-            restaurant__approval_status=Restaurant.ApprovalStatus.APPROVED,
+        from rb.branch_querysets import exclude_warehouse_branches
+
+        branch_qs = exclude_warehouse_branches(
+            Branch.objects.filter(
+                is_active=True,
+                restaurant__is_active=True,
+                restaurant__approval_status=Restaurant.ApprovalStatus.APPROVED,
+            )
         ).select_related('restaurant')
         if city:
             branch_qs = branch_qs.filter(city__icontains=city)

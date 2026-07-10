@@ -266,10 +266,16 @@ class PublicTakeawayListingTests(APITestCase):
         )
         self.client = APIClient()
 
-    def test_takeaway_listing_uses_accepts_takeaway_not_restaurant_service_types(self):
+    def test_takeaway_listing_requires_restaurant_service_type_and_branch_toggle(self):
         response = self.client.get('/api/public/restaurants/', {'service_type': 'takeaway'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('results', response.data)
+        names = [row['name'] for row in response.data['results']]
+        self.assertNotIn('bitess', names)
+
+        self.restaurant.service_types = ['dine_in', 'drive_through', 'takeaway']
+        self.restaurant.save(update_fields=['service_types'])
+        response = self.client.get('/api/public/restaurants/', {'service_type': 'takeaway'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
         names = [row['name'] for row in response.data['results']]
         self.assertIn('bitess', names)
 

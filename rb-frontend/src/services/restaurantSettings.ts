@@ -41,6 +41,8 @@ export interface RestaurantSettings {
   image: string;
   operating_hours: OperatingHours;
   service_modes: ServiceModes;
+  is_temporarily_closed: boolean;
+  temporarily_closed_until: string | null;
   max_party_size: number;
   advance_booking_days: number;
   delivery_radius_km: number | null;

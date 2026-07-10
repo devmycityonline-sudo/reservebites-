@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
 import { Input } from '@/components/ui/input';
@@ -18,7 +19,7 @@ import { useBranchContext } from '@/hooks/useBranchContext';
 import { getItems, getTransactions } from '@/services/inventoryApi';
 import type { InventoryItem, StockTransaction, TransactionType } from '@/types/inventory';
 
-const TX_TYPES: TransactionType[] = ['IN', 'OUT', 'WASTE', 'ADJUST'];
+const TX_TYPES: TransactionType[] = ['IN', 'OUT', 'WASTE', 'ADJUST', 'TRANSFER_IN', 'TRANSFER_OUT', 'REVERSAL'];
 
 const txTone = (type: TransactionType) => {
   if (type === 'IN') return 'green';
@@ -28,7 +29,7 @@ const txTone = (type: TransactionType) => {
 };
 
 const TransactionHistoryPage = () => {
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,17 +39,17 @@ const TransactionHistoryPage = () => {
   const [dateTo, setDateTo] = useState('');
 
   const load = useCallback(async () => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     setLoading(true);
     try {
       const [txs, itemList] = await Promise.all([
-        getTransactions(restaurantId, {
+        getTransactions(restaurantId, branchId, {
           inventory_item: itemFilter !== 'all' ? Number(itemFilter) : undefined,
           transaction_type: typeFilter !== 'all' ? typeFilter : undefined,
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
         }),
-        getItems(restaurantId, { is_active: true }),
+        getItems(restaurantId, branchId, { is_active: true }),
       ]);
       setTransactions(txs);
       setItems(itemList);
@@ -57,24 +58,15 @@ const TransactionHistoryPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [restaurantId, itemFilter, typeFilter, dateFrom, dateTo]);
+  }, [restaurantId, branchId, itemFilter, typeFilter, dateFrom, dateTo]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (!restaurantId) {
-    return (
-      <OwnerPanelLayout>
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
-          Select a restaurant to view transaction history.
-        </div>
-      </OwnerPanelLayout>
-    );
-  }
-
   return (
-    <OwnerPanelLayout>
+    <InventoryBranchGate moduleLabel="transaction history">
+      <OwnerPanelLayout>
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Stock transactions</h1>
@@ -172,6 +164,7 @@ const TransactionHistoryPage = () => {
         )}
       </div>
     </OwnerPanelLayout>
+    </InventoryBranchGate>
   );
 };
 

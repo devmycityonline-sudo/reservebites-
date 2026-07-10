@@ -5,6 +5,21 @@ export interface PublicMenuItemVariant {
   is_default: boolean;
 }
 
+export interface PublicMenuAddOnOption {
+  id: number;
+  name: string;
+  price: string;
+}
+
+export interface PublicMenuAddOnGroup {
+  id: number;
+  name: string;
+  is_required: boolean;
+  min_select: number;
+  max_select: number;
+  options: PublicMenuAddOnOption[];
+}
+
 export interface PublicMenuItem {
   id: number;
   name: string;
@@ -17,7 +32,10 @@ export interface PublicMenuItem {
   discounted_price: string;
   is_available: boolean;
   is_featured: boolean;
+  prep_time_minutes?: number | null;
+  tags?: string[];
   variants: PublicMenuItemVariant[];
+  addon_groups: PublicMenuAddOnGroup[];
 }
 
 export interface PublicMenuCategory {
@@ -31,16 +49,60 @@ export interface PublicMenuCategory {
 }
 
 export interface KioskMenuItem {
-  id: string;
+  /** Unique key for grid cards (may duplicate menuItemId for featured rows). */
+  gridKey: string;
   menuItemId: number;
-  variantId: number | null;
   name: string;
-  price: number;
+  displayPrice: number;
   description: string;
   category: string;
   image: string;
   isVeg: boolean;
   isBestSeller: boolean;
+  prep_time_minutes?: number | null;
+  tags?: string[];
+  variants: PublicMenuItemVariant[];
+  addon_groups: PublicMenuAddOnGroup[];
+}
+
+export interface KioskCartLine {
+  cartKey: string;
+  menuItemId: number;
+  variantId: number | null;
+  variantName: string | null;
+  addonIds: number[];
+  addonLabels: string[];
+  name: string;
+  price: number;
+  description: string;
+  image: string;
+  isVeg: boolean;
+  qty: number;
+  specialInstructions?: string;
+}
+
+function mapPublicItemToKiosk(item: PublicMenuItem, category: string, gridKey: string): KioskMenuItem {
+  const defaultVariant =
+    item.variants.find((variant) => variant.is_default) ?? item.variants[0] ?? null;
+  const price = defaultVariant
+    ? Number(defaultVariant.price)
+    : Number(item.discounted_price || item.base_price);
+
+  return {
+    gridKey,
+    menuItemId: item.id,
+    name: item.name,
+    displayPrice: Number.isFinite(price) ? price : 0,
+    description: item.description || '',
+    category,
+    image: item.image || '',
+    isVeg: item.food_type === 'veg',
+    isBestSeller: item.is_featured,
+    prep_time_minutes: item.prep_time_minutes ?? null,
+    tags: item.tags ?? [],
+    variants: item.variants ?? [],
+    addon_groups: item.addon_groups ?? [],
+  };
 }
 
 export function mapPublicMenuToKiosk(categories: PublicMenuCategory[]): {
@@ -57,29 +119,12 @@ export function mapPublicMenuToKiosk(categories: PublicMenuCategory[]): {
     if (!category.items?.length) continue;
     categoryNames.push(category.name);
     for (const item of category.items) {
-      const defaultVariant =
-        item.variants.find((variant) => variant.is_default) ?? item.variants[0] ?? null;
-      const price = defaultVariant
-        ? Number(defaultVariant.price)
-        : Number(item.discounted_price || item.base_price);
-
-      const mapped: KioskMenuItem = {
-        id: String(item.id),
-        menuItemId: item.id,
-        variantId: defaultVariant?.id ?? null,
-        name: item.name,
-        price: Number.isFinite(price) ? price : 0,
-        description: item.description || '',
-        category: category.name,
-        image: item.image || '',
-        isVeg: item.food_type === 'veg',
-        isBestSeller: item.is_featured,
-      };
+      const mapped = mapPublicItemToKiosk(item, category.name, String(item.id));
       items.push(mapped);
 
       if (item.is_featured && !seenFeatured.has(item.id)) {
         seenFeatured.add(item.id);
-        items.push({ ...mapped, id: `featured-${item.id}`, category: 'Recommended' });
+        items.push(mapPublicItemToKiosk(item, 'Recommended', `featured-${item.id}`));
       }
     }
   }

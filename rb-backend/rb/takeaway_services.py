@@ -49,8 +49,14 @@ TAKEAWAY_STATUS_FLOW = {
         Order.Status.READY_FOR_PICKUP,
         Order.Status.CANCELLED,
     },
-    Order.Status.READY: {Order.Status.PICKED_UP, Order.Status.COMPLETED, Order.Status.CANCELLED},
+    Order.Status.READY: {
+        Order.Status.PREPARING,
+        Order.Status.PICKED_UP,
+        Order.Status.COMPLETED,
+        Order.Status.CANCELLED,
+    },
     Order.Status.READY_FOR_PICKUP: {
+        Order.Status.PREPARING,
         Order.Status.PICKED_UP,
         Order.Status.COMPLETED,
         Order.Status.CANCELLED,

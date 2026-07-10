@@ -14,6 +14,16 @@ def parse_restaurant_id(request):
         return None
 
 
+def parse_branch_id(request):
+    raw = request.query_params.get('branch_id') or request.data.get('branch_id')
+    if raw is None or raw == '':
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def get_active_staff(user, restaurant_id):
     if restaurant_id is None:
         return None
@@ -38,6 +48,13 @@ def staff_has_inventory_permission(staff):
     if staff is None:
         return False
     return bool(staff.get_permissions().get('inventory'))
+
+
+def user_has_inventory_access(user, restaurant_id):
+    if user_owns_restaurant(user, restaurant_id):
+        return True
+    staff = get_active_staff(user, restaurant_id)
+    return staff_has_inventory_permission(staff)
 
 
 def user_is_manager_for_restaurant(user, restaurant_id):
@@ -92,7 +109,7 @@ class IsManagerOfRestaurant(BasePermission):
 
 
 class IsKitchenOrManagerOrOwner(BasePermission):
-    """Owner, manager, or kitchen staff with inventory permission."""
+    """Owner or any active staff with inventory permission."""
 
     message = 'You do not have permission to access inventory for this restaurant.'
 
@@ -104,11 +121,7 @@ class IsKitchenOrManagerOrOwner(BasePermission):
         if restaurant_id is None:
             self.message = 'restaurant_id is required.'
             return False
-        if user_owns_restaurant(request.user, restaurant_id):
-            return True
-        if user_is_manager_for_restaurant(request.user, restaurant_id):
-            return True
-        return user_is_kitchen_for_restaurant(request.user, restaurant_id)
+        return user_has_inventory_access(request.user, restaurant_id)
 
 
 class IsOwnerOrManager(BasePermission):

@@ -16,6 +16,7 @@ import {
   PackageCheck,
   ShoppingBag,
   Sparkles,
+  UtensilsCrossed,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,6 +27,9 @@ import {
   canCustomerCancel,
   getOrderStatusDisplay,
   getOrderStatusHeadline,
+  getPickupTrackingLabels,
+  timelineStepIndex,
+  timelineStepsForService,
   timestampForStep,
 } from "@/components/orders/orderStatusUtils";
 import { Button } from "@/components/ui/button";
@@ -35,41 +39,16 @@ import { driveThroughApi } from "@/services/driveThroughApi";
 import { ordersApi } from "@/services/ordersApi";
 import { useAuth } from "@/context/AuthContext";
 import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
+import { formatINR } from "@/lib/formatCurrency";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import type { OrderTrackData, TakeawayOrderStatus } from "@/types/order";
 
-const takeawayTimelineSteps = [
-  { keys: ["pending"], label: "Order Placed" },
-  { keys: ["accepted", "confirmed"], label: "Confirmed" },
-  { keys: ["preparing"], label: "Preparing" },
-  { keys: ["ready", "ready_for_pickup"], label: "Ready" },
-  { keys: ["picked_up", "completed"], label: "Picked Up" },
-] as const;
-
-const driveThroughTimelineSteps = [
-  { keys: ["pending"], label: "Order Placed" },
-  { keys: ["accepted", "confirmed"], label: "Confirmed" },
-  { keys: ["preparing"], label: "Preparing" },
-  { keys: ["ready", "ready_for_pickup"], label: "Ready at Lane" },
-  { keys: ["picked_up", "completed"], label: "Collected" },
-] as const;
-
-const VEHICLE_ICONS: Record<string, string> = {
-  hatchback: "≡ƒÜù",
-  sedan: "≡ƒÜÖ",
-  suv: "≡ƒÜÉ",
-  bike: "≡ƒÅì∩╕Å",
-};
-
-const takeawayStepForStatus = (status: TakeawayOrderStatus): number => {
-  if (status === "pending") return 0;
-  if (status === "accepted" || status === "confirmed") return 1;
-  if (status === "preparing") return 2;
-  if (status === "ready" || status === "ready_for_pickup") return 3;
-  if (status === "picked_up" || status === "completed") return 4;
-  if (status === "cancelled" || status === "rejected") return -1;
-  return 0;
+const VEHICLE_LABELS: Record<string, string> = {
+  hatchback: "Hatchback",
+  sedan: "Sedan",
+  suv: "SUV",
+  bike: "Bike",
 };
 
 const driveThroughStepForTrack = (track: OrderTrackData): number => {
@@ -85,11 +64,10 @@ const driveThroughStepForTrack = (track: OrderTrackData): number => {
 
 const formatDriveThroughVehicle = (track: OrderTrackData) => {
   const type = (track.customer_vehicle_type || "sedan").toLowerCase();
-  const icon = VEHICLE_ICONS[type] ?? "≡ƒÜù";
+  const label = VEHICLE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1);
   const color = track.customer_vehicle_color || "";
-  const label = type.charAt(0).toUpperCase() + type.slice(1);
-  const number = track.customer_vehicle_number || "ΓÇö";
-  return `${icon} ${[color, label].filter(Boolean).join(" ")} ΓÇö ${number}`;
+  const number = track.customer_vehicle_number || "\u2014";
+  return `${[color, label].filter(Boolean).join(" ")} \u2014 ${number}`;
 };
 
 const formatTs = (iso: string | null | undefined) => {
@@ -194,12 +172,17 @@ const PickupTracking = () => {
     setPollInterval(pollIntervalMs);
   }, [pollIntervalMs]);
 
-  const isDriveThrough = track?.service_type === "drive_through";
-  const timelineSteps = isDriveThrough ? driveThroughTimelineSteps : takeawayTimelineSteps;
+  const serviceType = track?.service_type ?? "takeaway";
+  const labels = getPickupTrackingLabels(serviceType);
+  const isDriveThrough = serviceType === "drive_through";
+  const isDineIn = serviceType === "dine_in";
+  const timelineSteps = timelineStepsForService(serviceType);
   const activeStep = track
-    ? isDriveThrough
-      ? driveThroughStepForTrack(track)
-      : takeawayStepForStatus(track.status)
+    ? track.status === "cancelled" || track.status === "rejected"
+      ? -1
+      : isDriveThrough
+        ? driveThroughStepForTrack(track)
+        : timelineStepIndex(track.status, timelineSteps)
     : 0;
 
   const estimatedAt = track?.estimated_ready_time ?? null;
@@ -229,7 +212,7 @@ const PickupTracking = () => {
   const imHereMutation = useMutation({
     mutationFn: () => driveThroughApi.imHere(orderNumber!),
     onSuccess: () => {
-      toast.success("Restaurant notified ΓÇö you're on your way!");
+      toast.success("Restaurant notified \u2014 you're on your way!");
       void queryClient.invalidateQueries({ queryKey: ["pickup-track", orderNumber] });
     },
     onError: (err: Error) => toast.error(err.message),
@@ -288,7 +271,7 @@ const PickupTracking = () => {
       toast.success("Order number copied!");
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Could not copy ΓÇö please copy manually");
+      toast.error("Could not copy \u2014 please copy manually");
     }
   };
 
@@ -327,22 +310,20 @@ const PickupTracking = () => {
   const status = getOrderStatusDisplay(track.status);
   const isTerminalBad = track.status === "cancelled" || track.status === "rejected";
   const isDone = track.status === "picked_up" || track.status === "completed";
-  const headline = getOrderStatusHeadline(track.status, track.service_type ?? "takeaway");
+  const headline = getOrderStatusHeadline(track.status, serviceType);
 
   return (
     <AppLayout>
       <PageContainer className="pb-10">
         {/* Header */}
         <div className="mb-6 flex items-center gap-3">
-          <Link to={isAuthenticated ? "/orders" : "/takeaway"}>
+          <Link to={isAuthenticated ? "/orders" : labels.backPath}>
             <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl hover:bg-gray-100">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="font-heading text-2xl font-bold text-gray-900">
-              {isDriveThrough ? "Drive-through tracking" : "Pickup tracking"}
-            </h1>
+            <h1 className="font-heading text-2xl font-bold text-gray-900">{labels.pageTitle}</h1>
             <p className="text-sm text-gray-500">Live updates from the kitchen</p>
           </div>
           {!isDone && !isTerminalBad ? (
@@ -363,8 +344,8 @@ const PickupTracking = () => {
                 className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
               />
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
-                ≡ƒì╜∩╕Å
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-[#f05a28]">
+                <UtensilsCrossed className="h-7 w-7" />
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -387,11 +368,11 @@ const PickupTracking = () => {
                 </Badge>
               </div>
               <p className="mt-1 text-sm text-gray-500">
-                Placed {formatTs(track.created_at) ?? "ΓÇö"}
+                Placed {formatTs(track.created_at) ?? "\u2014"}
               </p>
               {track.total_amount ? (
                 <p className="mt-0.5 text-base font-bold text-gray-900">
-                  Γé╣{parseFloat(track.total_amount).toFixed(0)}
+                  {formatINR(track.total_amount)}
                 </p>
               ) : null}
             </div>
@@ -421,12 +402,14 @@ const PickupTracking = () => {
                   <p className="font-heading text-base font-semibold text-gray-900">{headline}</p>
                   <p className="mt-0.5 text-sm text-gray-600">
                     {isReadyForPickup
-                      ? "Show your order number at the counter to collect."
+                      ? labels.readyBannerHint
                       : isReadyAtLane
-                        ? "Pull up to the drive-through window now."
+                        ? labels.readyBannerHint
                         : isDriveThrough
                           ? "We'll update your queue position in real time."
-                          : "We'll notify you when your order is ready."}
+                          : isDineIn
+                            ? "We'll notify you when your order is ready to be served."
+                            : "We'll notify you when your order is ready."}
                   </p>
                 </div>
               </div>
@@ -445,26 +428,22 @@ const PickupTracking = () => {
           {isDone ? (
             <div className="border-t border-emerald-100 bg-emerald-50 px-5 py-4 text-center">
               <PackageCheck className="mx-auto mb-1 h-8 w-8 text-emerald-600" />
-              <p className="font-heading text-lg font-semibold text-emerald-800">Enjoy your meal!</p>
+              <p className="font-heading text-lg font-semibold text-emerald-800">{labels.doneMessage}</p>
             </div>
           ) : null}
         </div>
 
-        {/* Order number ΓÇö show at counter */}
+        {/* Order number */}
         {!isDone && !isTerminalBad ? (
           <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
             <div className="bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-5 py-6 text-center">
               <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">
-                {isDriveThrough ? "Drive-through order" : "Pickup code"}
+                {labels.orderCodeLabel}
               </p>
               <p className="mt-2 font-mono text-4xl font-extrabold tracking-[0.15em] text-white sm:text-5xl">
                 {track.order_number}
               </p>
-              <p className="mt-2 text-sm text-gray-400">
-                {isDriveThrough
-                  ? "Share this at the drive-through window"
-                  : "Show this at the counter for pickup"}
-              </p>
+              <p className="mt-2 text-sm text-gray-400">{labels.orderCodeHint}</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -537,14 +516,14 @@ const PickupTracking = () => {
             {!isDone && !isTerminalBad ? (
               <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
                 <h3 className="mb-4 font-heading text-base font-bold text-gray-900">
-                  {isDriveThrough ? "Estimated pickup" : "Ready in"}
+                  {labels.readySectionTitle}
                 </h3>
                 <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-8">
                   {isReadyForPickup || isReadyAtLane ? (
                     <CountdownRing
                       progress={100}
                       label="Ready!"
-                      sublabel="Head to the counter"
+                      sublabel={labels.readyCountdownSublabel}
                       accent="emerald"
                     />
                   ) : formattedReadyTime ? (
@@ -564,9 +543,7 @@ const PickupTracking = () => {
                     <div className="flex w-full flex-col items-center rounded-xl bg-gray-50 px-6 py-8 text-center">
                       <Loader2 className="mb-3 h-8 w-8 animate-spin text-[#f05a28]" />
                       <p className="font-medium text-gray-900">Waiting for confirmation</p>
-                      <p className="mt-1 text-sm text-gray-500">
-                        The restaurant will confirm your pickup time shortly.
-                      </p>
+                      <p className="mt-1 text-sm text-gray-500">{labels.waitingConfirmHint}</p>
                     </div>
                   ) : (
                     <CountdownRing
@@ -597,7 +574,7 @@ const PickupTracking = () => {
               <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
                 <div className="mb-5 flex items-center justify-between">
                   <h3 className="font-heading text-base font-bold text-gray-900">
-                    {isDriveThrough ? "Drive-through status" : "Pickup status"}
+                    {labels.statusSectionTitle}
                   </h3>
                   {!isTerminalBad ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
@@ -687,7 +664,7 @@ const PickupTracking = () => {
             {/* Pickup instructions */}
             {(track.pickup_instructions || track.preparation_note) ? (
               <section className="rounded-2xl border border-amber-100 bg-amber-50/50 p-5 shadow-sm">
-                <h3 className="mb-2 font-heading text-base font-bold text-gray-900">Pickup instructions</h3>
+                <h3 className="mb-2 font-heading text-base font-bold text-gray-900">{labels.instructionsTitle}</h3>
                 <p className="text-sm leading-relaxed text-gray-700">
                   {track.preparation_note || track.pickup_instructions}
                 </p>
@@ -701,7 +678,7 @@ const PickupTracking = () => {
             <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
               <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
                 <MapPin className="h-4 w-4 text-[#f05a28]" />
-                Pickup location
+                {labels.locationTitle}
               </h3>
               <p className="font-semibold text-gray-900">{track.branch_name}</p>
               <p className="mt-1 text-sm leading-relaxed text-gray-600">
@@ -726,13 +703,15 @@ const PickupTracking = () => {
                   {track.items!.map((item) => (
                     <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
                       <span className="text-gray-600">
-                        <span className="font-semibold text-gray-900">{item.quantity}├ù</span>{" "}
+                        <span className="font-semibold text-gray-900">
+                          {item.quantity}{"\u00D7"}{" "}
+                        </span>
                         {item.menu_item_name}
                         {item.variant_name ? (
                           <span className="text-gray-400"> ({item.variant_name})</span>
                         ) : null}
                       </span>
-                      <span className="shrink-0 font-medium text-gray-900">Γé╣{item.item_total}</span>
+                      <span className="shrink-0 font-medium text-gray-900">{formatINR(item.item_total)}</span>
                     </div>
                   ))}
                 </div>
@@ -740,13 +719,13 @@ const PickupTracking = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-heading text-base font-bold text-gray-900">Total</span>
                   <span className="font-heading text-lg font-bold text-gray-900">
-                    Γé╣{parseFloat(track.total_amount ?? "0").toFixed(0)}
+                    {formatINR(track.total_amount ?? "0")}
                   </span>
                 </div>
                 {track.payment_method ? (
                   <p className="mt-2 text-xs capitalize text-gray-400">
                     {track.payment_method}
-                    {track.payment_status ? ` ┬╖ ${track.payment_status}` : ""}
+                    {track.payment_status ? ` \u00B7 ${track.payment_status}` : ""}
                   </p>
                 ) : null}
               </section>
@@ -756,7 +735,7 @@ const PickupTracking = () => {
             <div className="space-y-3">
               {isTerminalBad ? (
                 <Button asChild className="h-11 w-full rounded-xl bg-[#f05a28] hover:bg-[#d94f21]">
-                  <Link to="/takeaway">Order again</Link>
+                  <Link to={labels.backPath}>Order again</Link>
                 </Button>
               ) : null}
 

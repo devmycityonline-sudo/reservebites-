@@ -80,6 +80,10 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         if not branch.is_active:
             raise serializers.ValidationError({'branch_id': 'Branch is not active.'})
 
+        from rb.branch_querysets import validate_branch_allows_orders
+
+        validate_branch_allows_orders(branch)
+
         settings_obj = get_takeaway_settings(branch)
         if not settings_obj.is_enabled:
             raise serializers.ValidationError(
@@ -126,6 +130,14 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         if unavailable:
             raise serializers.ValidationError({'unavailable_items': unavailable})
+
+        from inventory.services import validate_line_items_stock
+
+        stock_unavailable = validate_line_items_stock(
+            line_items, restaurant_id=branch.restaurant_id, branch_id=branch.id,
+        )
+        if stock_unavailable:
+            raise serializers.ValidationError({'unavailable_items': stock_unavailable})
 
         attrs['branch'] = branch
         attrs['settings'] = settings_obj

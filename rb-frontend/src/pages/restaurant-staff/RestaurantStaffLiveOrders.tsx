@@ -137,6 +137,38 @@ const playNewOrderChime = () => {
 
 
 
+const playAmendChime = () => {
+
+  try {
+
+    const ctx = new AudioContext();
+
+    const oscillator = ctx.createOscillator();
+
+    const gain = ctx.createGain();
+
+    oscillator.connect(gain);
+
+    gain.connect(ctx.destination);
+
+    oscillator.frequency.value = 440;
+
+    gain.gain.value = 0.035;
+
+    oscillator.start();
+
+    oscillator.stop(ctx.currentTime + 0.28);
+
+  } catch {
+
+    // ignore
+
+  }
+
+};
+
+
+
 const readExpoMode = (): boolean => {
 
   try {
@@ -298,127 +330,68 @@ const StaffKdsWorkspace = ({
   onPrint,
 
 }: StaffKdsWorkspaceProps) => (
-
   <div
-
     className={cn(
-
-      "flex min-h-0 flex-col gap-1.5",
-
-      expoMode ? "fixed inset-0 z-50 h-screen bg-[#F8F8F6] p-2" : "h-[calc(100vh-4.25rem)]",
-
+      "flex min-h-0 flex-col gap-2",
+      expoMode ? "fixed inset-0 z-50 h-screen bg-slate-100 p-2" : "h-[calc(100vh-4.25rem)]",
     )}
-
   >
-
-    <section className="shrink-0 rounded-xl border border-orange-100/70 bg-white px-3 py-1.5 shadow-sm">
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-
+    <section className="shrink-0 rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-sm">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 shrink-0 items-center gap-2">
-
-          <p className="hidden items-center gap-1.5 rounded-full border border-orange-100 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-orange-600 lg:inline-flex">
-
-            <Sparkles className="h-3 w-3" /> KDS
-
+          <p className="hidden items-center gap-1.5 rounded-md bg-[#fff4ef] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f05a28] lg:inline-flex">
+            <Sparkles className="h-3 w-3" /> Live
           </p>
-
-          <h1 className="truncate text-base font-semibold text-slate-900 sm:text-lg">Kitchen KDS</h1>
-
+          <p className="text-xs font-medium text-slate-500">
+            <span className="font-bold text-slate-900">{activeOrders.length}</span> active
+          </p>
         </div>
-
-
 
         <div className="flex flex-wrap gap-1">
-
           {KDS_CHANNEL_FILTERS.map((chip) => (
-
             <button
-
               key={chip.key}
-
               type="button"
-
               onClick={() => onChannelFilterChange(chip.key)}
-
               className={cn(
-
-                "rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
-
+                "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
                 channelFilter === chip.key
-
                   ? "bg-[#f05a28] text-white shadow-sm"
-
-                  : "border border-slate-200 bg-white text-slate-600 hover:border-orange-200 hover:text-slate-900",
-
+                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-200 hover:bg-white",
               )}
-
             >
-
               {chip.label}
-
             </button>
-
           ))}
-
         </div>
 
-
-
-        <div className="relative min-w-0 flex-1 basis-[160px] sm:max-w-[300px]">
-
+        <div className="relative min-w-0 flex-1 basis-[140px] sm:max-w-[260px]">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-
           <Input
-
-            placeholder="Search token, table, order #..."
-
+            placeholder="Search table, token, order #…"
             value={search}
-
             onChange={(e) => onSearchChange(e.target.value)}
-
-            className="h-8 rounded-lg pl-8 text-sm"
-
+            className="h-8 rounded-lg border-slate-200 bg-slate-50 pl-8 text-xs focus-visible:bg-white"
           />
-
         </div>
-
-
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-
             {(["rail", "table"] as const).map((mode) => (
-
               <button
-
                 key={mode}
-
                 type="button"
-
                 onClick={() => onViewModeChange(mode)}
-
                 className={cn(
-
-                  "rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition-all",
-
+                  "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
                   viewMode === mode
-
-                    ? "bg-white text-slate-900 shadow-sm"
-
+                    ? "bg-white text-[#f05a28] shadow-sm"
                     : "text-slate-600 hover:text-slate-900",
-
                 )}
-
               >
-
-                {mode}
-
+                {mode === "rail" ? "Board" : "Table"}
               </button>
-
             ))}
-
           </div>
 
           <Button
@@ -501,18 +474,12 @@ const StaffKdsWorkspace = ({
 
 
 
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
-
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {showInitialLoader ? (
-
         <div className="flex h-full items-center justify-center">
-
-          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
-
+          <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
         </div>
-
       ) : viewMode === "rail" ? (
-
         <StaffKdsTicketRail
 
           orders={activeOrders}
@@ -703,6 +670,10 @@ const RestaurantStaffLiveOrders = () => {
 
   const seenOrderIdsRef = useRef<Set<number>>(new Set());
 
+  const seenOrderItemCountsRef = useRef<Map<number, number>>(new Map());
+
+  const amendNotifyCooldownRef = useRef<Map<number, number>>(new Map());
+
   const initialLoadRef = useRef(true);
 
   const lastPollRef = useRef<string | null>(null);
@@ -798,6 +769,22 @@ const RestaurantStaffLiveOrders = () => {
     pollIntervalMs: OWNER_POLL.LIVE_ORDERS_MS,
 
     onUpdate: (payload) => {
+
+      if (payload.event === "order_amended" && payload.order_id) {
+
+        const amendLabel = payload.amend_number ? `Amend #${payload.amend_number}` : "Order amended";
+
+        toast.message(`${amendLabel} — new kitchen items`, {
+
+          description: `Order #${payload.order_id} updated`,
+
+        });
+
+        if (soundOn) playAmendChime();
+
+        amendNotifyCooldownRef.current.set(payload.order_id, Date.now());
+
+      }
 
       if (payload.aggregates) {
 
@@ -995,11 +982,21 @@ const RestaurantStaffLiveOrders = () => {
 
     if (!activeOrders.length) return;
 
+    const countActiveItems = (order: KdsQueueOrder) =>
+
+      order.items.filter((item) => item.item_status !== "cancelled").length;
+
     const currentIds = new Set(activeOrders.map((o) => o.id));
 
     if (initialLoadRef.current) {
 
       seenOrderIdsRef.current = currentIds;
+
+      seenOrderItemCountsRef.current = new Map(
+
+        activeOrders.map((o) => [o.id, countActiveItems(o)]),
+
+      );
 
       initialLoadRef.current = false;
 
@@ -1017,7 +1014,39 @@ const RestaurantStaffLiveOrders = () => {
 
     }
 
+    const now = Date.now();
+
+    const amendedOrders = activeOrders.filter((order) => {
+
+      if (!seenOrderIdsRef.current.has(order.id)) return false;
+
+      if (now - (amendNotifyCooldownRef.current.get(order.id) ?? 0) < 5000) return false;
+
+      const previousCount = seenOrderItemCountsRef.current.get(order.id) ?? 0;
+
+      return countActiveItems(order) > previousCount;
+
+    });
+
+    if (amendedOrders.length > 0) {
+
+      toast.message(
+
+        `${amendedOrders.length} order amend${amendedOrders.length > 1 ? "s" : ""} — new kitchen items`,
+
+      );
+
+      if (soundOn) playAmendChime();
+
+    }
+
     seenOrderIdsRef.current = currentIds;
+
+    seenOrderItemCountsRef.current = new Map(
+
+      activeOrders.map((o) => [o.id, countActiveItems(o)]),
+
+    );
 
   }, [activeOrders, soundOn]);
 

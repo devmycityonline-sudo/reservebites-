@@ -39,6 +39,15 @@ const SERVICE_MODES = [
   { key: "drive_through", label: "Drive-through" },
 ] as const;
 
+type ServiceModeKey = (typeof SERVICE_MODES)[number]["key"];
+
+const SERVICE_MODE_HINTS: Record<ServiceModeKey, string> = {
+  delivery: "Show on Delivery listings and accept delivery orders",
+  dine_in: "Show on Dine-in listings and accept table bookings",
+  takeaway: "Show on Takeaway listings and accept pickup orders",
+  drive_through: "Show on Drive-through listings and accept drive-through orders",
+};
+
 const NOTIFICATION_OPTIONS: { key: keyof NotificationPreferences; label: string }[] = [
   { key: "new_order_push", label: "New order push" },
   { key: "kitchen_delay_alerts", label: "Kitchen delay alerts" },
@@ -46,12 +55,21 @@ const NOTIFICATION_OPTIONS: { key: keyof NotificationPreferences; label: string 
   { key: "daily_summary_email", label: "Daily summary email" },
 ];
 
-type ServiceModeKey = (typeof SERVICE_MODES)[number]["key"];
-
 type SettingsForm = Partial<RestaurantSettings> & {
   payout_details?: Partial<PayoutDetails>;
   notification_preferences?: Partial<NotificationPreferences>;
+  temporarily_closed_until_local?: string;
 };
+
+const toDatetimeLocalValue = (iso: string | null | undefined) => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const fromDatetimeLocalValue = (value: string) => (value ? new Date(value).toISOString() : null);
 
 function BranchDeliveryFeeField({
   restaurantId,
@@ -130,13 +148,17 @@ const OwnerSettings = () => {
 
   useEffect(() => {
     if (settings) {
-      setForm(settings);
+      setForm({
+        ...settings,
+        temporarily_closed_until_local: toDatetimeLocalValue(settings.temporarily_closed_until),
+      });
     }
   }, [settings]);
 
   const mutation = useMutation({
     mutationFn: async (payload: SettingsForm) => {
-      const payout = payload.payout_details;
+      const { temporarily_closed_until_local, payout_details, ...rest } = payload;
+      const payout = payout_details;
       const payoutPayload = payout
         ? {
             bank_account_number: payout.bank_account_number,
@@ -154,9 +176,12 @@ const OwnerSettings = () => {
       }
 
       return updateRestaurantSettings(restaurantId!, {
-        ...payload,
+        ...rest,
         image: imageUrl,
         payout_details: payoutPayload,
+        temporarily_closed_until: rest.is_temporarily_closed
+          ? fromDatetimeLocalValue(temporarily_closed_until_local ?? "")
+          : null,
       });
     },
     onSuccess: () => {
@@ -295,6 +320,47 @@ const OwnerSettings = () => {
           </div>
         </section>
 
+        <section className="rounded-2xl border border-amber-100 bg-amber-50/40 p-4 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-bold">Temporary Closure</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Mark your restaurant as temporarily closed. Customers will see it as closed until you reopen or the scheduled time passes.
+              </p>
+            </div>
+            <Switch
+              checked={form.is_temporarily_closed ?? false}
+              onCheckedChange={(checked) =>
+                setForm((prev) => ({
+                  ...prev,
+                  is_temporarily_closed: checked,
+                  temporarily_closed_until_local: checked ? prev.temporarily_closed_until_local ?? "" : "",
+                }))
+              }
+            />
+          </div>
+          {form.is_temporarily_closed ? (
+            <div className="mt-4 max-w-md rounded-xl border border-amber-200 bg-white p-3">
+              <Label htmlFor="reopen-at">Reopens on (optional)</Label>
+              <Input
+                id="reopen-at"
+                type="datetime-local"
+                className="mt-2"
+                value={form.temporarily_closed_until_local ?? ""}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    temporarily_closed_until_local: e.target.value,
+                  }))
+                }
+              />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Leave empty to reopen manually from settings when you are ready.
+              </p>
+            </div>
+          ) : null}
+        </section>
+
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="mb-3 text-lg font-bold">Operating Hours</h2>
           <div className="space-y-2">
@@ -328,20 +394,29 @@ const OwnerSettings = () => {
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-lg font-bold">Service Modes</h2>
-          <div className="grid gap-3 md:grid-cols-2">
+          <h2 className="mb-1 text-lg font-bold">Service Modes</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            Turn a service off to hide this restaurant and its branches from that service&apos;s app listings.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {SERVICE_MODES.map(({ key, label }) => (
-              <label
+              <div
                 key={key}
-                className="inline-flex items-center gap-2 rounded-xl border p-3 text-sm font-medium"
+                className="flex h-full flex-col justify-between rounded-xl border p-3"
               >
-                <input
-                  type="checkbox"
-                  checked={form.service_modes?.[key] ?? false}
-                  onChange={(e) => updateServiceMode(key, e.target.checked)}
-                />
-                {label}
-              </label>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold">{label}</p>
+                    <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                      {SERVICE_MODE_HINTS[key]}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={form.service_modes?.[key] ?? false}
+                    onCheckedChange={(checked) => updateServiceMode(key, checked)}
+                  />
+                </div>
+              </div>
             ))}
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-2">

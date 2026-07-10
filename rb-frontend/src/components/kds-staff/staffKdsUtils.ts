@@ -4,6 +4,7 @@ import { ChefHat, Clock, Package, Timer } from "lucide-react";
 import type { KitchenItemStatus, KdsAgeingTier, KdsQueueOrder, TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from "@/types/order";
 
 export type StaffKdsColumnKey = "pending" | "accepted" | "preparing" | "ready";
+export type StaffKdsBoardColumnKey = "waiting" | "cooking" | "ready" | "serve";
 export type StaffKdsViewMode = "rail" | "table";
 export type StaffKdsTableFilter = "all" | StaffKdsColumnKey;
 export type KdsChannelFilter = "all" | "dine_in" | "delivery" | "takeaway" | "drive_through";
@@ -100,6 +101,87 @@ export const columnKeyForStatus = (status: TakeawayOrderStatus): StaffKdsColumnK
   return null;
 };
 
+export const staffKdsBoardColumns: {
+  key: StaffKdsBoardColumnKey;
+  title: string;
+  hint: string;
+  headerClass: string;
+  badgeClass: string;
+  cardAccent: string;
+}[] = [
+  {
+    key: "waiting",
+    title: "Waiting",
+    hint: "New — accept & set prep",
+    headerClass: "bg-slate-700 text-white",
+    badgeClass: "bg-white/15 text-white",
+    cardAccent: "border-l-slate-500",
+  },
+  {
+    key: "cooking",
+    title: "Cooking",
+    hint: "Accepted — start prep",
+    headerClass: "bg-blue-600 text-white",
+    badgeClass: "bg-white/15 text-white",
+    cardAccent: "border-l-blue-500",
+  },
+  {
+    key: "ready",
+    title: "Ready",
+    hint: "On pass — mark cooked",
+    headerClass: "bg-[#f05a28] text-white",
+    badgeClass: "bg-white/15 text-white",
+    cardAccent: "border-l-[#f05a28]",
+  },
+  {
+    key: "serve",
+    title: "Serve",
+    hint: "Pickup / serve to guest",
+    headerClass: "bg-emerald-600 text-white",
+    badgeClass: "bg-white/15 text-white",
+    cardAccent: "border-l-emerald-500",
+  },
+];
+
+export const boardColumnForOrder = (status: TakeawayOrderStatus): StaffKdsBoardColumnKey | null => {
+  const column = columnKeyForStatus(status);
+  if (column === "pending") return "waiting";
+  if (column === "accepted") return "cooking";
+  if (column === "preparing") return "ready";
+  if (column === "ready") return "serve";
+  return null;
+};
+
+export type KdsBoardCardAction = "accept" | "start_prep" | "mark_ready" | "serve" | "none";
+
+export const boardCardActionForOrder = (
+  order: TakeawayOrder,
+  boardColumn: StaffKdsBoardColumnKey,
+): KdsBoardCardAction => {
+  const statusColumn = columnKeyForStatus(order.status);
+  if (boardColumn === "waiting" && order.status === "pending") return "accept";
+  if (boardColumn === "cooking" && (statusColumn === "accepted" || order.status === "confirmed")) {
+    return "start_prep";
+  }
+  if (boardColumn === "ready" && statusColumn === "preparing") return "mark_ready";
+  if (boardColumn === "serve" && statusColumn === "ready") return "serve";
+  return "none";
+};
+
+export const boardCardActionLabel = (action: KdsBoardCardAction, order: TakeawayOrder): string => {
+  if (action === "accept") return "Accept order";
+  if (action === "start_prep") return "Start cooking";
+  if (action === "mark_ready") return "Mark ready";
+  if (action === "serve") {
+    if (order.service_type === "takeaway" || order.service_type === "drive_through") {
+      return "Picked up";
+    }
+    if (order.service_type === "delivery") return "Handed off";
+    return "Served";
+  }
+  return "—";
+};
+
 export const readStaffKdsViewMode = (): StaffKdsViewMode => {
   try {
     const stored = localStorage.getItem(STAFF_KDS_VIEW_STORAGE_KEY);
@@ -138,6 +220,18 @@ export const kdsCanBump = (order: TakeawayOrder): boolean => {
   return key === "accepted" || key === "preparing";
 };
 
+/** True when an otherwise-ready ticket still has unstarted kitchen lines (e.g. after POS amend). */
+export const orderHasPendingKitchenItems = (order: Pick<TakeawayOrder, "items">): boolean =>
+  order.items.some(
+    (item) =>
+      item.item_status !== "cancelled" && (item.kitchen_status ?? "pending") === "pending",
+  );
+
+export const orderShowsPendingAmendBadge = (order: TakeawayOrder): boolean => {
+  const columnKey = columnKeyForStatus(order.status);
+  return (columnKey === "ready" || columnKey === "preparing") && orderHasPendingKitchenItems(order);
+};
+
 export const formatKdsElapsed = (totalSeconds: number): string => {
   if (totalSeconds < 0) return "0:00";
   if (totalSeconds < 3600) {
@@ -153,6 +247,12 @@ export const formatKdsElapsed = (totalSeconds: number): string => {
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+};
+
+export const formatKdsKitchenTimer = (elapsedSeconds: number, prepMinutes?: number | null): string => {
+  if (elapsedSeconds > 86400) return prepMinutes ? `24h+ / ${prepMinutes}m` : "24h+";
+  const time = formatKdsElapsed(elapsedSeconds);
+  return prepMinutes ? `${time} / ${prepMinutes}m` : time;
 };
 
 export const formatKdsWaitLabel = (createdAt: string): string => {

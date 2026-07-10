@@ -8,6 +8,11 @@ from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
 from rb.models import Branch, CustomerAddress, Restaurant, Table
+from rb.branch_querysets import (
+    is_order_eligible_branch,
+    pick_order_eligible_branch,
+    validate_branch_allows_orders,
+)
 from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
 from rb.review_display import read_avg_rating, read_review_count
 
@@ -40,15 +45,20 @@ def filter_branches_by_service_type(qs, service_type: str):
         return qs
 
     if normalized == 'takeaway':
-        # Branch-level toggle (owner settings) — not restaurant.service_types JSON.
-        return qs.filter(accepts_takeaway=True)
+        return qs.filter(
+            accepts_takeaway=True,
+            restaurant__service_types__contains=['takeaway'],
+        )
 
     qs = qs.exclude(
         Q(restaurant__service_types=[]) | Q(restaurant__service_types__isnull=True)
     )
+    qs = qs.filter(restaurant__service_types__contains=[normalized])
 
-    # JSON array membership — works on MySQL 8+ / PostgreSQL JSON fields.
-    return qs.filter(restaurant__service_types__contains=[normalized])
+    if normalized == 'drive_through':
+        return qs.filter(drive_through_settings__is_enabled=True)
+
+    return qs
 
 
 def filter_branches_by_menu_category(qs, category: str):
@@ -132,11 +142,17 @@ def _restaurant_cover_image(restaurant, request=None):
 def _is_branch_open(branch):
     """Check if branch is open now using India local time and operating_hours JSON."""
     from rb.operating_hours_utils import is_open_now
+    from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
 
     if not branch or not branch.is_active:
         return False
 
+    if is_restaurant_temporarily_closed(branch.restaurant):
+        return False
+
     hours_map = branch.operating_hours or {}
+    if not hours_map:
+        hours_map = branch.restaurant.operating_hours or {}
     if not hours_map:
         return True
 
@@ -195,7 +211,7 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
         return None
 
     def get_branch_count(self, obj):
-        return sum(1 for branch in obj.branches.all() if branch.is_active)
+        return sum(1 for branch in obj.branches.all() if is_order_eligible_branch(branch))
 
     def get_is_open_now(self, obj):
         branch = self._get_primary_branch(obj)
@@ -208,9 +224,7 @@ class PublicRestaurantCardSerializer(serializers.ModelSerializer):
         return read_review_count(obj)
 
     def _get_primary_branch(self, obj):
-        branches = list(obj.branches.all())
-        primary = next((b for b in branches if b.is_primary and b.is_active), None)
-        return primary or next((b for b in branches if b.is_active), None)
+        return pick_order_eligible_branch(obj.branches.all())
 
 
 class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
@@ -232,6 +246,8 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     branch_city = serializers.CharField(source='city', read_only=True)
     branch_address = serializers.SerializerMethodField()
     accepts_takeaway = serializers.BooleanField(read_only=True)
+    is_temporarily_closed = serializers.SerializerMethodField()
+    temporarily_closed_until = serializers.SerializerMethodField()
     primary_branch = serializers.SerializerMethodField()
     branch_count = serializers.SerializerMethodField()
     is_open_now = serializers.SerializerMethodField()
@@ -246,6 +262,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'avg_cost_for_two', 'city', 'locality',
             'branch_id', 'branch_name', 'branch_city', 'branch_address',
             'accepts_takeaway',
+            'is_temporarily_closed', 'temporarily_closed_until',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
         ]
 
@@ -264,6 +281,17 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     def get_branch_address(self, obj):
         return obj.address_line1 or obj.address or ''
 
+    def get_is_temporarily_closed(self, obj):
+        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
+
+        return is_restaurant_temporarily_closed(obj.restaurant)
+
+    def get_temporarily_closed_until(self, obj):
+        restaurant = obj.restaurant
+        if not restaurant.is_temporarily_closed:
+            return None
+        return restaurant.temporarily_closed_until
+
     def get_primary_branch(self, obj):
         return {'id': obj.id, 'name': obj.name, 'city': obj.city, 'address': obj.address}
 
@@ -281,9 +309,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
 
 
 def get_primary_branch_for_restaurant(restaurant):
-    branches = list(restaurant.branches.all())
-    primary = next((b for b in branches if b.is_primary and b.is_active), None)
-    return primary or next((b for b in branches if b.is_active), None)
+    return pick_order_eligible_branch(restaurant.branches.all())
 
 
 class RestaurantFavoriteAddSerializer(serializers.Serializer):
@@ -302,7 +328,10 @@ class RestaurantFavoriteAddSerializer(serializers.Serializer):
 
 class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
     """Full detail for restaurant page."""
-    branches = PublicBranchSerializer(many=True)
+    branches = serializers.SerializerMethodField()
+    is_open_now = serializers.SerializerMethodField()
+    is_temporarily_closed = serializers.SerializerMethodField()
+    temporarily_closed_until = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     cover_image = serializers.SerializerMethodField()
@@ -321,8 +350,29 @@ class PublicRestaurantDetailSerializer(serializers.ModelSerializer):
             'operating_hours', 'seating_capacity', 'seating_type',
             'delivery_radius_km', 'delivery_type',
             'restaurant_gallery', 'food_gallery', 'menu_gallery',
-            'branches', 'avg_rating', 'review_count',
+            'branches', 'is_open_now', 'is_temporarily_closed', 'temporarily_closed_until',
+            'avg_rating', 'review_count',
         ]
+
+    def get_branches(self, obj):
+        eligible = [branch for branch in obj.branches.all() if is_order_eligible_branch(branch)]
+        return PublicBranchSerializer(eligible, many=True, context=self.context).data
+
+    def get_is_open_now(self, obj):
+        branches = [branch for branch in obj.branches.all() if is_order_eligible_branch(branch)]
+        primary = next((branch for branch in branches if branch.is_primary), None)
+        branch = primary or (branches[0] if branches else None)
+        return _is_branch_open(branch) if branch else False
+
+    def get_is_temporarily_closed(self, obj):
+        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
+
+        return is_restaurant_temporarily_closed(obj)
+
+    def get_temporarily_closed_until(self, obj):
+        if not obj.is_temporarily_closed:
+            return None
+        return obj.temporarily_closed_until
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj, self.context.get('request'))
@@ -584,6 +634,15 @@ class AddToCartSerializer(serializers.Serializer):
         except Branch.DoesNotExist:
             raise serializers.ValidationError({'branch_id': 'Branch not found or inactive.'})
 
+        validate_branch_allows_orders(branch)
+
+        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
+
+        if is_restaurant_temporarily_closed(branch.restaurant):
+            raise serializers.ValidationError(
+                {'branch_id': 'This restaurant is temporarily closed. You can browse the menu, but ordering is unavailable right now.'}
+            )
+
         try:
             item = MenuItem.objects.prefetch_related(
                 'combo_components__component_item',
@@ -828,6 +887,15 @@ class PlaceOrderSerializer(serializers.Serializer):
         if not cart.branch:
             raise serializers.ValidationError('No branch selected in cart.')
 
+        validate_branch_allows_orders(cart.branch, field='branch')
+
+        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
+
+        if is_restaurant_temporarily_closed(cart.branch.restaurant):
+            raise serializers.ValidationError(
+                'This restaurant is temporarily closed. Ordering is unavailable right now.'
+            )
+
         from rb.takeaway_services import resolve_variant, validate_menu_item_for_branch
 
         unavailable = []
@@ -855,6 +923,22 @@ class PlaceOrderSerializer(serializers.Serializer):
                 _variant, verr = resolve_variant(menu_item, cart_item.variant_id)
                 if verr:
                     unavailable.append({'menu_item_id': cart_item.menu_item_id, 'message': verr})
+        if unavailable:
+            raise serializers.ValidationError({'unavailable_items': unavailable})
+
+        from inventory.services import check_menu_item_stock
+
+        for cart_item in cart.items.select_related('menu_item').all():
+            stock_err = check_menu_item_stock(
+                cart_item.menu_item,
+                cart_item.quantity,
+                branch_id=cart.branch_id,
+                restaurant_id=cart.branch.restaurant_id,
+            )
+            if stock_err:
+                unavailable.append(
+                    {'menu_item_id': cart_item.menu_item_id, 'message': stock_err},
+                )
         if unavailable:
             raise serializers.ValidationError({'unavailable_items': unavailable})
 

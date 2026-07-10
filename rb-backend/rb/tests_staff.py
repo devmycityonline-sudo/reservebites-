@@ -312,6 +312,69 @@ class StaffManagementTests(APITestCase):
         self.assertEqual(response.data['data'][0]['id'], self.branch.id)
         self.assertNotEqual(response.data['data'][0]['id'], branch_two.id)
 
+    def test_staff_dashboard_returns_modules_and_context(self):
+        staff_user = UserModel.objects.create_user(
+            username='dashboard_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Dashboard Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={
+                'kds': True,
+                'menu': True,
+                'tables': True,
+                'reservations': True,
+                'takeaway': True,
+                'orders': True,
+                'inventory': True,
+                'pos': True,
+            },
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get('/api/staff/dashboard/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = response.data['data']
+        self.assertEqual(payload['staff']['name'], 'Dashboard Staff')
+        self.assertEqual(payload['restaurant']['slug'], self.restaurant.slug)
+        self.assertEqual(payload['branch']['id'], self.branch.id)
+        self.assertFalse(payload['has_all_branches'])
+        self.assertEqual(payload['allowed_modules_count'], 8)
+        self.assertEqual(len(payload['modules']), 8)
+        self.assertTrue(all(module['enabled'] for module in payload['modules']))
+        self.assertTrue(all(module.get('icon') for module in payload['modules']))
+        kds_module = next(module for module in payload['modules'] if module['key'] == 'kds')
+        self.assertEqual(kds_module['icon'], '/media/staff_modules/audio-lines.svg')
+        pos_module = next(module for module in payload['modules'] if module['key'] == 'pos')
+        self.assertEqual(pos_module['icon'], '/media/staff_modules/monitor.svg')
+        self.assertNotIn('127.0.0.1', kds_module['icon'])
+
+    def test_staff_dashboard_rejects_invalid_branch_id(self):
+        staff_user = UserModel.objects.create_user(
+            username='dashboard_branch_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Branch Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'menu': True},
+            is_active=True,
+        )
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get('/api/staff/dashboard/?branch_id=99999')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
     def test_staff_without_menu_permission_denied_menu_list(self):
         staff_user = UserModel.objects.create_user(
             username='no_menu_staff',

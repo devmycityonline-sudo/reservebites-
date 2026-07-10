@@ -85,11 +85,12 @@ const Cart = () => {
       return;
     }
     const serviceType = toApiServiceType(cart?.service_type ?? mode ?? undefined);
+    const branchId = cart?.branch ?? undefined;
     offerApi
-      .listPublic(restaurantId, serviceType)
+      .listPublic(restaurantId, serviceType, branchId)
       .then((res) => setAvailableOffers(res.data))
       .catch(() => setAvailableOffers([]));
-  }, [restaurantId, cart?.service_type, mode]);
+  }, [restaurantId, cart?.service_type, cart?.branch, mode]);
 
   useEffect(() => {
     if (!cart?.branch || items.length === 0) {
@@ -146,6 +147,7 @@ const Cart = () => {
         return;
       }
       clearPendingOffer();
+      toast.error(result.error ?? `Could not apply offer ${pending.code}`);
       reportOfferApplyFailure(pending.code, result.error);
     });
   }, [restaurantId, items.length, appliedOffer, applyOffer]);

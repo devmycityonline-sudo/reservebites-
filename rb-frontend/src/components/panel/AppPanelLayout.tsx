@@ -57,6 +57,12 @@ const staffModules: StaffModule[] = [
   { key: "inventory", label: "Inventory", path: "/restaurant-staff/inventory", icon: Package },
 ];
 
+export function getStaffModuleIcon(panelKey: string): React.ComponentType<{ className?: string }> {
+  if (panelKey === "pos") return Monitor;
+  const module = staffModules.find((entry) => entry.key === panelKey);
+  return module?.icon ?? Package;
+}
+
 const buildStaffNavItemsWithPos = (
   permissions: StaffPermissionMap,
   includePos: boolean,

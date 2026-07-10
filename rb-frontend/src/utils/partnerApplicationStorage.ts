@@ -52,6 +52,7 @@ export const partnerFormToApplicationDetail = (
     google_maps_link: register.mapsLink,
     fssai_number: form.fssaiNumber,
     fssai_expiry: form.fssaiExpiry || null,
+    aadhar_number: form.aadharNumber,
     pan_number: form.panNumber,
     owner_name_on_pan: form.ownerNameOnPan,
     gst_number: form.gstNumber,
@@ -65,6 +66,7 @@ export const partnerFormToApplicationDetail = (
     branch_city: form.city,
     documents: {
       fssai: Boolean(files.fssaiDocument),
+      aadhar: Boolean(files.aadharDocument),
       pan: Boolean(files.panDocument),
       gst: Boolean(files.gstDocument),
       cancelled_cheque: Boolean(files.cancelledCheque),
@@ -88,6 +90,7 @@ export const partnerFormToApplicationDetailAsync = async (
     menu: await filesToDataUrls(menuFiles),
     documents: {
       fssai: files.fssaiDocument ? await fileToDataUrl(files.fssaiDocument) : null,
+      aadhar: files.aadharDocument ? await fileToDataUrl(files.aadharDocument) : null,
       pan: files.panDocument ? await fileToDataUrl(files.panDocument) : null,
       gst: files.gstDocument ? await fileToDataUrl(files.gstDocument) : null,
       cancelled_cheque: files.cancelledCheque ? await fileToDataUrl(files.cancelledCheque) : null,

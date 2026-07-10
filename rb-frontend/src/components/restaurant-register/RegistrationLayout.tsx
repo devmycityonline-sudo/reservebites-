@@ -44,6 +44,7 @@ type RegistrationLayoutProps = {
     deliveryMenuImages: string[];
     profileImage?: string | null;
     fssaiDocument: string | null;
+    aadharDocument: string | null;
     panDocument: string | null;
     gstDocument: string | null;
     cancelledCheque: string | null;
@@ -52,6 +53,7 @@ type RegistrationLayoutProps = {
 
 const emptyFiles = (): PartnerRegisterFiles => ({
   fssaiDocument: null,
+  aadharDocument: null,
   panDocument: null,
   gstDocument: null,
   cancelledCheque: null,
@@ -115,6 +117,7 @@ const RegistrationLayout = ({
     deliveryMenuImages: [],
     profileImage: null,
     fssaiDocument: null,
+    aadharDocument: null,
     panDocument: null,
     gstDocument: null,
     cancelledCheque: null,
@@ -221,10 +224,12 @@ const RegistrationLayout = ({
 
   const docCompletion = useMemo(
     () => ({
+      aadhar: /^\d{12}$/.test(form.aadharNumber) && Boolean(files.aadharDocument),
       fssai:
-        form.fssaiNumber.length === 14 &&
-        Boolean(form.fssaiExpiry) &&
-        Boolean(files.fssaiDocument),
+        !form.fssaiNumber ||
+        (form.fssaiNumber.length === 14 &&
+          Boolean(form.fssaiExpiry) &&
+          Boolean(files.fssaiDocument)),
       pan:
         /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.panNumber) &&
         Boolean(form.ownerNameOnPan.trim()) &&
@@ -238,7 +243,7 @@ const RegistrationLayout = ({
         Boolean(files.cancelledCheque),
       menu: files.restaurantImages.length > 0,
     }),
-    [files],
+    [form, files],
   );
 
   const step2PreviewCounts = useMemo(
@@ -472,7 +477,7 @@ const RegistrationLayout = ({
                       onFiles={(p) => {
                         patchFiles(p);
                         // Clear preview URL for any doc key the user just replaced
-                        const docKeys = ['fssaiDocument', 'panDocument', 'gstDocument', 'cancelledCheque'] as const;
+                        const docKeys = ['fssaiDocument', 'aadharDocument', 'panDocument', 'gstDocument', 'cancelledCheque'] as const;
                         docKeys.forEach((key) => {
                           if (p[key] !== undefined) {
                             setPreviewUrls((prev: typeof previewUrls) => ({ ...prev, [key]: null }));

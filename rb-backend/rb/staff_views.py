@@ -13,6 +13,7 @@ from rb.restaurant_permissions import (
     get_owner_restaurant_or_404,
 )
 from rb.restaurant_serializers import OwnerBranchSerializer
+from rb.staff_dashboard import build_staff_dashboard_payload
 from rb.staff_permissions import IsStaffMember
 from rb.staff_serializers import StaffCreateSerializer, StaffDetailSerializer, StaffUpdateSerializer
 from rb.takeaway_serializers import TakeawayOrderSerializer
@@ -142,6 +143,29 @@ class StaffBranchListView(APIView):
             branches = branches.filter(id=staff.branch_id)
 
         return success_list_response(OwnerBranchSerializer(branches, many=True).data)
+
+
+class StaffDashboardView(APIView):
+    """GET /api/staff/dashboard/ — staff home page: profile, branch, allowed modules."""
+
+    permission_classes = [IsAuthenticated, IsStaffMember]
+
+    def get(self, request):
+        branch_id = request.query_params.get('branch_id')
+        parsed_branch_id = None
+        if branch_id not in (None, ''):
+            try:
+                parsed_branch_id = int(branch_id)
+            except (TypeError, ValueError):
+                return error_response('Invalid branch_id.', status.HTTP_400_BAD_REQUEST)
+
+        payload = build_staff_dashboard_payload(request.user, branch_id=parsed_branch_id)
+        if payload is None:
+            return error_response('Staff access required.', status=status.HTTP_403_FORBIDDEN)
+        if parsed_branch_id is not None and payload['branch'] is None:
+            return error_response('You do not have access to this branch.', status.HTTP_403_FORBIDDEN)
+
+        return success_response(payload)
 
 
 class BranchStaffOrdersListView(APIView):

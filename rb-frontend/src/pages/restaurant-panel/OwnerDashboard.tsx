@@ -12,6 +12,7 @@ import {
   TableProperties,
   Timer,
   UtensilsCrossed,
+  CalendarClock,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { STATUS_LABELS, STATUS_TONE } from "@/constants/tableManagement";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useBranchReservationSummary } from "@/hooks/useReservations";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 import { cn } from "@/lib/utils";
@@ -136,6 +138,8 @@ const OwnerDashboard = () => {
     refetchInterval: OWNER_POLL.STANDARD_MS,
   });
 
+  const reservationSummaryQuery = useBranchReservationSummary(restaurantId, branchId);
+
   const stats = statsQuery.data;
   const tables = tablesQuery.data ?? [];
 
@@ -236,6 +240,37 @@ const OwnerDashboard = () => {
             </motion.div>
           ))}
         </div>
+
+        {branchId ? (
+          <motion.div
+            variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+            className="rounded-2xl border bg-white p-4 shadow-sm"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="h-5 w-5 text-[#f05a28]" />
+                <h3 className="font-semibold text-slate-900">Reservations</h3>
+              </div>
+              <Link to="/restaurant-panel/reservations" className="text-sm font-medium text-[#f05a28] hover:underline">
+                Manage
+              </Link>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-amber-50 p-3">
+                <p className="text-xs font-semibold uppercase text-amber-700">Pending</p>
+                <p className="text-2xl font-bold">{reservationSummaryQuery.data?.pending ?? 0}</p>
+              </div>
+              <div className="rounded-xl bg-emerald-50 p-3">
+                <p className="text-xs font-semibold uppercase text-emerald-700">Today</p>
+                <p className="text-2xl font-bold">{reservationSummaryQuery.data?.today ?? 0}</p>
+              </div>
+              <div className="rounded-xl bg-blue-50 p-3">
+                <p className="text-xs font-semibold uppercase text-blue-700">Confirmed</p>
+                <p className="text-2xl font-bold">{reservationSummaryQuery.data?.confirmed ?? 0}</p>
+              </div>
+            </div>
+          </motion.div>
+        ) : null}
 
         <motion.a
           href="/pos"

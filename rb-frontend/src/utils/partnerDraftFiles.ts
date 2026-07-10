@@ -32,6 +32,7 @@ export const filesToDraftImages = async (files: PartnerRegisterFiles): Promise<P
   diningMenuImages: await filesToDataUrls(files.diningMenuImages),
   profileImage: files.profileImage ? await fileToDataUrl(files.profileImage) : null,
   fssaiDocument: await storeDocument(files.fssaiDocument),
+  aadharDocument: await storeDocument(files.aadharDocument),
   panDocument: await storeDocument(files.panDocument),
   gstDocument: await storeDocument(files.gstDocument),
   cancelledCheque: await storeDocument(files.cancelledCheque),
@@ -41,6 +42,7 @@ export const draftImagesToFiles = async (saved?: PartnerDraftImages | null): Pro
   if (!saved) {
     return {
       fssaiDocument: null,
+      aadharDocument: null,
       panDocument: null,
       gstDocument: null,
       cancelledCheque: null,
@@ -96,6 +98,7 @@ export const draftImagesToFiles = async (saved?: PartnerDraftImages | null): Pro
 
   return {
     fssaiDocument: await convertSingle(saved.fssaiDocument, 'fssai'),
+    aadharDocument: await convertSingle(saved.aadharDocument, 'aadhar'),
     panDocument: await convertSingle(saved.panDocument, 'pan'),
     gstDocument: await convertSingle(saved.gstDocument, 'gst'),
     cancelledCheque: await convertSingle(saved.cancelledCheque, 'cancelled_cheque'),

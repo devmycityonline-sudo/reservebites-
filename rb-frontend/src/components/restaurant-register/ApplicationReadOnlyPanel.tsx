@@ -28,12 +28,12 @@ const formatLabel = (v: string) =>
   v ? v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '—';
 
 const Row = ({ label, value, icon: Icon }: { label: string; value: ReactNode; icon?: typeof Store }) => (
-  <div className="grid gap-1 border-b border-orange-50/80 py-3 last:border-0 sm:grid-cols-[10rem_1fr] sm:gap-4">
-    <dt className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+  <div className="border-b border-orange-50/80 py-3 last:border-0">
+    <dt className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
       {Icon ? <Icon className="h-3.5 w-3.5 shrink-0 text-primary/70" /> : null}
       {label}
     </dt>
-    <dd className="text-sm leading-relaxed text-foreground">{value || '—'}</dd>
+    <dd className="break-words text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">{value || '—'}</dd>
   </div>
 );
 
@@ -49,7 +49,7 @@ const Section = ({
   className?: string;
 }) => (
   <section
-    className={`overflow-hidden rounded-2xl border border-orange-100/80 bg-white shadow-sm ring-1 ring-orange-50 ${className}`}
+    className={`rounded-2xl border border-orange-100/80 bg-white shadow-sm ring-1 ring-orange-50 ${className}`}
   >
     <div className="border-b border-orange-50 bg-gradient-to-r from-orange-50/80 to-white px-4 py-3 sm:px-5">
       <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
@@ -165,12 +165,14 @@ type ApplicationReadOnlyPanelProps = {
   data: OwnerRegistrationDetail;
   showNotice?: boolean;
   showHero?: boolean;
+  detailLayout?: 'single' | 'split';
 };
 
 const ApplicationReadOnlyPanel = ({
   data,
   showNotice = true,
   showHero = true,
+  detailLayout = 'split',
 }: ApplicationReadOnlyPanelProps) => {
   const maskAccount = (num: string) => {
     if (!num || num.length < 4) return num || '—';
@@ -193,6 +195,7 @@ const ApplicationReadOnlyPanel = ({
   const uploadedDocuments: Array<{ label: string; doc: DocumentMediaEntry }> = [];
   (
     [
+      { label: 'Aadhaar card', value: docMedia?.aadhar as DocumentMediaValue },
       { label: 'FSSAI certificate', value: docMedia?.fssai as DocumentMediaValue },
       { label: 'PAN card', value: docMedia?.pan as DocumentMediaValue },
       { label: 'GST certificate', value: docMedia?.gst as DocumentMediaValue },
@@ -278,7 +281,7 @@ const ApplicationReadOnlyPanel = ({
         )}
       </Section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className={detailLayout === 'split' ? 'grid gap-5 lg:grid-cols-2' : 'grid gap-5 grid-cols-1'}>
         <Section title="Restaurant details" icon={Store}>
           <dl>
             <Row label="Name" value={data.restaurant_name} />
@@ -331,7 +334,8 @@ const ApplicationReadOnlyPanel = ({
 
       <Section title="Documents & bank" icon={FileText}>
         <dl>
-          <Row label="FSSAI" value={data.fssai_number} />
+          <Row label="Aadhaar" value={data.aadhar_number ? `••••${data.aadhar_number.slice(-4)}` : '—'} />
+          <Row label="FSSAI" value={data.fssai_number || '—'} />
           <Row label="FSSAI expiry" value={data.fssai_expiry ? format(new Date(data.fssai_expiry), 'PP') : '—'} />
           <Row label="PAN" value={data.pan_number} />
           <Row label="Name on PAN" value={data.owner_name_on_pan} />
