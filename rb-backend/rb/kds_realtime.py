@@ -22,8 +22,9 @@ def build_kds_branch_payload(
     aggregates: list | None = None,
     order_id: int | None = None,
     menu_item: dict | None = None,
+    amend_number: int | None = None,
 ) -> dict:
-    return {
+    payload = {
         'type': 'kds.branch_update',
         'event': event,
         'restaurant_id': restaurant_id,
@@ -32,6 +33,9 @@ def build_kds_branch_payload(
         'aggregates': aggregates,
         'menu_item': menu_item,
     }
+    if amend_number is not None:
+        payload['amend_number'] = amend_number
+    return payload
 
 
 def broadcast_kds_branch_update(
@@ -42,6 +46,7 @@ def broadcast_kds_branch_update(
     aggregates: list | None = None,
     order_id: int | None = None,
     menu_item: dict | None = None,
+    amend_number: int | None = None,
 ) -> None:
     channel_layer = get_channel_layer()
     if channel_layer is None:
@@ -54,6 +59,7 @@ def broadcast_kds_branch_update(
         aggregates=aggregates,
         order_id=order_id,
         menu_item=menu_item,
+        amend_number=amend_number,
     )
     try:
         async_to_sync(channel_layer.group_send)(
@@ -79,6 +85,26 @@ def broadcast_kds_aggregates_for_branch(*, restaurant_id: int, branch_id: int, e
         restaurant_id=restaurant_id,
         branch_id=branch_id,
         event=event,
+        aggregates=aggregates,
+    )
+
+
+def broadcast_kds_order_amended(
+    *,
+    restaurant_id: int,
+    branch_id: int,
+    order_id: int,
+    amend_number: int,
+) -> None:
+    from rb.kds_aggregation_service import get_active_aggregate_groups
+
+    aggregates = get_active_aggregate_groups(branch_id=branch_id)
+    broadcast_kds_branch_update(
+        restaurant_id=restaurant_id,
+        branch_id=branch_id,
+        event='order_amended',
+        order_id=order_id,
+        amend_number=amend_number,
         aggregates=aggregates,
     )
 

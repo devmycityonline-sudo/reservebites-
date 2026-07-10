@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 
 import { useAuth } from '@/context/AuthContext';
+import PosAccessDenied from '@/components/auth/PosAccessDenied';
 import {
   buildStaffLoginPath,
   getStaffBranchCode,
@@ -19,7 +20,7 @@ const PosAccessGuard = ({ children }: PosAccessGuardProps) => {
 
   if (isStaffAuthenticated()) {
     if (!getStaffPermissions().pos) {
-      return <Navigate to="/restaurant-staff" replace />;
+      return <PosAccessDenied />;
     }
     return <>{children}</>;
   }

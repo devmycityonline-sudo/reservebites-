@@ -30,8 +30,8 @@ export const SHAPE_CLASS: Record<TableShape, string> = {
   rectangle: 'min-w-[6.5rem] rounded-xl',
 };
 
-export const TABLE_CARD_WIDTH = 76;
-export const TABLE_CARD_HEIGHT = 72;
+export const TABLE_CARD_WIDTH = 110;
+export const TABLE_CARD_HEIGHT = 112;
 export const MERGE_GROUP_PADDING = 12;
 
 export function getNextStatus(current: TableStatus): TableStatus | null {

@@ -5,6 +5,7 @@ export const STAFF_KEYS = {
   refresh: 'staff_refresh',
   permissions: 'staff_permissions',
   staffId: 'staff_id',
+  staffRole: 'staff_role',
   userId: 'staff_user_id',
   restaurantId: 'staff_restaurant_id',
   restaurantName: 'staff_restaurant_name',
@@ -43,6 +44,8 @@ export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   inventory: false,
 };
  
+export type StaffRoleType = 'manager' | 'staff' | 'kitchen';
+
 export interface StaffLoginData {
   access: string;
   refresh: string;
@@ -60,6 +63,7 @@ export interface StaffLoginData {
   branch_code: string | null;
   branch_address: string | null;
   has_all_branches?: boolean;
+  staff_role?: StaffRoleType;
   permissions: StaffPermissions;
 }
  
@@ -158,6 +162,22 @@ export function setStaffActiveBranch(branch: {
   window.dispatchEvent(new Event(STAFF_BRANCH_CHANGED_EVENT));
 }
  
+export function getStaffRole(): StaffRoleType | null {
+  const role = localStorage.getItem(STAFF_KEYS.staffRole);
+  if (role === 'manager' || role === 'staff' || role === 'kitchen') {
+    return role;
+  }
+  return null;
+}
+
+export function isStaffManager(): boolean {
+  const role = getStaffRole();
+  if (role === 'manager') return true;
+  // Sessions created before staff_role was stored: managers are usually POS-enabled
+  if (!role && getStaffPermissions().pos) return true;
+  return false;
+}
+
 export function getStaffName(): string | null {
   return localStorage.getItem(STAFF_KEYS.staffName);
 }
@@ -187,6 +207,7 @@ export function saveStaffSession(data: StaffLoginData) {
     STAFF_KEYS.hasAllBranches,
     data.has_all_branches ? '1' : '0',
   );
+  localStorage.setItem(STAFF_KEYS.staffRole, data.staff_role ?? 'staff');
   localStorage.setItem(STAFF_KEYS.staffName, data.name);
   localStorage.setItem(STAFF_KEYS.username, data.username);
 }

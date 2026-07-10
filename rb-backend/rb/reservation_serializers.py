@@ -4,6 +4,12 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from rb.models import Branch, Reservation, Table, TimeSlot
+from rb.reservation_services import (
+    assert_slot_has_capacity,
+    assert_valid_status_transition,
+    normalize_guest_phone,
+    validate_reservation_booking_allowed,
+)
 
 
 class ReservationTableSerializer(serializers.ModelSerializer):
@@ -173,17 +179,23 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             'special_requests',
         )
 
+    def validate_guest_phone(self, value):
+        return normalize_guest_phone(value)
+
     def validate_branch(self, branch):
+        branch = Branch.objects.select_related('restaurant').get(pk=branch.pk)
         if not branch.is_active:
             raise serializers.ValidationError('Branch is not accepting reservations.')
         return branch
 
     def validate(self, data):
-        reservation_dt = timezone.make_aware(
-            datetime.datetime.combine(data['reservation_date'], data['reservation_time'])
+        branch = data['branch']
+        validate_reservation_booking_allowed(
+            branch, data['reservation_date'], data['reservation_time']
         )
-        if reservation_dt <= timezone.now():
-            raise serializers.ValidationError('Reservation must be in the future.')
+        assert_slot_has_capacity(
+            branch, data['reservation_date'], data['reservation_time']
+        )
 
         table = data.get('table')
         party_size = data['party_size']
@@ -238,24 +250,28 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
         return data
 
 
+class StaffReservationCreateSerializer(ReservationCreateSerializer):
+    source = serializers.ChoiceField(
+        choices=[
+            Reservation.Source.PHONE,
+            Reservation.Source.WALK_IN,
+            Reservation.Source.STAFF,
+        ],
+        default=Reservation.Source.STAFF,
+    )
+
+    class Meta(ReservationCreateSerializer.Meta):
+        fields = ReservationCreateSerializer.Meta.fields + ('source',)
+
+
 class OwnerReservationUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reservation
         fields = ('status', 'table', 'internal_notes', 'rejection_reason')
 
     def validate_status(self, value):
-        allowed = (
-            Reservation.Status.CONFIRMED,
-            Reservation.Status.REJECTED,
-            Reservation.Status.NO_SHOW,
-            Reservation.Status.SEATED,
-            Reservation.Status.COMPLETED,
-            Reservation.Status.CANCELLED,
-        )
-        if value not in allowed:
-            raise serializers.ValidationError(
-                f'Status must be one of: {", ".join(allowed)}'
-            )
+        if self.instance:
+            assert_valid_status_transition(self.instance.status, value)
         return value
 
     def validate_table(self, table):

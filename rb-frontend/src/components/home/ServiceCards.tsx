@@ -25,8 +25,8 @@ const cards: ServiceCardItem[] = [
     route: "/delivery",
   },
   {
-    title: "Dine Out",
-    description: "Reserve a table & enjoy dining out",
+    title: "Dine In",
+    description: "Reserve a table & enjoy dining in",
     Icon: UtensilsCrossed,
     image: dineOutImg,
     route: "/dine-in",
@@ -39,7 +39,7 @@ const cards: ServiceCardItem[] = [
     route: "/drive-through",
   },
   {
-    title: "Pickup",
+    title: "Takeaway",
     description: "Place order & pick up at restaurant",
     Icon: ShoppingBag,
     image: pickupImg,

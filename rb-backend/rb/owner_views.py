@@ -62,6 +62,7 @@ def restaurant_cover_url(request, restaurant):
                 return urls[0]
     for doc in (
         restaurant.fssai_document,
+        restaurant.aadhar_document,
         restaurant.pan_document,
         restaurant.gst_document,
         restaurant.cancelled_cheque_document,
@@ -158,6 +159,7 @@ def build_owner_registration_detail(restaurant, request=None):
         'google_maps_link': restaurant.google_maps_link,
         'fssai_number': restaurant.fssai_number,
         'fssai_expiry': restaurant.fssai_expiry,
+        'aadhar_number': restaurant.aadhar_number,
         'pan_number': restaurant.pan_number,
         'owner_name_on_pan': restaurant.owner_name_on_pan,
         'gst_number': restaurant.gst_number,
@@ -174,6 +176,7 @@ def build_owner_registration_detail(restaurant, request=None):
         'branch_phone': branch.phone if branch else '',
         'documents': {
             'fssai': bool(restaurant.fssai_document),
+            'aadhar': bool(restaurant.aadhar_document),
             'pan': bool(restaurant.pan_document),
             'gst': bool(restaurant.gst_document),
             'cancelled_cheque': bool(restaurant.cancelled_cheque_document),
@@ -184,6 +187,7 @@ def build_owner_registration_detail(restaurant, request=None):
             'menu': _gallery_urls(request, restaurant.menu_gallery or []),
             'documents': {
                 'fssai': _document_media_entry(request, restaurant.fssai_document),
+                'aadhar': _document_media_entry(request, restaurant.aadhar_document),
                 'pan': _document_media_entry(request, restaurant.pan_document),
                 'gst': _document_media_entry(request, restaurant.gst_document),
                 'cancelled_cheque': _document_media_entry(request, restaurant.cancelled_cheque_document),

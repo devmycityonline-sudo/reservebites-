@@ -2,7 +2,12 @@ import { useMemo } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import {
   Armchair,
+  Banknote,
   Clock,
+  AlertCircle,
+  CheckCircle2,
+  PauseCircle,
+  ShieldCheck,
   Sparkles,
   Users,
   UtensilsCrossed,
@@ -36,49 +41,83 @@ function tableDisplayStatus(table: Table, order?: TakeawayOrder): DisplayStatus 
 
 const STATUS_CONFIG: Record<
   DisplayStatus,
-  { label: string; dot: string; card: string; badge: string; hint: string }
+  {
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    dot: string;
+    card: string;
+    badge: string;
+    hint: string;
+    accent: string;
+    tone: string;
+    countCard: string;
+  }
 > = {
   available: {
     label: 'Available',
-    dot: 'bg-emerald-500',
-    card: 'border-emerald-200/80 bg-white hover:border-emerald-400 hover:shadow-lg hover:shadow-emerald-100/50',
-    badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    icon: CheckCircle2,
+    dot: 'bg-emerald-600',
+    card: 'border-emerald-300 bg-gradient-to-br from-emerald-50/85 via-white to-emerald-50/50 hover:border-emerald-500 hover:shadow-xl hover:shadow-emerald-100/80',
+    badge: 'bg-emerald-100 text-emerald-800 ring-emerald-300',
     hint: 'Tap to start order',
+    accent: 'bg-emerald-500',
+    tone: 'text-emerald-700',
+    countCard: 'border-emerald-200 bg-emerald-50/80',
   },
   occupied: {
     label: 'Occupied',
-    dot: 'bg-[#FF5722]',
-    card: 'border-orange-200 bg-gradient-to-br from-white to-orange-50/80 hover:border-[#FF5722] hover:shadow-lg hover:shadow-orange-100',
-    badge: 'bg-orange-50 text-[#FF5722] ring-orange-200',
+    icon: AlertCircle,
+    dot: 'bg-rose-600',
+    card: 'border-rose-300 bg-gradient-to-br from-rose-50/90 via-white to-rose-50/55 hover:border-rose-500 hover:shadow-xl hover:shadow-rose-100/80',
+    badge: 'bg-rose-100 text-rose-800 ring-rose-300',
     hint: 'Tap to resume',
+    accent: 'bg-rose-500',
+    tone: 'text-rose-700',
+    countCard: 'border-rose-200 bg-rose-50/85',
   },
   billing: {
     label: 'Billing',
-    dot: 'bg-amber-500',
-    card: 'border-amber-300 bg-gradient-to-br from-amber-50 to-white ring-2 ring-amber-200/80 hover:shadow-lg',
-    badge: 'bg-amber-50 text-amber-800 ring-amber-200',
+    icon: Banknote,
+    dot: 'bg-violet-600',
+    card: 'border-violet-300 bg-gradient-to-br from-violet-50/95 via-white to-violet-50/60 ring-2 ring-violet-200/90 hover:border-violet-500 hover:shadow-xl hover:shadow-violet-100/80',
+    badge: 'bg-violet-100 text-violet-800 ring-violet-300',
     hint: 'Ready to bill',
+    accent: 'bg-violet-500',
+    tone: 'text-violet-700',
+    countCard: 'border-violet-200 bg-violet-50/90',
   },
   reserved: {
     label: 'Reserved',
+    icon: ShieldCheck,
     dot: 'bg-blue-500',
-    card: 'border-blue-200 bg-white hover:border-blue-400 hover:shadow-md',
-    badge: 'bg-blue-50 text-blue-700 ring-blue-200',
+    card: 'border-blue-300 bg-gradient-to-br from-blue-50/80 via-white to-blue-50/40 hover:border-blue-500 hover:shadow-lg hover:shadow-blue-100/70',
+    badge: 'bg-blue-100 text-blue-800 ring-blue-300',
     hint: 'Reserved',
+    accent: 'bg-blue-500',
+    tone: 'text-blue-700',
+    countCard: 'border-blue-200 bg-blue-50/80',
   },
   cleaning: {
     label: 'Cleaning',
+    icon: PauseCircle,
     dot: 'bg-slate-400',
-    card: 'border-slate-200 bg-slate-50 opacity-60',
+    card: 'border-slate-300 bg-slate-100/70 opacity-70',
     badge: 'bg-slate-100 text-slate-500 ring-slate-200',
     hint: 'Unavailable',
+    accent: 'bg-slate-400',
+    tone: 'text-slate-600',
+    countCard: 'border-slate-200 bg-slate-100/70',
   },
   inactive: {
     label: 'Inactive',
+    icon: PauseCircle,
     dot: 'bg-slate-300',
     card: 'border-slate-100 bg-slate-50 opacity-40 pointer-events-none',
     badge: 'bg-slate-100 text-slate-400 ring-slate-100',
     hint: 'Inactive',
+    accent: 'bg-slate-300',
+    tone: 'text-slate-500',
+    countCard: 'border-slate-100 bg-slate-50',
   },
 };
 
@@ -156,10 +195,17 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
             ).map(([key, count, label]) => (
               <div
                 key={key}
-                className="flex min-w-[88px] flex-col items-center rounded-xl border border-orange-100 bg-white px-4 py-2.5 shadow-sm"
+                className={cn(
+                  'flex min-w-[90px] flex-col items-center rounded-xl border px-4 py-2.5 shadow-sm',
+                  STATUS_CONFIG[key].countCard,
+                )}
               >
-                <span className="text-2xl font-bold text-slate-900">{count}</span>
-                <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                <span className={cn('text-2xl font-black', STATUS_CONFIG[key].tone)}>{count}</span>
+                <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                  {(() => {
+                    const Icon = STATUS_CONFIG[key].icon;
+                    return <Icon className="h-3.5 w-3.5" />;
+                  })()}
                   <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_CONFIG[key].dot)} />
                   {label}
                 </span>
@@ -171,14 +217,21 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
 
       {/* Legend */}
       <div className="shrink-0 border-b border-orange-50 bg-orange-50/40 px-5 py-2 sm:px-8">
-        <div className="mx-auto flex max-w-6xl flex-wrap gap-4 text-xs text-slate-600">
+        <div className="mx-auto flex max-w-6xl flex-wrap gap-2.5 text-xs text-slate-600">
           {(['available', 'occupied', 'billing', 'reserved', 'cleaning'] as DisplayStatus[]).map(
-            (key) => (
-              <span key={key} className="flex items-center gap-1.5">
-                <span className={cn('h-2 w-2 rounded-full', STATUS_CONFIG[key].dot)} />
+            (key) => {
+              const Icon = STATUS_CONFIG[key].icon;
+              return (
+              <span
+                key={key}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/70 bg-white/80 px-2.5 py-1 font-semibold shadow-sm"
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className={cn('h-2 w-2 rounded-full ring-2 ring-white', STATUS_CONFIG[key].dot)} />
                 {STATUS_CONFIG[key].label}
               </span>
-            ),
+            );
+            },
           )}
         </div>
       </div>
@@ -205,6 +258,13 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
                   isAvailable && 'hover:-translate-y-0.5',
                 )}
               >
+                <span
+                  className={cn(
+                    'absolute left-0 top-0 h-full w-1.5 rounded-l-2xl opacity-85',
+                    config.accent,
+                  )}
+                  aria-hidden
+                />
                 {isAvailable ? (
                   <span
                     className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100"
@@ -216,7 +276,7 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
 
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-xl font-bold text-slate-900">{table.table_number}</p>
+                    <p className={cn('text-xl font-black', config.tone)}>{table.table_number}</p>
                     {table.zone ? (
                       <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">
                         {table.zone}
@@ -225,10 +285,14 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
                   </div>
                   <span
                     className={cn(
-                      'shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1',
+                      'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ring-1',
                       config.badge,
                     )}
                   >
+                    {(() => {
+                      const Icon = config.icon;
+                      return <Icon className="h-3 w-3" />;
+                    })()}
                     {config.label}
                   </span>
                 </div>

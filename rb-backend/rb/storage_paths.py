@@ -21,3 +21,7 @@ def restaurant_gst_upload_to(instance, filename):
 
 def restaurant_cheque_upload_to(instance, filename):
     return f'{restaurant_folder(instance)}/documents/cheque/{filename}'
+
+
+def restaurant_aadhar_upload_to(instance, filename):
+    return f'{restaurant_folder(instance)}/documents/aadhar/{filename}'

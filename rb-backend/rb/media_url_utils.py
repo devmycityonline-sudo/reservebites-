@@ -44,6 +44,15 @@ def build_media_absolute_url(request, storage_path: str) -> str:
             scheme = parsed.scheme or 'http'
             return f'{scheme}://{host}:{API_PORT}{media_path}'
 
+    # For local/dev hosts, keep response URLs as relative /media/... paths.
+    # This avoids leaking 127.0.0.1:8000 in API payloads.
+    try:
+        parsed_current = urlparse(request.build_absolute_uri('/'))
+        if parsed_current.hostname in ('localhost', '127.0.0.1'):
+            return media_path
+    except Exception:
+        pass
+
     return request.build_absolute_uri(media_path)
 
 

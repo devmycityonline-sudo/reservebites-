@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from rb.models import Restaurant, User
+from rb.models import Branch, Restaurant, User
 
 UserModel = get_user_model()
 
@@ -51,6 +51,7 @@ class RestaurantSettingsTests(APITestCase):
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['data']['name'], 'Spice Garden')
         self.assertEqual(response.data['data']['cuisine_type'], 'North Indian, Mughlai')
+        self.assertEqual(response.data['data']['address'], 'Satellite Road, Ahmedabad')
         self.assertTrue(response.data['data']['service_modes']['delivery'])
 
     def test_owner_can_patch_partial_settings(self):
@@ -83,6 +84,25 @@ class RestaurantSettingsTests(APITestCase):
         self.restaurant.refresh_from_db()
         self.assertFalse(self.restaurant.operating_hours['sunday']['is_open'])
 
+    def test_patch_service_modes_syncs_branch_flags(self):
+        branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='spice-garden-main',
+            name='Main Branch',
+            is_active=True,
+            accepts_takeaway=True,
+        )
+        response = self.client.patch(
+            self.url,
+            {'service_modes': {'takeaway': False, 'drive_through': False}},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        branch.refresh_from_db()
+        self.assertFalse(branch.accepts_takeaway)
+        self.assertFalse(branch.takeaway_settings.is_enabled)
+        self.assertFalse(branch.drive_through_settings.is_enabled)
+
     def test_patch_service_modes_persists(self):
         response = self.client.patch(
             self.url,
@@ -93,6 +113,60 @@ class RestaurantSettingsTests(APITestCase):
         self.assertFalse(response.data['data']['service_modes']['takeaway'])
         self.restaurant.refresh_from_db()
         self.assertNotIn('takeaway', self.restaurant.service_types)
+
+    def test_patch_temporary_closure_with_legacy_formatted_address(self):
+        from rb.restaurant_serializers import _format_restaurant_address
+
+        self.restaurant.address_line1 = 'Shop 12, Ground Floor'
+        self.restaurant.address_line2 = 'Orion Business Park'
+        self.restaurant.locality = 'Satellite'
+        self.restaurant.city = 'Ahmedabad'
+        self.restaurant.state = 'Gujarat'
+        self.restaurant.pincode = '380015'
+        self.restaurant.save()
+
+        formatted = _format_restaurant_address(self.restaurant)
+        response = self.client.patch(
+            self.url,
+            {
+                'is_temporarily_closed': True,
+                'address': formatted,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        self.assertTrue(self.restaurant.is_temporarily_closed)
+        self.assertEqual(self.restaurant.address_line1, 'Shop 12, Ground Floor')
+
+    def test_temporary_closure_and_reopen_time(self):
+        from django.utils import timezone
+        from datetime import timedelta
+
+        reopen_at = timezone.now() + timedelta(hours=6)
+        response = self.client.patch(
+            self.url,
+            {
+                'is_temporarily_closed': True,
+                'temporarily_closed_until': reopen_at.isoformat(),
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['data']['is_temporarily_closed'])
+        self.restaurant.refresh_from_db()
+        self.assertTrue(self.restaurant.is_temporarily_closed)
+        self.assertIsNotNone(self.restaurant.temporarily_closed_until)
+
+        response = self.client.patch(
+            self.url,
+            {'is_temporarily_closed': False},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        self.assertFalse(self.restaurant.is_temporarily_closed)
+        self.assertIsNone(self.restaurant.temporarily_closed_until)
 
     def test_owner_can_upload_settings_image(self):
         upload_url = f'/api/restaurants/my/{self.restaurant.id}/settings/upload-image/'

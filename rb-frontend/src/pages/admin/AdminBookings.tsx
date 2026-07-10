@@ -3,7 +3,7 @@ import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
-import { useAdminReservations } from '@/hooks/useReservations';
+import { useAdminReservations, useUpdateAdminReservation } from '@/hooks/useReservations';
 import { downloadAdminReservationsCsv } from '@/services/reservationService';
 import { Input } from '@/components/ui/input';
 import {
@@ -23,8 +23,9 @@ const AdminBookings = () => {
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
+  const [statusEdits, setStatusEdits] = useState<Record<number, string>>({});
 
-  const { data, isLoading } = useAdminReservations({
+  const { data, isLoading, refetch } = useAdminReservations({
     status: statusFilter === 'all' ? undefined : statusFilter,
     date: dateFilter || undefined,
     search: search || undefined,
@@ -33,6 +34,14 @@ const AdminBookings = () => {
 
   const reservations: Reservation[] = data?.results ?? [];
   const totalPages = data?.total_pages ?? 1;
+  const updateAdminReservation = useUpdateAdminReservation();
+
+  const handleStatusUpdate = async (reservation: Reservation) => {
+    const nextStatus = statusEdits[reservation.id];
+    if (!nextStatus || nextStatus === reservation.status) return;
+    await updateAdminReservation.mutateAsync({ id: reservation.id, status: nextStatus });
+    refetch();
+  };
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -123,7 +132,7 @@ const AdminBookings = () => {
           <table className="w-full text-sm">
             <thead className="bg-gray-50">
               <tr>
-                {['Ref', 'Guest', 'Restaurant', 'Branch', 'Date', 'Time', 'Party', 'Status'].map(
+                {['Ref', 'Guest', 'Restaurant', 'Branch', 'Date', 'Time', 'Party', 'Status', 'Admin'].map(
                   (header) => (
                     <th key={header} className="px-4 py-3 text-left font-semibold text-gray-600">
                       {header}
@@ -151,6 +160,38 @@ const AdminBookings = () => {
                     <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold">
                       {reservation.status.replace('_', ' ')}
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={statusEdits[reservation.id] ?? reservation.status}
+                        onValueChange={(value) =>
+                          setStatusEdits((prev) => ({ ...prev, [reservation.id]: value }))
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-32 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'rejected', 'no_show'].map(
+                            (status) => (
+                              <SelectItem key={status} value={status}>
+                                {status.replace('_', ' ')}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        disabled={updateAdminReservation.isPending}
+                        onClick={() => void handleStatusUpdate(reservation)}
+                      >
+                        Update
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

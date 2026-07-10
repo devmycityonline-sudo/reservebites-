@@ -108,7 +108,7 @@ class ReservationApiTests(TestCase):
         listing = self.client.get('/api/reservations/my/')
         self.assertEqual(listing.status_code, 200)
         self.assertTrue(listing.data['success'])
-        ids = [row['id'] for row in listing.data['data']]
+        ids = [row['id'] for row in listing.data['data']['results']]
         self.assertIn(reservation_id, ids)
 
     def test_owner_list_reservations(self):
@@ -234,3 +234,120 @@ class ReservationApiTests(TestCase):
         body = response.content.decode('utf-8')
         self.assertIn('Confirmed Guest', body)
         self.assertNotIn('Cancelled Guest', body)
+
+    def _booking_date(self):
+        tomorrow = timezone.now().date() + datetime.timedelta(days=1)
+        while tomorrow.weekday() != 0:
+            tomorrow += datetime.timedelta(days=1)
+        return tomorrow
+
+    def _create_customer_booking(self, time='19:00:00'):
+        self.client.force_authenticate(user=self.customer)
+        return self.client.post(
+            '/api/reservations/create/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Customer One',
+                'guest_phone': '9999999999',
+                'party_size': 2,
+                'reservation_date': self._booking_date().isoformat(),
+                'reservation_time': time,
+            },
+            format='json',
+        )
+
+    def test_capacity_enforcement_rejects_when_slot_full(self):
+        slot = TimeSlot.objects.filter(branch=self.branch, day_of_week=0).first()
+        slot.max_capacity = 1
+        slot.save(update_fields=['max_capacity'])
+
+        first = self._create_customer_booking()
+        self.assertEqual(first.status_code, 201)
+
+        second = self._create_customer_booking()
+        self.assertEqual(second.status_code, 400)
+        self.assertIn('full', str(second.data).lower())
+
+    def test_closure_blocks_booking(self):
+        self.restaurant.is_temporarily_closed = True
+        self.restaurant.save(update_fields=['is_temporarily_closed'])
+        response = self._create_customer_booking()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('closed', str(response.data).lower())
+
+    def test_dine_in_disabled_blocks_booking(self):
+        self.restaurant.service_types = ['delivery', 'takeaway']
+        self.restaurant.save(update_fields=['service_types'])
+        response = self._create_customer_booking()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('dine-in', str(response.data).lower())
+
+    def test_invalid_status_transition_rejected(self):
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Guest',
+            guest_phone='9999999999',
+            party_size=2,
+            reservation_date=self._booking_date(),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-TRANS',
+            confirmation_code='TRNS01',
+            status=Reservation.Status.PENDING,
+        )
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+            {'status': Reservation.Status.COMPLETED},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('transition', str(response.data).lower())
+
+    def test_owner_manual_booking(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Phone Guest',
+                'guest_phone': '8888888888',
+                'party_size': 3,
+                'reservation_date': self._booking_date().isoformat(),
+                'reservation_time': '19:30:00',
+                'source': 'phone',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['data']['source'], 'phone')
+
+    def test_invalid_phone_rejected(self):
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.post(
+            '/api/reservations/create/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Customer One',
+                'guest_phone': '123',
+                'party_size': 2,
+                'reservation_date': self._booking_date().isoformat(),
+                'reservation_time': '19:00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('phone', str(response.data).lower())
+
+    def test_time_slots_include_remaining_capacity(self):
+        slot = TimeSlot.objects.filter(branch=self.branch, day_of_week=0).first()
+        slot.max_capacity = 2
+        slot.save(update_fields=['max_capacity'])
+        date = self._booking_date()
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': date.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        first_slot = response.data['data'][0]
+        self.assertIn('remaining_capacity', first_slot)
+        self.assertIn('is_full', first_slot)

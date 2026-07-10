@@ -5,6 +5,7 @@ import {
   BellRing,
   CarFront,
   ChefHat,
+  ChevronDown,
   Clock,
   Columns3,
   LayoutGrid,
@@ -14,7 +15,6 @@ import {
   Package,
   Search,
   Table2,
-  UtensilsCrossed,
   UserRound,
 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -132,6 +132,11 @@ const OwnerLiveOrders = () => {
   );
   const prevPendingCount = useRef(0);
   const [aggregateTiles, setAggregateTiles] = useState<KdsAggregateTile[]>([]);
+  const [expandedByOrder, setExpandedByOrder] = useState<Record<number, boolean>>({});
+
+  const toggleCardExpanded = (orderId: number) => {
+    setExpandedByOrder((prev) => ({ ...prev, [orderId]: !prev[orderId] }));
+  };
 
   useEffect(() => {
     try {
@@ -803,24 +808,66 @@ const OwnerLiveOrders = () => {
               const sourceBadge = getTakeawayOrderSourceBadge(order);
               const isDriveThrough =
                 serviceChannel === "drive_through" || order.service_type === "drive_through";
+              const expanded = Boolean(expandedByOrder[order.id]);
 
               return (
                 <article
                   key={order.id}
                   className={cn(
-                    "overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md",
+                    "group overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md",
                     order.status === "pending" && "border-l-4 border-l-[#f05a28]",
                   )}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setSelected(order)}
-                    className="w-full p-4 text-left"
-                  >
+                  <div className="p-4">
                     <div className="mb-3 flex items-start justify-between gap-2">
-                      <div>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(order)}
+                        className="min-w-0 text-left"
+                      >
+                        <p className="font-bold text-slate-900">#{order.order_number}</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleCardExpanded(order.id)}
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50"
+                        aria-label={expanded ? "Collapse details" : "Expand details"}
+                      >
+                        <ChevronDown
+                          className={cn("h-4 w-4 transition-transform", expanded && "rotate-180")}
+                        />
+                      </button>
+                    </div>
+
+                    <ul className="space-y-1.5">
+                      {itemLines.slice(0, 4).map((line) => (
+                        <li
+                          key={`${line.label}-${line.note ?? ""}`}
+                          className="flex justify-between gap-2 text-sm text-slate-700"
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-bold text-slate-900">{line.qty}×</span> {line.label}
+                          </span>
+                          <span className="shrink-0 text-xs text-slate-400">₹{line.total}</span>
+                        </li>
+                      ))}
+                      {itemLines.length > 4 ? (
+                        <li className="text-xs text-slate-400">+{itemLines.length - 4} more items</li>
+                      ) : null}
+                    </ul>
+
+                    <div
+                      className={cn(
+                        "mt-0 max-h-0 overflow-hidden opacity-0 transition-all duration-200",
+                        expanded && "mt-3 max-h-[480px] opacity-100",
+                        !expanded && "group-hover:mt-3 group-hover:max-h-[480px] group-hover:opacity-100",
+                      )}
+                    >
+                      <div className="space-y-2.5 border-t border-slate-100 pt-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-bold text-slate-900">#{order.order_number}</p>
+                          <Badge className={cn("border text-[10px]", status.className)}>
+                            {status.label}
+                          </Badge>
                           {sourceBadge ? (
                             <span
                               className={cn(
@@ -832,112 +879,92 @@ const OwnerLiveOrders = () => {
                             </span>
                           ) : null}
                         </div>
+
+                        <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                          <UserRound className="h-3.5 w-3.5 text-slate-400" />
+                          {getTakeawayCustomerLabel(order)}
+                        </p>
+
                         <p className="text-xs text-slate-500">
                           {formatDistanceToNow(new Date(order.created_at), { addSuffix: true })}
                         </p>
-                      </div>
-                      <Badge className={cn("shrink-0 border text-[10px]", status.className)}>
-                        {status.label}
-                      </Badge>
-                    </div>
 
-                    <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-slate-700">
-                      <UserRound className="h-3.5 w-3.5 text-slate-400" />
-                      {getTakeawayCustomerLabel(order)}
-                    </p>
-
-                    {isDriveThrough ? (
-                      <div className="mb-3 space-y-1">
-                        <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                          <CarFront className="h-3.5 w-3.5 text-orange-500" />
-                          <span className="font-medium">
-                            {order.customer_vehicle_number || "—"}
-                          </span>
-                          {order.queue_position ? (
-                            <span className="text-xs text-slate-500">
-                              Lane #{order.queue_position}
-                            </span>
-                          ) : null}
-                          {order.arrived ? (
-                            <Badge className="border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700">
-                              Arrived
-                            </Badge>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-slate-500">{formatDriveThroughVehicle(order)}</p>
-                      </div>
-                    ) : null}
-
-                    <div className="rounded-xl border border-orange-100/80 bg-gradient-to-br from-orange-50/80 to-white p-3">
-                      <p className="mb-2 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#f05a28]">
-                        <UtensilsCrossed className="h-3 w-3" />
-                        Items
-                      </p>
-                      <ul className="space-y-1">
-                        {itemLines.slice(0, 3).map((line) => (
-                          <li
-                            key={line.label}
-                            className="flex justify-between gap-2 text-sm text-slate-700"
-                          >
-                            <span className="truncate">
-                              <span className="font-bold text-slate-900">{line.qty}×</span>{" "}
-                              {line.label}
-                            </span>
-                            <span className="shrink-0 text-xs text-slate-400">₹{line.total}</span>
-                          </li>
-                        ))}
-                        {itemLines.length > 3 ? (
-                          <li className="text-xs text-slate-400">
-                            +{itemLines.length - 3} more items
-                          </li>
+                        {isDriveThrough ? (
+                          <div className="space-y-1 rounded-lg border border-violet-100 bg-violet-50/40 p-2.5">
+                            <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                              <CarFront className="h-3.5 w-3.5 text-orange-500" />
+                              <span className="font-medium">
+                                {order.customer_vehicle_number || "—"}
+                              </span>
+                              {order.queue_position ? (
+                                <span className="text-xs text-slate-500">
+                                  Lane #{order.queue_position}
+                                </span>
+                              ) : null}
+                              {order.arrived ? (
+                                <Badge className="border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700">
+                                  Arrived
+                                </Badge>
+                              ) : null}
+                            </p>
+                            <p className="text-xs text-slate-500">{formatDriveThroughVehicle(order)}</p>
+                          </div>
                         ) : null}
-                      </ul>
-                    </div>
 
-                    <div className="mt-3 flex items-center justify-between">
-                      <p className="text-lg font-bold text-[#f05a28]">
-                        ₹{parseFloat(order.total_amount).toFixed(0)}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {order.items.length} item{order.items.length !== 1 ? "s" : ""}
-                      </p>
+                        <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+                          <p className="text-lg font-bold text-[#f05a28]">
+                            ₹{parseFloat(order.total_amount).toFixed(0)}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {order.items.length} item{order.items.length !== 1 ? "s" : ""}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                  </button>
+                  </div>
 
-                  <div className="border-t bg-slate-50/50 px-4 py-3">
-                    {order.status === "pending" && serviceChannel !== "drive_through" ? (
-                      renderPendingAccept(
-                        order,
-                        serviceChannel === "takeaway"
-                          ? "accepted"
-                          : serviceChannel === "dine_in"
-                            ? "accepted"
-                            : "confirmed",
-                      )
-                    ) : order.status === "pending" && serviceChannel === "drive_through" ? (
-                      renderPendingDriveThroughAccept(order)
-                    ) : action ? (
-                      <Button
-                        size="sm"
-                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                        disabled={updatingId === order.id}
-                        onClick={() => {
-                          if (action.type === "drive_action") {
-                            void handleDriveThroughAction(order, action.action);
-                          } else {
-                            void handleStatus(order, action.status);
-                          }
-                        }}
-                      >
-                        {updatingId === order.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          action.label
-                        )}
-                      </Button>
-                    ) : (
-                      <p className="text-center text-xs text-slate-400">No action needed</p>
+                  <div
+                    className={cn(
+                      "max-h-0 overflow-hidden border-t bg-slate-50/50 opacity-0 transition-all duration-200",
+                      expanded && "max-h-64 opacity-100",
+                      !expanded && "group-hover:max-h-64 group-hover:opacity-100",
                     )}
+                  >
+                    <div className="px-4 py-3">
+                      {order.status === "pending" && serviceChannel !== "drive_through" ? (
+                        renderPendingAccept(
+                          order,
+                          serviceChannel === "takeaway"
+                            ? "accepted"
+                            : serviceChannel === "dine_in"
+                              ? "accepted"
+                              : "confirmed",
+                        )
+                      ) : order.status === "pending" && serviceChannel === "drive_through" ? (
+                        renderPendingDriveThroughAccept(order)
+                      ) : action ? (
+                        <Button
+                          size="sm"
+                          className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                          disabled={updatingId === order.id}
+                          onClick={() => {
+                            if (action.type === "drive_action") {
+                              void handleDriveThroughAction(order, action.action);
+                            } else {
+                              void handleStatus(order, action.status);
+                            }
+                          }}
+                        >
+                          {updatingId === order.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            action.label
+                          )}
+                        </Button>
+                      ) : (
+                        <p className="text-center text-xs text-slate-400">No action needed</p>
+                      )}
+                    </div>
                   </div>
                 </article>
               );

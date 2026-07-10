@@ -742,9 +742,11 @@ class OwnerRegisterSerializer(serializers.Serializer):
     pincode = serializers.CharField(required=False, allow_blank=True, default='')
     google_maps_link = serializers.CharField(required=False, allow_blank=True, default='')
     maps_link = serializers.CharField(required=False, allow_blank=True, default='')
-    fssai_number = serializers.CharField(max_length=20)
+    fssai_number = serializers.CharField(required=False, allow_blank=True, default='')
     fssai_expiry = serializers.DateField(required=False, allow_null=True)
-    fssai_document = serializers.FileField()
+    fssai_document = serializers.FileField(required=False, allow_null=True)
+    aadhar_number = serializers.CharField(max_length=12)
+    aadhar_document = serializers.FileField()
     gst_number = serializers.CharField(required=False, allow_blank=True, default='')
     gst_document = serializers.FileField(required=False, allow_null=True)
     pan_number = serializers.CharField(max_length=10)
@@ -830,6 +832,14 @@ class OwnerRegisterSerializer(serializers.Serializer):
         if not attrs['service_types']:
             raise serializers.ValidationError({'service_types': 'Select at least one service type.'})
 
+        aadhar_digits = re.sub(r'\D', '', attrs.get('aadhar_number', '') or '')
+        if len(aadhar_digits) != 12:
+            raise serializers.ValidationError({'aadhar_number': 'Aadhar must be exactly 12 digits.'})
+        attrs['aadhar_number'] = aadhar_digits
+
+        if not attrs.get('aadhar_document'):
+            raise serializers.ValidationError({'aadhar_document': 'Aadhar document is required.'})
+
         open_days = [
             day
             for day, hours in attrs['operating_hours'].items()
@@ -882,6 +892,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
 
         for field, stem in (
             ('fssai_document', 'fssai'),
+            ('aadhar_document', 'aadhar'),
             ('pan_document', 'pan'),
             ('gst_document', 'gst'),
             ('cancelled_cheque_document', 'cancelled_cheque'),
@@ -913,9 +924,11 @@ class OwnerRegisterSerializer(serializers.Serializer):
             'state': validated_data.get('state', ''),
             'pincode': validated_data.get('pincode', ''),
             'google_maps_link': validated_data.get('google_maps_link', ''),
-            'fssai_number': validated_data['fssai_number'],
+            'fssai_number': validated_data.get('fssai_number', ''),
             'fssai_expiry': validated_data.get('fssai_expiry'),
-            'fssai_document': validated_data['fssai_document'],
+            'fssai_document': validated_data.get('fssai_document'),
+            'aadhar_number': validated_data['aadhar_number'],
+            'aadhar_document': validated_data['aadhar_document'],
             'gst_number': validated_data.get('gst_number', ''),
             'gst_document': validated_data.get('gst_document'),
             'pan_number': validated_data['pan_number'],

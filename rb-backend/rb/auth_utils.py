@@ -267,6 +267,7 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
         'branch_code': branch.branch_code if branch else None,
         'branch_address': _format_branch_address(branch),
         'has_all_branches': staff.branch_id is None,
+        'staff_role': staff.role,
         'permissions': staff.get_permissions(),
     }
 

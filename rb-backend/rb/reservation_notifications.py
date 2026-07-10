@@ -31,6 +31,14 @@ def create_reservation_notification(reservation, event: str):
             f'No-show recorded for {reservation.reservation_number}.',
             'owner',
         ),
+        'completed': (
+            f'Your reservation at {reservation.branch.name} is complete. Thank you for dining with us!',
+            'customer',
+        ),
+        'cancelled': (
+            f'Your reservation at {reservation.branch.name} was cancelled.',
+            'customer',
+        ),
     }
 
     if event not in messages:

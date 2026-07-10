@@ -73,6 +73,7 @@ export type OwnerRegistrationDetail = {
   google_maps_link: string;
   fssai_number: string;
   fssai_expiry: string | null;
+  aadhar_number: string;
   pan_number: string;
   owner_name_on_pan: string;
   gst_number: string;
@@ -91,6 +92,7 @@ export type OwnerRegistrationDetail = {
   dining_hours?: Record<string, { is_open: boolean; open: string; close: string }>;
   documents: {
     fssai: boolean;
+    aadhar: boolean;
     pan: boolean;
     gst: boolean;
     cancelled_cheque: boolean;
@@ -101,6 +103,7 @@ export type OwnerRegistrationDetail = {
     menu: string[];
     documents: {
       fssai: DocumentMediaValue;
+      aadhar: DocumentMediaValue;
       pan: DocumentMediaValue;
       gst: DocumentMediaValue;
       cancelled_cheque: DocumentMediaValue;
@@ -128,6 +131,7 @@ export const getApplicationByViewToken = (token: string) =>
 
 export const submitOwnerRegistration = (form: RegisterFormState, files: {
   fssaiDocument: File | null;
+  aadharDocument: File | null;
   panDocument: File | null;
   gstDocument: File | null;
   cancelledCheque: File | null;
@@ -154,9 +158,11 @@ export const submitOwnerRegistration = (form: RegisterFormState, files: {
   if (form.seatingType) fd.append('seating_type', form.seatingType);
   if (form.deliveryRadiusKm != null) fd.append('delivery_radius_km', String(form.deliveryRadiusKm));
   if (form.deliveryType) fd.append('delivery_type', form.deliveryType);
-  fd.append('fssai_number', form.fssaiNumber);
-  fd.append('fssai_expiry', form.fssaiExpiry);
+  if (form.fssaiNumber) fd.append('fssai_number', form.fssaiNumber);
+  if (form.fssaiExpiry) fd.append('fssai_expiry', form.fssaiExpiry);
   if (files.fssaiDocument) fd.append('fssai_document', files.fssaiDocument);
+  fd.append('aadhar_number', form.aadharNumber);
+  if (files.aadharDocument) fd.append('aadhar_document', files.aadharDocument);
   fd.append('pan_number', form.panNumber);
   fd.append('owner_name_on_pan', form.ownerNameOnPan);
   if (files.panDocument) fd.append('pan_document', files.panDocument);
@@ -197,9 +203,11 @@ export const submitPartnerRegistration = (form: PartnerRegisterForm, files: Part
   if (form.seatingType) fd.append('seating_type', form.seatingType);
   if (form.deliveryRadiusKm != null) fd.append('delivery_radius_km', String(form.deliveryRadiusKm));
   if (form.deliveryType) fd.append('delivery_type', form.deliveryType);
-  fd.append('fssai_number', form.fssaiNumber);
-  fd.append('fssai_expiry', form.fssaiExpiry);
+  if (form.fssaiNumber) fd.append('fssai_number', form.fssaiNumber);
+  if (form.fssaiExpiry) fd.append('fssai_expiry', form.fssaiExpiry);
   if (files.fssaiDocument) fd.append('fssai_document', files.fssaiDocument);
+  fd.append('aadhar_number', form.aadharNumber);
+  if (files.aadharDocument) fd.append('aadhar_document', files.aadharDocument);
   fd.append('pan_number', form.panNumber);
   fd.append('owner_name_on_pan', form.ownerNameOnPan);
   if (files.panDocument) fd.append('pan_document', files.panDocument);

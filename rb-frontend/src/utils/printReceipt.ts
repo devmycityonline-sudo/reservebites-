@@ -75,7 +75,7 @@ export function printKioskCustomerTicket(params: {
   orderNumber: string;
   tokenNumber?: number | null;
   tableNumber?: string;
-  items: Array<{ name: string; qty: number; price: number }>;
+  items: Array<{ name: string; qty: number; price: number; details?: string }>;
   total: number;
   paymentMethod?: string;
   restaurantName?: string;
@@ -83,7 +83,7 @@ export function printKioskCustomerTicket(params: {
   const lines = params.items
     .map(
       (item) =>
-        `<tr><td>${item.qty}x</td><td>${item.name}</td><td align="right">₹${item.qty * item.price}</td></tr>`,
+        `<tr><td>${item.qty}x</td><td>${item.name}${item.details ? `<br><small>${item.details}</small>` : ''}</td><td align="right">₹${item.qty * item.price}</td></tr>`,
     )
     .join('');
 

@@ -88,6 +88,7 @@ const mapDetailToForm = (detail: OwnerRegistrationDetail): PartnerRegisterForm =
     foodCoverImageIndex: 0,
     fssaiNumber: detail.fssai_number || '',
     fssaiExpiry: detail.fssai_expiry || '',
+    aadharNumber: detail.aadhar_number || '',
     panNumber: detail.pan_number || '',
     ownerNameOnPan: detail.owner_name_on_pan || '',
     gstNumber: detail.gst_number || '',
@@ -156,6 +157,7 @@ const RestaurantRegister = () => {
     deliveryMenuImages: string[];
     profileImage: string | null;
     fssaiDocument: string | null;
+    aadharDocument: string | null;
     panDocument: string | null;
     gstDocument: string | null;
     cancelledCheque: string | null;
@@ -221,6 +223,7 @@ const RestaurantRegister = () => {
                   diningMenuImages: [],
                   profileImage: coverUrl,
                   fssaiDocument: documentMediaUrl(data.media.documents?.fssai),
+                  aadharDocument: documentMediaUrl(data.media.documents?.aadhar),
                   panDocument: documentMediaUrl(data.media.documents?.pan),
                   gstDocument: documentMediaUrl(data.media.documents?.gst),
                   cancelledCheque: documentMediaUrl(data.media.documents?.cancelled_cheque),
@@ -231,6 +234,7 @@ const RestaurantRegister = () => {
                   deliveryMenuImages: data.media.menu || [],
                   profileImage: coverUrl,
                   fssaiDocument: documentMediaUrl(data.media.documents?.fssai),
+                  aadharDocument: documentMediaUrl(data.media.documents?.aadhar),
                   panDocument: documentMediaUrl(data.media.documents?.pan),
                   gstDocument: documentMediaUrl(data.media.documents?.gst),
                   cancelledCheque: documentMediaUrl(data.media.documents?.cancelled_cheque),

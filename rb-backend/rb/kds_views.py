@@ -90,17 +90,27 @@ class KdsItemStatusSerializer(serializers.Serializer):
 
 
 def _matching_kds_items_for_table(*, branch, anchor: OrderItem, table_number: str):
+    """Match kitchen items on the anchor order only (not other rounds on the same table)."""
+    normalized_table = (table_number or '').strip()
+    anchor_table = (anchor.order.table_number or '').strip()
+    if normalized_table and anchor_table and normalized_table != anchor_table:
+        return OrderItem.objects.none()
+
     qs = OrderItem.objects.filter(
+        order_id=anchor.order_id,
         menu_item_id=anchor.menu_item_id,
-        order__table_number=table_number,
         order__branch=branch,
         order__service_type=Order.ServiceType.DINE_IN,
+        item_status=OrderItem.ItemStatus.ACTIVE,
     ).exclude(order__status__in=TERMINAL_STATUSES)
 
     if anchor.variant_id:
         qs = qs.filter(variant_id=anchor.variant_id)
     else:
         qs = qs.filter(variant__isnull=True)
+
+    if anchor.kitchen_status != OrderItem.KitchenStatus.SERVED:
+        qs = qs.exclude(kitchen_status=OrderItem.KitchenStatus.SERVED)
 
     return qs.select_related('order', 'order__user')
 
@@ -273,6 +283,14 @@ class KdsOrderStatusView(APIView):
                 f"Cannot move order from '{order.status}' to '{new_status}'.",
                 400,
             )
+
+        from inventory.services import DEDUCTION_TRIGGER_STATUSES, InsufficientStockError, assert_sufficient_stock_for_order
+
+        if new_status in DEDUCTION_TRIGGER_STATUSES:
+            try:
+                assert_sufficient_stock_for_order(order)
+            except InsufficientStockError as exc:
+                return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
 
         old_status = order.status
         order.status = new_status

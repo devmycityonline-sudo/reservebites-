@@ -102,10 +102,85 @@ export const driveThroughTimelineSteps = [
 
 export type TimelineStep = { readonly keys: readonly string[]; readonly label: string };
 
+export const dineInTimelineSteps = [
+  { keys: ['pending'], label: 'Order Placed' },
+  { keys: ['confirmed', 'accepted'], label: 'Confirmed' },
+  { keys: ['preparing'], label: 'Preparing' },
+  { keys: ['ready', 'ready_for_pickup'], label: 'Ready to Serve' },
+  { keys: ['picked_up', 'completed'], label: 'Served' },
+] as const;
+
 export function timelineStepsForService(serviceType: string): readonly TimelineStep[] {
   if (serviceType === 'delivery') return deliveryTimelineSteps;
   if (serviceType === 'drive_through') return driveThroughTimelineSteps;
+  if (serviceType === 'dine_in') return dineInTimelineSteps;
   return pickupTimelineSteps;
+}
+
+export type PickupTrackingLabels = {
+  pageTitle: string;
+  backPath: string;
+  statusSectionTitle: string;
+  locationTitle: string;
+  orderCodeLabel: string;
+  orderCodeHint: string;
+  readySectionTitle: string;
+  readyCountdownSublabel: string;
+  readyBannerHint: string;
+  instructionsTitle: string;
+  waitingConfirmHint: string;
+  doneMessage: string;
+};
+
+export function getPickupTrackingLabels(serviceType = 'takeaway'): PickupTrackingLabels {
+  if (serviceType === 'drive_through') {
+    return {
+      pageTitle: 'Drive-through tracking',
+      backPath: '/drive-through',
+      statusSectionTitle: 'Drive-through status',
+      locationTitle: 'Drive-through location',
+      orderCodeLabel: 'Drive-through order',
+      orderCodeHint: 'Share this at the drive-through window',
+      readySectionTitle: 'Estimated pickup',
+      readyCountdownSublabel: 'Head to the drive-through window',
+      readyBannerHint: 'Pull up to the drive-through window now.',
+      instructionsTitle: 'Drive-through instructions',
+      waitingConfirmHint: 'The restaurant will confirm your drive-through time shortly.',
+      doneMessage: 'Enjoy your meal!',
+    };
+  }
+
+  if (serviceType === 'dine_in') {
+    return {
+      pageTitle: 'Dine-in order tracking',
+      backPath: '/dine-in',
+      statusSectionTitle: 'Order status',
+      locationTitle: 'Restaurant location',
+      orderCodeLabel: 'Table order',
+      orderCodeHint: 'Share this with your server if needed',
+      readySectionTitle: 'Ready to serve',
+      readyCountdownSublabel: 'Being served at your table',
+      readyBannerHint: 'Your order will be served at your table shortly.',
+      instructionsTitle: 'Restaurant notes',
+      waitingConfirmHint: 'The restaurant will confirm your order shortly.',
+      doneMessage: 'Enjoy your meal!',
+    };
+  }
+
+  return {
+    pageTitle: 'Takeaway tracking',
+    backPath: '/takeaway',
+    statusSectionTitle: 'Takeaway status',
+    locationTitle: 'Pickup location',
+    orderCodeLabel: 'Pickup code',
+    orderCodeHint: 'Show this at the counter for pickup',
+    readySectionTitle: 'Ready in',
+    readyCountdownSublabel: 'Head to the counter',
+    readyBannerHint: 'Show your order number at the counter to collect.',
+    instructionsTitle: 'Pickup instructions',
+    waitingConfirmHint: 'The restaurant will confirm your pickup time shortly.',
+    doneMessage: 'Enjoy your meal!',
+  };
 }
 
 export function timelineStepIndex(status: string, steps: readonly TimelineStep[]): number {

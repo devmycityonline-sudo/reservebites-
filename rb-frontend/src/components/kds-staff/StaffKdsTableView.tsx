@@ -214,8 +214,7 @@ const StaffKdsTableView = ({
                 const nextStatus = nextKitchenStatus(dish.kitchenStatus);
                 const isBusy = busyItemKey === `${tableNumber}:${dish.key}`;
                 const hasAction = nextStatus !== null;
-                const isDineIn = groupOrders[0]?.service_type === "dine_in";
-                const showItemAction = hasAction && isDineIn;
+                const showItemAction = hasAction;
                 const typeTag = getOrderTypeTag(groupOrders[0]);
                 const typeClass = getOrderTypeTagClass(groupOrders[0]);
                 const orderToOpen =
@@ -240,7 +239,7 @@ const StaffKdsTableView = ({
                       }
                     }}
                     className={cn(
-                      "group h-10 cursor-pointer border-b border-slate-100/80 border-l-[3px] transition-colors",
+                      "group h-11 cursor-pointer border-b border-slate-100/80 border-l-[3px] transition-colors",
                       getRowAccent(dish.kitchenStatus),
                       rowIndex % 2 === 1 && "bg-slate-50/50",
                       dish.kitchenStatus === "pending" && "bg-gradient-to-r from-orange-50/40 to-white",
@@ -260,9 +259,9 @@ const StaffKdsTableView = ({
                         </Badge>
                       </div>
                     </td>
-                    <td className="max-w-[260px] px-2">
+                    <td className="max-w-[240px] px-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate font-medium text-slate-800">{dish.name}</span>
+                        <span className="truncate text-sm font-bold text-slate-900">{dish.name}</span>
                         {dish.specialInstructions.length > 0 ? (
                           <span
                             className="shrink-0 max-w-[120px] truncate text-[10px] italic text-slate-400"
@@ -293,12 +292,14 @@ const StaffKdsTableView = ({
                         <Button
                           size="sm"
                           className={cn(
-                            "h-7 rounded-md px-2.5 text-xs font-semibold shadow-sm",
+                            "h-7 min-w-[5.5rem] rounded-md px-2.5 text-[11px] font-bold shadow-sm",
                             dish.kitchenStatus === "pending"
                               ? "bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                              : "border border-orange-200 bg-orange-50/50 text-[#f05a28] hover:border-orange-300 hover:bg-orange-100",
+                              : dish.kitchenStatus === "ready"
+                                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "border border-orange-200 bg-orange-50/50 text-[#f05a28] hover:border-orange-300 hover:bg-orange-100",
                           )}
-                          variant={dish.kitchenStatus === "pending" ? "default" : "outline"}
+                          variant={dish.kitchenStatus === "pending" || dish.kitchenStatus === "ready" ? "default" : "outline"}
                           disabled={isBusy}
                           onClick={(event) => {
                             event.stopPropagation();

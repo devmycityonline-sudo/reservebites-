@@ -595,7 +595,21 @@ const Checkout = () => {
                 {freeDelivery ? " + free delivery" : ""}
               </p>
             </section>
-          ) : null}
+          ) : (
+            <section className="rounded-2xl border border-dashed border-gray-200 bg-muted/30 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-900">Have a coupon?</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Apply restaurant offers from your cart before paying.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/cart">Add offer</Link>
+                </Button>
+              </div>
+            </section>
+          )}
 
           {loyaltyEligible && isAuthenticated && availableLoyalty >= redemptionRules.minPoints ? (
             <section className="rounded-2xl border bg-card p-4">

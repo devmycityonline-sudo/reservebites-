@@ -16,6 +16,7 @@ type Props = {
   fieldErrors: RegisterFieldErrors;
   previewUrls?: {
     fssaiDocument: string | null;
+    aadharDocument: string | null;
     panDocument: string | null;
     gstDocument: string | null;
     cancelledCheque: string | null;
@@ -74,18 +75,42 @@ const Step3Documents = ({
         <DocumentsChecklist completed={docCompletion} />
       </div>
 
-      <FormSectionCard icon="📄" title="FSSAI License" desc="Food Safety and Standards Authority of India">
+      <FormSectionCard icon="🪪" title="Aadhaar Card" desc="Owner identity verification">
+        <FormField label="Aadhaar number" htmlFor="aadharNumber" error={fieldErrors.aadharNumber} required>
+          <input
+            id="aadharNumber"
+            value={form.aadharNumber}
+            onChange={(e) => onChange({ aadharNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+            placeholder="Enter 12-digit Aadhaar number"
+            className={inputClass}
+          />
+        </FormField>
+        <div className="mt-4" data-field="aadharDocument">
+          <FormField label="Aadhaar card document" error={fieldErrors.aadharDocument} required>
+            <DocumentUploadCard
+              title="Upload Aadhaar Card"
+              file={files.aadharDocument}
+              previewUrl={previewUrls?.aadharDocument}
+              onClearPreview={() => onClearPreviewUrl?.('aadharDocument')}
+              onFile={(f) => onFiles({ aadharDocument: f })}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">Upload front side of owner&apos;s Aadhaar card (JPG, PNG, or PDF)</p>
+          </FormField>
+        </div>
+      </FormSectionCard>
+
+      <FormSectionCard icon="📄" title="FSSAI License" desc="Optional — Food Safety and Standards Authority of India">
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="FSSAI license number" htmlFor="fssaiNumber" error={fieldErrors.fssaiNumber} required>
+          <FormField label="FSSAI license number" htmlFor="fssaiNumber" error={fieldErrors.fssaiNumber}>
             <input
               id="fssaiNumber"
               value={form.fssaiNumber}
               onChange={(e) => onChange({ fssaiNumber: e.target.value.replace(/\D/g, '').slice(0, 14) })}
-              placeholder="Enter 14-digit FSSAI number"
+              placeholder="Enter 14-digit FSSAI number (optional)"
               className={inputClass}
             />
           </FormField>
-          <FormField label="FSSAI expiry date" htmlFor="fssaiExpiry" error={fieldErrors.fssaiExpiry} required>
+          <FormField label="FSSAI expiry date" htmlFor="fssaiExpiry" error={fieldErrors.fssaiExpiry}>
             <input
               id="fssaiExpiry"
               type="date"
@@ -97,7 +122,7 @@ const Step3Documents = ({
           </FormField>
         </div>
         <div className="mt-4" data-field="fssaiDocument">
-          <FormField label="FSSAI document" error={fieldErrors.fssaiDocument} required>
+          <FormField label="FSSAI document" error={fieldErrors.fssaiDocument}>
             <DocumentUploadCard
               title="Upload FSSAI License Document"
               file={files.fssaiDocument}

@@ -4,10 +4,15 @@ import { toast } from 'sonner';
 import * as api from '@/services/reservationService';
 import type { CreateReservationPayload } from '@/types/reservation';
 
-export const useMyReservations = (status?: string) =>
+export const useMyReservations = (params?: {
+  status?: string;
+  status_group?: 'active' | 'past';
+  page?: number;
+  page_size?: number;
+}) =>
   useQuery({
-    queryKey: ['my-reservations', status],
-    queryFn: () => api.getMyReservations(status),
+    queryKey: ['my-reservations', params],
+    queryFn: () => api.getMyReservations(params),
   });
 
 export const useReservationDetail = (id: number) =>
@@ -78,6 +83,17 @@ export const useBranchReservations = (
     enabled: !!restaurantId && !!branchId,
   });
 
+export const useBranchReservationSummary = (
+  restaurantId: number | null,
+  branchId: number | null,
+) =>
+  useQuery({
+    queryKey: ['branch-reservation-summary', restaurantId, branchId],
+    queryFn: () => api.getBranchReservationSummary(restaurantId!, branchId!),
+    enabled: !!restaurantId && !!branchId,
+    staleTime: 30_000,
+  });
+
 export const useUpdateBranchReservation = (restaurantId: number, branchId: number) => {
   const qc = useQueryClient();
   return useMutation({
@@ -93,7 +109,43 @@ export const useUpdateBranchReservation = (restaurantId: number, branchId: numbe
     }) => api.updateBranchReservation(restaurantId, branchId, id, payload),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['branch-reservations'] });
+      qc.invalidateQueries({ queryKey: ['branch-reservation-summary'] });
       qc.invalidateQueries({ queryKey: ['reservation', vars.id] });
+      toast.success('Reservation updated.');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update reservation.'),
+  });
+};
+
+export const useCreateStaffReservation = (restaurantId: number, branchId: number) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateReservationPayload) =>
+      api.createStaffReservation(restaurantId, branchId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['branch-reservations'] });
+      qc.invalidateQueries({ queryKey: ['branch-reservation-summary'] });
+      toast.success('Reservation created.');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to create reservation.'),
+  });
+};
+
+export const useUpdateAdminReservation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...payload
+    }: {
+      id: number;
+      status: string;
+      table?: number;
+      internal_notes?: string;
+      rejection_reason?: string;
+    }) => api.updateAdminReservation(id, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-reservations'] });
       toast.success('Reservation updated.');
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to update reservation.'),

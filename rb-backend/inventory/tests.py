@@ -513,6 +513,28 @@ class InventoryBranchPermissionTests(InventoryTestMixin, APITestCase):
         payload = response.data['data'][0]
         self.assertEqual(Decimal(payload['current_qty']), Decimal('10'))
 
+    def test_regular_staff_with_inventory_permission_can_view_branch_stock(self):
+        waiter = UserModel.objects.create_user(
+            username='inv-staff-waiter',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Waiter',
+        )
+        RestaurantStaff.objects.create(
+            user=waiter,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'inventory': True, 'tables': True},
+            role=RestaurantStaff.StaffRole.STAFF,
+            is_active=True,
+        )
+        self.client.force_authenticate(user=waiter)
+        response = self.client.get(
+            '/api/inventory/items/',
+            {'restaurant_id': self.restaurant.id, 'branch_id': self.branch.id},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
 
 class StockAuditTests(InventoryTestMixin, APITestCase):
     def setUp(self):

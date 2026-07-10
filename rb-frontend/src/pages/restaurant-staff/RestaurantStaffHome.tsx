@@ -1,40 +1,53 @@
 import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
-  AudioLines,
-  ClipboardList,
   LayoutDashboard,
-  Package,
-  Receipt,
   Sparkles,
-  SquareMenu,
-  Store,
-  TableProperties,
 } from "lucide-react";
 
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import { Button } from "@/components/ui/button";
 import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { getStaffBranchId } from "@/lib/staffAuth";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
+import { getStaffDashboard, syncStaffDashboardToStorage } from "@/services/staffDashboardApi";
 
-const modules = [
-  { key: "kds", panelKey: "live_orders", label: "Kitchen KDS", path: "/restaurant-staff/live-orders", icon: AudioLines, accent: "from-orange-100 to-orange-50" },
-  { key: "menu", panelKey: "menu_management", label: "Menu", path: "/restaurant-staff/menu", icon: SquareMenu, accent: "from-sky-100 to-sky-50" },
-  { key: "tables", panelKey: "table_management", label: "Tables", path: "/restaurant-staff/tables", icon: TableProperties, accent: "from-violet-100 to-violet-50" },
-  { key: "reservations", panelKey: "reservations", label: "Reservations", path: "/restaurant-staff/reservations", icon: ClipboardList, accent: "from-emerald-100 to-emerald-50" },
-  { key: "takeaway", panelKey: "takeaway_drive", label: "Takeaway & Drive", path: "/restaurant-staff/takeaway", icon: Store, accent: "from-amber-100 to-amber-50" },
-  { key: "orders", panelKey: "order_history", label: "Order History", path: "/restaurant-staff/orders", icon: Receipt, accent: "from-indigo-100 to-indigo-50" },
-  { key: "inventory", panelKey: "inventory", label: "Inventory", path: "/restaurant-staff/inventory", icon: Package, accent: "from-teal-100 to-teal-50" },
-  { key: "pos", panelKey: "pos", label: "POS", path: "/pos", icon: Package, accent: "from-rose-100 to-rose-50" },
-] as const;
+const MODULE_ACCENTS = {
+  kds: "from-orange-100 to-orange-50",
+  menu: "from-sky-100 to-sky-50",
+  tables: "from-violet-100 to-violet-50",
+  reservations: "from-emerald-100 to-emerald-50",
+  takeaway: "from-amber-100 to-amber-50",
+  orders: "from-indigo-100 to-indigo-50",
+  inventory: "from-teal-100 to-teal-50",
+  pos: "from-rose-100 to-rose-50",
+} as const;
 
 const RestaurantStaffHome = () => {
   const panel = useStaffPanelProps("Staff Dashboard");
-  const { canAccess, restaurantName, branchName, staffName, logout } = useStaffPermission();
-  const allowedModules = modules.filter((module) => canAccess(module.key));
+  const { restaurantName, branchName, staffName, logout, refreshFromStorage } = useStaffPermission();
+  const branchId = getStaffBranchId();
+
+  const { data: dashboard, isLoading, isError, refetch } = useQuery({
+    queryKey: ["staff-dashboard", branchId],
+    queryFn: async () => {
+      const payload = await getStaffDashboard(branchId);
+      syncStaffDashboardToStorage(payload);
+      refreshFromStorage();
+      return payload;
+    },
+  });
+
+  const displayName = dashboard?.staff.name ?? staffName;
+  const displayRestaurant = dashboard?.restaurant.name ?? restaurantName;
+  const displayBranch = dashboard?.branch?.name ?? branchName;
+  const allowedModules = dashboard?.modules.filter((module) => module.enabled) ?? [];
+  const allowedCount = dashboard?.allowed_modules_count ?? allowedModules.length;
 
   return (
     <RestaurantPanelLayout {...panel}>
@@ -47,11 +60,11 @@ const RestaurantStaffHome = () => {
                   <Sparkles className="h-3.5 w-3.5" /> Staff Operations Hub
                 </p>
                 <h1 className="mt-3 text-2xl font-semibold text-slate-900">
-                  Welcome{staffName ? `, ${staffName}` : ""}
+                  Welcome{displayName ? `, ${displayName}` : ""}
                 </h1>
                 <p className="mt-1 text-sm text-slate-500">
-                  {restaurantName}
-                  {branchName ? ` · ${branchName}` : ""}
+                  {displayRestaurant}
+                  {displayBranch ? ` · ${displayBranch}` : ""}
                 </p>
               </div>
               <Button variant="outline" className="rounded-2xl" onClick={() => void logout()}>
@@ -60,10 +73,19 @@ const RestaurantStaffHome = () => {
             </div>
           </section>
 
+          {isError ? (
+            <section className="rounded-3xl border border-rose-100 bg-rose-50 p-4 text-sm text-rose-700">
+              <p>Could not load your dashboard. Please try again.</p>
+              <Button variant="outline" className="mt-3 rounded-2xl" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            </section>
+          ) : null}
+
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {[
-              { label: "Allowed modules", value: allowedModules.length, icon: LayoutDashboard },
-              { label: "Restaurant", value: restaurantName ?? "—", icon: Activity },
+              { label: "Allowed modules", value: isLoading ? "…" : allowedCount, icon: LayoutDashboard },
+              { label: "Restaurant", value: isLoading ? "…" : (displayRestaurant ?? "—"), icon: Activity },
             ].map((stat, index) => {
               const Icon = stat.icon;
               return (
@@ -86,23 +108,30 @@ const RestaurantStaffHome = () => {
 
           <section className="rounded-3xl border border-slate-100 bg-white p-4 shadow-lg">
             <h2 className="text-lg font-semibold text-slate-900">Your modules</h2>
-            {allowedModules.length === 0 ? (
+            {isLoading ? (
+              <p className="mt-3 text-sm text-slate-500">Loading modules…</p>
+            ) : allowedModules.length === 0 ? (
               <p className="mt-3 text-sm text-slate-500">No modules assigned. Contact your restaurant owner.</p>
             ) : (
               <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {allowedModules.map((item) => {
-                  const Icon = item.icon;
+                  const iconUrl = resolveMediaUrl(item.icon);
+                  const accent = MODULE_ACCENTS[item.key as keyof typeof MODULE_ACCENTS] ?? "from-slate-100 to-slate-50";
                   return (
                     <Link
                       key={item.path}
                       to={item.path}
                       className={cn(
                         "group rounded-2xl border border-slate-100 p-4 shadow-sm transition-all hover:-translate-y-1 hover:border-orange-200",
-                        `bg-gradient-to-br ${item.accent}`,
+                        `bg-gradient-to-br ${accent}`,
                       )}
                     >
                       <div className="flex items-center justify-between">
-                        <Icon className="h-4 w-4 text-orange-600" />
+                        {iconUrl ? (
+                          <img src={iconUrl} alt="" className="h-5 w-5" loading="lazy" />
+                        ) : (
+                          <span className="h-5 w-5" />
+                        )}
                         <ArrowRight className="h-4 w-4 text-slate-400 group-hover:translate-x-1 group-hover:text-orange-600" />
                       </div>
                       <p className="mt-3 text-sm font-semibold text-slate-900">{item.label}</p>

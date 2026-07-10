@@ -79,6 +79,16 @@ def build_pos_line_items(branch_id, items_data):
         raise ValueError({'unavailable_items': unavailable})
     if not line_items:
         raise ValueError('At least one valid menu item is required.')
+
+    from inventory.services import validate_line_items_stock
+
+    restaurant_id = line_items[0]['menu_item'].branch.restaurant_id
+    stock_unavailable = validate_line_items_stock(
+        line_items, restaurant_id=restaurant_id, branch_id=branch_id,
+    )
+    if stock_unavailable:
+        raise ValueError({'unavailable_items': stock_unavailable})
+
     return line_items
 
 
@@ -274,6 +284,15 @@ def create_pos_order(
 
             create_queue_entry(order, get_drive_through_settings(branch))
 
+        if not hold_on_create:
+            from inventory.services import deduct_stock_for_order
+
+            deduct_stock_for_order(
+                order,
+                kitchen_committed=True,
+                created_by_id=user.id,
+            )
+
     return order
 
 
@@ -377,6 +396,14 @@ def recall_pos_order(*, order: Order, user):
         order.version += 1
         order.save(
             update_fields=['is_held', 'held_at', 'held_by', 'version', 'updated_at'],
+        )
+
+        from inventory.services import deduct_stock_for_order
+
+        deduct_stock_for_order(
+            order,
+            kitchen_committed=True,
+            created_by_id=user.id,
         )
 
     return (

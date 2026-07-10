@@ -5,6 +5,7 @@ import type { MenuItem } from '@/types/menu';
 
 export type PosKeyboardModalState = {
   customizeOpen: boolean;
+  menuDetailOpen: boolean;
   shortcutsHelpOpen: boolean;
   removePickerOpen: boolean;
   discountOpen: boolean;
@@ -19,6 +20,7 @@ export type PosKeyboardModalState = {
 
 export type PosKeyboardModalActions = {
   closeCustomize: () => void;
+  closeMenuDetail: () => void;
   closeShortcutsHelp: () => void;
   closeRemovePicker: () => void;
   closeDiscount: () => void;
@@ -42,7 +44,7 @@ type UsePosKeyboardShortcutsOptions = {
   menuHighlightIndex: number;
   setMenuHighlightIndex: React.Dispatch<React.SetStateAction<number>>;
   canAdjustCartQty: boolean;
-  onAddMenuItem: (item: MenuItem) => void;
+  onOpenMenuItem: (item: MenuItem) => void;
   onIncrementCartLine: (lineKey: string) => void;
   onDecrementCartLine: (lineKey: string) => void;
   onSetCartLineQuantity: (lineKey: string, quantity: number) => void;
@@ -61,7 +63,7 @@ export function usePosKeyboardShortcuts({
   menuHighlightIndex,
   setMenuHighlightIndex,
   canAdjustCartQty,
-  onAddMenuItem,
+  onOpenMenuItem,
   onIncrementCartLine,
   onDecrementCartLine,
   onSetCartLineQuantity,
@@ -95,6 +97,7 @@ export function usePosKeyboardShortcuts({
   const closeTopmostModal = useCallback((): boolean => {
     const closers: Array<() => void> = [];
     if (modals.customizeOpen) closers.push(modalActions.closeCustomize);
+    if (modals.menuDetailOpen) closers.push(modalActions.closeMenuDetail);
     if (modals.shortcutsHelpOpen) closers.push(modalActions.closeShortcutsHelp);
     if (modals.removePickerOpen) closers.push(modalActions.closeRemovePicker);
     if (modals.razorpayOpen) closers.push(modalActions.closeRazorpay);
@@ -195,7 +198,7 @@ export function usePosKeyboardShortcuts({
           event.preventDefault();
           const index = menuHighlightIndex >= 0 ? menuHighlightIndex : 0;
           const item = filteredMenu[index];
-          if (item) onAddMenuItem(item);
+          if (item) onOpenMenuItem(item);
           return;
         }
       }
@@ -242,7 +245,7 @@ export function usePosKeyboardShortcuts({
     menuHighlightIndex,
     setMenuHighlightIndex,
     canAdjustCartQty,
-    onAddMenuItem,
+    onOpenMenuItem,
     onIncrementCartLine,
     onDecrementCartLine,
     queueQtyDigit,

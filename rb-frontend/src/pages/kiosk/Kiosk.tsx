@@ -1,26 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { 
-  ShoppingBag, 
-  ChevronLeft, 
   Plus, 
   Minus, 
-  Trash2, 
-  CreditCard, 
-  QrCode, 
-  Coins, 
   Printer, 
   ArrowRight, 
   Sparkles,
-  Info,
   Clock,
   MapPin,
   CheckCircle,
   HelpCircle,
-  UtensilsCrossed,
   Loader2,
-  LogOut,
-  Wifi,
 } from "lucide-react";
 
 import {
@@ -33,38 +23,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import KioskItemCustomizeDialog, {
+  type KioskCustomizeResult,
+} from "@/components/kiosk/KioskItemCustomizeDialog";
+import { KioskCartScreen } from "@/components/kiosk/KioskCartScreen";
+import { KioskImage } from "@/components/kiosk/KioskImage";
+import KioskMenuItemDialog from "@/components/kiosk/KioskMenuItemDialog";
+import { KioskPageHeader } from "@/components/kiosk/KioskPageHeader";
+import { KioskPaymentScreen } from "@/components/kiosk/KioskPaymentScreen";
+import { KioskSystemBar } from "@/components/kiosk/KioskSystemBar";
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
+import {
+  buildKioskCartLine,
+  formatKioskLineSummary,
+  getKioskCartQtyForMenuItem,
+  kioskItemNeedsCustomization,
+} from "@/lib/kioskCart";
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
 import { randomUUID } from "@/lib/uuid";
-import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
+import {
+  mapPublicMenuToKiosk,
+  type KioskCartLine,
+  type KioskMenuItem,
+} from "@/utils/kioskMenuMapper";
 import { printKioskCustomerTicket } from "@/utils/printReceipt";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
-
-// Types
-interface MenuItem extends KioskMenuItem {}
-
-interface CartItem extends MenuItem {
-  qty: number;
-}
+import { kioskPageBg } from "@/lib/kioskTheme";
 
 type ScreenType = 1 | 2 | 3 | 4 | 5 | 6;
 type OrderType = "dine-in" | "takeaway";
 type PaymentMethod = "card" | "qr" | "cash";
-
-// Fallback Image Component to recover broken URLs
-const ImageWithFallback = ({ src, alt, className }: { src: string; alt: string; className: string }) => {
-  const [error, setError] = useState(false);
-  if (error) {
-    return (
-      <div className={`${className} bg-orange-50/70 flex flex-col items-center justify-center text-orange-400 gap-2 p-4`}>
-        <UtensilsCrossed className="w-10 h-10 stroke-[1.5]" />
-        <span className="text-[10px] uppercase font-black tracking-widest text-orange-500/60">ReserveBites</span>
-      </div>
-    );
-  }
-  return <img src={src} alt={alt} className={className} onError={() => setError(true)} loading="lazy" />;
-};
 
 // Clean SVGs for Categories
 const CategoryIcon = ({ name, className = "w-5 h-5" }: { name: string; className?: string }) => {
@@ -180,7 +168,11 @@ export default function KioskApp() {
   const navigate = useNavigate();
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(1);
   const [orderType, setOrderType] = useState<OrderType | null>(null);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartItems, setCartItems] = useState<KioskCartLine[]>([]);
+  const [selectedItem, setSelectedItem] = useState<KioskMenuItem | null>(null);
+  const [itemDialogOpen, setItemDialogOpen] = useState(false);
+  const [customizeItem, setCustomizeItem] = useState<KioskMenuItem | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("Recommended");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
@@ -198,7 +190,7 @@ export default function KioskApp() {
   // Promo Code UI
   const [promoCode, setPromoCode] = useState<string>("");
   const [isPromoApplied, setIsPromoApplied] = useState<boolean>(false);
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuItems, setMenuItems] = useState<KioskMenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>(["Recommended"]);
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
@@ -302,38 +294,88 @@ export default function KioskApp() {
     }
   }, [toastMessage]);
 
-  // Handle item quantity addition
-  const handleAddItem = (item: MenuItem) => {
-    setCartItems(prev => {
-      const existing = prev.find(i => i.id === item.id);
+  const addCartLine = (line: KioskCartLine) => {
+    setCartItems((prev) => {
+      const existing = prev.find((entry) => entry.cartKey === line.cartKey);
       if (existing) {
-        return prev.map(i => i.id === item.id ? { ...i, qty: i.qty + 1 } : i);
-      } else {
-        triggerToast(`Added ${item.name} to cart!`);
-        return [...prev, { ...item, qty: 1 }];
+        return prev.map((entry) =>
+          entry.cartKey === line.cartKey ? { ...entry, qty: entry.qty + line.qty } : entry,
+        );
       }
+      triggerToast(`Added ${line.name} to cart!`);
+      return [...prev, line];
     });
   };
 
-  // Handle item subtraction
-  const handleRemoveItem = (itemId: string) => {
-    setCartItems(prev => {
-      const existing = prev.find(i => i.id === itemId);
+  const handleQuickAdd = (item: KioskMenuItem) => {
+    if (kioskItemNeedsCustomization(item)) {
+      setCustomizeItem(item);
+      setCustomizeOpen(true);
+      return;
+    }
+    const defaultVariant =
+      item.variants.find((variant) => variant.is_default) ?? item.variants[0] ?? null;
+    addCartLine(
+      buildKioskCartLine(item, {
+        variantId: defaultVariant?.id ?? null,
+        addonIds: [],
+        quantity: 1,
+      }),
+    );
+  };
+
+  const handleOpenItem = (item: KioskMenuItem) => {
+    setSelectedItem(item);
+    setItemDialogOpen(true);
+  };
+
+  const handleCustomizeItem = (item: KioskMenuItem) => {
+    setCustomizeItem(item);
+    setCustomizeOpen(true);
+  };
+
+  const handleCustomizeConfirm = (result: KioskCustomizeResult) => {
+    if (!customizeItem) return;
+    addCartLine(
+      buildKioskCartLine(customizeItem, {
+        variantId: result.variantId,
+        addonIds: result.addonIds,
+        quantity: result.quantity,
+        specialInstructions: result.specialInstructions,
+      }),
+    );
+    setCustomizeItem(null);
+  };
+
+  const handleIncrementMenuItem = (item: KioskMenuItem) => {
+    handleQuickAdd(item);
+  };
+
+  // Handle item quantity subtraction
+  const handleRemoveItem = (cartKey: string) => {
+    setCartItems((prev) => {
+      const existing = prev.find((entry) => entry.cartKey === cartKey);
       if (existing && existing.qty > 1) {
-        return prev.map(i => i.id === itemId ? { ...i, qty: i.qty - 1 } : i);
-      } else {
-        const itemInfo = prev.find(i => i.id === itemId);
-        if (itemInfo) triggerToast(`Removed ${itemInfo.name}`);
-        return prev.filter(i => i.id !== itemId);
+        return prev.map((entry) =>
+          entry.cartKey === cartKey ? { ...entry, qty: entry.qty - 1 } : entry,
+        );
       }
+      if (existing) triggerToast(`Removed ${existing.name}`);
+      return prev.filter((entry) => entry.cartKey !== cartKey);
     });
+  };
+
+  const handleDecrementMenuItem = (item: KioskMenuItem) => {
+    const lines = cartItems.filter((entry) => entry.menuItemId === item.menuItemId);
+    if (!lines.length) return;
+    handleRemoveItem(lines[lines.length - 1].cartKey);
   };
 
   // Handle delete
-  const handleDeleteItem = (itemId: string) => {
-    const itemInfo = cartItems.find(i => i.id === itemId);
+  const handleDeleteItem = (cartKey: string) => {
+    const itemInfo = cartItems.find((entry) => entry.cartKey === cartKey);
     if (itemInfo) triggerToast(`Removed ${itemInfo.name}`);
-    setCartItems(prev => prev.filter(i => i.id !== itemId));
+    setCartItems((prev) => prev.filter((entry) => entry.cartKey !== cartKey));
   };
 
   // Cart stats
@@ -418,7 +460,9 @@ export default function KioskApp() {
       items: cartItems.map((item) => ({
         menu_item_id: item.menuItemId,
         variant_id: item.variantId,
+        addon_ids: item.addonIds,
         quantity: item.qty,
+        ...(item.specialInstructions ? { special_instructions: item.specialInstructions } : {}),
       })),
       payment_method: paymentMap[method],
       idempotency_key: randomUUID(),
@@ -576,7 +620,12 @@ export default function KioskApp() {
       orderNumber: placedOrder.order_number,
       tokenNumber: placedOrder.token_number,
       tableNumber: placedOrder.table_number,
-      items: cartItems.map((item) => ({ name: item.name, qty: item.qty, price: item.price })),
+      items: cartItems.map((item) => ({
+        name: item.name,
+        qty: item.qty,
+        price: item.price,
+        details: formatKioskLineSummary(item),
+      })),
       total: grandTotal,
       paymentMethod: paymentMethod ?? placedOrder.payment_method,
       restaurantName,
@@ -585,7 +634,7 @@ export default function KioskApp() {
   };
 
   return (
-    <div className="font-kiosk relative w-screen h-screen bg-[#F9F9F9] flex justify-center items-center overflow-hidden select-none text-[#1A1A1A]">
+    <div className="font-kiosk relative flex h-screen w-screen flex-col overflow-hidden select-none bg-[#F9F9F9] text-[#1A1A1A]">
       {/* CSS Configurations & Scrollbar Hover Effects */}
       <style dangerouslySetInnerHTML={{__html: `
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
@@ -681,27 +730,13 @@ export default function KioskApp() {
         }
       `}} />
 
-      {/* Staff exit / device status */}
-      <div className="absolute top-4 left-4 z-[90]">
-        <button
-          type="button"
-          onClick={() => setLogoutOpen(true)}
-          className="flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/70"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Exit kiosk
-        </button>
-      </div>
-
-      <div className="absolute top-4 right-4 z-[90] flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
-        <span className="max-w-[120px] truncate text-white/80">{kioskName}</span>
-        <span className="text-white/30">·</span>
-        <Wifi className={`h-3.5 w-3.5 ${deviceOnline ? "text-green-400" : "text-red-400"}`} />
-        {deviceOnline ? "Connected" : "Offline"}
-        {lastHeartbeat ? (
-          <span className="text-white/50">· {lastHeartbeat.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-        ) : null}
-      </div>
+      <KioskSystemBar
+        kioskName={kioskName}
+        deviceOnline={deviceOnline}
+        lastHeartbeat={lastHeartbeat}
+        onExit={() => setLogoutOpen(true)}
+        dark={currentScreen === 1}
+      />
 
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>
@@ -735,7 +770,7 @@ export default function KioskApp() {
 
       {/* Main Kiosk Container */}
       <div 
-        className={`w-full h-full bg-[#F9F9F9] flex flex-col justify-between overflow-y-auto relative transition-all duration-300 ${
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden transition-all duration-300 ${
           transitionState === "exit" ? "opacity-0 translate-y-3 scale-98" : "opacity-100 translate-y-0 scale-100"
         }`}
       >
@@ -754,7 +789,7 @@ export default function KioskApp() {
             </div>
 
             {/* Top Brand Info */}
-            <div className="relative z-10 pt-24 text-center px-4">
+            <div className="relative z-10 pt-14 sm:pt-16 text-center px-4">
               <div className="flex items-center justify-center gap-3.5 mb-4">
                 <span className="p-3 bg-[#E8612C] rounded-2xl text-white shadow-xl shadow-orange-500/30">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-10 h-10">
@@ -803,93 +838,69 @@ export default function KioskApp() {
         {/* SCREEN 2 — Dine In or Takeaway Selection */}
         {/* ======================================================== */}
         {currentScreen === 2 && (
-          <div className="w-full min-h-screen flex flex-col justify-between bg-white px-8 md:px-16 py-12 md:py-20 overflow-y-auto">
-            {/* Header */}
-            <div className="flex items-center justify-between shrink-0 mb-6">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2.5 bg-[#E8612C] rounded-2xl text-white">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6">
-                    <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-                    <path d="M7 2v20" />
-                    <path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-                  </svg>
+          <div className={`flex h-full min-h-0 flex-col overflow-y-auto ${kioskPageBg}`}>
+            <KioskPageHeader
+              title="Start your order"
+              backLabel="Home"
+              onBack={() => navigateTo(1)}
+            />
+
+            <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-8">
+              <div className="mb-8 text-center">
+                <span className="inline-flex items-center gap-2 rounded-full bg-orange-100 px-4 py-1.5 text-xs font-black uppercase tracking-wider text-[#E8612C]">
+                  <Sparkles className="h-3.5 w-3.5" /> {restaurantName}
                 </span>
-                <span className="text-2xl font-black tracking-tight text-black">
-                  Reserve<span className="text-[#E8612C]">Bites</span>
-                </span>
+                <h2 className="mt-4 text-3xl sm:text-4xl lg:text-5xl font-black text-[#1A1A1A] tracking-tight">
+                  How would you like your order?
+                </h2>
+                <p className="mt-3 max-w-lg text-gray-500 text-base sm:text-lg">
+                  Tap an option below to browse the menu
+                </p>
               </div>
-              <span className="px-4 py-1.5 bg-orange-100 text-[#E8612C] font-extrabold rounded-full text-xs tracking-wider uppercase">
-                New Order
-              </span>
-            </div>
 
-            {/* Body */}
-            <div className="flex-1 flex flex-col items-center justify-center my-6 py-4">
-              <h2 className="text-3xl md:text-4xl font-black text-[#1A1A1A] text-center tracking-tight mb-3">
-                How would you like your order?
-              </h2>
-              <p className="text-gray-500 text-base md:text-lg mb-10 md:mb-12 text-center max-w-lg leading-relaxed">
-                Choose your dining preference below to continue to our interactive menu
-              </p>
-
-              {/* Responsive Cards Stack */}
-              <div className="flex flex-col sm:flex-row gap-6 md:gap-8 justify-center w-full max-w-[900px] px-2">
-                
-                {/* Dine In */}
-                <div 
+              <div className="grid w-full max-w-4xl grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-8">
+                <button
+                  type="button"
                   onClick={() => {
                     setOrderType("dine-in");
                     navigateTo(3);
                   }}
-                  className="group flex-1 bg-white rounded-[32px] border-3 border-gray-100 hover:border-[#E8612C] shadow-lg hover:shadow-orange-500/10 transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between items-center p-8 md:p-10 text-center min-h-[380px] md:min-h-[440px]"
+                  className="group relative overflow-hidden rounded-[28px] border-2 border-orange-100 bg-white p-8 sm:p-10 text-center shadow-lg transition hover:border-[#E8612C] hover:shadow-xl active:scale-[0.99]"
                 >
-                  <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-orange-50 group-hover:bg-orange-100 transition-colors flex items-center justify-center text-[#E8612C]">
-                    <DineInSVG className="w-14 h-14 md:w-16 md:h-16" />
+                  <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-orange-50 transition group-hover:scale-125" />
+                  <div className="relative mx-auto mb-6 flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-orange-100 to-orange-50 text-[#E8612C] shadow-inner">
+                    <DineInSVG className="h-14 w-14" />
                   </div>
-                  <div className="my-4">
-                    <h3 className="text-2.5xl font-black text-[#1A1A1A] mb-2 group-hover:text-[#E8612C] transition-colors">Dine In</h3>
-                    <p className="text-gray-500 text-sm leading-relaxed px-2">
-                      Relax at the restaurant. We will deliver the food directly to your designated table.
-                    </p>
+                  <h3 className="relative text-2xl font-black text-[#1A1A1A] group-hover:text-[#E8612C]">Dine In</h3>
+                  <p className="relative mt-2 text-sm text-gray-500 leading-relaxed">
+                    Sit back and relax — we&apos;ll bring your food to your table
+                  </p>
+                  <div className="relative mx-auto mt-6 flex h-12 w-12 items-center justify-center rounded-full border-2 border-gray-200 text-gray-400 transition group-hover:border-[#E8612C] group-hover:bg-[#E8612C] group-hover:text-white">
+                    <ArrowRight className="h-5 w-5" />
                   </div>
-                  <div className="w-11 h-11 rounded-full border-2 border-gray-200 group-hover:bg-[#E8612C] group-hover:border-[#E8612C] transition-all flex items-center justify-center text-gray-400 group-hover:text-white">
-                    <ArrowRight className="w-5 h-5" />
-                  </div>
-                </div>
+                </button>
 
-                {/* Takeaway */}
-                <div 
+                <button
+                  type="button"
                   onClick={() => {
                     setOrderType("takeaway");
                     navigateTo(3);
                   }}
-                  className="group flex-1 bg-white rounded-[32px] border-3 border-gray-100 hover:border-[#E8612C] shadow-lg hover:shadow-orange-500/10 transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between items-center p-8 md:p-10 text-center min-h-[380px] md:min-h-[440px]"
+                  className="group relative overflow-hidden rounded-[28px] border-2 border-orange-100 bg-white p-8 sm:p-10 text-center shadow-lg transition hover:border-[#E8612C] hover:shadow-xl active:scale-[0.99]"
                 >
-                  <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-orange-50 group-hover:bg-orange-100 transition-colors flex items-center justify-center text-[#E8612C]">
-                    <TakeawaySVG className="w-14 h-14 md:w-16 md:h-16" />
+                  <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-amber-50 transition group-hover:scale-125" />
+                  <div className="relative mx-auto mb-6 flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-amber-100 to-orange-50 text-[#E8612C] shadow-inner">
+                    <TakeawaySVG className="h-14 w-14" />
                   </div>
-                  <div className="my-4">
-                    <h3 className="text-2.5xl font-black text-[#1A1A1A] mb-2 group-hover:text-[#E8612C] transition-colors">Takeaway</h3>
-                    <p className="text-gray-500 text-sm leading-relaxed px-2">
-                      Pack and go. Collect your freshly prepared order from our counter once ready.
-                    </p>
+                  <h3 className="relative text-2xl font-black text-[#1A1A1A] group-hover:text-[#E8612C]">Takeaway</h3>
+                  <p className="relative mt-2 text-sm text-gray-500 leading-relaxed">
+                    Pack and go — collect your order from the counter when ready
+                  </p>
+                  <div className="relative mx-auto mt-6 flex h-12 w-12 items-center justify-center rounded-full border-2 border-gray-200 text-gray-400 transition group-hover:border-[#E8612C] group-hover:bg-[#E8612C] group-hover:text-white">
+                    <ArrowRight className="h-5 w-5" />
                   </div>
-                  <div className="w-11 h-11 rounded-full border-2 border-gray-200 group-hover:bg-[#E8612C] group-hover:border-[#E8612C] transition-all flex items-center justify-center text-gray-400 group-hover:text-white">
-                    <ArrowRight className="w-5 h-5" />
-                  </div>
-                </div>
-
+                </button>
               </div>
-            </div>
-
-            {/* Cancel Button */}
-            <div className="flex justify-center border-t border-gray-100 pt-8 shrink-0 pb-6">
-              <button 
-                onClick={() => navigateTo(1)} 
-                className="flex items-center gap-1.5 text-gray-450 hover:text-gray-600 font-extrabold text-base transition"
-              >
-                <ChevronLeft className="w-5 h-5" /> Cancel Order & Return
-              </button>
             </div>
           </div>
         )}
@@ -898,83 +909,80 @@ export default function KioskApp() {
         {/* SCREEN 3 — Menu Browsing (Main Ordering Screen) */}
         {/* ======================================================== */}
         {currentScreen === 3 && (
-          <div className="w-full h-screen min-h-screen flex flex-col bg-white overflow-hidden relative">
-            {/* Top Bar Header */}
-            <div className="h-20 bg-white border-b border-gray-100 flex items-center justify-between px-6 shrink-0 shadow-sm z-10">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 bg-[#E8612C] rounded-xl text-white">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                    <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-                    <path d="M7 2v20" />
-                    <path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-                  </svg>
-                </span>
-                <span className="text-xl font-black text-black">
-                  Reserve<span className="text-[#E8612C]">Bites</span>
-                </span>
-              </div>
+          <div className={`relative flex h-full min-h-0 flex-col overflow-hidden ${kioskPageBg}`}>
+            <KioskPageHeader
+              title={restaurantName}
+              backLabel="Mode"
+              onBack={() => navigateTo(2)}
+              currentScreen={3}
+              showSteps
+              cartCount={totalItemsCount}
+              onCartClick={() => { if (cartItems.length > 0) navigateTo(4); }}
+              rightSlot={
+                <button
+                  type="button"
+                  onClick={() => navigateTo(2)}
+                  className="hidden sm:flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1.5 text-[10px] font-black uppercase text-[#E8612C] transition hover:bg-orange-100"
+                >
+                  {orderType === "dine-in" ? (
+                    <><DineInSVG className="w-3.5 h-3.5" /> Dine In</>
+                  ) : (
+                    <><TakeawaySVG className="w-3.5 h-3.5" /> Takeaway</>
+                  )}
+                </button>
+              }
+            />
 
-              {/* Mode Badge Indicator + Click to Change */}
-              <button 
-                onClick={() => navigateTo(2)} 
-                className="flex items-center gap-2 px-4 py-2 bg-orange-50 hover:bg-orange-100 border border-orange-100 rounded-full text-[#E8612C] font-extrabold text-xs tracking-wide transition active:scale-95"
-              >
-                {orderType === "dine-in" ? (
-                  <>
-                    <DineInSVG className="w-4 h-4 shrink-0" />
-                    <span>Dine In</span>
-                  </>
-                ) : (
-                  <>
-                    <TakeawaySVG className="w-4 h-4 shrink-0" />
-                    <span>Takeaway</span>
-                  </>
-                )}
-                <span className="text-[9px] text-orange-400 font-bold ml-1 uppercase">(Change)</span>
-              </button>
-
-              {/* Cart Preview Button */}
-              <div 
-                className="relative p-2.5 bg-gray-50 hover:bg-gray-100 rounded-full cursor-pointer text-gray-600 transition" 
-                onClick={() => { if (cartItems.length > 0) navigateTo(4); }}
-              >
-                <ShoppingBag className="w-6 h-6" />
-                {totalItemsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-[#E8612C] text-white text-[11px] font-black w-5.5 h-5.5 rounded-full flex items-center justify-center animate-bounce shadow-md">
-                    {totalItemsCount}
-                  </span>
-                )}
+            <div className="flex flex-1 flex-col overflow-hidden min-h-0">
+            <div className="lg:hidden shrink-0 border-b border-orange-100/60 bg-white/80 px-3 py-3 overflow-x-auto backdrop-blur-sm">
+              <div className="flex gap-2 min-w-max">
+                {categories.map((cat) => {
+                  const isActive = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-extrabold whitespace-nowrap transition-all active:scale-95 ${
+                        isActive
+                          ? "bg-[#E8612C] text-white shadow-md shadow-orange-500/20"
+                          : "bg-white text-gray-600 border border-gray-200"
+                      }`}
+                    >
+                      <CategoryIcon name={cat} className="w-4 h-4" />
+                      {cat}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Content Layout */}
-            <div className="flex-1 flex overflow-hidden">
-              
-              {/* Left Category Sidebar (260px) */}
-              <div className="w-[240px] md:w-[260px] bg-gray-50 border-r border-gray-100 flex flex-col overflow-y-auto shrink-0 pb-36">
+            <div className="flex-1 flex overflow-hidden min-h-0">
+              {/* Desktop category sidebar */}
+              <div className="hidden lg:flex w-[240px] xl:w-[260px] bg-gray-50 border-r border-gray-100 flex-col overflow-y-auto shrink-0 pb-36">
                 {categories.map(cat => {
                   const isActive = selectedCategory === cat;
                   return (
                     <button
                       key={cat}
+                      type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`w-full py-6 px-5 flex items-center gap-4 text-left border-b border-gray-100 font-extrabold transition-all duration-200 ${
+                      className={`w-full py-5 xl:py-6 px-5 flex items-center gap-4 text-left border-b border-gray-100 font-extrabold transition-all duration-200 active:scale-[0.99] ${
                         isActive 
                           ? "bg-white text-[#E8612C] border-l-4 border-l-[#E8612C] shadow-sm" 
                           : "text-gray-500 hover:text-gray-800 hover:bg-gray-100/50"
                       }`}
                     >
                       <span className={`transition-colors duration-200 ${isActive ? "text-[#E8612C]" : "text-gray-400"}`}>
-                        <CategoryIcon name={cat} className="w-5.5 h-5.5" />
+                        <CategoryIcon name={cat} className="w-5 h-5" />
                       </span>
-                      <span className="text-sm md:text-base tracking-wide">{cat}</span>
+                      <span className="text-sm xl:text-base tracking-wide">{cat}</span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Main Menu Cards Area (Scrollable grid) */}
-              <div className="flex-1 flex flex-col overflow-hidden bg-[#F9F9F9] px-6 py-6">
+              <div className="flex-1 flex flex-col overflow-hidden bg-transparent px-3 sm:px-6 py-4 sm:py-6 min-w-0">
                 {menuLoading ? (
                   <div className="flex flex-1 items-center justify-center">
                     <Loader2 className="h-10 w-10 animate-spin text-[#E8612C]" />
@@ -984,73 +992,100 @@ export default function KioskApp() {
                     {menuError}
                   </div>
                 ) : (
-                <div className="flex-1 overflow-y-auto pb-44 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 content-start">
-                  
+                <div className="flex-1 overflow-y-auto pb-36 sm:pb-44 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5 content-start">
                   {visibleMenuItems.map(item => {
-                    const cartItem = cartItems.find(i => i.id === item.id);
-                    const qty = cartItem ? cartItem.qty : 0;
+                    const qty = getKioskCartQtyForMenuItem(cartItems, item.menuItemId);
+                    const customizable = kioskItemNeedsCustomization(item);
+                    const priceLabel = customizable && item.variants.length > 1
+                      ? `From ${formatCurrency(item.displayPrice)}`
+                      : formatCurrency(item.displayPrice);
 
                     return (
                       <div 
-                        key={item.id}
-                        className="bg-white rounded-[28px] overflow-hidden shadow-sm hover:shadow-md hover:scale-[1.01] border border-gray-100/80 transition-all duration-350 flex flex-col justify-between h-[360px]"
+                        key={item.gridKey}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenItem(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOpenItem(item);
+                          }
+                        }}
+                        className="group bg-white rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-sm hover:shadow-lg border border-gray-100/80 transition-all duration-300 flex flex-col cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8612C]/40"
                       >
-                        {/* Food Image */}
-                        <div className="h-44 w-full overflow-hidden relative bg-gray-100 shrink-0">
-                          <ImageWithFallback 
-                            src={resolveMediaUrl(item.image)}
+                        <div className="h-36 sm:h-40 md:h-44 w-full overflow-hidden relative bg-gray-100 shrink-0">
+                          <KioskImage 
+                            src={item.image}
                             alt={item.name}
-                            className="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                           />
-                          {/* Badges overlay */}
-                          <div className="absolute top-3.5 left-3.5 flex flex-col gap-1.5 items-start">
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <div className="absolute top-3 left-3 flex flex-col gap-1.5 items-start">
                             {item.isBestSeller && (
-                              <span className="bg-[#E8612C] text-white text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow-sm flex items-center gap-0.5 animate-pulse">
+                              <span className="bg-[#E8612C] text-white text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow-sm flex items-center gap-0.5">
                                 <Sparkles className="w-2.5 h-2.5" /> Best Seller
                               </span>
                             )}
-                            
-                            {/* Veg / Non-veg dot indicator */}
                             <span className="bg-white/95 backdrop-blur-sm p-1.5 rounded-xl shadow-sm flex items-center justify-center">
                               <span className={`w-3 h-3 rounded-full ${item.isVeg ? "bg-[#16A34A]" : "bg-red-600"} border-2 border-white`}></span>
                             </span>
                           </div>
+                          {customizable ? (
+                            <span className="absolute bottom-3 right-3 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+                              Customizable
+                            </span>
+                          ) : null}
                         </div>
 
-                        {/* Details */}
-                        <div className="p-5 flex-1 flex flex-col justify-between min-h-0">
+                        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
                           <div>
-                            <h4 className="font-extrabold text-[15px] leading-tight text-[#1A1A1A] line-clamp-1 mb-1">{item.name}</h4>
-                            <p className="text-[11px] text-gray-400 line-clamp-2 leading-relaxed mb-3">{item.description}</p>
+                            <h4 className="font-extrabold text-[15px] sm:text-base leading-tight text-[#1A1A1A] line-clamp-1 mb-1 group-hover:text-[#E8612C] transition-colors">
+                              {item.name}
+                            </h4>
+                            <p className="text-[11px] sm:text-xs text-gray-400 line-clamp-2 leading-relaxed">
+                              {item.description || "Tap to view details"}
+                            </p>
                           </div>
 
-                          <div className="flex items-center justify-between mt-auto shrink-0 pb-1">
-                            <span className="text-xl font-black text-[#1A1A1A]">{formatCurrency(item.price)}</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-lg sm:text-xl font-black text-[#1A1A1A]">{priceLabel}</span>
                             
-                            {/* Qty controller / Stepper (Spacious with gap and shadows) */}
                             {qty > 0 ? (
-                              <div className="flex items-center bg-orange-50/70 border border-orange-100 rounded-full p-1 shadow-sm gap-2">
+                              <div
+                                className="flex items-center bg-orange-50/80 border border-orange-100 rounded-full p-1 shadow-sm gap-1.5 sm:gap-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <button 
-                                  onClick={() => handleRemoveItem(item.id)}
-                                  className="w-9 h-9 rounded-full bg-white hover:bg-orange-100 flex items-center justify-center text-[#E8612C] font-black shadow-md transition active:scale-90"
+                                  type="button"
+                                  onClick={() => handleDecrementMenuItem(item)}
+                                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-orange-100 flex items-center justify-center text-[#E8612C] font-black shadow-sm transition active:scale-90"
                                 >
                                   <Minus className="w-4 h-4" />
                                 </button>
-                                <span className="w-8 text-center text-base font-extrabold text-[#E8612C]">{qty}</span>
+                                <span className="w-6 sm:w-8 text-center text-sm sm:text-base font-extrabold text-[#E8612C]">{qty}</span>
                                 <button 
-                                  onClick={() => handleAddItem(item)}
-                                  className="w-9 h-9 rounded-full bg-[#E8612C] hover:bg-orange-600 flex items-center justify-center text-white font-black shadow-md transition active:scale-[0.93]"
+                                  type="button"
+                                  onClick={() => handleIncrementMenuItem(item)}
+                                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#E8612C] hover:bg-orange-600 flex items-center justify-center text-white font-black shadow-sm transition active:scale-[0.93]"
                                 >
                                   <Plus className="w-4 h-4" />
                                 </button>
                               </div>
                             ) : (
-                              /* Clean spacious Pill Button */
                               <button 
-                                onClick={() => handleAddItem(item)}
-                                className="px-5 py-2.5 bg-[#E8612C] hover:bg-orange-600 text-white rounded-full font-black text-sm tracking-wide shadow-md transition-all duration-150 active:scale-95 flex items-center gap-1.5"
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuickAdd(item);
+                                }}
+                                className="px-4 sm:px-5 py-2 sm:py-2.5 bg-[#E8612C] hover:bg-orange-600 text-white rounded-full font-black text-xs sm:text-sm tracking-wide shadow-md transition-all active:scale-95 flex items-center gap-1.5"
                               >
-                                <Plus className="w-4 h-4" /> Add
+                                {customizable ? (
+                                  <>Customize</>
+                                ) : (
+                                  <><Plus className="w-4 h-4" /> Add</>
+                                )}
                               </button>
                             )}
                           </div>
@@ -1062,24 +1097,50 @@ export default function KioskApp() {
                 )}
               </div>
             </div>
+            </div>
 
-            {/* FLOATING BOTTOM CART BAR */}
             {cartItems.length > 0 && (
               <div 
                 onClick={() => navigateTo(4)}
-                className="absolute bottom-8 inset-x-6 md:inset-x-8 h-20 bg-[#E8612C] hover:bg-orange-600 text-white flex items-center justify-between px-8 cursor-pointer shadow-2xl transition-all duration-200 z-30 select-none animate-scale-up font-bold rounded-3xl border border-orange-400/20"
+                className="absolute bottom-4 sm:bottom-8 inset-x-3 sm:inset-x-6 md:inset-x-8 min-h-[4.5rem] sm:h-20 bg-[#E8612C] hover:bg-orange-600 text-white flex items-center justify-between px-4 sm:px-8 cursor-pointer shadow-2xl transition-all duration-200 z-30 select-none animate-scale-up font-bold rounded-2xl sm:rounded-3xl border border-orange-400/20 active:scale-[0.99]"
               >
-                <div className="flex items-center gap-3">
-                  <span className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center text-white font-black text-sm">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 bg-white/20 rounded-full flex items-center justify-center text-white font-black text-sm shrink-0">
                     {totalItemsCount}
                   </span>
-                  <span className="text-base md:text-lg tracking-wide font-extrabold">Item{totalItemsCount > 1 ? "s" : ""} Added</span>
+                  <span className="text-sm sm:text-base md:text-lg tracking-wide font-extrabold truncate">
+                    {totalItemsCount} Item{totalItemsCount > 1 ? "s" : ""} Added
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xl font-black">
-                  View Cart <ArrowRight className="w-5.5 h-5.5 ml-1 animate-pulse" /> <span className="ml-4 px-4 py-1 bg-white/25 rounded-2xl text-base font-bold">{formatCurrency(subtotal)}</span>
+                <div className="flex items-center gap-1 sm:gap-1.5 text-base sm:text-xl font-black shrink-0">
+                  <span className="hidden sm:inline">View Cart</span>
+                  <ArrowRight className="w-5 h-5 sm:w-5.5 sm:h-5.5 animate-pulse" />
+                  <span className="ml-1 sm:ml-4 px-3 sm:px-4 py-1 bg-white/25 rounded-xl sm:rounded-2xl text-sm sm:text-base font-bold">
+                    {formatCurrency(subtotal)}
+                  </span>
                 </div>
               </div>
             )}
+
+            <KioskMenuItemDialog
+              item={selectedItem}
+              open={itemDialogOpen}
+              onOpenChange={setItemDialogOpen}
+              qty={selectedItem ? getKioskCartQtyForMenuItem(cartItems, selectedItem.menuItemId) : 0}
+              onAdd={handleQuickAdd}
+              onRemove={handleDecrementMenuItem}
+              onCustomize={handleCustomizeItem}
+            />
+
+            <KioskItemCustomizeDialog
+              item={customizeItem}
+              open={customizeOpen}
+              onOpenChange={(open) => {
+                setCustomizeOpen(open);
+                if (!open) setCustomizeItem(null);
+              }}
+              onConfirm={handleCustomizeConfirm}
+            />
           </div>
         )}
 
@@ -1087,333 +1148,64 @@ export default function KioskApp() {
         {/* SCREEN 4 — Cart Review Screen */}
         {/* ======================================================== */}
         {currentScreen === 4 && (
-          <div className="w-full min-h-screen flex flex-col bg-white overflow-y-auto pb-12">
-            {/* Header */}
-            <div className="h-20 bg-white border-b border-gray-100 flex items-center justify-between px-6 shrink-0 shadow-sm z-10">
-              <button 
-                onClick={() => navigateTo(3)} 
-                className="flex items-center gap-1.5 text-gray-500 hover:text-gray-700 font-extrabold text-sm"
-              >
-                <ChevronLeft className="w-5 h-5" /> Back to Menu
-              </button>
-              
-              <h2 className="text-lg font-black text-black tracking-tight">Your Order</h2>
-              
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 border border-orange-100 rounded-full text-[#E8612C] font-extrabold text-xs uppercase">
+          <KioskCartScreen
+            cartItems={cartItems}
+            orderType={orderType}
+            subtotal={subtotal}
+            discount={discount}
+            gst={gst}
+            grandTotal={grandTotal}
+            promoCode={promoCode}
+            isPromoApplied={isPromoApplied}
+            formatCurrency={formatCurrency}
+            onBack={() => navigateTo(3)}
+            onProceed={() => navigateTo(5)}
+            onPromoCodeChange={setPromoCode}
+            onApplyPromo={() => {
+              if (promoCode.trim()) setIsPromoApplied(true);
+            }}
+            onRemovePromo={() => setIsPromoApplied(false)}
+            onRemoveItem={handleRemoveItem}
+            onDeleteItem={handleDeleteItem}
+            onAddLine={addCartLine}
+            orderTypeBadge={
+              <span className="flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-1 text-[10px] font-black uppercase text-[#E8612C]">
                 {orderType === "dine-in" ? (
-                  <><DineInSVG className="w-3.5 h-3.5 shrink-0" /> Dine In</>
+                  <><DineInSVG className="w-3 h-3" /> In</>
                 ) : (
-                  <><TakeawaySVG className="w-3.5 h-3.5 shrink-0" /> Takeaway</>
+                  <><TakeawaySVG className="w-3 h-3" /> Go</>
                 )}
-              </div>
-            </div>
-
-            {/* Cart Items List */}
-            <div className="flex-1 px-6 md:px-8 py-6 bg-gray-50">
-              {cartItems.length === 0 ? (
-                <div className="flex-1 h-full flex flex-col items-center justify-center py-20 text-center">
-                  <div className="w-36 h-36 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 mb-5">
-                    <ShoppingBag className="w-16 h-16" />
-                  </div>
-                  <h3 className="text-2xl font-black text-gray-700 mb-2.5">Your cart is empty</h3>
-                  <p className="text-gray-455 mb-6 max-w-sm text-sm">Please add some tasty items from our menu to get started!</p>
-                  <button 
-                    onClick={() => navigateTo(3)} 
-                    className="bg-[#E8612C] text-white px-8 py-3.5 rounded-2xl font-extrabold hover:bg-orange-600 transition shadow-lg shadow-orange-500/20"
-                  >
-                    Browse Menu
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-4 max-w-[800px] mx-auto">
-                  {cartItems.map(item => (
-                    <div 
-                      key={item.id} 
-                      className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center gap-4 transition hover:shadow-md duration-200"
-                    >
-                      {/* Image Thumbnail */}
-                      <ImageWithFallback 
-                        src={resolveMediaUrl(item.image)} 
-                        alt={item.name} 
-                        className="w-20 h-20 rounded-xl object-cover shrink-0 bg-gray-100" 
-                      />
-
-                      {/* Info */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span className={`w-3 h-3 rounded-full shrink-0 ${item.isVeg ? "bg-[#16A34A]" : "bg-red-500"} border border-white shadow-sm`}></span>
-                          <h4 className="font-extrabold text-[15px] text-[#1A1A1A] truncate">{item.name}</h4>
-                        </div>
-                        <p className="text-[11px] text-gray-400 truncate mb-1">{item.description}</p>
-                        <span className="text-xs font-semibold text-gray-400">{formatCurrency(item.price)} each</span>
-                      </div>
-
-                      {/* Stepper qty */}
-                      <div className="flex items-center bg-gray-50 border border-gray-100 rounded-full p-1 shrink-0 mx-2 shadow-inner gap-1.5">
-                        <button 
-                          onClick={() => handleRemoveItem(item.id)}
-                          className="w-8 h-8 rounded-full bg-white hover:bg-gray-100 flex items-center justify-center text-[#E8612C] font-bold shadow-sm transition active:scale-90"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-7 text-center text-sm font-black text-gray-700">{item.qty}</span>
-                        <button 
-                          onClick={() => handleAddItem(item)}
-                          className="w-8 h-8 rounded-full bg-white hover:bg-gray-100 flex items-center justify-center text-[#E8612C] font-bold shadow-sm transition active:scale-90"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      {/* Sum Price & Delete Button */}
-                      <div className="flex flex-col items-end shrink-0 pl-2">
-                        <span className="font-black text-base text-[#1A1A1A] mb-1">
-                          {formatCurrency(item.price * item.qty)}
-                        </span>
-                        <button 
-                          onClick={() => handleDeleteItem(item.id)}
-                          className="p-1 text-gray-300 hover:text-red-500 transition"
-                        >
-                          <Trash2 className="w-4.5 h-4.5" />
-                        </button>
-                      </div>
-
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* ORDER SUMMARY CARD */}
-            {cartItems.length > 0 && (
-              <div className="bg-white border-t border-gray-100 shadow-xl shrink-0 px-6 md:px-8 pt-8 pb-12 z-10">
-                <div className="max-w-[800px] mx-auto space-y-6">
-                  
-                  {/* Coupon Code / Promo Row */}
-                  <div className="flex items-center gap-3">
-                    <input 
-                      type="text" 
-                      placeholder="Enter promo code (e.g. KIOSK10)" 
-                      value={promoCode}
-                      onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                      disabled={isPromoApplied}
-                      className="flex-1 px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl font-bold uppercase text-sm placeholder:text-gray-400 focus:outline-none focus:border-[#E8612C] disabled:bg-gray-100 disabled:text-gray-400"
-                    />
-                    {isPromoApplied ? (
-                      <button 
-                        onClick={() => setIsPromoApplied(false)}
-                        className="px-6 py-3.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl font-bold text-sm transition"
-                      >
-                        Remove
-                      </button>
-                    ) : (
-                      <button 
-                        onClick={() => {
-                          if (promoCode.trim()) {
-                            setIsPromoApplied(true);
-                          }
-                        }}
-                        className="px-6 py-3.5 bg-[#E8612C] text-white hover:bg-orange-600 rounded-xl font-bold text-sm transition"
-                      >
-                        Apply
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Calculations Details grid */}
-                  <div className="space-y-2.5 text-sm text-gray-500 font-semibold border-b border-gray-100 pb-4">
-                    <div className="flex justify-between">
-                      <span>Subtotal</span>
-                      <span className="text-gray-800">{formatCurrency(subtotal)}</span>
-                    </div>
-                    {isPromoApplied && (
-                      <div className="flex justify-between text-[#16A34A]">
-                        <span>Promo Discount (10% max ₹100)</span>
-                        <span>-{formatCurrency(discount)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between">
-                      <span>GST (5%)</span>
-                      <span className="text-gray-800">{formatCurrency(gst)}</span>
-                    </div>
-                  </div>
-
-                  {/* Grand total row */}
-                  <div className="flex justify-between items-center pb-2">
-                    <span className="text-lg font-extrabold text-[#1A1A1A]">Grand Total</span>
-                    <span className="text-3xl font-black text-[#E8612C]">{formatCurrency(grandTotal)}</span>
-                  </div>
-
-                  {/* Proceed to Payment Button */}
-                  <button 
-                    onClick={() => navigateTo(5)}
-                    className="w-full bg-[#E8612C] hover:bg-orange-600 text-white py-4.5 rounded-2xl font-black text-xl flex items-center justify-center gap-2.5 transition shadow-lg shadow-orange-500/20 active:scale-[0.99]"
-                  >
-                    Proceed to Payment <ArrowRight className="w-5.5 h-5.5" />
-                  </button>
-
-                </div>
-              </div>
-            )}
-          </div>
+              </span>
+            }
+          />
         )}
 
         {/* ======================================================== */}
         {/* SCREEN 5 — Payment Method Screen */}
         {/* ======================================================== */}
         {currentScreen === 5 && (
-          <div className="w-full min-h-screen flex flex-col bg-white overflow-y-auto pb-12 relative">
-            
-            {/* Payment simulation loading spinner overlay */}
-            {isProcessingPayment && !paymentSession && (
-              <div className="absolute inset-0 bg-white/95 backdrop-blur-sm z-50 flex flex-col justify-center items-center p-8">
-                <div className="w-20 h-20 border-4 border-gray-100 border-t-[#E8612C] rounded-full animate-spin mb-8"></div>
-                <h3 className="text-3xl font-black text-[#1A1A1A] mb-3">Processing Payment</h3>
-                <p className="text-gray-500 text-lg text-center max-w-sm leading-relaxed">
-                  Please wait while we prepare your checkout...
-                </p>
-              </div>
-            )}
-
-            {/* Digital payment QR / terminal overlay */}
-            {paymentSession && (
-              <div className="absolute inset-0 bg-white/98 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-8 overflow-y-auto">
-                <h3 className="text-3xl font-black text-[#1A1A1A] mb-2">Complete Payment</h3>
-                <p className="text-gray-500 text-center mb-6 max-w-md">
-                  Use the Razorpay window to pay {formatCurrency(Number(paymentSession.amount))}.
-                  {paymentSession.payment_method === "upi"
-                    ? " UPI, cards, and other methods are supported."
-                    : " Card and other online methods are supported."}
-                </p>
-
-                <div className="mb-6 rounded-3xl border-2 border-orange-100 bg-orange-50 px-10 py-8 text-center max-w-md">
-                  <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Payment Reference</p>
-                  <p className="mt-2 text-3xl font-black text-[#E8612C]">{paymentSession.reference}</p>
-                  <p className="mt-3 text-2xl font-black text-[#1A1A1A]">
-                    {formatCurrency(Number(paymentSession.amount))}
-                  </p>
-                  <p className="mt-4 text-sm text-gray-600">
-                    Waiting for Razorpay to confirm your payment…
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => {
-                    setPaymentSession(null);
-                    setPaymentMethod(null);
-                    setOrderError(null);
-                    setIsProcessingPayment(false);
-                  }}
-                  className="mt-2 text-sm font-semibold text-gray-500 hover:text-gray-700"
-                >
-                  Choose a different method
-                </button>
-              </div>
-            )}
-
-            {/* Legacy processing overlay when confirming digital payment */}
-            {isProcessingPayment && paymentSession && (
-              <div className="absolute inset-0 bg-white/80 z-[60] flex items-center justify-center">
-                <Loader2 className="h-12 w-12 animate-spin text-[#E8612C]" />
-              </div>
-            )}
-
-            {/* Header */}
-            <div className="h-20 bg-white border-b border-gray-100 flex items-center justify-between px-6 shrink-0 shadow-sm">
-              <button 
-                onClick={() => navigateTo(4)} 
-                className="flex items-center gap-1.5 text-gray-500 hover:text-gray-700 font-extrabold text-sm"
-              >
-                <ChevronLeft className="w-5 h-5" /> Back to Cart
-              </button>
-              
-              <h2 className="text-xl font-black text-black">Payment</h2>
-              
-              <span className="text-sm font-extrabold text-gray-500 bg-gray-100 px-3.5 py-1.5 rounded-full">
-                Total: {formatCurrency(grandTotal)}
-              </span>
-            </div>
-
-            {/* Body Choose Payment option */}
-            <div className="flex-1 flex flex-col justify-center px-8 md:px-12 py-10">
-              <div className="max-w-[700px] w-full mx-auto">
-                <h2 className="text-3xl font-black text-[#1A1A1A] text-center mb-2">Choose Payment Method</h2>
-                <p className="text-gray-400 text-base text-center mb-10">Select your secure payment checkout option below</p>
-                {orderError && (
-                  <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-center text-sm font-semibold text-red-600">
-                    {orderError}
-                  </div>
-                )}
-
-                <div className="space-y-5">
-                  {/* Card / UPI */}
-                  <div 
-                    onClick={() => handlePaymentSelect("card")}
-                    className="group border-2 border-gray-100 hover:border-[#E8612C] bg-white rounded-3xl p-5 md:p-6 flex items-center justify-between cursor-pointer transition shadow-sm hover:shadow-md hover:-translate-y-0.5"
-                  >
-                    <div className="flex items-center gap-5">
-                      <div className="w-14 h-14 bg-orange-50 text-[#E8612C] rounded-2xl flex items-center justify-center shrink-0">
-                        <CreditCard className="w-7 h-7" />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-[#1A1A1A] group-hover:text-[#E8612C] transition-colors">Pay via Card / UPI</h3>
-                        <p className="text-gray-400 text-sm mt-0.5">Debit Card, Credit Card, Tap & Pay terminal</p>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-6 h-6 text-gray-300 group-hover:text-[#E8612C] transition-colors" />
-                  </div>
-
-                  {/* UPI QR Code */}
-                  <div 
-                    onClick={() => handlePaymentSelect("qr")}
-                    className="group border-2 border-gray-100 hover:border-[#E8612C] bg-white rounded-3xl p-5 md:p-6 flex items-center justify-between cursor-pointer transition shadow-sm hover:shadow-md hover:-translate-y-0.5"
-                  >
-                    <div className="flex items-center gap-5">
-                      <div className="w-14 h-14 bg-orange-50 text-[#E8612C] rounded-2xl flex items-center justify-center shrink-0">
-                        <QrCode className="w-7 h-7" />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-[#1A1A1A] group-hover:text-[#E8612C] transition-colors">UPI QR Code</h3>
-                        <p className="text-gray-400 text-sm mt-0.5">Scan to pay with any secure UPI application</p>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-6 h-6 text-gray-300 group-hover:text-[#E8612C] transition-colors" />
-                  </div>
-
-                  {/* Cash at Counter */}
-                  <div 
-                    onClick={() => handlePaymentSelect("cash")}
-                    className="group border-2 border-gray-100 hover:border-[#E8612C] bg-white rounded-3xl p-5 md:p-6 flex items-center justify-between cursor-pointer transition shadow-sm hover:shadow-md hover:-translate-y-0.5"
-                  >
-                    <div className="flex items-center gap-5">
-                      <div className="w-14 h-14 bg-orange-50 text-[#E8612C] rounded-2xl flex items-center justify-center shrink-0">
-                        <Coins className="w-7 h-7" />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-[#1A1A1A] group-hover:text-[#E8612C] transition-colors">Cash at Counter</h3>
-                        <p className="text-gray-400 text-sm mt-0.5">Pay with physical cash to the cashier upon receipt</p>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-6 h-6 text-gray-300 group-hover:text-[#E8612C] transition-colors" />
-                  </div>
-
-                </div>
-              </div>
-            </div>
-            
-            {/* Footer */}
-            <div className="h-20 border-t border-gray-100 flex items-center justify-center pb-6">
-              <span className="text-xs text-gray-400 font-extrabold tracking-widest uppercase">Safe & Encrypted Kiosk Checkout</span>
-            </div>
-
-          </div>
+          <KioskPaymentScreen
+            grandTotal={grandTotal}
+            formatCurrency={formatCurrency}
+            orderError={orderError}
+            isProcessingPayment={isProcessingPayment}
+            paymentSession={paymentSession}
+            onBack={() => navigateTo(4)}
+            onSelectPayment={handlePaymentSelect}
+            onCancelPayment={() => {
+              setPaymentSession(null);
+              setPaymentMethod(null);
+              setOrderError(null);
+              setIsProcessingPayment(false);
+            }}
+          />
         )}
 
         {/* ======================================================== */}
         {/* SCREEN 6 — Order Confirmation / Ticket Screen */}
         {/* ======================================================== */}
         {currentScreen === 6 && (
-          <div className="w-full min-h-screen flex flex-col bg-white overflow-y-auto pb-16 relative">
+          <div className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${kioskPageBg}`}>
             
             {/* CSS Confetti Overlay */}
             <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden z-20">
@@ -1434,8 +1226,10 @@ export default function KioskApp() {
               ))}
             </div>
 
+            <KioskPageHeader title="Order confirmed!" currentScreen={6} showSteps />
+
             {/* TOP SECTION (Green success banner) */}
-            <div className="bg-[#16A34A] py-10 flex flex-col items-center justify-center text-center text-white shrink-0 shadow-md">
+            <div className="bg-gradient-to-r from-emerald-600 to-green-500 py-8 sm:py-10 flex flex-col items-center justify-center text-center text-white shrink-0 shadow-lg">
               <div className="w-18 h-18 rounded-full bg-white flex items-center justify-center text-[#16A34A] shadow-lg mb-3">
                 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-check">
                   <polyline points="20 6 9 17 4 12" className="animate-check" />
@@ -1505,12 +1299,19 @@ export default function KioskApp() {
                 <div className="py-5 border-b border-dashed border-gray-200 flex-1 min-h-[120px]">
                   <span className="text-[10px] uppercase tracking-wider font-black text-gray-400 block mb-3">Items Ordered</span>
                   <div className="space-y-2 max-h-[140px] overflow-y-auto pr-1">
-                    {cartItems.map(item => (
-                      <div key={item.id} className="flex justify-between items-center text-sm font-bold text-gray-700">
-                        <span className="truncate max-w-[260px]">{item.name} <span className="text-[#E8612C]">x{item.qty}</span></span>
-                        <span className="font-extrabold">{formatCurrency(item.price * item.qty)}</span>
+                    {cartItems.map(item => {
+                      const summary = formatKioskLineSummary(item);
+                      return (
+                      <div key={item.cartKey} className="text-sm font-bold text-gray-700">
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="truncate max-w-[260px]">{item.name} <span className="text-[#E8612C]">x{item.qty}</span></span>
+                          <span className="font-extrabold shrink-0">{formatCurrency(item.price * item.qty)}</span>
+                        </div>
+                        {summary ? (
+                          <p className="text-[10px] font-semibold text-gray-400 truncate mt-0.5">{summary}</p>
+                        ) : null}
                       </div>
-                    ))}
+                    )})}
                   </div>
                 </div>
 

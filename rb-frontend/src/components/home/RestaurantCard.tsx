@@ -6,6 +6,7 @@ import RestaurantFavoriteButton from "@/components/home/RestaurantFavoriteButton
 import { getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
+import { getTemporaryClosureShortLabel } from "@/lib/restaurantClosure";
 import { Badge } from "@/components/ui/badge";
 
 const priceRangeLabel: Record<string, string> = {
@@ -40,6 +41,10 @@ const RestaurantCard = ({
     const image = getRestaurantCoverImage(restaurant);
     const branchLabel = getRestaurantBranchLabel(restaurant);
     const ratingSummary = formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count);
+    const showClosedOverlay = restaurant.is_temporarily_closed || !restaurant.is_open_now;
+    const closedOverlayLabel = restaurant.is_temporarily_closed
+      ? getTemporaryClosureShortLabel(true, restaurant.temporarily_closed_until)
+      : "Closed";
 
     return (
       <div className="group relative">
@@ -58,9 +63,9 @@ const RestaurantCard = ({
                   {formatOfferBadgeLabel(offerLabel)}
                 </Badge>
               ) : null}
-              {!restaurant.is_open_now && (
-                <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center bg-black/40 text-sm font-semibold text-white">
-                  Closed
+              {!showClosedOverlay ? null : (
+                <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center bg-black/40 px-3 text-center text-sm font-semibold text-white">
+                  {closedOverlayLabel}
                 </div>
               )}
             </div>

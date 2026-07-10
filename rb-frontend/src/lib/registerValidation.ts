@@ -109,15 +109,26 @@ export function validateRegisterStep3(
 ): RegisterFieldErrors {
   const errors: RegisterFieldErrors = {};
 
-  if (form.fssaiNumber.length !== 14) {
-    errors.fssaiNumber = 'FSSAI number must be 14 digits';
+  if (!/^\d{12}$/.test(form.aadharNumber)) {
+    errors.aadharNumber = 'Aadhaar number must be 12 digits';
   }
-  if (!form.fssaiExpiry) {
-    errors.fssaiExpiry = 'FSSAI expiry date is required';
+  if (!files.aadharDocument) {
+    errors.aadharDocument = 'Upload your Aadhaar card';
   }
-  if (!files.fssaiDocument) {
-    errors.fssaiDocument = 'Upload your FSSAI license document';
+
+  if (form.fssaiNumber && form.fssaiNumber.length !== 14) {
+    errors.fssaiNumber = 'FSSAI number must be 14 digits when provided';
   }
+  if (form.fssaiNumber && !form.fssaiExpiry) {
+    errors.fssaiExpiry = 'FSSAI expiry date is required when FSSAI number is provided';
+  }
+  if ((form.fssaiNumber || form.fssaiExpiry) && !files.fssaiDocument) {
+    errors.fssaiDocument = 'Upload your FSSAI license document when FSSAI details are provided';
+  }
+  if (files.fssaiDocument && form.fssaiNumber.length !== 14) {
+    errors.fssaiNumber = 'Enter the 14-digit FSSAI number for the uploaded document';
+  }
+
   if (!panRegex.test(form.panNumber)) {
     errors.panNumber = 'Enter a valid PAN number (e.g. ABCDE1234F)';
   }

@@ -35,6 +35,8 @@ export interface RestaurantCard {
   primary_branch: Pick<PublicBranch, 'id' | 'name' | 'city' | 'address'> | null;
   branch_count?: number;
   is_open_now: boolean;
+  is_temporarily_closed?: boolean;
+  temporarily_closed_until?: string | null;
   avg_rating: number | null;
   review_count?: number;
 }

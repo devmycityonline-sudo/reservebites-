@@ -46,7 +46,7 @@ const DineCollection = () => {
   const navigate = useNavigate();
   const { collectionId = "" } = useParams();
   const { restaurants, loading } = useServiceRestaurants("dine_in");
-  const { offers } = useMarketplaceOffers();
+  const { offers } = useMarketplaceOffers("dine_in");
 
   const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
 

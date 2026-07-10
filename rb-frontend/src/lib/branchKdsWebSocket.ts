@@ -34,6 +34,7 @@ export type BranchKdsWsPayload = {
   restaurant_id: number;
   branch_id: number;
   order_id?: number | null;
+  amend_number?: number | null;
   aggregates?: KdsAggregateTile[] | null;
   menu_item?: KdsMenuItemAvailability | null;
 };

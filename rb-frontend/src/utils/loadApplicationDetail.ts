@@ -23,13 +23,18 @@ const needsMediaRefresh = (detail: OwnerRegistrationDetail) => {
     (media.menu?.length ?? 0) > 0;
   const hasDocUrls = Boolean(
     documentMediaUrl(media.documents?.fssai) ||
+      documentMediaUrl(media.documents?.aadhar) ||
       documentMediaUrl(media.documents?.pan) ||
       documentMediaUrl(media.documents?.gst) ||
       documentMediaUrl(media.documents?.cancelled_cheque),
   );
   if (!hasGalleryImages && !hasDocUrls) {
     const hasDocFlags =
-      detail.documents?.fssai || detail.documents?.pan || detail.documents?.gst || detail.documents?.cancelled_cheque;
+      detail.documents?.fssai ||
+      detail.documents?.aadhar ||
+      detail.documents?.pan ||
+      detail.documents?.gst ||
+      detail.documents?.cancelled_cheque;
     if (hasDocFlags) return true;
   }
   return !hasGalleryImages && !hasDocUrls;
@@ -46,6 +51,7 @@ const mergeDetailMedia = (
   // For documents: only fall back to cache if remote has NO docs at all
   const remoteHasDocs = Boolean(
     documentMediaUrl(remoteMedia.documents?.fssai) ||
+      documentMediaUrl(remoteMedia.documents?.aadhar) ||
       documentMediaUrl(remoteMedia.documents?.pan) ||
       documentMediaUrl(remoteMedia.documents?.gst) ||
       documentMediaUrl(remoteMedia.documents?.cancelled_cheque),
@@ -63,6 +69,7 @@ const mergeDetailMedia = (
         ? remoteMedia.documents
         : {
             fssai: cachedMedia.documents?.fssai || null,
+            aadhar: cachedMedia.documents?.aadhar || null,
             pan: cachedMedia.documents?.pan || null,
             gst: cachedMedia.documents?.gst || null,
             cancelled_cheque: cachedMedia.documents?.cancelled_cheque || null,
