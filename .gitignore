@@ -11,3 +11,4 @@ __pycache__/
 __pycache__/
 *.pyc
 rb-backend/django_cache/
+rb-backend/staticfiles/

@@ -18,6 +18,7 @@ import CustomerRequireAuth from "@/components/auth/CustomerRequireAuth";
 import OwnerRequireAuth from "@/components/auth/OwnerRequireAuth";
 import { OwnerPanelProvider } from "@/context/OwnerPanelContext";
 import PosAccessGuard from "@/components/auth/PosAccessGuard";
+import SiteAccessGate from "@/components/auth/SiteAccessGate";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
 
@@ -189,6 +190,7 @@ const App = () => {
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <SiteAccessGate>
           <AuthProvider>
           <AuthModalProvider>
           <LocationProvider>
@@ -431,6 +433,7 @@ const App = () => {
           </LocationProvider>
           </AuthModalProvider>
           </AuthProvider>
+          </SiteAccessGate>
         </BrowserRouter>
       </TooltipProvider>
     </QueryClientProvider>
