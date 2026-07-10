@@ -14,6 +14,7 @@ import PosGuestCountDialog from '@/components/pos/pro/PosGuestCountDialog';
 import PosKeyboardShortcutsHelp from '@/components/pos/pro/PosKeyboardShortcutsHelp';
 import PosHeldOrdersDrawer from '@/components/pos/pro/PosHeldOrdersDrawer';
 import PosMenuGrid from '@/components/pos/pro/PosMenuGrid';
+import PosMenuItemDialog from '@/components/pos/pro/PosMenuItemDialog';
 import PosMobileOrderBar from '@/components/pos/pro/PosMobileOrderBar';
 import PosOrderPanel from '@/components/pos/pro/PosOrderPanel';
 import PosTransferTableModal from '@/components/pos/pro/PosTransferTableModal';
@@ -44,6 +45,8 @@ import { computePosTotals } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
+import StaffBranchGate from '@/components/staff/StaffBranchGate';
+import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import {
   getStaffBranchName,
   getStaffName,
@@ -103,6 +106,7 @@ function PosWorkspace() {
   const [categoryId, setCategoryId] = useState<number | 'all'>('all');
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>('cash');
   const [customizeItem, setCustomizeItem] = useState<MenuItem | null>(null);
+  const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
   const [pendingTable, setPendingTable] = useState<Table | null>(null);
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [guestDialogMode, setGuestDialogMode] = useState<'open' | 'edit'>('open');
@@ -291,6 +295,14 @@ function PosWorkspace() {
     return map;
   }, [session.cart]);
 
+  const detailItemQty = useMemo(() => {
+    if (!detailItem) return 0;
+    return Object.entries(qtyByKey).reduce((sum, [lineKey, lineQty]) => {
+      if (lineKey.startsWith(`${detailItem.id}-`)) return sum + lineQty;
+      return sum;
+    }, 0);
+  }, [detailItem, qtyByKey]);
+
   const subtotal = useMemo(() => {
     if (session.phase === 'draft') {
       return session.cart.reduce((sum, line) => sum + line.unit_price * line.quantity, 0);
@@ -456,6 +468,10 @@ function PosWorkspace() {
       selected_addons: [],
       quantity: 1,
     });
+  };
+
+  const openMenuItemDetail = (item: MenuItem) => {
+    setDetailItem(item);
   };
 
   const incrementCartLine = (lineKey: string) => {
@@ -959,6 +975,7 @@ function PosWorkspace() {
   const keyboardModalActions = useMemo(
     () => ({
       closeCustomize: () => setCustomizeItem(null),
+      closeMenuDetail: () => setDetailItem(null),
       closeShortcutsHelp: () => setShortcutsHelpOpen(false),
       closeRemovePicker: () => setRemovePicker(null),
       closeDiscount: () => setDiscountDialogOpen(false),
@@ -980,6 +997,7 @@ function PosWorkspace() {
   const keyboardModalState = useMemo(
     () => ({
       customizeOpen: customizeItem != null,
+      menuDetailOpen: detailItem != null,
       shortcutsHelpOpen,
       removePickerOpen: removePicker != null,
       discountOpen: discountDialogOpen,
@@ -993,6 +1011,7 @@ function PosWorkspace() {
     }),
     [
       customizeItem,
+      detailItem,
       shortcutsHelpOpen,
       removePicker,
       discountDialogOpen,
@@ -1016,7 +1035,7 @@ function PosWorkspace() {
     menuHighlightIndex,
     setMenuHighlightIndex,
     canAdjustCartQty: session.phase === 'draft' && session.canAddItems,
-    onAddMenuItem: addMenuItem,
+    onOpenMenuItem: openMenuItemDetail,
     onIncrementCartLine: incrementCartLine,
     onDecrementCartLine: decrementCartLine,
     onSetCartLineQuantity: setCartLineQuantity,
@@ -1103,11 +1122,28 @@ function PosWorkspace() {
   );
 
   if (needsBranchSelection || !branchId || !restaurantId) {
+    if (isStaffAuthenticated() && needsBranchSelection) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 p-6">
+          <div className="w-full max-w-lg">
+            <StaffBranchGate moduleLabel="POS">
+              <span />
+            </StaffBranchGate>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="flex h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 text-sm text-slate-600">
-        {needsBranchSelection
-          ? 'Select a branch before using POS.'
-          : 'Restaurant or branch not configured.'}
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-white to-orange-50/40 p-6 text-center text-sm text-slate-600">
+        <div className="max-w-md rounded-2xl border border-orange-100 bg-white p-8 shadow-sm">
+          <p className="font-medium text-slate-900">POS is not ready yet</p>
+          <p className="mt-2">
+            {isStaffAuthenticated()
+              ? 'Your staff account needs a branch assignment. Ask your manager to link you to a branch, then log in again.'
+              : 'Select a restaurant and branch from the owner panel before opening POS.'}
+          </p>
+        </div>
       </div>
     );
   }
@@ -1181,9 +1217,7 @@ function PosWorkspace() {
                   items={filteredMenu}
                   qtyByKey={qtyByKey}
                   highlightedItemId={highlightedMenuItemId}
-                  onAdd={addMenuItem}
-                  onCustomize={setCustomizeItem}
-                  onRemove={removeMenuItemFromGrid}
+                  onItemClick={openMenuItemDetail}
                   disabled={!session.canAddItems}
                   isLoading={itemsQuery.isLoading && (itemsQuery.data ?? []).length === 0}
                 />
@@ -1272,6 +1306,20 @@ function PosWorkspace() {
         }}
       />
 
+      <PosMenuItemDialog
+        item={detailItem}
+        open={detailItem != null}
+        onOpenChange={(open) => !open && setDetailItem(null)}
+        qty={detailItemQty}
+        onAdd={addMenuItem}
+        onRemove={removeMenuItemFromGrid}
+        onCustomize={(item) => {
+          setDetailItem(null);
+          setCustomizeItem(item);
+        }}
+        disabled={!session.canAddItems}
+      />
+
       <MenuItemCustomizeSheet
         item={customizeItem ? toApiMenuItem(customizeItem) : null}
         open={customizeItem != null}
@@ -1351,9 +1399,29 @@ function PosWorkspace() {
   );
 }
 
+const PosWarehouseGate = ({ children }: { children: React.ReactNode }) => {
+  const ownerPanel = useOwnerPanelContext(true);
+  if (ownerPanel?.activeBranch?.is_warehouse) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-center text-white">
+        <div className="max-w-md rounded-3xl border border-white/10 bg-white/5 p-8">
+          <h1 className="text-2xl font-semibold">POS unavailable for warehouse</h1>
+          <p className="mt-3 text-sm text-white/70">
+            {ownerPanel.activeBranch.name} is a central warehouse branch. Switch to a customer-facing
+            branch to use POS.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+};
+
 const POS = () => (
   <PosSessionProvider>
-    <PosWorkspace />
+    <PosWarehouseGate>
+      <PosWorkspace />
+    </PosWarehouseGate>
   </PosSessionProvider>
 );
 

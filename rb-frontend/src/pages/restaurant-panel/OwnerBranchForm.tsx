@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import DayWiseSlotHoursGrid from '@/components/restaurant-register/DayWiseSlotHoursGrid';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -52,6 +53,7 @@ const emptyForm = (): BranchFormState => ({
   delivery_radius_km: null,
   operating_hours: defaultFlexibleOperatingHours(),
   is_active: true,
+  is_warehouse: false,
 });
 
 const OwnerBranchForm = () => {
@@ -110,6 +112,7 @@ const OwnerBranchForm = () => {
           delivery_radius_km: branch.delivery_radius_km ?? null,
           operating_hours: normalizeFlexibleOperatingHours(branch.operating_hours),
           is_active: branch.is_active,
+          is_warehouse: branch.is_warehouse ?? false,
         });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Failed to load branch');
@@ -357,6 +360,25 @@ const OwnerBranchForm = () => {
             }}
             error={hoursError}
           />
+
+          <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4">
+            <Checkbox
+              id="is_warehouse"
+              checked={Boolean(form.is_warehouse)}
+              onCheckedChange={(checked) =>
+                setForm((prev) => ({ ...prev, is_warehouse: checked === true }))
+              }
+            />
+            <div>
+              <Label htmlFor="is_warehouse" className="cursor-pointer font-medium text-slate-800">
+                Central warehouse branch
+              </Label>
+              <p className="mt-1 text-sm text-slate-500">
+                Use for inventory storage and stock transfers only. Warehouse branches are hidden from
+                customer ordering, POS, kiosk, and takeaway flows.
+              </p>
+            </div>
+          </div>
         </div>
 
         <div className="flex justify-end gap-3">

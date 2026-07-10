@@ -17,8 +17,10 @@ import {
   UtensilsCrossed,
   Users,
   Loader2,
+  AlertTriangle,
 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
+import { isOrderEligibleBranch } from "@/lib/branchUtils";
 import PageContainer from "@/components/layout/PageContainer";
 import { publicApi, favoritesApi } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
@@ -29,7 +31,7 @@ import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
-import { setPendingOffer } from "@/lib/offerNavigation";
+import { setPendingOffer, clearPendingOffer } from "@/lib/offerNavigation";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
@@ -49,6 +51,7 @@ import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
 import { getMenuItemImage } from "@/lib/menuItemImage";
+import { getTemporaryClosureMessage } from "@/lib/restaurantClosure";
 const ALL_CATEGORY_ID = "all";
 
 const priceRangeLabels: Record<string, string> = {
@@ -62,7 +65,7 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode } = useCartContext();
+  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
   const {
     ensureCartBranch,
     switchDialogOpen,
@@ -110,7 +113,7 @@ const RestaurantDetail = () => {
       .getPublicRestaurantDetail(slug)
       .then((res) => {
         setRestaurant(res.data);
-        const activeBranches = res.data.branches.filter((branch) => branch.is_active);
+        const activeBranches = res.data.branches.filter((branch) => isOrderEligibleBranch(branch));
         const selectedBranch =
           (Number.isFinite(branchIdFromUrl) && activeBranches.find((branch) => branch.id === branchIdFromUrl)) ||
           activeBranches.find((branch) => branch.is_primary) ||
@@ -320,7 +323,7 @@ const RestaurantDetail = () => {
   const dineOutFoodGallery = useMemo(() => flatMenu.slice(0, 8), [flatMenu]);
 
   const activeBranches = useMemo(
-    () => (restaurant?.branches ?? []).filter((branch) => branch.is_active),
+    () => (restaurant?.branches ?? []).filter((branch) => isOrderEligibleBranch(branch)),
     [restaurant?.branches],
   );
 
@@ -336,6 +339,16 @@ const RestaurantDetail = () => {
     ? [selectedBranch.city, selectedBranch.address_line1 || selectedBranch.address].filter(Boolean).join(" · ")
     : restaurant?.locality || restaurant?.city || "";
   const isOpenNow = selectedBranch?.is_open_now ?? restaurant?.is_open_now ?? true;
+  const isTemporarilyClosed = restaurant?.is_temporarily_closed ?? false;
+  const closureMessage = getTemporaryClosureMessage(isTemporarilyClosed, restaurant?.temporarily_closed_until);
+  const orderingDisabled = isTemporarilyClosed;
+  const acceptsDineIn = restaurant?.service_types?.includes('dine_in') ?? true;
+  const bookingDisabled = orderingDisabled || !acceptsDineIn;
+  const bookingDisabledLabel = orderingDisabled
+    ? 'Temporarily closed'
+    : !acceptsDineIn
+      ? 'Dine-in bookings unavailable'
+      : '';
   const deliveryTimeLabel = "~30 min";
   const priceRangeLabel = priceRangeLabels[restaurant?.price_range ?? ""] ?? "₹₹";
   const restaurantSlug = restaurant?.slug ?? slug ?? "";
@@ -350,6 +363,10 @@ const RestaurantDetail = () => {
           : "delivery";
 
   const openReservationPage = () => {
+    if (bookingDisabled) {
+      toast.error(bookingDisabledLabel || 'Bookings are not available right now');
+      return;
+    }
     const target = resolveRestaurantReserveNavigation(restaurantSlug, selectedBranchId);
     if (!target.ok) {
       toast.error(target.error);
@@ -357,6 +374,38 @@ const RestaurantDetail = () => {
     }
     setScanDialogOpen(false);
     navigate(target.path);
+  };
+
+  const handleApplyOffer = async (offer: Offer) => {
+    if (!restaurant) return;
+    if (orderingDisabled) {
+      toast.error("Ordering is paused — offers can't be applied right now");
+      return;
+    }
+
+    const sameRestaurant = cartRestaurantId === restaurant.id;
+    if (sameRestaurant && items.length > 0) {
+      const result = await applyOffer(offer.code);
+      if (result.ok) {
+        clearPendingOffer();
+        toast.success(`${offer.code} applied! Open cart to continue.`);
+      } else {
+        toast.error(result.error ?? "This offer doesn't apply to your current cart");
+      }
+      return;
+    }
+
+    setPendingOffer({ code: offer.code, restaurantId: restaurant.id });
+    toast.success(`Code ${offer.code} saved — add items to your cart to apply`);
+    menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const offerSectionProps = {
+    offers: pageOffers,
+    title: offersSectionTitle,
+    selectedCode: cartRestaurantId === restaurant?.id ? appliedOffer?.code : undefined,
+    showApply: !orderingDisabled,
+    onApply: (offer: Offer) => void handleApplyOffer(offer),
   };
 
   const cartUnitPrice = (
@@ -417,6 +466,10 @@ const RestaurantDetail = () => {
 
   const handleConfirmCustomize = async (payload: AddToCartPayload) => {
     if (!customizeItem) return;
+    if (orderingDisabled) {
+      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
+      return;
+    }
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
     await addToCart(payload, customizeItem, customizeItem.name);
@@ -424,6 +477,11 @@ const RestaurantDetail = () => {
 
   const handleAddItem = async (item: APIMenuItem, options?: { skipGuard?: boolean }) => {
     if (!selectedBranchId || !restaurant) return;
+
+    if (orderingDisabled) {
+      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
+      return;
+    }
 
     if (!options?.skipGuard) {
       const allowed = await guardCurrentBranch();
@@ -445,6 +503,11 @@ const RestaurantDetail = () => {
 
   const openCustomizeOrAdd = async (item: APIMenuItem) => {
     if (!selectedBranchId || !restaurant) return;
+
+    if (orderingDisabled) {
+      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
+      return;
+    }
 
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
@@ -482,6 +545,10 @@ const RestaurantDetail = () => {
   };
 
   const handleProceedFromMenu = () => {
+    if (orderingDisabled) {
+      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
+      return;
+    }
     if (currentMode === "dine-in") {
       openReservationPage();
       return;
@@ -557,7 +624,9 @@ const RestaurantDetail = () => {
               <p className="text-xs font-semibold text-[#ffd8ca]">ReserveBites</p>
               <h1 className="text-4xl font-extrabold tracking-tight text-white">{restaurant.name}</h1>
             </div>
-            {isOpenNow === false ? (
+            {isTemporarilyClosed ? (
+              <Badge className="absolute left-4 top-4 border-0 bg-amber-600 text-white">Temporarily closed</Badge>
+            ) : isOpenNow === false ? (
               <Badge className="absolute left-4 top-4 bg-gray-800 text-white">Closed</Badge>
             ) : null}
           </div>
@@ -586,8 +655,19 @@ const RestaurantDetail = () => {
             </div>
           </div>
 
+          {closureMessage ? (
+            <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-semibold">Temporarily closed for orders</p>
+                <p className="mt-0.5 text-amber-900">{closureMessage.replace(/^Temporarily closed ·\s*/, "")}</p>
+                <p className="mt-1 text-xs text-amber-800">You can browse the menu, but adding items and checkout are disabled until the restaurant reopens.</p>
+              </div>
+            </div>
+          ) : null}
+
           {pageOffers.length > 0 ? (
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className={cn("mb-4 flex flex-wrap gap-2", orderingDisabled && "opacity-60 grayscale")}>
               {pageOffers.map((offer) => (
                 <CustomerOfferCard key={offer.id} offer={offer} compact />
               ))}
@@ -601,8 +681,13 @@ const RestaurantDetail = () => {
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
                 <div className="grid grid-cols-3 gap-2">
-                  <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => openReservationPage()}>
-                    <CalendarDays className="mr-1 h-4 w-4" />Book Table
+                  <Button
+                    className="bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                    disabled={bookingDisabled}
+                    onClick={() => openReservationPage()}
+                  >
+                    <CalendarDays className="mr-1 h-4 w-4" />
+                    {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                   </Button>
                   <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
                     <Users className="mr-1 h-4 w-4" />Direct Queue
@@ -613,7 +698,7 @@ const RestaurantDetail = () => {
                 </div>
               </section>
 
-              <CustomerOffersSection offers={pageOffers} title={offersSectionTitle} />
+              <CustomerOffersSection {...offerSectionProps} />
 
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h3 className="mb-3 text-sm font-bold text-gray-900">Food</h3>
@@ -664,7 +749,10 @@ const RestaurantDetail = () => {
             </div>
           ) : (
             <>
-              <CustomerOffersSection offers={pageOffers} title={offersSectionTitle} className="mb-6" />
+              <CustomerOffersSection
+                {...offerSectionProps}
+                className={cn("mb-6", orderingDisabled && "opacity-60 grayscale")}
+              />
 
               {restaurant ? (
                 <div className="mb-6">
@@ -677,10 +765,21 @@ const RestaurantDetail = () => {
                 </div>
               ) : null}
 
+              <div
+                className={cn(
+                  orderingDisabled && "rounded-2xl border border-gray-300 bg-gray-100 p-4 md:p-5",
+                )}
+              >
               <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
-                <h2 className="text-lg font-bold tracking-tight text-gray-900">Menu</h2>
-                <p className="text-sm text-gray-500">
-                  {selectedBranch ? `Ordering from ${selectedBranch.name}` : "Curated dishes for every craving"}
+                <h2 className={cn("text-lg font-bold tracking-tight", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                  Menu
+                </h2>
+                <p className={cn("text-sm", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
+                  {orderingDisabled
+                    ? "Browse only — ordering is paused until the restaurant reopens"
+                    : selectedBranch
+                      ? `Ordering from ${selectedBranch.name}`
+                      : "Curated dishes for every craving"}
                 </p>
               </div>
 
@@ -691,16 +790,25 @@ const RestaurantDetail = () => {
               ) : (
               <>
 
-              <div className="sticky top-[7.25rem] z-10 mb-6 flex gap-5 overflow-x-auto border-b bg-white px-1 py-2 scrollbar-hide">
+              <div
+                className={cn(
+                  "sticky top-[7.25rem] z-10 mb-6 flex gap-5 overflow-x-auto border-b px-1 py-2 scrollbar-hide",
+                  orderingDisabled ? "border-gray-300 bg-gray-100" : "border-gray-200 bg-white",
+                )}
+              >
                 {menuTabs.map((tab) => (
                   <button
                     key={tab.id}
                     onClick={() => scrollToCategory(tab.id)}
                     className={cn(
                       "whitespace-nowrap border-b-2 px-1 pb-2 text-sm font-semibold transition-colors",
-                      activeCategory === tab.id
-                        ? "border-[#f05a28] text-[#f05a28]"
-                        : "border-transparent text-gray-500 hover:text-gray-800",
+                      orderingDisabled
+                        ? activeCategory === tab.id
+                          ? "border-gray-600 text-gray-700"
+                          : "border-transparent text-gray-500 hover:text-gray-600"
+                        : activeCategory === tab.id
+                          ? "border-[#f05a28] text-[#f05a28]"
+                          : "border-transparent text-gray-500 hover:text-gray-800",
                     )}
                   >
                     {tab.name}
@@ -718,11 +826,15 @@ const RestaurantDetail = () => {
                     className="scroll-mt-40 space-y-4"
                   >
                     <div className="px-1">
-                      <h3 className="text-xl font-bold tracking-tight text-gray-900">{group.name}</h3>
-                      <p className="text-xs text-gray-500">{group.items.length} items</p>
+                      <h3 className={cn("text-xl font-bold tracking-tight", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                        {group.name}
+                      </h3>
+                      <p className={cn("text-xs", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
+                        {group.items.length} items
+                      </p>
                     </div>
                     <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-                      {group.items.map((item, index) => {
+                      {group.items.map((item) => {
                         const qty = quantityByItem[item.id] || 0;
                         return (
                           <motion.div
@@ -730,49 +842,118 @@ const RestaurantDetail = () => {
                             initial={{ opacity: 0, y: 10 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
-                            className="flex items-start gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"
+                            className={cn(
+                              "flex items-start gap-4 rounded-2xl border p-5 shadow-sm",
+                              orderingDisabled
+                                ? "border-gray-300 bg-gray-200/80"
+                                : "border-gray-100 bg-white",
+                            )}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="mb-2 flex items-center gap-2">
-                                <span className={cn("inline-flex h-3.5 w-3.5 rounded-full", item.food_type === "veg" || item.food_type === "jain" || item.food_type === "vegan" ? "bg-green-600" : "bg-red-600")} />
+                                <span
+                                  className={cn(
+                                    "inline-flex h-3.5 w-3.5 rounded-full",
+                                    orderingDisabled
+                                      ? "bg-gray-400"
+                                      : item.food_type === "veg" || item.food_type === "jain" || item.food_type === "vegan"
+                                        ? "bg-green-600"
+                                        : "bg-red-600",
+                                  )}
+                                />
                                 {item.is_featured ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#f05a28]">
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 text-[11px] font-semibold",
+                                      orderingDisabled ? "text-gray-500" : "text-[#f05a28]",
+                                    )}
+                                  >
                                     <Flame className="h-3.5 w-3.5" /> Bestseller
                                   </span>
                                 ) : null}
                               </div>
-                              <h4 className="text-base font-bold text-gray-900">{item.name}</h4>
-                              <p className="mt-2 text-sm leading-relaxed text-gray-500 line-clamp-2">{item.description}</p>
-                              <p className="mt-3 text-base font-bold text-[#f05a28]">{getDisplayPrice(item)}</p>
+                              <h4 className={cn("text-base font-bold", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                                {item.name}
+                              </h4>
+                              <p
+                                className={cn(
+                                  "mt-2 text-sm leading-relaxed line-clamp-2",
+                                  orderingDisabled ? "text-gray-500" : "text-gray-500",
+                                )}
+                              >
+                                {item.description}
+                              </p>
+                              <p className={cn("mt-3 text-base font-bold", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")}>
+                                {getDisplayPrice(item)}
+                              </p>
                               {itemNeedsCustomization(item) ? (
                                 <p className="mt-1 text-[11px] font-medium text-gray-500">Customizable · variants & add-ons</p>
                               ) : null}
                             </div>
 
                             <div className="relative w-28 shrink-0">
-                              <img src={getMenuItemImage(item.image)} alt={item.name} className="h-24 w-28 rounded-xl object-cover" />
+                              <img
+                                src={getMenuItemImage(item.image)}
+                                alt={item.name}
+                                className={cn(
+                                  "h-24 w-28 rounded-xl object-cover",
+                                  orderingDisabled && "opacity-55 grayscale",
+                                )}
+                              />
                               {qty > 0 ? (
-                                <div className="absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2 py-1 shadow">
+                                <div
+                                  className={cn(
+                                    "absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-2 py-1 shadow",
+                                    orderingDisabled ? "bg-gray-300/95" : "bg-white/95",
+                                  )}
+                                >
                                   <button type="button" onClick={() => void handleDecreaseItem(item.id)}>
-                                    <Minus className="h-3.5 w-3.5 text-[#f05a28]" />
+                                    <Minus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")} />
                                   </button>
-                                  <span className="w-4 text-center text-xs font-bold text-[#f05a28]">{qty}</span>
-                                  <button type="button" onClick={() => void openCustomizeOrAdd(item)}>
-                                    <Plus className="h-3.5 w-3.5 text-[#f05a28]" />
+                                  <span
+                                    className={cn(
+                                      "w-4 text-center text-xs font-bold",
+                                      orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
+                                    )}
+                                  >
+                                    {qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={orderingDisabled}
+                                    onClick={() => void openCustomizeOrAdd(item)}
+                                    className={cn(orderingDisabled && "cursor-not-allowed opacity-50")}
+                                  >
+                                    <Plus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-500" : "text-[#f05a28]")} />
                                   </button>
                                 </div>
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => openCustomizeOrAdd(item)}
-                                  className="absolute -bottom-2 -right-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f05a28] text-white shadow-md"
+                                  disabled={orderingDisabled}
+                                  onClick={() => void openCustomizeOrAdd(item)}
+                                  className={cn(
+                                    "absolute -bottom-2 -right-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-white shadow-md",
+                                    orderingDisabled
+                                      ? "cursor-not-allowed bg-gray-500"
+                                      : "bg-[#f05a28]",
+                                  )}
                                   aria-label={`Add ${item.name}`}
                                 >
                                   <Plus className="h-4 w-4" />
                                 </button>
                               )}
                               <div className="mt-3 text-center">
-                                {qty > 0 ? <span className="text-xs font-semibold text-[#f05a28]">Added x{qty}</span> : null}
+                                {qty > 0 ? (
+                                  <span
+                                    className={cn(
+                                      "text-xs font-semibold",
+                                      orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
+                                    )}
+                                  >
+                                    Added x{qty}
+                                  </span>
+                                ) : null}
                               </div>
                             </div>
                           </motion.div>
@@ -784,6 +965,7 @@ const RestaurantDetail = () => {
               </div>
               </>
               )}
+              </div>
             </>
           )}
             </div>
@@ -831,11 +1013,12 @@ const RestaurantDetail = () => {
                     <p className="mt-1 text-sm text-gray-500">Book a table or join the walk-in queue.</p>
                     <div className="mt-4 space-y-2">
                       <Button
-                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                        disabled={bookingDisabled}
                         onClick={() => openReservationPage()}
                       >
                         <CalendarDays className="mr-2 h-4 w-4" />
-                        Book Table
+                        {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                       </Button>
                       <Button variant="outline" className="w-full" onClick={() => setQueueSheetOpen(true)}>
                         <Users className="mr-2 h-4 w-4" />
@@ -844,8 +1027,18 @@ const RestaurantDetail = () => {
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <h4 className="text-sm font-bold text-gray-900">Your order</h4>
+                  <div
+                    className={cn(
+                      "rounded-2xl border p-4 shadow-sm",
+                      orderingDisabled ? "border-gray-300 bg-gray-200/80" : "border-gray-100 bg-white",
+                    )}
+                  >
+                    <h4 className={cn("text-sm font-bold", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                      Your order
+                    </h4>
+                    {orderingDisabled ? (
+                      <p className="mt-2 text-sm text-gray-500">Ordering is paused while this restaurant is temporarily closed.</p>
+                    ) : null}
                     {restaurantCartItems.length === 0 ? (
                       <p className="mt-2 text-sm text-gray-500">Add items from the menu to get started.</p>
                     ) : (
@@ -868,8 +1061,12 @@ const RestaurantDetail = () => {
                             <span>INR {restaurantCartTotal}</span>
                           </div>
                           <Button
-                            className="mt-3 w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                            className={cn(
+                              "mt-3 w-full text-white",
+                              orderingDisabled ? "bg-gray-500" : "bg-[#f05a28] hover:bg-[#d94f21]",
+                            )}
                             onClick={handleProceedFromMenu}
+                            disabled={orderingDisabled}
                           >
                             Proceed to Checkout
                           </Button>
@@ -893,8 +1090,13 @@ const RestaurantDetail = () => {
               className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
             >
               <div className="grid grid-cols-3 gap-2">
-                <Button className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={() => openReservationPage()}>
-                  <CalendarDays className="mr-1 h-4 w-4" />Book Table
+                <Button
+                  className="bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                  disabled={bookingDisabled}
+                  onClick={() => openReservationPage()}
+                >
+                  <CalendarDays className="mr-1 h-4 w-4" />
+                  {bookingDisabled ? 'Closed' : 'Book Table'}
                 </Button>
                 <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
                   <Users className="mr-1 h-4 w-4" />Direct Queue
@@ -911,7 +1113,11 @@ const RestaurantDetail = () => {
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
               onClick={handleProceedFromMenu}
-              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl bg-[#f05a28] px-5 py-4 text-left shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[380px]"
+              disabled={orderingDisabled}
+              className={cn(
+                "fixed bottom-16 left-4 right-4 z-50 rounded-2xl px-5 py-4 text-left shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[380px]",
+                orderingDisabled ? "cursor-not-allowed bg-gray-500 opacity-80" : "bg-[#f05a28]",
+              )}
             >
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-white">{restaurantItemCount} items | INR {totalPrice}</p>
@@ -955,7 +1161,9 @@ const RestaurantDetail = () => {
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <Button variant="outline" onClick={() => setScanDialogOpen(false)}>View Menu</Button>
                   <Button variant="outline" onClick={() => navigate("/cart")}>Order Food</Button>
-                  <Button variant="outline" onClick={openReservationPage}>Book for Later</Button>
+                  <Button variant="outline" disabled={bookingDisabled} onClick={openReservationPage}>
+                    Book for Later
+                  </Button>
                 </div>
               </div>
             ) : null}

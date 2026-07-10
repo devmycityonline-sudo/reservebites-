@@ -467,7 +467,7 @@ class BranchListView(APIView):
                 {'detail': 'You do not have access to this restaurant.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        branches = restaurant.branches.filter(is_active=True).order_by('name')
+        branches = restaurant.branches.filter(is_active=True, is_warehouse=False).order_by('name')
         serializer = BranchSerializer(branches, many=True)
         return Response(serializer.data)
 

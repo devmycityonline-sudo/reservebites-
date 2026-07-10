@@ -25,12 +25,15 @@ def _city_branch_filter(city: str):
 
 
 def _approved_branch_queryset():
+    from rb.branch_querysets import exclude_warehouse_branches
     from rb.models import Branch
 
-    return Branch.objects.filter(
-        is_active=True,
-        restaurant__is_active=True,
-        restaurant__approval_status='approved',
+    return exclude_warehouse_branches(
+        Branch.objects.filter(
+            is_active=True,
+            restaurant__is_active=True,
+            restaurant__approval_status='approved',
+        )
     ).select_related('restaurant')
 
 

@@ -104,12 +104,15 @@ class CatalogRestaurantListCreateView(APIView):
                 PublicRestaurantBranchCardSerializer,
                 filter_branches_by_menu_category,
             )
+            from rb.branch_querysets import exclude_warehouse_branches
             from rb.models import Branch
 
-            qs = Branch.objects.filter(
-                is_active=True,
-                restaurant__is_active=True,
-                restaurant__approval_status='approved',
+            qs = exclude_warehouse_branches(
+                Branch.objects.filter(
+                    is_active=True,
+                    restaurant__is_active=True,
+                    restaurant__approval_status='approved',
+                )
             ).select_related('restaurant').prefetch_related('restaurant__branches')
             qs = filter_branches_by_menu_category(qs, category)
             serializer = PublicRestaurantBranchCardSerializer(

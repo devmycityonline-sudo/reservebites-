@@ -1,5 +1,5 @@
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
@@ -34,6 +34,12 @@ class OwnerKioskListCreateView(APIView):
 
     def post(self, request, restaurant_id, branch_id):
         branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        from rb.branch_querysets import validate_branch_allows_orders
+
+        try:
+            validate_branch_allows_orders(branch, field='branch_id')
+        except serializers.ValidationError as exc:
+            return validation_error_response(exc.detail)
         serializer = OwnerKioskCreateSerializer(
             data=request.data,
             context={'branch': branch, 'request': request},

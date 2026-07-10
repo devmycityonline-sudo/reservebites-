@@ -36,8 +36,16 @@ class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
 
     def get_supported_order_modes(self, obj):
         modes = list(obj.restaurant.service_types or [])
-        if obj.accepts_takeaway and 'takeaway' not in modes:
-            modes.append('takeaway')
+        if obj.accepts_takeaway:
+            if 'takeaway' not in modes:
+                modes.append('takeaway')
+        else:
+            modes = [mode for mode in modes if mode != 'takeaway']
+
+        drive_settings = getattr(obj, 'drive_through_settings', None)
+        if drive_settings is not None and not drive_settings.is_enabled:
+            modes = [mode for mode in modes if mode != 'drive_through']
+
         return modes
 
     def get_is_open(self, obj):
@@ -60,7 +68,9 @@ class PublicRestaurantDetailPublicSerializer(PublicRestaurantDetailSerializer):
         ]
 
     def get_branches(self, obj):
-        active_branches = [branch for branch in obj.branches.all() if branch.is_active]
+        from rb.branch_querysets import is_order_eligible_branch
+
+        active_branches = [branch for branch in obj.branches.all() if is_order_eligible_branch(branch)]
         return PublicBranchSerializer(
             active_branches,
             many=True,

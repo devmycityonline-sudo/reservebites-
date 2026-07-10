@@ -203,11 +203,12 @@ class OwnerBranchListCreateView(APIView):
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 
         is_first = not restaurant.branches.exists()
+        is_warehouse = serializer.validated_data.get('is_warehouse', False)
         branch_code = generate_branch_code(serializer.validated_data['name'], restaurant.id)
         branch = serializer.save(
             restaurant=restaurant,
             branch_code=branch_code,
-            is_primary=is_first,
+            is_primary=is_first and not is_warehouse,
         )
         return success_response(
             OwnerBranchSerializer(branch).data,
@@ -249,6 +250,8 @@ class OwnerBranchSetPrimaryView(APIView):
     def post(self, request, restaurant_id, pk):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
         branch = get_owner_branch_or_404(request.user, restaurant_id, pk)
+        if branch.is_warehouse:
+            return error_response('A warehouse branch cannot be set as primary.', status.HTTP_400_BAD_REQUEST)
         restaurant.branches.update(is_primary=False)
         branch.is_primary = True
         branch.save(update_fields=['is_primary'])

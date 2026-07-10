@@ -271,6 +271,9 @@ class KioskOrderCreateSerializer(serializers.Serializer):
     def validate(self, attrs):
         kiosk = self.context['kiosk']
         branch = kiosk.branch
+        from rb.branch_querysets import validate_branch_allows_orders
+
+        validate_branch_allows_orders(branch, field='branch')
         service_type = attrs['service_type']
 
         if service_type == Order.ServiceType.TAKEAWAY and not branch.accepts_takeaway:

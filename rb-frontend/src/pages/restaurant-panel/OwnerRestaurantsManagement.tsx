@@ -213,6 +213,9 @@ const BranchTable = ({
               {branch.is_primary ? (
                 <Badge className="bg-amber-100 text-amber-700">Primary</Badge>
               ) : null}
+              {branch.is_warehouse ? (
+                <Badge className="bg-violet-100 text-violet-700">Warehouse</Badge>
+              ) : null}
             </div>
             <p className="mt-1 flex items-center gap-1 text-sm text-slate-500">
               <MapPinned className="h-3.5 w-3.5 shrink-0" />
@@ -228,7 +231,7 @@ const BranchTable = ({
               <span className="text-xs text-slate-500">Active</span>
               <Switch checked={branch.is_active} onCheckedChange={() => onToggle(branch)} />
             </div>
-            {!branch.is_primary ? (
+            {!branch.is_primary && !branch.is_warehouse ? (
               <Button
                 size="sm"
                 variant="outline"

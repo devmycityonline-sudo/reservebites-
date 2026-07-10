@@ -89,7 +89,7 @@ class PublicDriveThroughOptionsView(APIView):
     def get(self, request, branch_id):
         branch = (
             Branch.objects.select_related('restaurant')
-            .filter(pk=branch_id, is_active=True)
+            .filter(pk=branch_id, is_active=True, is_warehouse=False)
             .first()
         )
         if branch is None:
@@ -126,7 +126,7 @@ class PublicDriveThroughQueueStatusView(APIView):
         if not order_number:
             return error_response('order_number is required.', status=status.HTTP_400_BAD_REQUEST)
 
-        branch = Branch.objects.filter(pk=branch_id, is_active=True).first()
+        branch = Branch.objects.filter(pk=branch_id, is_active=True, is_warehouse=False).first()
         if not branch:
             return error_response('Branch not found.', status=status.HTTP_404_NOT_FOUND)
 

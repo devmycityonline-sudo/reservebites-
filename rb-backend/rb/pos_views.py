@@ -121,6 +121,12 @@ class PosOrderCreateView(APIView):
             Branch.objects.select_related('restaurant'),
             pk=serializer.validated_data['branch_id'],
         )
+        from rb.branch_querysets import validate_branch_allows_orders
+
+        try:
+            validate_branch_allows_orders(branch)
+        except serializers.ValidationError as exc:
+            return validation_error_response(exc.detail)
         try:
             assert_pos_branch_access(request.user, branch)
         except PermissionError as exc:
