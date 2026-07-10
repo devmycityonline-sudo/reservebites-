@@ -14,6 +14,8 @@ import {
 import { toast } from "sonner";
 
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import { formatComboIncludes } from "@/lib/menuItemCart";
+import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/context/AuthContext";
@@ -40,16 +42,20 @@ const MENU_IMAGE_FALLBACKS = [
 ];
 
 function itemNeedsCustomization(item: APIMenuItem) {
-  return item.variants.length > 0 || item.addon_groups.some((group) => group.options.length > 0);
+  return (
+    item.item_type !== "combo" &&
+    (item.variants.length > 0 || item.addon_groups.some((group) => group.options.length > 0))
+  );
 }
 
 function getDisplayPrice(item: APIMenuItem) {
   if (item.variants.length > 0) {
     const prices = item.variants.map((variant) => parseFloat(variant.price));
     const minPrice = Math.min(...prices);
-    return `From ₹${Number.isFinite(minPrice) ? minPrice : item.discounted_price || item.base_price}`;
+    const fallback = item.discounted_price || item.base_price;
+    return `From ₹${formatMoneyAmount(Number.isFinite(minPrice) ? minPrice : fallback)}`;
   }
-  return `₹${item.discounted_price || item.base_price}`;
+  return `₹${formatMoneyAmount(item.discounted_price || item.base_price)}`;
 }
 
 function getMenuImage(imageUrl: string | undefined, index: number) {
@@ -534,6 +540,11 @@ function TableOrderContent() {
                             <p className="mt-1 line-clamp-2 text-sm text-slate-500">{item.description}</p>
                           ) : null}
                           <p className="mt-2 text-base font-bold text-orange-600">{getDisplayPrice(item)}</p>
+                          {item.item_type === "combo" && item.combo_components?.length ? (
+                            <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">
+                              Includes: {formatComboIncludes(item.combo_components)}
+                            </p>
+                          ) : null}
                         </div>
                         <div className="relative w-24 shrink-0">
                           <img

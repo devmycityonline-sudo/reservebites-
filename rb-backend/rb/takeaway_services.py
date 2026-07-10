@@ -163,8 +163,37 @@ def generate_takeaway_order_number(branch: Branch) -> str:
 
 
 def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
+    from menu.combo_services import (
+        build_order_components_snapshot,
+        get_combo_unit_price,
+        get_unavailable_combo_component_names,
+        is_combo_item,
+    )
+
     if quantity <= 0:
         raise ValueError('Quantity must be greater than zero.')
+
+    if is_combo_item(menu_item):
+        unavailable = get_unavailable_combo_component_names(menu_item)
+        if unavailable:
+            raise ValueError(
+                f'"{menu_item.name}" is unavailable: {", ".join(unavailable)} is out of stock.'
+            )
+        unit_price = get_combo_unit_price(menu_item)
+        components_snapshot = build_order_components_snapshot(menu_item)
+        line_total = unit_price * quantity
+        return {
+            'menu_item': menu_item,
+            'variant': None,
+            'menu_item_name': menu_item.name,
+            'variant_name': '',
+            'quantity': quantity,
+            'unit_price': unit_price,
+            'addons_snapshot': [],
+            'addons_total': Decimal('0'),
+            'components_snapshot': components_snapshot,
+            'item_total': line_total,
+        }
 
     if variant:
         unit_price = variant.price
@@ -190,6 +219,7 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
         'unit_price': unit_price,
         'addons_snapshot': addons_snapshot,
         'addons_total': addons_total,
+        'components_snapshot': None,
         'item_total': line_total,
     }
 

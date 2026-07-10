@@ -3,9 +3,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 
 from rb.models import Branch, CustomerAddress, CustomerProfile, Kiosk, OTP, Permission, Restaurant, RestaurantStaff, Role, User
-from rb.order_models import Cart, CartItem, Order, OrderItem, TakeawaySettings
-
-from rb.models import Branch, CustomerAddress, CustomerProfile, OTP, Permission, Restaurant, RestaurantStaff, Role, User
+from rb.offer_models import Offer, OfferRedemption, RestaurantDeal
 from rb.order_models import Cart, CartItem, DeliveryAgent, DeliveryAgentProfile, DriveThroughSettings, Order, OrderItem, TakeawaySettings
 from rb.delivery_earnings_models import (
     AgentPayout,
@@ -123,3 +121,54 @@ class RoleAdmin(admin.ModelAdmin):
     list_display = ('name', 'slug', 'panel', 'created_at')
     search_fields = ('name', 'slug')
     filter_horizontal = ('permissions',)
+
+
+@admin.register(Offer)
+class OfferAdmin(admin.ModelAdmin):
+    list_display = ('code', 'title', 'restaurant', 'type', 'is_active', 'auto_apply', 'start_date', 'end_date')
+    list_filter = ('type', 'is_active', 'auto_apply', 'discount_type')
+    search_fields = ('code', 'title', 'restaurant__name')
+    readonly_fields = ('created_at', 'updated_at', 'total_used_count')
+    fieldsets = (
+        (None, {
+            'fields': (
+                'restaurant', 'title', 'code', 'description', 'type', 'is_active', 'show_on_page', 'auto_apply',
+            ),
+        }),
+        ('Discount', {
+            'fields': (
+                'discount_type', 'discount_value', 'min_order_value', 'max_discount_cap',
+                'applicable_to', 'buy_quantity', 'get_quantity', 'service_types', 'branch_ids',
+            ),
+        }),
+        ('Schedule (new)', {
+            'fields': ('schedule',),
+            'description': 'JSON schedule blob. Legacy start_date/end_date/all_day remain for now.',
+        }),
+        ('Rules (new)', {
+            'fields': ('rules',),
+        }),
+        ('Legacy schedule', {
+            'fields': ('start_date', 'end_date', 'all_day'),
+        }),
+        ('Limits', {
+            'fields': ('max_total_uses', 'max_uses_per_user', 'total_used_count'),
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+        }),
+    )
+
+
+@admin.register(OfferRedemption)
+class OfferRedemptionAdmin(admin.ModelAdmin):
+    list_display = ('offer', 'user', 'order', 'redeemed_at')
+    search_fields = ('offer__code', 'user__username', 'order__order_number')
+    list_filter = ('redeemed_at',)
+
+
+@admin.register(RestaurantDeal)
+class RestaurantDealAdmin(admin.ModelAdmin):
+    list_display = ('badge_text', 'title', 'restaurant', 'is_active', 'is_featured', 'valid_from', 'valid_till')
+    list_filter = ('is_active', 'is_featured', 'applicable_service')
+    search_fields = ('title', 'badge_text', 'restaurant__name')

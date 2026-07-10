@@ -3,7 +3,7 @@ import type { FoodType, MenuItemSearchResult } from '@/types/customer';
 export type DishFoodFilter = 'all' | 'veg' | 'non_veg';
 export type DishSortOption = 'relevance' | 'price_asc' | 'price_desc' | 'rating_desc';
 
-function isVegFoodType(foodType: FoodType): boolean {
+export function isVegFoodType(foodType: FoodType): boolean {
   return foodType === 'veg' || foodType === 'jain' || foodType === 'vegan';
 }
 

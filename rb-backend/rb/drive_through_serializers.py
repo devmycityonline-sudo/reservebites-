@@ -15,7 +15,7 @@ from rb.drive_through_services import (
     validate_pickup_selection,
 )
 from rb.models import Branch
-from rb.offer_services import record_offer_redemption, resolve_offer_for_order
+from rb.offer_services import apply_offer_redemption_at_checkout, resolve_offer_for_order
 from rb.order_models import CustomerVehicle, DriveThroughSettings, Order, OrderItem
 from rb.takeaway_serializers import TakeawayOrderItemInputSerializer, TakeawayOrderSerializer
 from rb.takeaway_services import (
@@ -315,6 +315,8 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 subtotal=subtotal,
                 tax_amount=tax_amount,
                 discount_amount=discount_amount,
+                offer=offer,
+                offer_code=offer.code if offer else '',
                 delivery_fee=lane_fee,
                 platform_fee=platform_fee,
                 total_amount=total_amount,
@@ -343,6 +345,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                     unit_price=item_data['unit_price'],
                     addons_snapshot=item_data['addons_snapshot'],
                     addons_total=item_data['addons_total'],
+                    components_snapshot=item_data.get('components_snapshot'),
                     item_total=item_data['item_total'],
                 )
 
@@ -352,7 +355,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             create_takeaway_order_notifications(order)
 
             if offer:
-                record_offer_redemption(offer, user, order)
+                apply_offer_redemption_at_checkout(offer, user, order)
 
             if validated_data.get('save_to_profile') and validated_data.get('vehicle_number'):
                 CustomerVehicle.objects.filter(user=user).update(is_default=False)

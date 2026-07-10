@@ -1,9 +1,11 @@
+import axios from 'axios';
+
 import { getAccessToken, getRefreshToken } from '@/lib/auth';
+import { ApplicationViewTokenExpiredError } from '@/lib/applicationDetailErrors';
 import { documentMediaUrl } from '@/utils/documentMedia';
 import {
   getApplicationByViewToken,
   getRegistrationDetail,
-  recoverApplicationViewToken,
   type OwnerRegistrationDetail,
 } from '@/services/ownerRegisterService';
 import {
@@ -43,7 +45,6 @@ const mergeDetailMedia = (
   const remoteMedia = remote.media ?? { restaurant: [], food: [], menu: [], documents: {} };
   const cachedMedia = cached.media ?? { restaurant: [], food: [], menu: [], documents: {} };
 
-  // For documents: only fall back to cache if remote has NO docs at all
   const remoteHasDocs = Boolean(
     documentMediaUrl(remoteMedia.documents?.fssai) ||
       documentMediaUrl(remoteMedia.documents?.pan) ||
@@ -58,7 +59,6 @@ const mergeDetailMedia = (
       restaurant: remoteMedia.restaurant?.length ? remoteMedia.restaurant : cachedMedia.restaurant ?? [],
       food: remoteMedia.food?.length ? remoteMedia.food : cachedMedia.food ?? [],
       menu: remoteMedia.menu?.length ? remoteMedia.menu : cachedMedia.menu ?? [],
-      // If remote has any docs, use remote entirely — never mix old cache with new remote
       documents: remoteHasDocs
         ? remoteMedia.documents
         : {
@@ -71,6 +71,12 @@ const mergeDetailMedia = (
   };
 };
 
+const isViewTokenFetchFailure = (err: unknown) => {
+  if (!axios.isAxiosError(err)) return false;
+  const status = err.response?.status;
+  return status === 404 || status === 401 || status === 403;
+};
+
 const fetchRemoteDetail = async (): Promise<OwnerRegistrationDetail> => {
   const stored = getStoredPartnerApplication();
 
@@ -81,24 +87,44 @@ const fetchRemoteDetail = async (): Promise<OwnerRegistrationDetail> => {
       if (data.view_token) saveStoredViewToken(data.view_token);
       return data;
     } catch {
-      // continue
+      // Logged-in callers should use authenticated endpoints directly when possible.
     }
   }
 
-  let viewToken = getStoredViewToken();
-  if (!viewToken && stored?.email) {
-    const { data } = await recoverApplicationViewToken(stored.email);
-    viewToken = data.view_token;
-    saveStoredViewToken(viewToken);
+  const viewToken = getStoredViewToken();
+  if (!viewToken) {
+    if (stored?.email) {
+      throw new ApplicationViewTokenExpiredError();
+    }
+    throw new Error('Could not load application details.');
   }
 
-  if (viewToken) {
+  try {
     const { data } = await getApplicationByViewToken(viewToken);
     cacheApplicationDetail(data, viewToken);
     return data;
+  } catch (err) {
+    if (isViewTokenFetchFailure(err)) {
+      throw new ApplicationViewTokenExpiredError();
+    }
+    throw err;
   }
+};
 
-  throw new Error('Could not load application details.');
+export const loadApplicationDetailByViewToken = async (
+  viewToken: string,
+): Promise<OwnerRegistrationDetail> => {
+  try {
+    const { data } = await getApplicationByViewToken(viewToken);
+    cacheApplicationDetail(data, viewToken);
+    saveStoredViewToken(viewToken);
+    return data;
+  } catch (err) {
+    if (isViewTokenFetchFailure(err)) {
+      throw new ApplicationViewTokenExpiredError();
+    }
+    throw err;
+  }
 };
 
 export const loadApplicationDetail = async (forceRefresh = false): Promise<OwnerRegistrationDetail> => {
@@ -107,8 +133,11 @@ export const loadApplicationDetail = async (forceRefresh = false): Promise<Owner
   try {
     const remote = await fetchRemoteDetail();
     return mergeDetailMedia(remote, cached);
-  } catch {
-    if (cached) return cached;
+  } catch (err) {
+    if (err instanceof ApplicationViewTokenExpiredError) {
+      throw err;
+    }
+    if (cached && !forceRefresh) return cached;
     throw new Error('Could not load application details.');
   }
 };

@@ -19,6 +19,10 @@ export type AmendKotItems = {
   removed: AmendKotLine[];
 };
 
+import type { KotComponentSubLine } from '@/lib/kotComboLines';
+
+export type AmendKotComponentSubLine = KotComponentSubLine;
+
 export type AmendKotLine = {
   menu_item_name: string;
   variant_name?: string;
@@ -28,6 +32,8 @@ export type AmendKotLine = {
   item_total?: string;
   selected_addons?: { name: string; price?: string }[];
   special_instructions?: string;
+  is_combo?: boolean;
+  component_sub_lines?: AmendKotComponentSubLine[];
 };
 
 export type StagedAmendRemove = {

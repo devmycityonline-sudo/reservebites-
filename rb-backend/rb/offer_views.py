@@ -9,6 +9,7 @@ from menu.models import MenuItem
 from menu.permissions import IsRestaurantOwner
 from rb.models import Branch, Restaurant, User
 from rb.offer_models import Offer
+from rb.offer_display import offer_public_serializer_context
 from rb.offer_serializers import OfferPublicSerializer, OfferSerializer, PublicMarketplaceOfferSerializer
 from rb.offer_services import offer_applies_to_branch, validate_offer_for_checkout
 
@@ -55,7 +56,11 @@ class OfferListCreateView(APIView):
                 offers = list(offers)
             if branch_id is not None:
                 offers = [o for o in offers if offer_applies_to_branch(o, branch_id)]
-            serializer = OfferPublicSerializer(offers, many=True)
+            serializer = OfferPublicSerializer(
+                offers,
+                many=True,
+                context=offer_public_serializer_context(offers),
+            )
             return Response(serializer.data)
 
         if not request.user.is_authenticated or request.user.role != User.Role.RESTAURANT_OWNER:
@@ -106,7 +111,11 @@ class OfferListCreateView(APIView):
         serializer = PublicMarketplaceOfferSerializer(
             offers,
             many=True,
-            context={'request': request, 'branch_map': branch_map},
+            context={
+                'request': request,
+                'branch_map': branch_map,
+                **offer_public_serializer_context(offers),
+            },
         )
         return Response(serializer.data)
 
@@ -242,6 +251,8 @@ class OfferValidateView(APIView):
         cart_category_ids = [int(x) for x in category_ids.split(',') if x.strip().isdigit()]
 
         user = request.user if request.user.is_authenticated else None
+        current_offer_code = request.query_params.get('currentOfferCode', '')
+        customer_phone = request.query_params.get('customerPhone')
         result = validate_offer_for_checkout(
             offer,
             user=user,
@@ -250,6 +261,9 @@ class OfferValidateView(APIView):
             cart_menu_item_ids=cart_menu_item_ids,
             cart_category_ids=cart_category_ids,
             service_type=service_type,
+            customer_phone=customer_phone,
+            existing_offer_code=current_offer_code,
+            offer_code=code.strip(),
         )
 
         payload = {
@@ -259,7 +273,10 @@ class OfferValidateView(APIView):
             'free_delivery': result['free_delivery'],
         }
         if result['valid']:
-            payload['offer'] = OfferPublicSerializer(offer).data
+            payload['offer'] = OfferPublicSerializer(
+                offer,
+                context=offer_public_serializer_context(offer),
+            ).data
 
         return Response(payload)
 
@@ -286,6 +303,7 @@ class RestaurantMenuItemsListView(APIView):
                 'id': item.id,
                 'name': item.name,
                 'price': str(item.discounted_price),
+                'itemType': item.item_type,
                 'categoryId': item.category_id,
                 'categoryName': item.category.name,
                 'branchId': item.branch_id,

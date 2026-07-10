@@ -60,6 +60,7 @@ export interface CreatePosOrderPayload {
   pickup_slot?: string;
   pickup_minutes?: number;
   hold_on_create?: boolean;
+  offer_code?: string;
 }
 
 export interface PosHeldOrder {

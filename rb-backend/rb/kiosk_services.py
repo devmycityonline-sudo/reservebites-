@@ -93,10 +93,16 @@ def create_kiosk_order_notifications(order: Order):
 
 
 def create_kiosk_order(kiosk: Kiosk, validated_data):
+    from rb.offer_services import apply_offer_redemption_at_checkout
+
     branch = kiosk.branch
     service_type = validated_data['service_type']
     line_items = validated_data['line_items']
+    offer = validated_data.get('offer')
+    offer_discount = validated_data.get('offer_discount') or Decimal('0')
     subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+    if offer_discount > 0:
+        total_amount = max(total_amount - offer_discount, Decimal('0'))
     guest_user = get_or_create_kiosk_guest_user(branch)
     token_number = allocate_kiosk_token_number(branch)
     table_number = assign_kiosk_table_label() if service_type == Order.ServiceType.DINE_IN else ''
@@ -126,6 +132,9 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
             status=initial_status,
             subtotal=subtotal,
             tax_amount=tax_amount,
+            discount_amount=offer_discount,
+            offer=offer,
+            offer_code=offer.code if offer else '',
             total_amount=total_amount,
             special_instructions=validated_data.get('special_instructions', ''),
             idempotency_key=validated_data['idempotency_key'],
@@ -149,6 +158,7 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
                 unit_price=item_data['unit_price'],
                 addons_snapshot=item_data['addons_snapshot'],
                 addons_total=item_data['addons_total'],
+                components_snapshot=item_data.get('components_snapshot'),
                 item_total=item_data['item_total'],
             )
 
@@ -162,6 +172,15 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
         if payment_session is not None:
             payment_session.order = order
             payment_session.save(update_fields=['order'])
+
+        if offer:
+            customer_phone = (validated_data.get('customer_phone') or '').strip()
+            apply_offer_redemption_at_checkout(
+                offer,
+                guest_user,
+                order,
+                customer_phone=customer_phone or None,
+            )
 
     return order
 

@@ -283,6 +283,8 @@ class Restaurant(models.Model):
         upload_to=restaurant_cheque_upload_to, null=True, blank=True
     )
     application_view_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    application_view_token_expires_at = models.DateTimeField(null=True, blank=True)
+    application_view_token_used_at = models.DateTimeField(null=True, blank=True)
     restaurant_gallery = models.JSONField(default=list, blank=True)
     food_gallery = models.JSONField(default=list, blank=True)
     menu_gallery = models.JSONField(default=list, blank=True)

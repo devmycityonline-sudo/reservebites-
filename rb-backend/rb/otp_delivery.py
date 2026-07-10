@@ -19,14 +19,20 @@ logger = logging.getLogger(__name__)
 DEFAULT_DEV_OTP = '123456'
 
 
+def _dev_otp_enabled() -> bool:
+    """Fixed dev OTP is allowed only when Django DEBUG is explicitly on."""
+    return settings.DEBUG is True
+
+
 def generate_otp_code() -> str:
     """In DEBUG, use a fixed dev OTP (override via DEV_OTP_CODE). Production uses random."""
-    if settings.DEBUG:
-        code = os.getenv('DEV_OTP_CODE', DEFAULT_DEV_OTP).strip()
-        if len(code) == 6 and code.isdigit():
-            return code
-        return DEFAULT_DEV_OTP
-    return ''.join(random.choices(string.digits, k=6))
+    if not _dev_otp_enabled():
+        return ''.join(random.choices(string.digits, k=6))
+
+    code = os.getenv('DEV_OTP_CODE', DEFAULT_DEV_OTP).strip()
+    if len(code) == 6 and code.isdigit():
+        return code
+    return DEFAULT_DEV_OTP
 
 
 def deliver_otp_email(
@@ -54,7 +60,7 @@ def deliver_otp_email(
             recipient_list=[email],
         )
     except Exception as exc:
-        if settings.DEBUG:
+        if _dev_otp_enabled():
             logger.warning(
                 'DEV OTP email failed for %s; continuing. OTP=%s Error=%s',
                 email,

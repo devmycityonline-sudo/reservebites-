@@ -1,4 +1,6 @@
 from django.shortcuts import get_object_or_404
+from decimal import Decimal
+
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
@@ -59,6 +61,7 @@ class PosOrderCreateSerializer(serializers.Serializer):
     pickup_slot = serializers.CharField(required=False, allow_blank=True, default='asap')
     pickup_minutes = serializers.IntegerField(required=False, allow_null=True)
     hold_on_create = serializers.BooleanField(required=False, default=False)
+    offer_code = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate_items(self, value):
         if not value:
@@ -152,6 +155,39 @@ class PosOrderCreateView(APIView):
             if zone_error:
                 return validation_error_response({'delivery_city': zone_error})
 
+        offer = None
+        offer_discount = Decimal('0')
+        offer_free_delivery = False
+        offer_code = (serializer.validated_data.get('offer_code') or '').strip()
+        if offer_code:
+            from rb.offer_services import offer_applies_to_branch, resolve_offer_for_order
+            from rb.order_totals_services import subtotal_from_line_items
+
+            subtotal = subtotal_from_line_items(line_items)
+            delivery_fee = Decimal('0')
+            if serializer.validated_data['service_type'] == 'delivery':
+                from rb.branch_settings_services import get_branch_delivery_fee
+
+                delivery_fee = get_branch_delivery_fee(branch)
+            try:
+                customer_phone = (serializer.validated_data.get('customer_phone') or '').strip()
+                offer, offer_discount, offer_free_delivery = resolve_offer_for_order(
+                    offer_code,
+                    user=request.user,
+                    restaurant_id=branch.restaurant_id,
+                    subtotal=subtotal,
+                    delivery_fee=delivery_fee,
+                    line_items=line_items,
+                    service_type=serializer.validated_data['service_type'],
+                    customer_phone=customer_phone,
+                )
+            except ValueError as exc:
+                return validation_error_response({'offer_code': str(exc)})
+            if not offer_applies_to_branch(offer, branch.id):
+                return validation_error_response(
+                    {'offer_code': 'This offer is not valid for this branch.'}
+                )
+
         try:
             order = create_pos_order(
                 user=request.user,
@@ -173,7 +209,12 @@ class PosOrderCreateView(APIView):
                 pickup_slot=serializer.validated_data.get('pickup_slot', 'asap'),
                 pickup_minutes=serializer.validated_data.get('pickup_minutes'),
                 hold_on_create=serializer.validated_data.get('hold_on_create', False),
+                offer=offer,
+                offer_discount=offer_discount,
+                offer_free_delivery=offer_free_delivery,
             )
+        except serializers.ValidationError as exc:
+            return validation_error_response(exc.detail)
         except ValueError as exc:
             return validation_error_response({'detail': str(exc)})
 

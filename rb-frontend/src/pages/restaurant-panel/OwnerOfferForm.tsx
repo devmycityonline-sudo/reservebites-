@@ -4,6 +4,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import OfferBogoRulesSection from "@/components/offers/OfferBogoRulesSection";
+import OfferScheduleSection from "@/components/offers/OfferScheduleSection";
 import { Button } from "@/components/ui/button";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,20 +21,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  fromDateTimeLocalValue,
   generateOfferCode,
   offerApi,
-  toDateTimeLocalValue,
 } from "@/services/offerService";
+import { buildOfferPreviewSummary } from "@/lib/offerPreview";
+import { buildScheduleFromForm, parseScheduleToForm, type OfferScheduleMode } from "@/lib/offerSchedule";
 import type {
   DiscountType,
   Offer,
+  OfferBogoRules,
   OfferMenuItem,
   OfferServiceType,
   OfferType,
   OfferWritePayload,
 } from "@/types/offer";
 import { OFFER_SERVICE_OPTIONS, OFFER_TYPE_OPTIONS } from "@/types/offer";
+import { cn } from "@/lib/utils";
 
 const defaultEnd = () => {
   const d = new Date();
@@ -63,14 +67,43 @@ const emptyForm = (restaurantId: number): OfferWritePayload => ({
   serviceTypes: [],
 });
 
-function SectionHeading({ title, hint }: { title: string; hint?: string }) {
+
+function FormBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="border-b border-slate-100 pb-2">
-      <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-      {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
+    <section className="space-y-4 border-b border-slate-100 pb-6 last:border-b-0 last:pb-0">
+      <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+const fieldRow2 = "grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6";
+const fieldRow3 = "grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-x-6";
+
+function FieldGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[4.5rem] flex-col gap-2">
+      <Label>{label}</Label>
+      <div className="flex flex-1 flex-col justify-start">{children}</div>
     </div>
   );
 }
+
+const servicePillClass = (active: boolean) =>
+  cn(
+    "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+    active
+      ? "border-[#E8471A] bg-[#E8471A] text-white"
+      : "border-slate-200 text-slate-600 hover:border-orange-200",
+  );
+
+const togglePillClass = (active: boolean) =>
+  cn(
+    "rounded-xl border px-4 py-2 text-sm font-semibold transition",
+    active
+      ? "border-[#E8471A] bg-orange-50 text-[#E8471A]"
+      : "border-slate-200 text-slate-600 hover:border-orange-200",
+  );
 
 const OwnerOfferForm = () => {
   const navigate = useNavigate();
@@ -89,6 +122,23 @@ const OwnerOfferForm = () => {
   const [categorySearch, setCategorySearch] = useState("");
   const [manualItemName, setManualItemName] = useState("");
   const [manualCategoryName, setManualCategoryName] = useState("");
+  const [scheduleForm, setScheduleForm] = useState({
+    mode: "date_range" as OfferScheduleMode,
+    startDate: new Date().toISOString(),
+    endDate: defaultEnd(),
+    specificDates: [] as string[],
+    daysOfWeek: [] as string[],
+    restrictTime: false,
+    timeStart: "18:00",
+    timeEnd: "21:00",
+  });
+  const [bogoRules, setBogoRules] = useState<OfferBogoRules>({
+    buy_item_ids: [],
+    get_item_ids: [],
+    buy_quantity: 2,
+    get_quantity: 1,
+    get_discount_percent: 100,
+  });
 
   const menuCategories = useMemo(() => {
     const map = new Map<number, string>();
@@ -151,7 +201,25 @@ const OwnerOfferForm = () => {
           isActive: offer.isActive,
           showOnPage: offer.showOnPage,
           serviceTypes: services,
+          schedule: offer.schedule,
+          rules: offer.rules,
         });
+        setScheduleForm(
+          parseScheduleToForm(offer.schedule, {
+            startDate: offer.startDate,
+            endDate: offer.endDate,
+            allDay: offer.allDay,
+          }),
+        );
+        if (offer.rules) {
+          setBogoRules({
+            buy_item_ids: offer.rules.buy_item_ids ?? offer.applicableTo ?? [],
+            get_item_ids: offer.rules.get_item_ids ?? [],
+            buy_quantity: offer.rules.buy_quantity ?? offer.buyQuantity ?? 2,
+            get_quantity: offer.rules.get_quantity ?? offer.getQuantity ?? 1,
+            get_discount_percent: offer.rules.get_discount_percent ?? 100,
+          });
+        }
       })
       .catch(() => toast.error("Failed to load offer"))
       .finally(() => setLoading(false));
@@ -233,9 +301,19 @@ const OwnerOfferForm = () => {
       toast.error("Select at least one service, or choose “All services”");
       return;
     }
-    if (form.type === "BOGO" && (!form.buyQuantity || !form.getQuantity)) {
-      toast.error("Enter buy and free quantities for Buy X Get Y offers");
-      return;
+    if (form.type === "BOGO") {
+      if (!bogoRules.buy_quantity || !bogoRules.get_quantity) {
+        toast.error("Enter buy and free quantities for Buy X Get Y offers");
+        return;
+      }
+      if (!(bogoRules.buy_item_ids?.length ?? 0)) {
+        toast.error("Select at least one buy item for BOGO");
+        return;
+      }
+      if (!(bogoRules.get_item_ids?.length ?? 0)) {
+        toast.error("Select at least one get item for BOGO");
+        return;
+      }
     }
     if (form.type === "CATEGORY" && !(form.applicableTo?.length ?? 0)) {
       toast.error("Select or add at least one menu section");
@@ -245,13 +323,37 @@ const OwnerOfferForm = () => {
       toast.error("Select or add at least one dish");
       return;
     }
+    if (form.type === "COMBO" && !(form.applicableTo?.length ?? 0)) {
+      toast.error("Select at least one combo item");
+      return;
+    }
 
     setSaving(true);
     try {
+      const schedule = buildScheduleFromForm(scheduleForm);
+      const rules =
+        form.type === "BOGO"
+          ? {
+              ...bogoRules,
+              buy_quantity: bogoRules.buy_quantity ?? form.buyQuantity ?? 2,
+              get_quantity: bogoRules.get_quantity ?? form.getQuantity ?? 1,
+            }
+          : form.rules ?? {};
       const payload: OfferWritePayload = {
         ...form,
         restaurantId,
         serviceTypes: allServices ? [] : form.serviceTypes ?? [],
+        schedule,
+        rules,
+        startDate: scheduleForm.startDate,
+        endDate: scheduleForm.endDate,
+        allDay: !scheduleForm.restrictTime,
+        buyQuantity: form.type === "BOGO" ? rules.buy_quantity ?? null : form.buyQuantity,
+        getQuantity: form.type === "BOGO" ? rules.get_quantity ?? null : form.getQuantity,
+        applicableTo:
+          form.type === "BOGO"
+            ? rules.buy_item_ids ?? form.applicableTo
+            : form.applicableTo,
       };
       if (editing) {
         await offerApi.update(editing.id, payload);
@@ -269,8 +371,30 @@ const OwnerOfferForm = () => {
   };
 
   const needsDiscountFields = form && form.type !== "FREE_DELIVERY";
-  const needsApplicability = form && (form.type === "CATEGORY" || form.type === "ITEM" || form.type === "BOGO");
+  const needsApplicability =
+    form && (form.type === "CATEGORY" || form.type === "ITEM" || form.type === "BOGO" || form.type === "COMBO");
   const needsBogo = form && form.type === "BOGO";
+  const comboMenuItems = useMemo(
+    () => menuItems.filter((item) => item.itemType === "combo"),
+    [menuItems],
+  );
+  const previewSummary =
+    form &&
+    buildOfferPreviewSummary({
+      type: form.type,
+      discountType: form.discountType,
+      discountValue: form.discountValue,
+      buyQuantity: form.buyQuantity,
+      getQuantity: form.getQuantity,
+      rules: form.type === "BOGO" ? bogoRules : form.rules,
+      applicableTo: form.applicableTo,
+      menuItems,
+      schedule: buildScheduleFromForm(scheduleForm),
+      startDate: scheduleForm.startDate,
+      endDate: scheduleForm.endDate,
+      allDay: !scheduleForm.restrictTime,
+      code: form.code,
+    });
   const selectedTypeHint = OFFER_TYPE_OPTIONS.find((o) => o.value === form?.type)?.hint;
 
   const filteredMenuItems = useMemo(() => {
@@ -284,6 +408,13 @@ const OwnerOfferForm = () => {
     if (!q) return menuCategories;
     return menuCategories.filter((cat) => cat.name.toLowerCase().includes(q));
   }, [menuCategories, categorySearch]);
+
+  const previewDiscountLabel = useMemo(() => {
+    if (!form) return "10% off";
+    if (form.type === "FREE_DELIVERY") return "Free delivery";
+    if (form.discountType === "PERCENTAGE") return `${form.discountValue}% off`;
+    return `₹${form.discountValue} off`;
+  }, [form]);
 
   if (!restaurantId) {
     return (
@@ -307,102 +438,100 @@ const OwnerOfferForm = () => {
 
   return (
     <OwnerPanelLayout>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center gap-3">
-          <Button type="button" variant="ghost" size="icon" onClick={() => navigate("/restaurant-panel/offers")}>
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800">{isEdit ? "Edit Offer" : "Create Offer"}</h1>
-            <p className="text-sm text-slate-500">Promo codes customers apply at cart and checkout</p>
-          </div>
-        </div>
-
+      <div className="mx-auto w-full max-w-screen-2xl grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] xl:gap-10">
         <div className="space-y-6">
-              <section className="space-y-3">
-                <SectionHeading
-                  title="1. Name & promo code"
-                  hint="Customers will see the name on your restaurant page and enter the code at checkout."
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Offer name</Label>
-                    <Input
-                      value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
-                      placeholder="Weekend Special"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Promo code</Label>
-                    <div className="flex gap-2">
-                      <Input
-                        value={form.code}
-                        onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-                        placeholder="WEEKEND20"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setForm({ ...form, code: generateOfferCode() })}
-                      >
-                        Auto
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label>Short description (optional)</Label>
-                  <Textarea
-                    value={form.description}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                    placeholder="e.g. Valid on weekends only"
-                    rows={2}
+          <div className="flex items-center gap-3">
+            <Button type="button" variant="ghost" size="icon" onClick={() => navigate("/restaurant-panel/offers")}>
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <div>
+              <h1 className="text-2xl font-bold text-slate-800">{isEdit ? "Edit Offer" : "Create Offer"}</h1>
+              <p className="text-sm text-slate-500">Promo codes customers apply at cart and checkout</p>
+            </div>
+          </div>
+
+          <div className="space-y-6 rounded-2xl border bg-white p-6 shadow-sm lg:p-8">
+            <FormBlock title="Basic details">
+              <div className={fieldRow2}>
+                <FieldGroup label="Offer name">
+                  <Input
+                    value={form.title}
+                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    placeholder="Weekend Special"
                   />
-                </div>
-              </section>
-
-              <section className="space-y-3">
-                <SectionHeading
-                  title="2. Which service is this for?"
-                  hint="Choose all services for a general offer, or pick specific ones like Delivery only."
-                />
-                <label className="flex items-center gap-2 rounded-xl border bg-orange-50/50 p-3 text-sm">
-                  <Checkbox checked={allServices} onCheckedChange={(c) => handleAllServicesChange(Boolean(c))} />
-                  <span className="font-medium">All services (Delivery, Dine-in, Takeaway, Drive-through)</span>
-                </label>
-                {!allServices ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {OFFER_SERVICE_OPTIONS.map((service) => (
-                      <label
-                        key={service.value}
-                        className="flex items-center gap-2 rounded-xl border p-3 text-sm"
-                      >
-                        <Checkbox
-                          checked={form.serviceTypes?.includes(service.value)}
-                          onCheckedChange={(c) => toggleServiceType(service.value, Boolean(c))}
-                        />
-                        <span>{service.label} only</span>
-                      </label>
-                    ))}
+                </FieldGroup>
+                <FieldGroup label="Promo code">
+                  <div className="flex gap-2">
+                    <Input
+                      value={form.code}
+                      onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                      placeholder="WEEKEND20"
+                      className="font-mono uppercase"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="shrink-0 rounded-xl"
+                      onClick={() => setForm({ ...form, code: generateOfferCode() })}
+                    >
+                      Auto
+                    </Button>
                   </div>
-                ) : null}
-              </section>
-
-              <section className="space-y-3">
-                <SectionHeading
-                  title="3. What kind of discount?"
-                  hint="Pick the option that best matches what you want to give customers."
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Active code:{" "}
+                    <span className="font-mono font-semibold text-[#E8471A]">
+                      {form.code.trim() || "—"}
+                    </span>
+                  </p>
+                </FieldGroup>
+              </div>
+              <div className="space-y-2">
+                <Label>Short description (optional)</Label>
+                <Textarea
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="e.g. Valid on weekends only"
+                  rows={2}
+                  className="resize-none"
                 />
-                <div className="space-y-2">
-                  <Label>Discount type</Label>
+              </div>
+            </FormBlock>
+
+            <FormBlock title="Applicable service">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={servicePillClass(allServices)}
+                  onClick={() => handleAllServicesChange(true)}
+                >
+                  All services
+                </button>
+                {OFFER_SERVICE_OPTIONS.map((service) => (
+                  <button
+                    key={service.value}
+                    type="button"
+                    className={servicePillClass(
+                      !allServices && Boolean(form.serviceTypes?.includes(service.value)),
+                    )}
+                    onClick={() => {
+                      handleAllServicesChange(false);
+                      toggleServiceType(service.value, !form.serviceTypes?.includes(service.value));
+                    }}
+                  >
+                    {service.label}
+                  </button>
+                ))}
+              </div>
+            </FormBlock>
+
+            <FormBlock title="Discount rules">
+              <div className={fieldRow2}>
+                <FieldGroup label="Offer type">
                   <Select
                     value={form.type}
-                    onValueChange={(v) =>
-                      setForm({ ...form, type: v as OfferType, applicableTo: [] })
-                    }
+                    onValueChange={(v) => setForm({ ...form, type: v as OfferType, applicableTo: [] })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="rounded-xl">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -414,76 +543,44 @@ const OwnerOfferForm = () => {
                     </SelectContent>
                   </Select>
                   {selectedTypeHint ? (
-                    <p className="flex items-start gap-1.5 text-xs text-slate-500">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-500">
                       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       {selectedTypeHint}
                     </p>
                   ) : null}
-                </div>
-              </section>
+                </FieldGroup>
 
-              <section className="space-y-3">
-                <SectionHeading title="4. Discount amount" hint="Set how much the customer saves." />
                 {needsDiscountFields ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Percentage or flat ₹?</Label>
-                      <Select
-                        value={form.discountType}
-                        onValueChange={(v) => setForm({ ...form, discountType: v as DiscountType })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PERCENTAGE">Percentage (%)</SelectItem>
-                          <SelectItem value="FLAT">Fixed amount (₹)</SelectItem>
-                        </SelectContent>
-                      </Select>
+                  <FieldGroup label="Discount type">
+                    <div className="flex flex-wrap gap-2">
+                      {(["PERCENTAGE", "FLAT"] as DiscountType[]).map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          className={togglePillClass(form.discountType === type)}
+                          onClick={() => setForm({ ...form, discountType: type })}
+                        >
+                          {type === "PERCENTAGE" ? "Percentage" : "Flat ₹"}
+                        </button>
+                      ))}
                     </div>
-                    <div className="space-y-2">
-                      <Label>{form.discountType === "PERCENTAGE" ? "Discount %" : "Discount ₹"}</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={form.discountValue}
-                        onChange={(e) => setForm({ ...form, discountValue: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Minimum order (₹)</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="Optional"
-                        value={form.minOrderValue ?? ""}
-                        onChange={(e) =>
-                          setForm({
-                            ...form,
-                            minOrderValue: e.target.value ? Number(e.target.value) : null,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Maximum savings cap (₹)</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        placeholder="Optional"
-                        value={form.maxDiscountCap ?? ""}
-                        onChange={(e) =>
-                          setForm({
-                            ...form,
-                            maxDiscountCap: e.target.value ? Number(e.target.value) : null,
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                ) : form.type === "FREE_DELIVERY" ? (
-                  <div className="space-y-2">
-                    <Label>Minimum order for free delivery (₹)</Label>
+                  </FieldGroup>
+                ) : (
+                  <div className="hidden md:block" aria-hidden />
+                )}
+              </div>
+
+              {needsDiscountFields ? (
+                <div className={fieldRow3}>
+                  <FieldGroup label={form.discountType === "PERCENTAGE" ? "Discount %" : "Discount ₹"}>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={form.discountValue}
+                      onChange={(e) => setForm({ ...form, discountValue: Number(e.target.value) })}
+                    />
+                  </FieldGroup>
+                  <FieldGroup label="Minimum order (₹)">
                     <Input
                       type="number"
                       min="0"
@@ -496,226 +593,249 @@ const OwnerOfferForm = () => {
                         })
                       }
                     />
-                  </div>
-                ) : null}
+                  </FieldGroup>
+                  <FieldGroup label="Maximum savings cap (₹)">
+                    <Input
+                      type="number"
+                      min="0"
+                      placeholder="Optional"
+                      value={form.maxDiscountCap ?? ""}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          maxDiscountCap: e.target.value ? Number(e.target.value) : null,
+                        })
+                      }
+                    />
+                  </FieldGroup>
+                </div>
+              ) : form.type === "FREE_DELIVERY" ? (
+                <FieldGroup label="Minimum order for free delivery (₹)">
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="Optional"
+                    value={form.minOrderValue ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        minOrderValue: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                  />
+                </FieldGroup>
+              ) : null}
 
+            </FormBlock>
+
+            {needsBogo || form.type === "COMBO" || (needsApplicability && (form.type === "CATEGORY" || form.type === "ITEM")) ? (
+              <FormBlock title="What this offer applies to">
                 {needsBogo ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Customer buys (qty)</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        value={form.buyQuantity ?? ""}
-                        onChange={(e) =>
-                          setForm({ ...form, buyQuantity: Number(e.target.value) || null })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Customer gets free (qty)</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        value={form.getQuantity ?? ""}
-                        onChange={(e) =>
-                          setForm({ ...form, getQuantity: Number(e.target.value) || null })
-                        }
-                      />
+                  <OfferBogoRulesSection menuItems={menuItems} rules={bogoRules} onChange={setBogoRules} />
+                ) : null}
+
+                {form.type === "COMBO" ? (
+                  <div className="space-y-2">
+                    <Label>Combo items</Label>
+                    <p className="text-xs text-slate-500">Only combo-type menu items qualify.</p>
+                    <div className="max-h-44 space-y-2 overflow-y-auto rounded-xl border border-slate-100 p-3">
+                      {comboMenuItems.length === 0 ? (
+                        <p className="text-xs text-slate-500">No combo items found. Create combos in Menu first.</p>
+                      ) : (
+                        comboMenuItems.map((item) => (
+                          <label key={item.id} className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={form.applicableTo?.includes(item.id)}
+                              onCheckedChange={(c) => toggleApplicable(item.id, Boolean(c))}
+                            />
+                            <span>{item.name}</span>
+                          </label>
+                        ))
+                      )}
                     </div>
                   </div>
                 ) : null}
-              </section>
 
-              {needsApplicability && form.type === "CATEGORY" ? (
-                <section className="space-y-3">
-                  <SectionHeading
-                    title="5. Which menu sections?"
-                    hint="Discount applies when items from these sections are in the cart."
-                  />
+                {needsApplicability && form.type === "CATEGORY" ? (
+                  <div className="space-y-2">
+                    <Label>Menu sections</Label>
+                    <Input
+                      placeholder="Search menu sections..."
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                    />
+                    <div className="max-h-36 space-y-2 overflow-y-auto rounded-xl border border-slate-100 p-3">
+                      {filteredMenuCategories.length === 0 ? (
+                        <p className="text-xs text-slate-500">No menu sections found.</p>
+                      ) : (
+                        filteredMenuCategories.map((cat) => (
+                          <label key={cat.id} className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={form.applicableTo?.includes(cat.id)}
+                              onCheckedChange={(c) => toggleApplicable(cat.id, Boolean(c))}
+                            />
+                            <span>{cat.name}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Type section name and Add"
+                        value={manualCategoryName}
+                        onChange={(e) => setManualCategoryName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCategoryByName())}
+                      />
+                      <Button type="button" variant="outline" className="rounded-xl" onClick={addCategoryByName}>
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {needsApplicability && form.type === "ITEM" ? (
+                  <div className="space-y-2">
+                    <Label>Dishes</Label>
+                    <Input
+                      placeholder="Search dishes..."
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                    />
+                    <div className="max-h-44 space-y-2 overflow-y-auto rounded-xl border border-slate-100 p-3">
+                      {filteredMenuItems.length === 0 ? (
+                        <p className="text-xs text-slate-500">No dishes found.</p>
+                      ) : (
+                        filteredMenuItems.map((item) => (
+                          <label key={item.id} className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={form.applicableTo?.includes(item.id)}
+                              onCheckedChange={(c) => toggleApplicable(item.id, Boolean(c))}
+                            />
+                            <span>
+                              {item.name} <span className="text-slate-400">({item.categoryName})</span>
+                            </span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Type dish name and Add"
+                        value={manualItemName}
+                        onChange={(e) => setManualItemName(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addItemByName())}
+                      />
+                      <Button type="button" variant="outline" className="rounded-xl" onClick={addItemByName}>
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </FormBlock>
+            ) : null}
+
+            <FormBlock title="Schedule">
+              <p className="-mt-2 text-xs text-slate-500">Time windows and weekdays apply at checkout.</p>
+              <OfferScheduleSection
+                {...scheduleForm}
+                onChange={(patch) => setScheduleForm((prev) => ({ ...prev, ...patch }))}
+              />
+            </FormBlock>
+
+            <FormBlock title="Usage & visibility">
+              <div className={fieldRow2}>
+                <FieldGroup label="Total uses (optional)">
                   <Input
-                    placeholder="Search menu sections..."
-                    value={categorySearch}
-                    onChange={(e) => setCategorySearch(e.target.value)}
+                    type="number"
+                    min="0"
+                    value={form.maxTotalUses ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        maxTotalUses: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                    placeholder="Unlimited"
                   />
-                  <div className="max-h-36 overflow-y-auto rounded-xl border p-3 space-y-2">
-                    {filteredMenuCategories.length === 0 ? (
-                      <p className="text-xs text-slate-500">No menu sections found. Add categories in Menu first.</p>
-                    ) : (
-                      filteredMenuCategories.map((cat) => (
-                        <label key={cat.id} className="flex items-center gap-2 text-sm">
-                          <Checkbox
-                            checked={form.applicableTo?.includes(cat.id)}
-                            onCheckedChange={(c) => toggleApplicable(cat.id, Boolean(c))}
-                          />
-                          <span>{cat.name}</span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Can't find it? Type section name and Add"
-                      value={manualCategoryName}
-                      onChange={(e) => setManualCategoryName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCategoryByName())}
-                    />
-                    <Button type="button" variant="outline" onClick={addCategoryByName}>
-                      Add
-                    </Button>
-                  </div>
-                </section>
-              ) : null}
-
-              {needsApplicability && (form.type === "ITEM" || form.type === "BOGO") ? (
-                <section className="space-y-3">
-                  <SectionHeading
-                    title="5. Which dishes?"
-                    hint="Discount applies when these items are in the cart."
-                  />
+                </FieldGroup>
+                <FieldGroup label="Max per customer (optional)">
                   <Input
-                    placeholder="Search dishes..."
-                    value={itemSearch}
-                    onChange={(e) => setItemSearch(e.target.value)}
+                    type="number"
+                    min="0"
+                    value={form.maxUsesPerUser ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        maxUsesPerUser: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                    placeholder="Unlimited"
                   />
-                  <div className="max-h-44 overflow-y-auto rounded-xl border p-3 space-y-2">
-                    {filteredMenuItems.length === 0 ? (
-                      <p className="text-xs text-slate-500">No dishes found. Add items in Menu first.</p>
-                    ) : (
-                      filteredMenuItems.map((item) => (
-                        <label key={item.id} className="flex items-center gap-2 text-sm">
-                          <Checkbox
-                            checked={form.applicableTo?.includes(item.id)}
-                            onCheckedChange={(c) => toggleApplicable(item.id, Boolean(c))}
-                          />
-                          <span>
-                            {item.name}{" "}
-                            <span className="text-slate-400">({item.categoryName})</span>
-                          </span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Can't find it? Type dish name and Add"
-                      value={manualItemName}
-                      onChange={(e) => setManualItemName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addItemByName())}
-                    />
-                    <Button type="button" variant="outline" onClick={addItemByName}>
-                      Add
-                    </Button>
-                  </div>
-                </section>
-              ) : null}
+                </FieldGroup>
+              </div>
+              <div className={fieldRow2}>
+                <label className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3 text-sm">
+                  <span className="font-medium text-slate-700">Live now</span>
+                  <Switch checked={form.isActive} onCheckedChange={(c) => setForm({ ...form, isActive: c })} />
+                </label>
+                <label className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3 text-sm">
+                  <span className="font-medium text-slate-700">Show on restaurant page</span>
+                  <Switch checked={form.showOnPage} onCheckedChange={(c) => setForm({ ...form, showOnPage: c })} />
+                </label>
+              </div>
+            </FormBlock>
 
-              <section className="space-y-3">
-                <SectionHeading title="6. When is it valid?" hint="Set start and end date for this offer." />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Starts</Label>
-                    <Input
-                      type="datetime-local"
-                      value={toDateTimeLocalValue(form.startDate)}
-                      onChange={(e) =>
-                        setForm({ ...form, startDate: fromDateTimeLocalValue(e.target.value) })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Ends</Label>
-                    <Input
-                      type="datetime-local"
-                      value={toDateTimeLocalValue(form.endDate)}
-                      onChange={(e) =>
-                        setForm({ ...form, endDate: fromDateTimeLocalValue(e.target.value) })
-                      }
-                    />
-                  </div>
-                </div>
-              </section>
-
-              <section className="space-y-3">
-                <SectionHeading
-                  title="7. Usage limits (optional)"
-                  hint="Leave blank for unlimited uses."
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Total times this code can be used</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={form.maxTotalUses ?? ""}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          maxTotalUses: e.target.value ? Number(e.target.value) : null,
-                        })
-                      }
-                      placeholder="Unlimited"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Max uses per customer</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={form.maxUsesPerUser ?? ""}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          maxUsesPerUser: e.target.value ? Number(e.target.value) : null,
-                        })
-                      }
-                      placeholder="Unlimited"
-                    />
-                  </div>
-                </div>
-              </section>
-
-              <section className="space-y-3">
-                <SectionHeading title="8. Visibility" />
-                <div className="flex flex-wrap gap-6">
-                  <label className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={form.isActive}
-                      onCheckedChange={(c) => setForm({ ...form, isActive: c })}
-                    />
-                    Live now
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={form.showOnPage}
-                      onCheckedChange={(c) => setForm({ ...form, showOnPage: c })}
-                    />
-                    Show on restaurant page
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={form.allDay}
-                      onCheckedChange={(c) => setForm({ ...form, allDay: c })}
-                    />
-                    All day (no time slots)
-                  </label>
-                </div>
-              </section>
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-6">
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => navigate("/restaurant-panel/offers")}
+                disabled={saving}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="rounded-xl bg-[#E8471A] text-white hover:bg-[#d03d15]"
+                disabled={saving}
+                onClick={() => void saveOffer()}
+              >
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {isEdit ? "Save changes" : "Create offer"}
+              </Button>
             </div>
-
-        <div className="flex justify-end gap-2 border-t pt-4">
-          <Button type="button" variant="outline" onClick={() => navigate("/restaurant-panel/offers")} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            className="bg-[#E8471A] text-white hover:bg-[#d03d15]"
-            disabled={saving}
-            onClick={() => void saveOffer()}
-          >
-            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {isEdit ? "Save changes" : "Create offer"}
-          </Button>
+          </div>
         </div>
+
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <div className="rounded-2xl border bg-white p-5 xl:p-6 2xl:p-8 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              How customers see this offer
+            </p>
+            <div className="mt-4 overflow-hidden rounded-xl border border-[#f8ddd3] bg-[#fff7f4] p-3">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-semibold text-gray-900">
+                  {form.title.trim() || "Your offer title"}
+                </p>
+                <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  {previewDiscountLabel}
+                </span>
+              </div>
+              {form.description.trim() ? (
+                <p className="mt-1 text-[11px] text-gray-500 line-clamp-2">{form.description}</p>
+              ) : null}
+              <div className="mt-3 flex items-center justify-between rounded-lg border border-[#f8ddd3] bg-white px-2.5 py-2">
+                <span className="font-mono text-xs font-bold tracking-wide text-[#E8471A]">
+                  {form.code.trim() || "PROMO"}
+                </span>
+                <span className="text-[10px] text-gray-400">Tap to apply at checkout</span>
+              </div>
+              {previewSummary ? (
+                <p className="mt-2 text-[11px] leading-relaxed text-gray-500">{previewSummary}</p>
+              ) : null}
+            </div>
+          </div>
+        </aside>
       </div>
     </OwnerPanelLayout>
   );

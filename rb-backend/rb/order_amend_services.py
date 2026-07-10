@@ -3,6 +3,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from inventory.services import restock_order_item_ingredients
+from menu.combo_services import format_components_snapshot_sub_lines
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
 from rb.order_totals_services import compute_pos_order_totals_from_order
 from rb.pos_services import build_pos_line_items
@@ -53,7 +55,7 @@ def _void_unpaid_bill(order: Order) -> bool:
 def _format_kot_line(item: OrderItem, quantity: int) -> dict:
     unit_total = item.unit_price + (item.addons_total or Decimal('0'))
     line_total = _quantize(unit_total * Decimal(quantity))
-    return {
+    payload = {
         'menu_item_name': item.menu_item_name,
         'variant_name': item.variant_name or '',
         'quantity': quantity,
@@ -63,6 +65,11 @@ def _format_kot_line(item: OrderItem, quantity: int) -> dict:
         'selected_addons': item.addons_snapshot or [],
         'special_instructions': item.special_instructions or '',
     }
+    sub_lines = format_components_snapshot_sub_lines(item.components_snapshot)
+    if sub_lines:
+        payload['is_combo'] = True
+        payload['component_sub_lines'] = sub_lines
+    return payload
 
 
 def amend_pos_order(
@@ -112,6 +119,7 @@ def amend_pos_order(
                     unit_price=line['unit_price'],
                     addons_snapshot=line['addons_snapshot'],
                     addons_total=line['addons_total'],
+                    components_snapshot=line.get('components_snapshot'),
                     item_total=line['item_total'],
                     special_instructions=line.get('special_instructions', ''),
                 )
@@ -133,6 +141,13 @@ def amend_pos_order(
             if qty_remove > item.quantity:
                 raise ValueError(
                     f'Cannot remove {qty_remove} of {item.menu_item_name} — only {item.quantity} on order.',
+                )
+
+            if order.status in (Order.Status.CONFIRMED, Order.Status.PREPARING):
+                restock_order_item_ingredients(
+                    order=order,
+                    order_item=item,
+                    quantity_removed=qty_remove,
                 )
 
             if qty_remove >= item.quantity:

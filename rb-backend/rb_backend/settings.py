@@ -18,7 +18,45 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 import os
 from dotenv import load_dotenv
 
+from django.core.exceptions import ImproperlyConfigured
+
 load_dotenv(BASE_DIR / '.env')
+
+
+def _env_flag(name: str, *, default: str = 'False') -> bool:
+    return os.getenv(name, default).strip().lower() == 'true'
+
+
+def _split_csv_env(name: str, default: str = '') -> list[str]:
+    raw = os.getenv(name, default)
+    return [part.strip() for part in raw.split(',') if part.strip()]
+
+
+# Safe-by-default: production must set DJANGO_DEBUG=True explicitly for debug mode.
+DEBUG = _env_flag('DJANGO_DEBUG', default='False')
+
+# Dev-only fallback — never used when DEBUG is False.
+_DEV_SECRET_KEY = 'django-insecure-dev-only-do-not-use-in-production'
+_secret_from_env = os.getenv('DJANGO_SECRET_KEY', '').strip()
+if _secret_from_env:
+    SECRET_KEY = _secret_from_env
+elif DEBUG:
+    SECRET_KEY = _DEV_SECRET_KEY
+else:
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY is required when DJANGO_DEBUG is not True. '
+        'Set a strong secret in the environment before running in production.'
+    )
+
+ALLOWED_HOSTS = _split_csv_env('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+
+CSRF_TRUSTED_ORIGINS = [
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
+]
+_extra_csrf = os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '')
+if _extra_csrf:
+    CSRF_TRUSTED_ORIGINS.extend(_split_csv_env('DJANGO_CSRF_TRUSTED_ORIGINS'))
 
 CACHES = {
     'default': {
@@ -31,32 +69,6 @@ SILENCED_SYSTEM_CHECKS = [
     'django_ratelimit.E003',
     'django_ratelimit.W001',
 ]
-
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
-
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-@_5m-pa_*eqh(0fc@o&8=41@4!qn4p1)*$*t#6wx2kij9o(n1a'
-
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
-ALLOWED_HOSTS = [
-    'localhost',
-    '127.0.0.1',
-    '192.168.1.22',
-    '192.168.1.35',
-    '*',  # dev fallback for other LAN IPs / Flutter clients
-]
-
-CSRF_TRUSTED_ORIGINS = [
-    'http://localhost:8080',
-    'http://127.0.0.1:8080',
-    'http://192.168.1.22:8080',
-    'http://192.168.1.35:8080',
-    'http://192.168.1.35:8000',
-]
-
 
 # Application definition
 
@@ -178,7 +190,7 @@ DATABASES = {
             'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
         },
     }
-}           
+}
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
@@ -225,24 +237,18 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:3000',
     'http://127.0.0.1:5173',
     'http://127.0.0.1:8080',
-    'http://192.168.1.22:5173',
-    'http://192.168.1.22:8080',
-    'http://192.168.1.22:8000',
-    'http://192.168.1.35:5173',
-    'http://192.168.1.35:8080',
-    'http://192.168.1.35:8000',
     'http://127.0.0.1:8081',
 ]
 
 _extra_cors = os.getenv('CORS_ALLOWED_ORIGINS', '')
 if _extra_cors:
-    CORS_ALLOWED_ORIGINS.extend(
-        origin.strip() for origin in _extra_cors.split(',') if origin.strip()
-    )
+    CORS_ALLOWED_ORIGINS.extend(_split_csv_env('CORS_ALLOWED_ORIGINS'))
 
-# Allow other laptops/phones on the same WiFi during local dev (e.g. http://192.168.1.10:8080)
+# Wide-open CORS is dev-only. When DEBUG is False this is never enabled.
 if DEBUG:
     CORS_ALLOW_ALL_ORIGINS = True
+else:
+    CORS_ALLOW_ALL_ORIGINS = False
 
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 
@@ -262,5 +268,16 @@ elif EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+# HTTPS / cookie hardening for non-debug deployments.
+# If TLS terminates at a load balancer, set DJANGO_BEHIND_PROXY=true so Django
+# trusts X-Forwarded-Proto. If SECURE_SSL_REDIRECT causes redirect loops, set
+# DJANGO_SECURE_SSL_REDIRECT=false (infra-dependent — not visible in this repo).
+if not DEBUG:
+    if _env_flag('DJANGO_BEHIND_PROXY'):
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = _env_flag('DJANGO_SECURE_SSL_REDIRECT', default='True')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

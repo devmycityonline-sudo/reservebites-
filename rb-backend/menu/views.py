@@ -102,7 +102,12 @@ def platform_category_guard(category):
 def get_owner_item(user, branch_id, item_id):
     branch = get_owner_branch(user, branch_id)
     return get_object_or_404(
-        MenuItem.objects.prefetch_related('variants', 'addon_groups__options'),
+        MenuItem.objects.prefetch_related(
+            'variants',
+            'addon_groups__options',
+            'combo_components__component_item',
+            'combo_components__variant',
+        ),
         pk=item_id,
         branch=branch,
     )
@@ -553,7 +558,10 @@ class MenuItemListCreateView(APIView):
     def get(self, request, branch_id):
         branch = get_branch_for_menu_user(request.user, branch_id)
         items = MenuItem.objects.filter(branch=branch).prefetch_related(
-            'variants', 'addon_groups__options'
+            'variants',
+            'addon_groups__options',
+            'combo_components__component_item',
+            'combo_components__variant',
         ).order_by('sort_order', 'name')
 
         category_id = request.query_params.get('category')
@@ -577,7 +585,10 @@ class MenuItemListCreateView(APIView):
 
     def post(self, request, branch_id):
         branch = get_owner_branch(request.user, branch_id)
-        serializer = MenuItemWriteSerializer(data=request.data)
+        serializer = MenuItemWriteSerializer(
+            data=request.data,
+            context={'request': request, 'branch': branch},
+        )
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 
@@ -589,6 +600,12 @@ class MenuItemListCreateView(APIView):
             return disabled_error
 
         item = serializer.save(branch=branch)
+        item = MenuItem.objects.prefetch_related(
+            'variants',
+            'addon_groups__options',
+            'combo_components__component_item',
+            'combo_components__variant',
+        ).get(pk=item.pk)
         return success_response(
             MenuItemSerializer(item).data,
             message='Created successfully',
@@ -605,7 +622,12 @@ class MenuItemDetailView(APIView):
 
     def put(self, request, branch_id, pk):
         item = get_owner_item(request.user, branch_id, pk)
-        serializer = MenuItemWriteSerializer(item, data=request.data)
+        branch = item.branch
+        serializer = MenuItemWriteSerializer(
+            item,
+            data=request.data,
+            context={'request': request, 'branch': branch},
+        )
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 
@@ -621,7 +643,13 @@ class MenuItemDetailView(APIView):
 
     def patch(self, request, branch_id, pk):
         item = get_owner_item(request.user, branch_id, pk)
-        serializer = MenuItemWriteSerializer(item, data=request.data, partial=True)
+        branch = item.branch
+        serializer = MenuItemWriteSerializer(
+            item,
+            data=request.data,
+            partial=True,
+            context={'request': request, 'branch': branch},
+        )
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 

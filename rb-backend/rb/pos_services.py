@@ -38,6 +38,8 @@ def assert_pos_branch_access(user, branch: Branch):
 
 
 def build_pos_line_items(branch_id, items_data):
+    from menu.combo_services import is_combo_item
+
     line_items = []
     unavailable = []
 
@@ -50,26 +52,39 @@ def build_pos_line_items(branch_id, items_data):
             continue
 
         variant_id = row.get('variant_id')
-        if not variant_id and menu_item.variants.filter(is_active=True).exists():
-            default_variant = (
-                menu_item.variants.filter(is_active=True, is_default=True).first()
-                or menu_item.variants.filter(is_active=True).first()
-            )
-            variant_id = default_variant.id if default_variant else None
+        if is_combo_item(menu_item):
+            if variant_id:
+                raise ValueError(f'Combo item {menu_item.name} does not support variants.')
+            try:
+                line = compute_takeaway_line_item(
+                    menu_item,
+                    None,
+                    [],
+                    row['quantity'],
+                )
+            except ValueError as exc:
+                raise ValueError(str(exc)) from exc
+        else:
+            if not variant_id and menu_item.variants.filter(is_active=True).exists():
+                default_variant = (
+                    menu_item.variants.filter(is_active=True, is_default=True).first()
+                    or menu_item.variants.filter(is_active=True).first()
+                )
+                variant_id = default_variant.id if default_variant else None
 
-        variant, verr = resolve_variant(menu_item, variant_id)
-        if verr:
-            raise ValueError(verr)
+            variant, verr = resolve_variant(menu_item, variant_id)
+            if verr:
+                raise ValueError(verr)
 
-        try:
-            line = compute_takeaway_line_item(
-                menu_item,
-                variant,
-                row.get('addon_ids') or [],
-                row['quantity'],
-            )
-        except ValueError as exc:
-            raise ValueError(str(exc)) from exc
+            try:
+                line = compute_takeaway_line_item(
+                    menu_item,
+                    variant,
+                    row.get('addon_ids') or [],
+                    row['quantity'],
+                )
+            except ValueError as exc:
+                raise ValueError(str(exc)) from exc
         line['special_instructions'] = sanitize_special_instructions(
             row.get('special_instructions', '')
         )
@@ -132,10 +147,19 @@ def create_pos_order(
     pickup_slot='asap',
     pickup_minutes=None,
     hold_on_create=False,
+    offer=None,
+    offer_discount=None,
+    offer_free_delivery=False,
 ):
+    from rb.offer_services import apply_offer_redemption_at_checkout
+
     existing = find_existing_idempotent_order(user, idempotency_key)
     if existing:
         return existing
+
+    offer_discount_amount = Decimal(str(offer_discount or 0))
+    if offer_discount_amount < 0:
+        offer_discount_amount = Decimal('0')
 
     delivery_fee = Decimal('0')
     platform_fee = Decimal('0')
@@ -162,6 +186,14 @@ def create_pos_order(
         subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
             line_items, settings_obj
         )
+        if offer_free_delivery:
+            lane_fee = Decimal('0')
+            total_amount = subtotal + tax_amount + lane_fee + platform_fee - offer_discount_amount
+            if total_amount < Decimal('0'):
+                total_amount = Decimal('0')
+        elif offer_discount_amount > 0:
+            total_amount = max(total_amount - offer_discount_amount, Decimal('0'))
+        delivery_fee = lane_fee
         resolved_pickup_slot = (pickup_slot or 'asap').strip() or 'asap'
         resolved_pickup_minutes = pickup_minutes or settings_obj.asap_prep_minutes
         scheduled_pickup = pickup_time_for_minutes(resolved_pickup_minutes)
@@ -173,9 +205,12 @@ def create_pos_order(
         from rb.branch_settings_services import get_branch_delivery_fee
 
         delivery_fee = get_branch_delivery_fee(branch)
+        if offer_free_delivery:
+            delivery_fee = Decimal('0')
         totals = compute_pos_order_totals_from_line_items(
             branch,
             line_items,
+            discount_amount=offer_discount_amount,
             delivery_fee=delivery_fee,
         )
         subtotal = totals.subtotal
@@ -190,7 +225,11 @@ def create_pos_order(
             ]
         ).strip()
     else:
-        totals = compute_pos_order_totals_from_line_items(branch, line_items)
+        totals = compute_pos_order_totals_from_line_items(
+            branch,
+            line_items,
+            discount_amount=offer_discount_amount,
+        )
         subtotal = totals.subtotal
         tax_amount = totals.gst_amount
         total_amount = totals.total
@@ -220,10 +259,12 @@ def create_pos_order(
             status=initial_status,
             subtotal=subtotal,
             tax_amount=tax_amount,
-            discount_amount=Decimal('0'),
+            discount_amount=offer_discount_amount,
             delivery_fee=delivery_fee,
             platform_fee=platform_fee,
             total_amount=total_amount,
+            offer=offer,
+            offer_code=offer.code if offer else '',
             special_instructions=sanitize_special_instructions(special_instructions),
             delivery_instructions=delivery_instructions,
             estimated_delivery_minutes=35 if service_type == Order.ServiceType.DELIVERY else None,
@@ -257,6 +298,7 @@ def create_pos_order(
                 unit_price=item_data['unit_price'],
                 addons_snapshot=item_data['addons_snapshot'],
                 addons_total=item_data['addons_total'],
+                components_snapshot=item_data.get('components_snapshot'),
                 item_total=item_data['item_total'],
                 special_instructions=item_data.get('special_instructions', ''),
             )
@@ -273,6 +315,15 @@ def create_pos_order(
             from rb.drive_through_services import create_queue_entry, get_drive_through_settings
 
             create_queue_entry(order, get_drive_through_settings(branch))
+
+        if offer:
+            redemption_phone = (customer_phone or '').strip()
+            apply_offer_redemption_at_checkout(
+                offer,
+                user,
+                order,
+                customer_phone=redemption_phone or None,
+            )
 
     return order
 

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
@@ -95,7 +97,9 @@ class PublicMenuItemVariantSerializer(serializers.ModelSerializer):
 class PublicMenuItemSerializer(serializers.ModelSerializer):
     variants = serializers.SerializerMethodField()
     addon_groups = serializers.SerializerMethodField()
-    discounted_price = serializers.ReadOnlyField()
+    combo_components = serializers.SerializerMethodField()
+    base_price = serializers.SerializerMethodField()
+    discounted_price = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -107,6 +111,7 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
             'description',
             'image',
             'food_type',
+            'item_type',
             'base_price',
             'discount_percent',
             'discounted_price',
@@ -117,10 +122,30 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
             'tags',
             'variants',
             'addon_groups',
+            'combo_components',
         ]
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image) or ''
+
+    def get_base_price(self, obj):
+        from menu.combo_services import compute_combo_base_price
+
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(compute_combo_base_price(obj).quantize(Decimal('0.01')))
+        return str(obj.base_price)
+
+    def get_discounted_price(self, obj):
+        from menu.combo_services import get_combo_unit_price
+
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(get_combo_unit_price(obj).quantize(Decimal('0.01')))
+        return str(obj.discounted_price)
+
+    def get_combo_components(self, obj):
+        from menu.serializers import public_combo_components_payload
+
+        return public_combo_components_payload(obj)
 
     def get_variants(self, obj):
         variants = obj.variants.filter(is_active=True).order_by('sort_order', 'id')
@@ -204,6 +229,8 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
         return _absolute_image_url(self.context.get('request'), obj.branch.restaurant.logo)
 
     def get_needs_customization(self, obj):
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return False
         active_variants = [variant for variant in obj.variants.all() if variant.is_active]
         if active_variants:
             return True

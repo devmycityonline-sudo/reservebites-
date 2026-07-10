@@ -1,16 +1,32 @@
+import type { OfferSchedule } from '@/lib/offerSchedule';
+
 export type OfferType =
   | 'FLAT'
   | 'CATEGORY'
   | 'ITEM'
   | 'BOGO'
   | 'MIN_ORDER'
-  | 'FREE_DELIVERY';
+  | 'FREE_DELIVERY'
+  | 'COMBO';
 
 export type DiscountType = 'PERCENTAGE' | 'FLAT';
 
 export type OfferStatus = 'active' | 'inactive' | 'expired' | 'scheduled';
 
 export type OfferServiceType = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through';
+
+export interface OfferNamedItem {
+  id: number;
+  name: string;
+}
+
+export interface OfferBogoRules {
+  buy_item_ids?: number[];
+  get_item_ids?: number[];
+  buy_quantity?: number;
+  get_quantity?: number;
+  get_discount_percent?: number;
+}
 
 export interface Offer {
   id: number;
@@ -35,8 +51,16 @@ export interface Offer {
   isActive: boolean;
   showOnPage: boolean;
   serviceTypes?: OfferServiceType[];
+  schedule?: OfferSchedule;
+  rules?: OfferBogoRules;
+  branchIds?: number[];
+  autoApply?: boolean;
   status?: OfferStatus;
   discountLabel?: string;
+  applicableItemNames?: string[];
+  applicableCategoryNames?: string[];
+  bogoBuyItems?: OfferNamedItem[];
+  bogoGetItems?: OfferNamedItem[];
 }
 
 export interface MarketplaceOffer extends Offer {
@@ -68,12 +92,17 @@ export interface OfferWritePayload {
   isActive?: boolean;
   showOnPage?: boolean;
   serviceTypes?: OfferServiceType[];
+  schedule?: OfferSchedule;
+  rules?: OfferBogoRules;
+  branchIds?: number[];
+  autoApply?: boolean;
 }
 
 export interface OfferMenuItem {
   id: number;
   name: string;
   price: string;
+  itemType?: string;
   categoryId: number;
   categoryName: string;
   branchId: number;
@@ -95,6 +124,7 @@ export const OFFER_TYPE_OPTIONS: Array<{ value: OfferType; label: string; hint: 
   { value: 'CATEGORY', label: 'Discount on selected categories', hint: 'Apply only when items from chosen menu sections are in cart' },
   { value: 'ITEM', label: 'Discount on selected dishes', hint: 'Apply only when specific menu items are in cart' },
   { value: 'BOGO', label: 'Buy X Get Y free', hint: 'Example: Buy 2 pizzas, get 1 free' },
+  { value: 'COMBO', label: 'Combo item discount', hint: 'Discount when a combo meal is in the cart' },
 ];
 
 export const OFFER_SERVICE_OPTIONS: Array<{ value: OfferServiceType; label: string }> = [
@@ -116,6 +146,7 @@ export const OFFER_TYPE_BADGE: Record<OfferType, string> = {
   CATEGORY: 'bg-blue-100 text-blue-700',
   ITEM: 'bg-purple-100 text-purple-700',
   BOGO: 'bg-orange-100 text-orange-700',
+  COMBO: 'bg-fuchsia-100 text-fuchsia-700',
   MIN_ORDER: 'bg-amber-100 text-amber-700',
   FREE_DELIVERY: 'bg-teal-100 text-teal-700',
 };
@@ -125,6 +156,7 @@ export const OFFER_TYPE_LABEL: Record<OfferType, string> = {
   CATEGORY: 'Category',
   ITEM: 'Item',
   BOGO: 'BOGO',
+  COMBO: 'Combo',
   MIN_ORDER: 'Min Order',
   FREE_DELIVERY: 'Free Delivery',
 };
@@ -154,4 +186,14 @@ export function toApiServiceType(mode: string | null | undefined): string | unde
   if (mode === 'dine-in') return 'dine_in';
   if (mode === 'drive-through') return 'drive_through';
   return mode;
+}
+
+export function offerAppliesToServiceType(
+  serviceTypes: OfferServiceType[] | undefined,
+  serviceType: string | undefined,
+): boolean {
+  if (!serviceTypes?.length) return true;
+  if (!serviceType) return true;
+  const normalized = toApiServiceType(serviceType) ?? serviceType;
+  return serviceTypes.includes(normalized as OfferServiceType);
 }

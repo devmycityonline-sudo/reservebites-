@@ -1,4 +1,5 @@
 import type { TakeawayOrder, TakeawayOrderItem } from '@/types/order';
+import { formatComboSubLines } from '@/lib/kotComboLines';
 
 type KotPrintOptions = {
   cancelled?: boolean;
@@ -13,6 +14,10 @@ function lineUnitRate(item: TakeawayOrderItem): number {
 }
 
 function renderKotItemRow(item: TakeawayOrderItem, options?: { strikethrough?: boolean }) {
+  const comboLines =
+    item.is_combo && item.component_sub_lines?.length
+      ? formatComboSubLines(item.component_sub_lines)
+      : '';
   const addonLines = (item.selected_addons ?? [])
     .map((addon) => {
       const price =
@@ -31,6 +36,7 @@ function renderKotItemRow(item: TakeawayOrderItem, options?: { strikethrough?: b
       <td style="padding:4px 0;vertical-align:top;white-space:nowrap">${item.quantity}×</td>
       <td style="padding:4px 8px;vertical-align:top">
         ${item.menu_item_name}${item.variant_name ? ` — ${item.variant_name}` : ''}
+        ${comboLines}
         ${addonLines}
         ${noteLine}
       </td>

@@ -76,6 +76,12 @@ def apply_pos_bill_discount(
 
     order = bill.order
     branch = order.branch
+    if order.offer_id:
+        raise ValueError(
+            'This order already has a promo code applied. '
+            'Remove the promo offer before applying a manual discount.'
+        )
+
     normalized_type = (discount_type or '').strip().lower()
     normalized_value = _quantize(Decimal(value))
     normalized_reason = (reason or '').strip()

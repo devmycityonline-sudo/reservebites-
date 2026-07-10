@@ -11,7 +11,7 @@ from rb.models import Branch
 from rb.media_url_utils import build_media_absolute_url
 from rb.order_customer_utils import resolve_order_customer_name, resolve_order_customer_phone
 from rb.order_models import Order, OrderItem, OrderStatusLog, TakeawaySettings
-from rb.offer_services import record_offer_redemption, resolve_offer_for_order
+from rb.offer_services import apply_offer_redemption_at_checkout, resolve_offer_for_order
 from rb.checkout_payment_constants import reject_direct_online_payment
 from rb.takeaway_services import (
     compute_takeaway_line_item,
@@ -206,6 +206,8 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 subtotal=subtotal,
                 tax_amount=tax_amount,
                 discount_amount=discount_amount,
+                offer=offer,
+                offer_code=offer.code if offer else '',
                 total_amount=total_amount,
                 special_instructions=validated_data['special_instructions'],
                 idempotency_key=validated_data['idempotency_key'],
@@ -226,6 +228,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                     unit_price=item_data['unit_price'],
                     addons_snapshot=item_data['addons_snapshot'],
                     addons_total=item_data['addons_total'],
+                    components_snapshot=item_data.get('components_snapshot'),
                     item_total=item_data['item_total'],
                 )
 
@@ -233,7 +236,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             create_takeaway_order_notifications(order)
 
             if offer:
-                record_offer_redemption(offer, user, order)
+                apply_offer_redemption_at_checkout(offer, user, order)
 
         return order
 
@@ -241,6 +244,8 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 class TakeawayOrderItemSerializer(serializers.ModelSerializer):
     selected_addons = serializers.SerializerMethodField()
     menu_item_image = serializers.SerializerMethodField()
+    is_combo = serializers.SerializerMethodField()
+    component_sub_lines = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -255,6 +260,9 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'unit_price',
             'selected_addons',
             'addons_total',
+            'components_snapshot',
+            'is_combo',
+            'component_sub_lines',
             'item_total',
             'special_instructions',
             'kitchen_status',
@@ -268,6 +276,14 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
 
     def get_selected_addons(self, obj):
         return obj.addons_snapshot or []
+
+    def get_component_sub_lines(self, obj):
+        from menu.combo_services import format_components_snapshot_sub_lines
+
+        return format_components_snapshot_sub_lines(obj.components_snapshot)
+
+    def get_is_combo(self, obj):
+        return bool(self.get_component_sub_lines(obj))
 
 
 class OrderStatusLogSerializer(serializers.ModelSerializer):

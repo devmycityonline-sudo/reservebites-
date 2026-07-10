@@ -52,6 +52,7 @@ import {
 import { getMenuCategories, getMenuItems } from '@/services/menuService';
 import { branchSettingsApi } from '@/services/branchSettingsApi';
 import { posApi } from '@/services/posApi';
+import { offerApi } from '@/services/offerService';
 import { listTables } from '@/services/tablesService';
 import type { AddToCartPayload } from '@/types/customer';
 import type { MenuItem } from '@/types/menu';
@@ -124,6 +125,14 @@ function PosWorkspace() {
   const [menuHighlightIndex, setMenuHighlightIndex] = useState(-1);
   const [focusedCartLineKey, setFocusedCartLineKey] = useState<string | null>(null);
   const [razorpayOpen, setRazorpayOpen] = useState(false);
+  const [promoCode, setPromoCode] = useState('');
+  const [promoPhone, setPromoPhone] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discount: number;
+    freeDelivery: boolean;
+  } | null>(null);
+  const [promoValidating, setPromoValidating] = useState(false);
 
   const posContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -337,8 +346,17 @@ function PosWorkspace() {
     if (session.phase !== 'draft') {
       return Number(session.activeOrder?.delivery_fee ?? 0);
     }
-    return branchDeliveryFee ?? 0;
-  }, [session.orderType, session.phase, session.activeOrder, session.activeBill, branchDeliveryFee]);
+    const base = branchDeliveryFee ?? 0;
+    if (appliedPromo?.freeDelivery) return 0;
+    return base;
+  }, [session.orderType, session.phase, session.activeOrder, session.activeBill, branchDeliveryFee, appliedPromo?.freeDelivery]);
+
+  const promoDiscount = useMemo(() => {
+    if (session.phase !== 'draft') {
+      return Number(session.activeOrder?.discount_amount ?? 0);
+    }
+    return appliedPromo?.discount ?? 0;
+  }, [session.phase, session.activeOrder, appliedPromo]);
 
   const grandTotal = useMemo(() => {
     if (session.activeBill?.total != null) {
@@ -350,6 +368,7 @@ function PosWorkspace() {
         serviceChargePercent: posServiceChargePercent,
         gstPercent: posGstPercent,
         deliveryFee,
+        discountAmount: promoDiscount,
       }).total;
     }
     return Number(session.activeOrder?.total_amount ?? 0);
@@ -361,6 +380,7 @@ function PosWorkspace() {
     posServiceChargePercent,
     posGstPercent,
     deliveryFee,
+    promoDiscount,
   ]);
 
   const cartItemCount = useMemo(() => {
@@ -580,8 +600,113 @@ function PosWorkspace() {
             pickup_slot: 'asap',
           }
         : {}),
+      ...(session.orderType !== 'delivery' && promoPhone.trim()
+        ? { customer_phone: promoPhone.trim() }
+        : {}),
+      ...(appliedPromo?.code ? { offer_code: appliedPromo.code } : {}),
     };
   };
+
+  const clearPromo = () => {
+    setPromoCode('');
+    setAppliedPromo(null);
+  };
+
+  const resolvePromoCustomerPhone = () => {
+    if (session.orderType === 'delivery') {
+      return session.deliveryCustomer.phone.trim();
+    }
+    return promoPhone.trim();
+  };
+
+  const validatePosPromo = async (code: string) => {
+    if (!restaurantId || !branchId || session.cart.length === 0) {
+      return { ok: false as const, error: 'Add items before applying a promo code' };
+    }
+    const menuById = new Map((allMenuItemsQuery.data ?? []).map((item) => [item.id, item]));
+    const menuItemIds = session.cart.map((line) => line.menu_item_id);
+    const categoryIds = [
+      ...new Set(
+        session.cart
+          .map((line) => menuById.get(line.menu_item_id)?.category)
+          .filter((id): id is number => typeof id === 'number'),
+      ),
+    ];
+    const res = await offerApi.validate(code, {
+      restaurantId,
+      branchId,
+      orderAmount: subtotal,
+      deliveryFee: branchDeliveryFee ?? 0,
+      menuItemIds,
+      categoryIds,
+      serviceType: session.orderType,
+      customerPhone: resolvePromoCustomerPhone() || undefined,
+    });
+    if (!res.data.valid) {
+      return { ok: false as const, error: res.data.errors[0] ?? 'Invalid promo code' };
+    }
+    return {
+      ok: true as const,
+      code: code.toUpperCase(),
+      discount: Number(res.data.discount_amount) || 0,
+      freeDelivery: Boolean(res.data.free_delivery),
+    };
+  };
+
+  const applyPosPromo = async () => {
+    if (appliedPromo) {
+      clearPromo();
+      toast.success('Promo code removed');
+      return;
+    }
+    const code = promoCode.trim();
+    if (!code) {
+      toast.error('Enter a promo code');
+      return;
+    }
+    setPromoValidating(true);
+    try {
+      const result = await validatePosPromo(code);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setAppliedPromo({
+        code: result.code,
+        discount: result.discount,
+        freeDelivery: result.freeDelivery,
+      });
+      setPromoCode(result.code);
+      toast.success(`Promo ${result.code} applied`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to validate promo code');
+    } finally {
+      setPromoValidating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (session.phase === 'draft' && session.cart.length === 0) {
+      clearPromo();
+    }
+  }, [session.phase, session.cart.length]);
+
+  useEffect(() => {
+    if (!appliedPromo || session.phase !== 'draft' || session.cart.length === 0) return;
+    void validatePosPromo(appliedPromo.code).then((result) => {
+      if (!result.ok) {
+        clearPromo();
+        toast.error(result.error ?? 'Promo no longer applies to this order');
+        return;
+      }
+      setAppliedPromo({
+        code: result.code,
+        discount: result.discount,
+        freeDelivery: result.freeDelivery,
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- revalidate when cart totals change
+  }, [subtotal, session.cart.length, session.orderType]);
 
   const resetAfterHold = () => {
     const orderType = session.orderType;
@@ -761,6 +886,7 @@ function PosWorkspace() {
       session.setCart([]);
       session.setActiveOrder(order);
       session.advancePhase('kitchen');
+      clearPromo();
       setOrderSheetOpen(false);
       toast.success(`Order ${order.order_number} sent to kitchen`);
       if (!printKot(order, branchName)) {
@@ -1047,7 +1173,13 @@ function PosWorkspace() {
       onClose={handleClose}
       onCancel={() => setCancelDialogOpen(true)}
       onHold={() => holdOrderMutation.mutate()}
-      onDiscount={() => setDiscountDialogOpen(true)}
+      onDiscount={() => {
+        if (appliedPromo || session.activeOrder?.offer_code) {
+          toast.error('Remove the promo code before applying a manual bill discount');
+          return;
+        }
+        setDiscountDialogOpen(true);
+      }}
       onTransferTable={() => setTransferDialogOpen(true)}
       onPrintKot={() => {
         if (session.activeOrder) printKot(session.activeOrder, branchName);
@@ -1080,6 +1212,15 @@ function PosWorkspace() {
       amendments={orderAmendments}
       activeBill={session.activeBill}
       isGeneratingBill={generateBillMutation.isPending}
+      promoCode={promoCode}
+      onPromoCodeChange={setPromoCode}
+      promoCustomerPhone={promoPhone}
+      onPromoCustomerPhoneChange={setPromoPhone}
+      appliedPromoCode={appliedPromo?.code ?? session.activeOrder?.offer_code ?? null}
+      promoDiscount={promoDiscount}
+      onApplyPromo={() => void applyPosPromo()}
+      promoValidating={promoValidating}
+      showPromoInput={session.phase === 'draft'}
       onEditGuestCount={() => {
         setGuestDialogMode('edit');
         setGuestDialogOpen(true);

@@ -23,6 +23,7 @@ export function itemCartKey(menuItemId: number, variantId: number | null, addonI
 }
 
 export function menuItemNeedsCustomization(item: MenuItem): boolean {
+  if (item.item_type === 'combo') return false;
   const hasVariants = item.variants.some((variant) => variant.is_active);
   const hasAddons = item.addon_groups.some(
     (group) => group.is_active && group.options.some((option) => option.is_active),
@@ -38,6 +39,7 @@ export function toApiMenuItem(item: MenuItem): APIMenuItem {
     description: item.description,
     image: item.image,
     food_type: item.food_type,
+    item_type: item.item_type,
     base_price: item.base_price,
     discount_percent: item.discount_percent,
     discounted_price: item.discounted_price,
@@ -46,6 +48,7 @@ export function toApiMenuItem(item: MenuItem): APIMenuItem {
     prep_time_minutes: item.prep_time_minutes,
     calories: item.calories,
     tags: item.tags,
+    combo_components: item.combo_components ?? [],
     variants: item.variants
       .filter((variant) => variant.is_active)
       .map((variant) => ({

@@ -80,6 +80,8 @@ export const kioskApi = {
     idempotency_key: string;
     payment_session_id?: string;
     special_instructions?: string;
+    offer_code?: string;
+    customer_phone?: string;
   }) => api.post<ApiEnvelope<KioskOrderResponse>>('/api/kiosk/orders/', payload),
 
   getPaymentConfig: () =>

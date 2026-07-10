@@ -1,4 +1,5 @@
 import type { AmendKotItems } from '@/lib/posAmend';
+import { formatComboSubLines } from '@/lib/kotComboLines';
 
 type PrintAmendKotParams = {
   orderNumber: string;
@@ -29,6 +30,10 @@ function lineAmount(line: AmendKotItems['added'][number]): number {
 
 function formatLine(line: AmendKotItems['added'][number], prefix: string) {
   const name = `${line.menu_item_name}${line.variant_name ? ` (${line.variant_name})` : ''}`;
+  const comboLines =
+    line.is_combo && line.component_sub_lines?.length
+      ? formatComboSubLines(line.component_sub_lines, prefix)
+      : '';
   const addons = (line.selected_addons ?? [])
     .map((addon) => {
       const price =
@@ -43,7 +48,7 @@ function formatLine(line: AmendKotItems['added'][number], prefix: string) {
     : '';
   return `<tr>
       <td style="padding:4px 0;vertical-align:top;white-space:nowrap">${prefix} ${line.quantity}×</td>
-      <td style="padding:4px 8px;vertical-align:top">${name}${addons}${noteLine}</td>
+      <td style="padding:4px 8px;vertical-align:top">${name}${comboLines}${addons}${noteLine}</td>
       <td style="padding:4px 4px;vertical-align:top;text-align:right;white-space:nowrap">${formatRupee(lineRate(line))}</td>
       <td style="padding:4px 0;vertical-align:top;text-align:right;font-weight:bold;white-space:nowrap">${formatRupee(lineAmount(line))}</td>
     </tr>`;

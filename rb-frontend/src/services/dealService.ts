@@ -1,7 +1,7 @@
 import type { AxiosResponse } from 'axios';
 
 import api from '@/lib/axios';
-import type { RestaurantDeal, RestaurantDealWritePayload } from '@/types/deal';
+import type { PublicRestaurantDeal, RestaurantDeal, RestaurantDealWritePayload } from '@/types/deal';
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -40,5 +40,5 @@ export const dealApi = {
     request(api.delete<ApiEnvelope<null>>(`/api/restaurants/my/${restaurantId}/deals/${id}/`)),
 
   listPublic: (slug: string) =>
-    request(api.get<ApiEnvelope<RestaurantDeal[]>>(`/api/restaurants/${slug}/deals/`)),
+    request(api.get<ApiEnvelope<PublicRestaurantDeal[]>>(`/api/restaurants/${slug}/deals/`)),
 };

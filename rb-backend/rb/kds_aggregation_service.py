@@ -80,6 +80,13 @@ def hash_addons_snapshot(addons_snapshot) -> str:
 
 
 def _item_grouping_key(item: OrderItem) -> tuple:
+    if item.components_snapshot:
+        return (
+            item.menu_item_id,
+            None,
+            hash_addons_snapshot(item.components_snapshot),
+            normalize_special_instructions(item.special_instructions),
+        )
     return (
         item.menu_item_id,
         item.variant_id,
@@ -156,7 +163,9 @@ def assign_items_to_open_batch(*, branch_id: int, order_id: int | None = None) -
         menu_item_id = item.menu_item_id
         if not menu_item_id:
             continue
-        addons_hash = hash_addons_snapshot(item.addons_snapshot)
+        addons_hash = hash_addons_snapshot(
+            item.components_snapshot if item.components_snapshot else item.addons_snapshot
+        )
         instructions = normalize_special_instructions(item.special_instructions)
         batch = _find_or_create_open_batch(
             branch_id=branch_id,
@@ -188,7 +197,7 @@ def _serialize_batch_tile(*, batch: KitchenPrepBatch, items: list[OrderItem]) ->
 
     oldest_created = min((item.order.created_at for item in items), default=batch.created_at)
 
-    return {
+    tile = {
         'batch_id': batch.id,
         'display_name': display_name,
         'menu_item_id': batch.menu_item_id,
@@ -202,6 +211,12 @@ def _serialize_batch_tile(*, batch: KitchenPrepBatch, items: list[OrderItem]) ->
         'oldest_item_at': oldest_created.isoformat() if oldest_created else None,
         'special_instructions': items[0].special_instructions if items else '',
     }
+    if items and items[0].components_snapshot:
+        from menu.combo_services import format_components_snapshot_sub_lines
+
+        tile['is_combo'] = True
+        tile['component_sub_lines'] = format_components_snapshot_sub_lines(items[0].components_snapshot)
+    return tile
 
 
 def get_active_aggregate_groups(*, branch_id: int) -> list[dict[str, Any]]:

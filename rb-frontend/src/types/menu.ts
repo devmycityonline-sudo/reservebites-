@@ -1,5 +1,26 @@
 export type FoodType = 'veg' | 'non_veg' | 'egg' | 'jain' | 'vegan';
 
+export type MenuItemType = 'standard' | 'combo';
+
+export type MenuComboComponent = {
+  id: number;
+  component_item: number;
+  component_name: string;
+  quantity: number;
+  variant: number | null;
+  variant_name: string;
+  unit_price: string;
+  line_total: string;
+  sort_order: number;
+};
+
+export type MenuComboComponentWrite = {
+  component_item: number;
+  quantity: number;
+  variant?: number | null;
+  sort_order?: number;
+};
+
 export type MenuItemVariant = {
   id: number;
   item: number;
@@ -40,6 +61,7 @@ export type MenuItem = {
   description: string;
   image: string;
   food_type: FoodType;
+  item_type: MenuItemType;
   base_price: string;
   discount_percent: string;
   discounted_price: string;
@@ -54,6 +76,7 @@ export type MenuItem = {
   updated_at: string;
   variants: MenuItemVariant[];
   addon_groups: AddOnGroup[];
+  combo_components: MenuComboComponent[];
 };
 
 export type MenuCategory = {
@@ -91,7 +114,8 @@ export type MenuItemWrite = {
   description?: string;
   image?: string;
   food_type?: FoodType;
-  base_price: string | number;
+  item_type?: MenuItemType;
+  base_price?: string | number;
   discount_percent?: string | number;
   is_available?: boolean;
   is_featured?: boolean;
@@ -100,6 +124,7 @@ export type MenuItemWrite = {
   prep_time_minutes?: number | null;
   calories?: number | null;
   tags?: string[];
+  components?: MenuComboComponentWrite[];
 };
 
 export type MenuItemVariantWrite = {

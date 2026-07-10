@@ -2,6 +2,7 @@ import logging
 import os
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -11,16 +12,37 @@ from rest_framework.views import APIView
 from rb.api_base import PublicAuthAPIView
 from rb.auth_utils import get_owner_primary_restaurant
 from rb.models import Restaurant, RestaurantDraft
+from rb.owner_application_tokens import (
+    APPLICATION_VIEW_TOKEN_TTL,
+    application_view_token_is_valid,
+    issue_application_view_token,
+    mark_application_view_token_used,
+)
+from rb.rate_limit_utils import (
+    OTP_SEND_THROTTLE_MESSAGE,
+    OTP_VERIFY_THROTTLE_MESSAGE,
+    client_ip,
+    email_from_request,
+    ratelimit_by_email,
+    ratelimit_by_ip,
+    ratelimit_by_view_token,
+)
 from rb.serializers import (
     OwnerRegisterSerializer,
     OwnerVerifyOTPSerializer,
     SendOTPSerializer,
     build_owner_token_response,
+    verify_and_consume_owner_otp,
 )
 
 from rb.utils import error_response
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+VIEW_TOKEN_FAILURE_MESSAGE = 'Invalid or expired verification code.'
+VIEW_TOKEN_THROTTLE_MESSAGE = 'Too many requests. Please try again later.'
+APPLICATION_VIEW_NOT_FOUND_MESSAGE = 'Application not found.'
 
 
 def _abs_media_url(request, file_field):
@@ -201,6 +223,17 @@ class OwnerSendOTPView(PublicAuthAPIView):
             check_existing_user_login_allowed,
         )
 
+        if ratelimit_by_ip(request, group='owner_otp_send', rate='10/10m'):
+            logger.warning('Owner OTP send rate-limited by IP ip=%s', client_ip(request))
+            return error_response(OTP_SEND_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+        if ratelimit_by_email(request, group='owner_otp_send', rate='5/10m'):
+            logger.warning(
+                'Owner OTP send rate-limited by email ip=%s email=%s',
+                client_ip(request),
+                email_from_request(request),
+            )
+            return error_response(OTP_SEND_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+
         email = (request.data.get('email') or '').strip()
         for_login = bool(request.data.get('for_login'))
         context = {'portal_role': User.Role.RESTAURANT_OWNER}
@@ -227,12 +260,17 @@ class OwnerSendOTPView(PublicAuthAPIView):
 
 class OwnerVerifyOTPView(PublicAuthAPIView):
     def post(self, request):
-        logger = logging.getLogger(__name__)
-        logger.info(
-            'OwnerVerifyOTP POST body: email=%s otp=%r',
-            request.data.get('email'),
-            request.data.get('otp'),
-        )
+        if ratelimit_by_ip(request, group='owner_otp_verify', rate='20/10m'):
+            logger.warning('Owner OTP verify rate-limited by IP ip=%s', client_ip(request))
+            return error_response(OTP_VERIFY_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+        if ratelimit_by_email(request, group='owner_otp_verify', rate='10/10m'):
+            logger.warning(
+                'Owner OTP verify rate-limited by email ip=%s email=%s',
+                client_ip(request),
+                email_from_request(request),
+            )
+            return error_response(OTP_VERIFY_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+
         serializer = OwnerVerifyOTPSerializer(
             data=request.data,
             context={
@@ -307,7 +345,14 @@ class OwnerRegisterView(APIView):
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        restaurant = serializer.save()
+        try:
+            restaurant = serializer.save()
+        except Exception:
+            logger.exception('Owner registration failed for user_id=%s', request.user.id)
+            return Response(
+                {'detail': 'Registration could not be completed. Please try again.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
         return Response(
             {
                 'restaurant_id': restaurant.id,
@@ -555,38 +600,112 @@ class OwnerApprovedRestaurantsView(APIView):
 
 
 class OwnerRecoverApplicationViewTokenView(PublicAuthAPIView):
-    """Issue a read-only view token for the device that submitted (email match)."""
+    """Issue a short-lived, single-use view token after OTP re-verification."""
 
     def post(self, request):
+        ip = client_ip(request)
         email = (request.data.get('email') or '').strip().lower()
-        if not email:
-            return Response({'email': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        otp = request.data.get('otp')
 
-        owner = User.objects.filter(email=email, role=User.Role.RESTAURANT_OWNER).first()
-        if not owner:
-            return Response({'detail': 'No application found.'}, status=status.HTTP_404_NOT_FOUND)
+        if ratelimit_by_ip(request, group='owner_view_token_issue', rate='10/10m'):
+            logger.warning('View-token issue rate-limited by IP ip=%s email=%s', ip, email or 'unknown')
+            return error_response(VIEW_TOKEN_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+        if ratelimit_by_email(request, group='owner_view_token_issue', rate='5/10m'):
+            logger.warning('View-token issue rate-limited by email ip=%s email=%s', ip, email or 'unknown')
+            return error_response(VIEW_TOKEN_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
 
-        restaurant = get_owner_primary_restaurant(owner)
+        if not email or not otp:
+            logger.info(
+                'View-token issue rejected (missing fields) ip=%s email=%s',
+                ip,
+                email or 'unknown',
+            )
+            return Response({'detail': VIEW_TOKEN_FAILURE_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            verify_and_consume_owner_otp(email, otp)
+        except ValidationError:
+            logger.info(
+                'View-token issue rejected (invalid OTP) ip=%s email=%s',
+                ip,
+                email,
+            )
+            return Response({'detail': VIEW_TOKEN_FAILURE_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+
+        owner = User.objects.filter(email__iexact=email, role=User.Role.RESTAURANT_OWNER).first()
+        restaurant = get_owner_primary_restaurant(owner) if owner else None
         if not restaurant:
-            return Response({'detail': 'No application found.'}, status=status.HTTP_404_NOT_FOUND)
+            logger.info(
+                'View-token issue rejected (no application) ip=%s email=%s',
+                ip,
+                email,
+            )
+            return Response({'detail': VIEW_TOKEN_FAILURE_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response({'view_token': str(restaurant.application_view_token)})
+        view_token = issue_application_view_token(restaurant)
+        logger.info(
+            'View-token issued ip=%s email=%s restaurant_id=%s',
+            ip,
+            email,
+            restaurant.id,
+        )
+        return Response(
+            {
+                'view_token': str(view_token),
+                'expires_in_minutes': int(APPLICATION_VIEW_TOKEN_TTL.total_seconds() // 60),
+            }
+        )
 
 
 class OwnerApplicationViewByTokenView(PublicAuthAPIView):
-    """Read-only application view without login (device view token from registration)."""
+    """Read-only application view with short-lived, single-use token."""
 
     def get(self, request, token):
-        try:
-            restaurant = (
-                Restaurant.objects.select_related('owner')
-                .prefetch_related('branches')
-                .get(application_view_token=token)
-            )
-        except (Restaurant.DoesNotExist, ValueError):
-            return Response({'detail': 'Application not found.'}, status=status.HTTP_404_NOT_FOUND)
+        ip = client_ip(request)
 
-        return Response(build_owner_registration_detail(restaurant, request))
+        if ratelimit_by_ip(request, group='owner_application_view', rate='30/10m', method='GET'):
+            logger.warning('Application view rate-limited by IP ip=%s token=%s', ip, token)
+            return error_response(VIEW_TOKEN_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+        if ratelimit_by_view_token(request, group='owner_application_view', rate='10/10m', method='GET'):
+            logger.warning('Application view rate-limited by token ip=%s token=%s', ip, token)
+            return error_response(VIEW_TOKEN_THROTTLE_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            with transaction.atomic():
+                restaurant = (
+                    Restaurant.objects.select_for_update()
+                    .select_related('owner')
+                    .prefetch_related('branches')
+                    .get(application_view_token=token)
+                )
+                if not application_view_token_is_valid(restaurant):
+                    logger.info(
+                        'Application view rejected (invalid token state) ip=%s token=%s restaurant_id=%s',
+                        ip,
+                        token,
+                        restaurant.id,
+                    )
+                    return Response(
+                        {'detail': APPLICATION_VIEW_NOT_FOUND_MESSAGE},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+
+                detail = build_owner_registration_detail(restaurant, request)
+                mark_application_view_token_used(restaurant)
+        except (Restaurant.DoesNotExist, ValueError):
+            logger.info('Application view rejected (not found) ip=%s token=%s', ip, token)
+            return Response(
+                {'detail': APPLICATION_VIEW_NOT_FOUND_MESSAGE},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        logger.info(
+            'Application view success ip=%s token=%s restaurant_id=%s',
+            ip,
+            token,
+            restaurant.id,
+        )
+        return Response(detail)
 
 
 class MediaProxyView(APIView):

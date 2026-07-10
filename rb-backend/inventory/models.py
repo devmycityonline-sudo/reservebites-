@@ -111,6 +111,13 @@ class StockTransaction(models.Model):
         blank=True,
         related_name='stock_transactions',
     )
+    reference_order_item = models.ForeignKey(
+        'rb.OrderItem',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='stock_transactions',
+    )
     supplier_name = models.CharField(max_length=200, blank=True, default='')
     notes = models.TextField(blank=True, default='')
     created_by = models.ForeignKey(

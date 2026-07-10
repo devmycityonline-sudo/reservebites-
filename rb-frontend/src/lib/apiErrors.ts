@@ -93,6 +93,9 @@ export function getApiFieldError(data: unknown, field: string): string | null {
 }
 
 export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
+  const rateLimit = getRateLimitRetryMessage(err);
+  if (rateLimit) return rateLimit;
+
   if (axios.isAxiosError(err)) {
     const parsed = extractApiErrorMessage(err.response?.data);
     if (parsed) return parsed;
@@ -103,6 +106,14 @@ export function getApiErrorMessage(err: unknown, fallback = 'Something went wron
   }
 
   return fallback;
+}
+
+/** Backend owner rate limits use 10-minute windows (see owner_views.py). */
+export function getRateLimitRetryMessage(err: unknown, windowMinutes = 10): string | null {
+  if (axios.isAxiosError(err) && err.response?.status === 429) {
+    return `Too many attempts. Please try again in ${windowMinutes} minutes.`;
+  }
+  return null;
 }
 
 export function isEmailAlreadyRegisteredMessage(message: string): boolean {

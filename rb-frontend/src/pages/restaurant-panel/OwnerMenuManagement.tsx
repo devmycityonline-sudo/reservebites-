@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -15,7 +15,19 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Loader2, PenLine, Plus, Sparkles, Trash2, FileUp } from "lucide-react";
+import {
+  GripVertical,
+  Loader2,
+  PenLine,
+  Plus,
+  Sparkles,
+  Trash2,
+  FileUp,
+  Clock3,
+  Flame,
+  Search,
+  Tag,
+} from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 
@@ -23,10 +35,17 @@ import OwnerMenuItemDialog, {
   DEFAULT_EXTRAS_GROUP_NAME,
   emptyItemForm,
   itemToForm,
+  type DraftComboRow,
   type ItemFormState,
 } from "@/components/menu/OwnerMenuItemDialog";
+import { FoodTypeIcon, FOOD_TYPE_LABELS } from "@/components/menu/FoodTypeIcon";
+import {
+  ALL_MENU_ITEMS_CATEGORY_ID,
+  MenuCategoryPicker,
+} from "@/components/menu/MenuCategoryPicker";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   AlertDialog,
@@ -44,6 +63,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { getMenuItemImage } from "@/lib/menuItemImage";
+import { filterCategoriesByMenuSearch, filterMenuItemsBySearch } from "@/lib/menuItemSearch";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import {
@@ -72,10 +92,10 @@ import {
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
 import type {
   AddOnGroup,
-  FoodType,
   MenuCategory,
   MenuItem,
   MenuItemImportResult,
+  MenuItemType,
   MenuItemVariant,
 } from "@/types/menu";
 
@@ -103,16 +123,61 @@ type DraftAddonGroup = {
 
 const newTempId = () => `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-const FOOD_TYPES: { value: FoodType; label: string; dot: string }[] = [
-  { value: "veg", label: "Veg", dot: "bg-emerald-600" },
-  { value: "non_veg", label: "Non-Veg", dot: "bg-red-600" },
-  { value: "egg", label: "Egg", dot: "bg-amber-500" },
-  { value: "jain", label: "Jain", dot: "bg-lime-600" },
-  { value: "vegan", label: "Vegan", dot: "bg-green-700" },
-];
+const formatCurrency = (value: number) => `₹${Math.round(value)}`;
 
-const foodTypeDot = (foodType: FoodType) =>
-  FOOD_TYPES.find((f) => f.value === foodType)?.dot ?? "bg-slate-400";
+const parsePrice = (value: string | number | null | undefined): number => {
+  const parsed = Number.parseFloat(String(value ?? 0));
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+type ComboMetrics = {
+  componentTotal: number;
+  sellingPrice: number;
+  delta: number;
+  deltaPercent: number;
+  isDiscount: boolean;
+};
+
+const getComboMetrics = (item: MenuItem): ComboMetrics | null => {
+  if (item.item_type !== "combo") return null;
+  const componentTotal = (item.combo_components ?? []).reduce(
+    (sum, row) => sum + parsePrice(row.line_total),
+    0,
+  );
+  const sellingPrice = parsePrice(item.discounted_price ?? item.base_price);
+  const delta = componentTotal - sellingPrice;
+  const deltaPercent = componentTotal > 0 ? (Math.abs(delta) / componentTotal) * 100 : 0;
+  return {
+    componentTotal,
+    sellingPrice,
+    delta,
+    deltaPercent,
+    isDiscount: delta >= 0,
+  };
+};
+
+const getImageGallery = (item: MenuItem): string[] => {
+  const raw = (item.image ?? "").trim();
+  if (!raw) return [];
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((entry) => String(entry)).filter(Boolean);
+      }
+    } catch {
+      // Fallback to single URL parsing.
+    }
+  }
+  if (raw.includes(",")) {
+    const split = raw
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (split.length > 1) return split;
+  }
+  return [raw];
+};
 
 type DisplayCategory = {
   foodCategoryId: number;
@@ -149,6 +214,9 @@ type SortableMenuItemCardProps = {
   index: number;
   itemCount: number;
   reordering: boolean;
+  reorderDisabled?: boolean;
+  categoryLabel?: string;
+  onOpenDetails: (item: MenuItem) => void;
   onEdit: (item: MenuItem) => void;
   onDelete: (item: MenuItem) => void;
   onToggleStock: (item: MenuItem) => void;
@@ -161,6 +229,9 @@ function SortableMenuItemCard({
   index,
   itemCount,
   reordering,
+  reorderDisabled = false,
+  categoryLabel,
+  onOpenDetails,
   onEdit,
   onDelete,
   onToggleStock,
@@ -176,6 +247,10 @@ function SortableMenuItemCard({
     transition,
   };
 
+  const foodTypeLabel = FOOD_TYPE_LABELS[item.food_type];
+  const comboMetrics = getComboMetrics(item);
+  const canReorder = !reorderDisabled;
+
   return (
     <motion.div
       ref={setNodeRef}
@@ -187,27 +262,42 @@ function SortableMenuItemCard({
       }
     >
       <div className="mb-2 flex items-center justify-between">
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          className="inline-flex cursor-grab items-center gap-1 rounded-lg px-1 py-0.5 text-xs text-slate-500 hover:bg-slate-100 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label={`Drag to reorder ${item.name}`}
-          disabled={reordering}
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="h-4 w-4" />
-          <span className="hidden sm:inline">Drag</span>
-        </button>
+        {canReorder ? (
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            className="inline-flex cursor-grab items-center gap-1 rounded-lg px-1 py-0.5 text-xs text-slate-500 hover:bg-slate-100 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label={`Drag to reorder ${item.name}`}
+            disabled={reordering}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="h-4 w-4" />
+            <span className="hidden sm:inline">Drag</span>
+          </button>
+        ) : (
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">View only</span>
+        )}
       </div>
-      <img
-        src={getMenuItemImage(item.image)}
-        alt={item.name}
-        className="h-36 w-full rounded-xl object-cover"
-      />
+      <button type="button" className="block w-full" onClick={() => onOpenDetails(item)}>
+        <img
+          src={getMenuItemImage(item.image)}
+          alt={item.name}
+          className="h-36 w-full rounded-xl object-cover"
+        />
+      </button>
       <div className="mt-3 flex items-start justify-between gap-2">
         <div>
-          <p className="font-semibold text-slate-800">{item.name}</p>
+          <button
+            type="button"
+            className="text-left font-semibold text-slate-800 hover:text-orange-600"
+            onClick={() => onOpenDetails(item)}
+          >
+            {item.name}
+          </button>
+          {categoryLabel ? (
+            <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">{categoryLabel}</p>
+          ) : null}
           <p className="text-xs text-slate-500">
             ₹{item.discounted_price ?? item.base_price}
             {Number(item.discount_percent) > 0 ? (
@@ -215,9 +305,25 @@ function SortableMenuItemCard({
             ) : null}
           </p>
         </div>
-        <span className={"mt-1 inline-flex h-3 w-3 rounded-full " + foodTypeDot(item.food_type)} />
+        <FoodTypeIcon type={item.food_type} size="sm" title={foodTypeLabel} />
       </div>
-      <p className="mt-1 line-clamp-2 text-xs text-slate-500">{item.description}</p>
+      {item.description ? <p className="mt-1 line-clamp-1 text-xs text-slate-500">{item.description}</p> : null}
+      {item.item_type === "combo" ? (
+        <div className="mt-2 rounded-lg border border-orange-100 bg-orange-50/60 px-2.5 py-2 text-[11px] text-orange-800">
+          <div className="mb-1 flex items-center justify-between">
+            <Badge className="h-5 rounded-full bg-orange-500 px-2 text-[10px] text-white hover:bg-orange-500">
+              Combo
+            </Badge>
+            <span className="font-semibold">{formatCurrency(comboMetrics?.sellingPrice ?? 0)}</span>
+          </div>
+          {comboMetrics ? (
+            <p>
+              {comboMetrics.isDiscount ? "Saves" : "Markup"} {formatCurrency(Math.abs(comboMetrics.delta))} (
+              {comboMetrics.deltaPercent.toFixed(1)}%) vs combined {formatCurrency(comboMetrics.componentTotal)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-2 flex items-center justify-between text-xs">
         <label className="inline-flex items-center gap-2 font-medium text-slate-700">
@@ -239,7 +345,7 @@ function SortableMenuItemCard({
         >
           <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
         </Button>
-        {index > 0 ? (
+        {canReorder && index > 0 ? (
           <Button
             size="sm"
             variant="outline"
@@ -250,7 +356,7 @@ function SortableMenuItemCard({
             Move Up
           </Button>
         ) : null}
-        {index < itemCount - 1 ? (
+        {canReorder && index < itemCount - 1 ? (
           <Button
             size="sm"
             variant="outline"
@@ -281,7 +387,10 @@ const OwnerMenuManagement = () => {
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [globalCategories, setGlobalCategories] = useState<FoodCategory[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
-  const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null);
+  const [branchItems, setBranchItems] = useState<MenuItem[]>([]);
+  const [activeCategoryId, setActiveCategoryId] = useState<number>(ALL_MENU_ITEMS_CATEGORY_ID);
+  const [menuSearchQuery, setMenuSearchQuery] = useState("");
+  const deferredMenuSearch = useDeferredValue(menuSearchQuery);
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -289,6 +398,7 @@ const OwnerMenuManagement = () => {
   const [imageFile, setImageFile] = useState<File | null>(null);
 
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [editingCustomCategory, setEditingCustomCategory] = useState<MenuCategory | null>(null);
   const [categoryNameInput, setCategoryNameInput] = useState("");
   const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
@@ -306,6 +416,38 @@ const OwnerMenuManagement = () => {
   const [groupForm, setGroupForm] = useState({ name: "", is_required: false });
   const [extraForm, setExtraForm] = useState({ name: "", price: "" });
   const [optionForms, setOptionForms] = useState<Record<string, { name: string; price: string }>>({});
+  const [itemType, setItemType] = useState<MenuItemType>("standard");
+  const [comboRows, setComboRows] = useState<DraftComboRow[]>([]);
+  const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+
+  const standardMenuItems = useMemo(
+    () => branchItems.filter((item) => item.item_type !== "combo" && item.is_active),
+    [branchItems],
+  );
+
+  const categoryNameById = useMemo(
+    () =>
+      categories.reduce<Record<number, string>>((acc, category) => {
+        acc[category.id] = category.name;
+        return acc;
+      }, {}),
+    [categories],
+  );
+
+  const comboPreviewBase = useMemo(
+    () =>
+      comboRows.reduce((sum, row) => {
+        const item = standardMenuItems.find((entry) => entry.id === row.component_item);
+        if (!item) return sum;
+        const variant = row.variant ? item.variants.find((entry) => entry.id === row.variant) : null;
+        const unit = variant
+          ? parseFloat(variant.price)
+          : parseFloat(item.discounted_price || item.base_price);
+        return sum + (Number.isFinite(unit) ? unit : 0) * row.quantity;
+      }, 0),
+    [comboRows, standardMenuItems],
+  );
 
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -340,6 +482,62 @@ const OwnerMenuManagement = () => {
     [categories, activeCategoryId],
   );
 
+  const viewAllItems = activeCategoryId === ALL_MENU_ITEMS_CATEGORY_ID;
+  const isSearchActive = deferredMenuSearch.trim().length > 0;
+  const activeBranchItems = useMemo(
+    () => branchItems.filter((item) => item.is_active),
+    [branchItems],
+  );
+
+  const visibleCategories = useMemo(
+    () =>
+      filterCategoriesByMenuSearch(
+        selectableCategories,
+        activeBranchItems,
+        deferredMenuSearch,
+        categoryNameById,
+      ),
+    [selectableCategories, activeBranchItems, deferredMenuSearch, categoryNameById],
+  );
+
+  const displayItems = useMemo(() => {
+    let pool = isSearchActive ? activeBranchItems : items;
+    if (isSearchActive && !viewAllItems) {
+      pool = pool.filter((item) => item.category === activeCategoryId);
+    }
+    return filterMenuItemsBySearch(pool, deferredMenuSearch, categoryNameById);
+  }, [
+    isSearchActive,
+    activeBranchItems,
+    items,
+    viewAllItems,
+    activeCategoryId,
+    deferredMenuSearch,
+    categoryNameById,
+  ]);
+
+  const showCategoryOnCards = viewAllItems || isSearchActive;
+  const reorderDisabled = viewAllItems || isSearchActive;
+
+  const selectedCategoryLabel = useMemo(() => {
+    if (viewAllItems) return "All menu items";
+    return activeCategory?.name ?? "Category";
+  }, [viewAllItems, activeCategory?.name]);
+
+  const categoryItemCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const item of branchItems) {
+      if (!item.is_active) continue;
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [branchItems]);
+
+  const totalActiveItemCount = useMemo(
+    () => branchItems.filter((item) => item.is_active).length,
+    [branchItems],
+  );
+
   const importableBranches = useMemo(() => {
     const branches = ownerCtx?.activeRestaurant?.branches ?? [];
     return branches.filter((b) => b.id !== branchId);
@@ -348,7 +546,9 @@ const OwnerMenuManagement = () => {
   useEffect(() => {
     setCategories([]);
     setItems([]);
-    setActiveCategoryId(null);
+    setBranchItems([]);
+    setActiveCategoryId(ALL_MENU_ITEMS_CATEGORY_ID);
+    setMenuSearchQuery("");
     setItemModalOpen(false);
     setEditingItem(null);
   }, [branchId]);
@@ -364,8 +564,9 @@ const OwnerMenuManagement = () => {
       setGlobalCategories(globalRes.data);
       setCategories(branchData);
       setActiveCategoryId((prev) => {
+        if (prev === ALL_MENU_ITEMS_CATEGORY_ID) return prev;
         if (prev && branchData.some((c) => c.id === prev && c.is_active)) return prev;
-        return branchData.find((c) => c.is_active)?.id ?? null;
+        return ALL_MENU_ITEMS_CATEGORY_ID;
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load categories");
@@ -375,8 +576,20 @@ const OwnerMenuManagement = () => {
   }, [branchId]);
 
   const loadItems = useCallback(async () => {
-    if (!branchId || !activeCategoryId) {
+    if (!branchId) {
       setItems([]);
+      return;
+    }
+    if (activeCategoryId === ALL_MENU_ITEMS_CATEGORY_ID) {
+      setLoadingItems(true);
+      try {
+        const data = await getMenuItems(branchId);
+        setItems(data);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to load menu items");
+      } finally {
+        setLoadingItems(false);
+      }
       return;
     }
     setLoadingItems(true);
@@ -389,6 +602,19 @@ const OwnerMenuManagement = () => {
       setLoadingItems(false);
     }
   }, [branchId, activeCategoryId]);
+
+  const loadBranchItems = useCallback(async () => {
+    if (!branchId) {
+      setBranchItems([]);
+      return;
+    }
+    try {
+      const data = await getMenuItems(branchId);
+      setBranchItems(data);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load branch menu items");
+    }
+  }, [branchId]);
 
   const loadItemExtras = useCallback(async (itemId: number) => {
     try {
@@ -407,6 +633,10 @@ const OwnerMenuManagement = () => {
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
+
+  useEffect(() => {
+    void loadBranchItems();
+  }, [loadBranchItems]);
 
   const handleImportCsv = async () => {
     if (!branchId || !importFile) return;
@@ -459,7 +689,7 @@ const OwnerMenuManagement = () => {
       if (isActive) {
         setActiveCategoryId(updated.id);
       } else if (activeCategoryId === category.menuCategoryId) {
-        setActiveCategoryId(null);
+        setActiveCategoryId(ALL_MENU_ITEMS_CATEGORY_ID);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update category");
@@ -487,7 +717,7 @@ const OwnerMenuManagement = () => {
     }
     const normalized = trimmed.toLowerCase();
     if (globalCategories.some((c) => c.name.trim().toLowerCase() === normalized)) {
-      toast.error(`"${trimmed}" is a platform category. Enable it from Platform Categories instead.`);
+      toast.error(`"${trimmed}" already exists. Pick a different name or enable it from Manage categories.`);
       return;
     }
     if (
@@ -524,7 +754,7 @@ const OwnerMenuManagement = () => {
     try {
       await deleteMenuCategory(branchId, deleteCategoryId);
       toast.success("Category deleted");
-      if (activeCategoryId === deleteCategoryId) setActiveCategoryId(null);
+      if (activeCategoryId === deleteCategoryId) setActiveCategoryId(ALL_MENU_ITEMS_CATEGORY_ID);
       setDeleteCategoryId(null);
       await loadCategories();
     } catch (err) {
@@ -542,7 +772,7 @@ const OwnerMenuManagement = () => {
         prev.map((c) => (c.id === category.id ? { ...c, is_active: isActive } : c)),
       );
       if (!isActive && activeCategoryId === category.id) {
-        setActiveCategoryId(null);
+        setActiveCategoryId(ALL_MENU_ITEMS_CATEGORY_ID);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update category");
@@ -551,7 +781,11 @@ const OwnerMenuManagement = () => {
 
   const openCreateItem = () => {
     setEditingItem(null);
-    setItemForm(emptyItemForm(activeCategoryId ?? undefined));
+    setItemType("standard");
+    setComboRows([]);
+    const prefillCategory =
+      activeCategoryId && activeCategoryId !== ALL_MENU_ITEMS_CATEGORY_ID ? activeCategoryId : undefined;
+    setItemForm(emptyItemForm(prefillCategory));
     setImageFile(null);
     setVariants([]);
     setAddonGroups([]);
@@ -588,6 +822,15 @@ const OwnerMenuManagement = () => {
 
   const openEditItem = async (item: MenuItem) => {
     setEditingItem(item);
+    setItemType(item.item_type ?? "standard");
+    setComboRows(
+      (item.combo_components ?? []).map((component) => ({
+        tempId: newTempId(),
+        component_item: component.component_item,
+        quantity: component.quantity,
+        variant: component.variant ?? null,
+      })),
+    );
     setItemForm(itemToForm(item));
     setImageFile(null);
     setPendingVariants([]);
@@ -598,10 +841,29 @@ const OwnerMenuManagement = () => {
     await loadItemExtras(item.id);
   };
 
+  const openItemDetail = (item: MenuItem) => {
+    setDetailItem(item);
+    setDetailOpen(true);
+  };
+
+  const handleEditFromDetail = async () => {
+    if (!detailItem) return;
+    setDetailOpen(false);
+    await openEditItem(detailItem);
+  };
+
   const saveItem = async () => {
     if (!branchId) return;
-    if (!itemForm.name.trim() || !itemForm.base_price || !itemForm.category) {
-      toast.error("Name, price, and category are required");
+    if (!itemForm.name.trim() || !itemForm.category) {
+      toast.error("Name and category are required");
+      return;
+    }
+    if (itemType === "standard" && !itemForm.base_price) {
+      toast.error("Base price is required");
+      return;
+    }
+    if (itemType === "combo" && comboRows.length === 0) {
+      toast.error("Add at least one combo component");
       return;
     }
 
@@ -619,7 +881,8 @@ const OwnerMenuManagement = () => {
         description: itemForm.description.trim(),
         image: imageUrl,
         food_type: itemForm.food_type,
-        base_price: itemForm.base_price,
+        item_type: itemType,
+        base_price: itemType === "combo" ? String(comboPreviewBase) : itemForm.base_price,
         discount_percent: itemForm.discount_percent || "0",
         is_available: itemForm.is_available,
         is_featured: itemForm.is_featured,
@@ -629,6 +892,16 @@ const OwnerMenuManagement = () => {
           .split(",")
           .map((t) => t.trim())
           .filter(Boolean),
+        ...(itemType === "combo"
+          ? {
+              components: comboRows.map((row, index) => ({
+                component_item: row.component_item,
+                quantity: row.quantity,
+                variant: row.variant,
+                sort_order: index,
+              })),
+            }
+          : {}),
       };
 
       if (editingItem) {
@@ -636,25 +909,27 @@ const OwnerMenuManagement = () => {
         toast.success("Item updated");
       } else {
         const created = await createMenuItem(branchId, payload);
-        for (const variant of pendingVariants) {
-          await createMenuItemVariant(created.id, {
-            name: variant.name,
-            price: variant.price,
-            is_default: variant.is_default,
-          });
-        }
-        for (const group of pendingAddonGroups) {
-          const savedGroup = await createAddOnGroup(created.id, {
-            name: group.name,
-            is_required: group.is_required,
-            min_select: group.min_select,
-            max_select: group.max_select,
-          });
-          for (const option of group.options) {
-            await createAddOnOption(savedGroup.id, {
-              name: option.name,
-              price: option.price || "0",
+        if (itemType === "standard") {
+          for (const variant of pendingVariants) {
+            await createMenuItemVariant(created.id, {
+              name: variant.name,
+              price: variant.price,
+              is_default: variant.is_default,
             });
+          }
+          for (const group of pendingAddonGroups) {
+            const savedGroup = await createAddOnGroup(created.id, {
+              name: group.name,
+              is_required: group.is_required,
+              min_select: group.min_select,
+              max_select: group.max_select,
+            });
+            for (const option of group.options) {
+              await createAddOnOption(savedGroup.id, {
+                name: option.name,
+                price: option.price || "0",
+              });
+            }
           }
         }
         toast.success("Item created");
@@ -663,7 +938,10 @@ const OwnerMenuManagement = () => {
       setImageFile(null);
       setPendingVariants([]);
       setPendingAddonGroups([]);
+      setComboRows([]);
+      setItemType("standard");
       await loadItems();
+      await loadBranchItems();
       await loadCategories();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save item");
@@ -679,6 +957,7 @@ const OwnerMenuManagement = () => {
       await deleteMenuItem(branchId, item.id);
       toast.success("Item deleted");
       await loadItems();
+      await loadBranchItems();
       await loadCategories();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete item");
@@ -690,6 +969,7 @@ const OwnerMenuManagement = () => {
     try {
       await toggleMenuItemAvailability(branchId, item.id);
       await loadItems();
+      await loadBranchItems();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update availability");
     }
@@ -709,6 +989,7 @@ const OwnerMenuManagement = () => {
         updateMenuItem(branchId, swap.id, { sort_order: current.sort_order }),
       ]);
       await loadItems();
+      await loadBranchItems();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to reorder items");
     } finally {
@@ -743,6 +1024,7 @@ const OwnerMenuManagement = () => {
   };
 
   const handleItemDragEnd = (event: DragEndEvent) => {
+    if (reorderDisabled) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const oldIndex = items.findIndex((item) => item.id === active.id);
@@ -1049,214 +1331,159 @@ const OwnerMenuManagement = () => {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-100/70 bg-white p-5 shadow-sm">
-          <div>
-            <p className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-600">
-              <Sparkles className="h-3 w-3" />
-              Menu builder
-            </p>
-            <h1 className="mt-2 text-2xl font-bold text-slate-800">Menu Management</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Organize categories, add items, set prices and availability.
-            </p>
+        <div className="rounded-2xl border border-orange-100/70 bg-white shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-4 p-5 pb-4">
+            <div>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-600">
+                <Sparkles className="h-3 w-3" />
+                Menu builder
+              </p>
+              <h1 className="mt-2 text-2xl font-bold text-slate-800">Menu Management</h1>
+              <p className="mt-1 text-sm text-slate-500">
+                Organize categories, add items, set prices and availability.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => setManageCategoriesOpen(true)}
+              >
+                Manage categories
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-xl"
+                disabled={!branchId || importableBranches.length === 0}
+                onClick={openImportDialog}
+              >
+                Import from branch
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => {
+                  setImportFile(null);
+                  setImportResult(null);
+                  setImportModalOpen(true);
+                }}
+              >
+                <FileUp className="mr-1 h-4 w-4" /> Import CSV
+              </Button>
+              <Button
+                className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+                disabled={selectableCategories.length === 0}
+                onClick={openCreateItem}
+              >
+                <Plus className="mr-1 h-4 w-4" /> Add Item
+              </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              className="rounded-xl"
-              disabled={!branchId || importableBranches.length === 0}
-              onClick={openImportDialog}
-            >
-              Import from branch
-            </Button>
-            <Button
-              variant="outline"
-              className="rounded-xl"
-              disabled={saving || displayCategories.length === 0}
-              onClick={() => void bulkSetCategories(true)}
-            >
-              Bulk Enable
-            </Button>
-            <Button
-              variant="outline"
-              className="rounded-xl"
-              disabled={saving || displayCategories.length === 0}
-              onClick={() => void bulkSetCategories(false)}
-            >
-              Bulk Disable
-            </Button>
-            <Button
-              variant="outline"
-              className="rounded-xl"
-              onClick={() => {
-                setImportFile(null);
-                setImportResult(null);
-                setImportModalOpen(true);
-              }}
-            >
-              <FileUp className="mr-1 h-4 w-4" /> Import CSV
-            </Button>
-            <Button
-              className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
-              disabled={!activeCategoryId}
-              onClick={openCreateItem}
-            >
-              <Plus className="mr-1 h-4 w-4" /> Add Item
-            </Button>
+
+          <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+            <MenuCategoryPicker
+              categories={visibleCategories}
+              activeCategoryId={activeCategoryId}
+              onSelectCategory={setActiveCategoryId}
+              itemCountByCategoryId={categoryItemCounts}
+              totalItemCount={totalActiveItemCount}
+              searchQuery={menuSearchQuery}
+              onSearchChange={setMenuSearchQuery}
+              loading={loadingCategories || loadingItems}
+            />
+            {!loadingItems ? (
+              <p className="mt-2 text-[11px] text-slate-500">
+                {isSearchActive ? (
+                  <>
+                    {displayItems.length} product{displayItems.length === 1 ? "" : "s"} ·{" "}
+                    {visibleCategories.length} categor{visibleCategories.length === 1 ? "y" : "ies"} ·{" "}
+                    {selectedCategoryLabel}
+                  </>
+                ) : (
+                  <>
+                    {displayItems.length} item{displayItems.length === 1 ? "" : "s"} · {selectedCategoryLabel}
+                  </>
+                )}
+              </p>
+            ) : null}
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-          <div className="space-y-3">
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
-              <div className="mb-2">
-                <p className="text-sm font-bold text-slate-800">Platform Categories</p>
-                <p className="text-[11px] text-slate-500 mt-1">Managed by admin. Enable or disable only.</p>
-              </div>
-
-              {loadingCategories ? (
-                <div className="flex justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
-                </div>
-              ) : displayCategories.length === 0 ? (
-                <p className="px-2 py-4 text-sm text-slate-500">No platform categories yet.</p>
-              ) : (
-                <div className="space-y-1">
-                  {displayCategories.map((category) => (
-                    <div key={category.foodCategoryId} className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={!category.enabled || !category.menuCategoryId}
-                        onClick={() => category.menuCategoryId && setActiveCategoryId(category.menuCategoryId)}
-                        className={
-                          "min-w-0 flex-1 flex items-center gap-2 truncate rounded-xl px-2 py-2 text-left text-sm transition-all duration-300 disabled:opacity-50 " +
-                          (category.menuCategoryId && activeCategoryId === category.menuCategoryId
-                            ? "bg-orange-50 text-orange-600 shadow-sm"
-                            : "text-slate-600 hover:bg-slate-100")
-                        }
-                      >
-                        <img
-                          src={category.image ? resolveMediaUrl(category.image) : CATEGORY_PLACEHOLDER}
-                          alt={category.name}
-                          className="h-8 w-8 rounded-full object-cover shrink-0"
-                        />
-                        <span className="truncate capitalize">{category.name}</span>
-                      </button>
-                      <Switch
-                        checked={category.enabled}
-                        onCheckedChange={(checked) => void toggleCategoryActive(category, checked)}
-                        aria-label={`${category.enabled ? "Disable" : "Enable"} ${category.name}`}
-                        className="shrink-0 scale-90"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl bg-white p-3 shadow-sm">
-              <div className="mb-2 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-bold text-slate-800">Your Categories</p>
-                  <p className="text-[11px] text-slate-500 mt-1">Custom categories for your menu.</p>
-                </div>
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openAddCustomCategory}>
-                  <Plus className="mr-1 h-3 w-3" /> Add
-                </Button>
-              </div>
-
-              {loadingCategories ? null : customCategories.length === 0 ? (
-                <p className="px-2 py-4 text-sm text-slate-500">No custom categories yet.</p>
-              ) : (
-                <div className="space-y-1">
-                  {customCategories.map((category) => (
-                    <div key={category.id} className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={!category.is_active}
-                        onClick={() => setActiveCategoryId(category.id)}
-                        className={
-                          "min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm transition-all duration-300 disabled:opacity-50 " +
-                          (activeCategoryId === category.id
-                            ? "bg-orange-50 text-orange-600 shadow-sm"
-                            : "text-slate-600 hover:bg-slate-100")
-                        }
-                      >
-                        <span className="truncate">{category.name}</span>
-                      </button>
-                      <Switch
-                        checked={category.is_active}
-                        onCheckedChange={(checked) => void toggleCustomCategoryActive(category, checked)}
-                        aria-label={`${category.is_active ? "Disable" : "Enable"} ${category.name}`}
-                        className="shrink-0 scale-90"
-                      />
-                      <button
-                        type="button"
-                        className="text-slate-400 hover:text-orange-600"
-                        onClick={() => openEditCustomCategory(category)}
-                        aria-label={`Edit ${category.name}`}
-                      >
-                        <PenLine className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        className="text-slate-400 hover:text-red-500"
-                        onClick={() => setDeleteCategoryId(category.id)}
-                        aria-label={`Delete ${category.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div>
+        <div>
             {loadingItems ? (
               <div className="flex min-h-[240px] items-center justify-center rounded-2xl bg-white shadow-sm">
                 <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
               </div>
-            ) : !activeCategoryId ? (
-              <div className="rounded-2xl bg-white p-8 text-center text-slate-500 shadow-sm">
-                Enable a category from the list to add menu items.
-              </div>
-            ) : items.length === 0 ? (
+            ) : displayItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-8 py-16 text-center shadow-sm">
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50">
-                  <Plus className="h-7 w-7 text-orange-500" />
+                  {isSearchActive ? (
+                    <Search className="h-7 w-7 text-orange-500" />
+                  ) : (
+                    <Plus className="h-7 w-7 text-orange-500" />
+                  )}
                 </div>
-                <p className="font-semibold text-slate-800">No items in {activeCategory?.name}</p>
-                <p className="mt-1 max-w-sm text-sm text-slate-500">
-                  Add your first dish with pricing, variants and add-ons.
+                <p className="font-semibold text-slate-800">
+                  {isSearchActive
+                    ? `No results for "${menuSearchQuery.trim()}"`
+                    : viewAllItems
+                      ? "No menu items yet"
+                      : `No items in ${activeCategory?.name}`}
                 </p>
-                <Button
-                  className="mt-5 rounded-xl bg-orange-500 hover:bg-orange-600"
-                  onClick={openCreateItem}
-                >
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Add first item
-                </Button>
+                <p className="mt-1 max-w-sm text-sm text-slate-500">
+                  {isSearchActive
+                    ? "Try another dish name, tag, or category — or clear search to browse normally."
+                    : "Add your first dish with pricing, variants and add-ons."}
+                </p>
+                {isSearchActive ? (
+                  <Button
+                    variant="outline"
+                    className="mt-5 rounded-xl"
+                    onClick={() => setMenuSearchQuery("")}
+                  >
+                    Clear search
+                  </Button>
+                ) : (
+                  <Button
+                    className="mt-5 rounded-xl bg-orange-500 hover:bg-orange-600"
+                    onClick={openCreateItem}
+                  >
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    Add first item
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
-                {items.length > 1 ? (
+                {isSearchActive ? (
+                  <p className="text-xs text-slate-500">
+                    Search results — pick a category above to narrow further, or clear search to browse normally.
+                  </p>
+                ) : !viewAllItems && displayItems.length > 1 ? (
                   <p className="text-xs text-slate-500">
                     Drag items by the grip handle to reorder. On mobile, touch and hold the grip, then drag.
                     Move Up/Down buttons remain for keyboard accessibility.
                   </p>
+                ) : viewAllItems ? (
+                  <p className="text-xs text-slate-500">
+                    Showing all items — pick a single category above to reorder within that category.
+                  </p>
                 ) : null}
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleItemDragEnd}>
-                  <SortableContext items={items.map((item) => item.id)} strategy={rectSortingStrategy}>
+                  <SortableContext items={displayItems.map((item) => item.id)} strategy={rectSortingStrategy}>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                      {items.map((item, index) => (
+                      {displayItems.map((item, index) => (
                         <SortableMenuItemCard
                           key={item.id}
                           item={item}
                           index={index}
-                          itemCount={items.length}
+                          itemCount={displayItems.length}
                           reordering={saving}
+                          reorderDisabled={reorderDisabled}
+                          categoryLabel={
+                            showCategoryOnCards ? categoryNameById[item.category] ?? "Uncategorized" : undefined
+                          }
+                          onOpenDetails={openItemDetail}
                           onEdit={openEditItem}
                           onDelete={(entry) => void handleDeleteItem(entry)}
                           onToggleStock={(entry) => void handleToggleStock(entry)}
@@ -1269,7 +1496,6 @@ const OwnerMenuManagement = () => {
                 </DndContext>
               </div>
             )}
-          </div>
         </div>
       </motion.div>
 
@@ -1301,7 +1527,201 @@ const OwnerMenuManagement = () => {
         setOptionForms={setOptionForms}
         onAddAddonOption={(key) => void addAddonOption(key)}
         onRemoveAddonOption={(groupKey, optionKey) => void removeAddonOption(groupKey, optionKey)}
+        itemType={itemType}
+        setItemType={setItemType}
+        comboRows={comboRows}
+        setComboRows={setComboRows}
+        standardMenuItems={standardMenuItems}
+        categoryNameById={categoryNameById}
       />
+
+      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+          {detailItem ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  {detailItem.name}
+                  {detailItem.item_type === "combo" ? (
+                    <Badge className="rounded-full bg-orange-500 text-white hover:bg-orange-500">Combo</Badge>
+                  ) : null}
+                </DialogTitle>
+              </DialogHeader>
+              <div className="space-y-5 py-2">
+                <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+                  <div className="space-y-2">
+                    {getImageGallery(detailItem).length > 0 ? (
+                      getImageGallery(detailItem).map((url, idx) => (
+                        <img
+                          key={`${url}-${idx}`}
+                          src={getMenuItemImage(url)}
+                          alt={`${detailItem.name} ${idx + 1}`}
+                          className="h-32 w-full rounded-xl object-cover"
+                        />
+                      ))
+                    ) : (
+                      <div className="flex h-32 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                        No image
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FoodTypeIcon type={detailItem.food_type} size="sm" />
+                      <span className="text-sm text-slate-600">{FOOD_TYPE_LABELS[detailItem.food_type]}</span>
+                      <Badge variant={detailItem.is_available ? "outline" : "secondary"}>
+                        {detailItem.is_available ? "In stock" : "Out of stock"}
+                      </Badge>
+                      <Badge variant={detailItem.is_active ? "outline" : "secondary"}>
+                        {detailItem.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
+                    <p className="text-lg font-semibold text-slate-800">
+                      {formatCurrency(parsePrice(detailItem.discounted_price || detailItem.base_price))}
+                      {Number(detailItem.discount_percent) > 0 ? (
+                        <span className="ml-2 text-sm font-normal text-slate-400 line-through">
+                          {formatCurrency(parsePrice(detailItem.base_price))}
+                        </span>
+                      ) : null}
+                    </p>
+                    {detailItem.description ? (
+                      <p className="text-sm text-slate-600">{detailItem.description}</p>
+                    ) : (
+                      <p className="text-sm text-slate-400">No description provided.</p>
+                    )}
+                    <div className="flex flex-wrap gap-3 text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock3 className="h-3.5 w-3.5" />
+                        Prep: {detailItem.prep_time_minutes ?? "—"} mins
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Flame className="h-3.5 w-3.5" />
+                        Calories: {detailItem.calories ?? "—"}
+                      </span>
+                    </div>
+                    {(detailItem.tags ?? []).length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {detailItem.tags.map((tagValue) => (
+                          <span
+                            key={tagValue}
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
+                          >
+                            <Tag className="h-3 w-3" />
+                            {tagValue}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                {detailItem.item_type === "combo" ? (
+                  <div className="space-y-3 rounded-xl border border-orange-100 bg-orange-50/50 p-4">
+                    <p className="text-sm font-semibold text-orange-800">Combo component breakdown</p>
+                    <div className="overflow-x-auto rounded-lg border border-orange-200 bg-white">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-orange-50 text-xs uppercase tracking-wide text-orange-700">
+                          <tr>
+                            <th className="px-3 py-2">Component</th>
+                            <th className="px-3 py-2">Qty</th>
+                            <th className="px-3 py-2">Variant</th>
+                            <th className="px-3 py-2 text-right">Unit</th>
+                            <th className="px-3 py-2 text-right">Line total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(detailItem.combo_components ?? []).map((row) => (
+                            <tr key={row.id} className="border-t border-orange-100">
+                              <td className="px-3 py-2 font-medium text-slate-700">{row.component_name}</td>
+                              <td className="px-3 py-2 text-slate-600">{row.quantity}</td>
+                              <td className="px-3 py-2 text-slate-600">{row.variant_name || "Base"}</td>
+                              <td className="px-3 py-2 text-right text-slate-700">
+                                {formatCurrency(parsePrice(row.unit_price))}
+                              </td>
+                              <td className="px-3 py-2 text-right text-slate-700">
+                                {formatCurrency(parsePrice(row.line_total))}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="border-t border-orange-200 bg-orange-50/60 font-semibold">
+                            <td className="px-3 py-2 text-orange-900" colSpan={4}>
+                              Component total
+                            </td>
+                            <td className="px-3 py-2 text-right text-orange-900">
+                              {formatCurrency(getComboMetrics(detailItem)?.componentTotal ?? 0)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    {(() => {
+                      const comboMetrics = getComboMetrics(detailItem);
+                      if (!comboMetrics) return null;
+                      return (
+                        <p className="text-sm font-medium text-orange-900">
+                          Component total: {formatCurrency(comboMetrics.componentTotal)} | Combo price:{" "}
+                          {formatCurrency(comboMetrics.sellingPrice)} |{" "}
+                          {comboMetrics.isDiscount ? "You offer" : "Markup is"}{" "}
+                          {formatCurrency(Math.abs(comboMetrics.delta))} ({comboMetrics.deltaPercent.toFixed(1)}
+                          % {comboMetrics.isDiscount ? "off combined price" : "above combined price"})
+                        </p>
+                      );
+                    })()}
+                  </div>
+                ) : null}
+
+                {detailItem.variants.length > 0 ? (
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <p className="mb-2 text-sm font-semibold text-slate-800">Variants</p>
+                    <div className="space-y-1.5 text-sm text-slate-700">
+                      {detailItem.variants.map((variant) => (
+                        <div key={variant.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+                          <span>
+                            {variant.name} {variant.is_default ? "(Default)" : ""}
+                          </span>
+                          <span>{formatCurrency(parsePrice(variant.price))}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {detailItem.addon_groups.length > 0 ? (
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <p className="mb-2 text-sm font-semibold text-slate-800">Add-on groups</p>
+                    <div className="space-y-3">
+                      {detailItem.addon_groups.map((group) => (
+                        <div key={group.id} className="rounded-lg bg-slate-50 p-3">
+                          <p className="text-sm font-medium text-slate-800">
+                            {group.name} ({group.is_required ? "Required" : "Optional"})
+                          </p>
+                          <div className="mt-1 space-y-1 text-sm text-slate-600">
+                            {group.options.map((option) => (
+                              <div key={option.id} className="flex items-center justify-between">
+                                <span>{option.name}</span>
+                                <span>{parsePrice(option.price) > 0 ? `+${formatCurrency(parsePrice(option.price))}` : "Free"}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setDetailOpen(false)}>
+                  Close
+                </Button>
+                <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={() => void handleEditFromDetail()}>
+                  <PenLine className="mr-1.5 h-4 w-4" />
+                  Edit
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={importModalOpen}
@@ -1401,10 +1821,110 @@ const OwnerMenuManagement = () => {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={manageCategoriesOpen} onOpenChange={setManageCategoriesOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Manage categories</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-slate-500">
+            Turn categories on or off, add your own, or edit names. Only active categories appear in the
+            category bar above.
+          </p>
+          <div className="flex flex-wrap gap-2 py-1">
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-lg"
+              disabled={saving || displayCategories.length === 0}
+              onClick={() => void bulkSetCategories(true)}
+            >
+              Enable all
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-lg"
+              disabled={saving || displayCategories.length === 0}
+              onClick={() => void bulkSetCategories(false)}
+            >
+              Disable all
+            </Button>
+            <Button
+              size="sm"
+              className="ml-auto rounded-lg bg-orange-500 text-white hover:bg-orange-600"
+              onClick={openAddCustomCategory}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" /> Add category
+            </Button>
+          </div>
+          <div className="space-y-2">
+            {loadingCategories ? (
+              <div className="flex justify-center py-10">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              </div>
+            ) : displayCategories.length === 0 && customCategories.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-500">No categories yet.</p>
+            ) : (
+              <>
+                {displayCategories.map((category) => (
+                  <div
+                    key={`platform-${category.foodCategoryId}`}
+                    className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2.5"
+                  >
+                    <img
+                      src={category.image ? resolveMediaUrl(category.image) : CATEGORY_PLACEHOLDER}
+                      alt=""
+                      className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                    />
+                    <span className="min-w-0 flex-1 truncate font-medium capitalize text-slate-800">
+                      {category.name}
+                    </span>
+                    <Switch
+                      checked={category.enabled}
+                      onCheckedChange={(checked) => void toggleCategoryActive(category, checked)}
+                      aria-label={`${category.enabled ? "Disable" : "Enable"} ${category.name}`}
+                    />
+                  </div>
+                ))}
+                {customCategories.map((category) => (
+                  <div
+                    key={category.id}
+                    className="flex items-center gap-2 rounded-xl border border-slate-100 bg-white px-3 py-2.5"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{category.name}</span>
+                    <Switch
+                      checked={category.is_active}
+                      onCheckedChange={(checked) => void toggleCustomCategoryActive(category, checked)}
+                      aria-label={`${category.is_active ? "Disable" : "Enable"} ${category.name}`}
+                    />
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-orange-600"
+                      onClick={() => openEditCustomCategory(category)}
+                      aria-label={`Edit ${category.name}`}
+                    >
+                      <PenLine className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                      onClick={() => setDeleteCategoryId(category.id)}
+                      aria-label={`Delete ${category.name}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingCustomCategory ? "Edit custom category" : "Add custom category"}</DialogTitle>
+            <DialogTitle>{editingCustomCategory ? "Edit category" : "Add category"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <Label htmlFor="category-name">Category name</Label>
@@ -1443,9 +1963,9 @@ const OwnerMenuManagement = () => {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete custom category?</AlertDialogTitle>
+            <AlertDialogTitle>Delete category?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete the category and all items in it. Platform categories cannot be deleted.
+              This will permanently delete the category and all items in it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

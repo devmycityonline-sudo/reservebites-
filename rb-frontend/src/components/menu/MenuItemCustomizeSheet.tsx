@@ -76,8 +76,17 @@ const MenuItemCustomizeSheet = ({
   const [instructions, setInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const isCombo = item?.item_type === "combo";
+
   useEffect(() => {
     if (!item || !open) return;
+    if (isCombo) {
+      setVariantId("");
+      setSelectedAddons([]);
+      setQuantity(initialValues?.quantity ?? 1);
+      setInstructions(initialValues?.special_instructions ?? "");
+      return;
+    }
     const saved = initialValues
       ? {
           variant_id: initialValues.variant_id ?? null,
@@ -108,9 +117,10 @@ const MenuItemCustomizeSheet = ({
 
   const unitPrice = useMemo(() => {
     if (!item) return 0;
+    if (isCombo) return parsePrice(item.discounted_price || item.base_price);
     const vId = variantId ? Number(variantId) : null;
     return computeUnitPrice(item, vId, selectedAddons);
-  }, [item, variantId, selectedAddons]);
+  }, [item, isCombo, variantId, selectedAddons]);
 
   const lineTotal = unitPrice * quantity;
 
@@ -157,6 +167,7 @@ const MenuItemCustomizeSheet = ({
 
   const validate = (): boolean => {
     if (!item) return false;
+    if (isCombo) return true;
     if (item.variants.length > 0 && !variantId) {
       toast.error("Please select a size / variant");
       return false;
@@ -217,11 +228,28 @@ const MenuItemCustomizeSheet = ({
               </span>
             ) : null}
           </div>
-          <DialogDescription>{item.description || "Customize your order"}</DialogDescription>
+          <DialogDescription>
+            {isCombo ? "Fixed combo — includes the items below" : item.description || "Customize your order"}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6">
-          {item.variants.length > 0 ? (
+          {isCombo && item.combo_components?.length ? (
+            <section className="rounded-xl border border-orange-100 bg-orange-50/50 p-3">
+              <h3 className="mb-2 text-sm font-semibold text-slate-800">Includes</h3>
+              <ul className="space-y-1 text-sm text-slate-600">
+                {item.combo_components.map((component) => (
+                  <li key={`${component.component_item}-${component.variant ?? "base"}`}>
+                    {component.quantity > 1 ? `${component.quantity}× ` : ""}
+                    {component.component_name}
+                    {component.variant_name ? ` (${component.variant_name})` : ""}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {!isCombo && item.variants.length > 0 ? (
             <section>
               <h3 className="mb-2 text-sm font-semibold">Choose size</h3>
               <div className="space-y-2">
@@ -257,7 +285,8 @@ const MenuItemCustomizeSheet = ({
             </section>
           ) : null}
 
-          {item.addon_groups.map((group) => (
+          {!isCombo
+            ? item.addon_groups.map((group) => (
             <section key={group.id}>
               <div className="mb-2">
                 <h3 className="text-sm font-semibold">
@@ -316,7 +345,8 @@ const MenuItemCustomizeSheet = ({
                 })}
               </div>
             </section>
-          ))}
+          ))
+            : null}
 
           <section>
             <Label className="text-sm font-semibold">Special instructions</Label>

@@ -71,6 +71,15 @@ type PosOrderPanelProps = {
   focusedCartLineKey?: string | null;
   onCartLineFocus?: (lineKey: string) => void;
   onRazorpayOpenChange?: (open: boolean) => void;
+  showPromoInput?: boolean;
+  promoCode?: string;
+  onPromoCodeChange?: (code: string) => void;
+  promoCustomerPhone?: string;
+  onPromoCustomerPhoneChange?: (phone: string) => void;
+  appliedPromoCode?: string | null;
+  promoDiscount?: number;
+  onApplyPromo?: () => void;
+  promoValidating?: boolean;
 };
 
 const formatRupee = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -131,6 +140,15 @@ const PosOrderPanel = ({
   focusedCartLineKey,
   onCartLineFocus,
   onRazorpayOpenChange,
+  showPromoInput = false,
+  promoCode = '',
+  onPromoCodeChange,
+  promoCustomerPhone = '',
+  onPromoCustomerPhoneChange,
+  appliedPromoCode = null,
+  promoDiscount = 0,
+  onApplyPromo,
+  promoValidating = false,
 }: PosOrderPanelProps) => {
   const {
     phase,
@@ -636,6 +654,46 @@ const PosOrderPanel = ({
 
       {/* Summary — always visible when session active */}
       <div className="shrink-0 border-t border-slate-200 p-3">
+        {showPromoInput ? (
+          <div className="mb-3 space-y-2">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={promoCode}
+                onChange={(e) => onPromoCodeChange?.(e.target.value.toUpperCase())}
+                disabled={Boolean(appliedPromoCode) || promoValidating}
+                placeholder="Promo code"
+                className={cn(fieldClass, 'flex-1 uppercase')}
+              />
+              <button
+                type="button"
+                disabled={promoValidating}
+                onClick={() => onApplyPromo?.()}
+                className={cn(
+                  'shrink-0 rounded-lg px-3 text-xs font-bold',
+                  appliedPromoCode
+                    ? 'border border-red-200 bg-red-50 text-red-700'
+                    : 'bg-[#FF5722] text-white',
+                )}
+              >
+                {promoValidating ? '…' : appliedPromoCode ? 'Remove' : 'Apply'}
+              </button>
+            </div>
+            {orderType !== 'delivery' ? (
+              <div className="flex items-center gap-2">
+                <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <input
+                  type="tel"
+                  value={promoCustomerPhone}
+                  onChange={(e) => onPromoCustomerPhoneChange?.(e.target.value)}
+                  disabled={promoValidating}
+                  placeholder="Customer phone (required for limited promos)"
+                  className={cn(fieldClass, 'flex-1')}
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="space-y-1 text-xs">
           <div className="flex justify-between text-slate-600">
             <span>Subtotal</span>
@@ -676,6 +734,12 @@ const PosOrderPanel = ({
                   ? '—'
                   : formatRupee(showBillBreakdown ? billDeliveryFee : deliveryFee)}
               </span>
+            </div>
+          ) : null}
+          {!showBillBreakdown && promoDiscount > 0 ? (
+            <div className="flex justify-between text-emerald-700">
+              <span>Promo{appliedPromoCode ? ` (${appliedPromoCode})` : ''}</span>
+              <span>-{formatRupee(promoDiscount)}</span>
             </div>
           ) : null}
           {showBillBreakdown && billDiscount > 0 ? (

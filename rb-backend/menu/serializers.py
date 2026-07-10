@@ -1,6 +1,15 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
-from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from menu.combo_services import (
+    compute_combo_base_price,
+    get_combo_unit_price,
+    serialize_combo_components_for_read,
+    sync_combo_components,
+    validate_combo_component_rows,
+)
+from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuComboComponent, MenuItem, MenuItemVariant
 from rb.media_url_utils import build_media_absolute_url, normalize_media_storage_path
 
 
@@ -33,10 +42,55 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'item')
 
 
+class MenuComboComponentReadSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='component_item.name', read_only=True)
+    variant_name = serializers.CharField(source='variant.name', read_only=True, allow_null=True)
+    unit_price = serializers.SerializerMethodField()
+    line_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MenuComboComponent
+        fields = (
+            'id',
+            'component_item',
+            'component_name',
+            'quantity',
+            'variant',
+            'variant_name',
+            'unit_price',
+            'line_total',
+            'sort_order',
+        )
+
+    def get_unit_price(self, obj):
+        from menu.combo_services import component_unit_price
+
+        return str(
+            component_unit_price(
+                component_item=obj.component_item,
+                variant=obj.variant,
+            )
+        )
+
+    def get_line_total(self, obj):
+        from menu.combo_services import component_line_total
+
+        return str(component_line_total(obj))
+
+
+class MenuComboComponentWriteSerializer(serializers.Serializer):
+    component_item = serializers.IntegerField()
+    quantity = serializers.IntegerField(min_value=1, default=1)
+    variant = serializers.IntegerField(required=False, allow_null=True)
+    sort_order = serializers.IntegerField(required=False, min_value=0, default=0)
+
+
 class MenuItemSerializer(serializers.ModelSerializer):
     variants = MenuItemVariantSerializer(many=True, read_only=True)
     addon_groups = AddOnGroupSerializer(many=True, read_only=True)
-    discounted_price = serializers.ReadOnlyField()
+    combo_components = MenuComboComponentReadSerializer(many=True, read_only=True)
+    base_price = serializers.SerializerMethodField()
+    discounted_price = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -47,8 +101,21 @@ class MenuItemSerializer(serializers.ModelSerializer):
     def get_image(self, obj):
         return build_media_absolute_url(self.context.get('request'), obj.image) or ''
 
+    def get_base_price(self, obj):
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(compute_combo_base_price(obj).quantize(Decimal('0.01')))
+        return str(obj.base_price)
+
+    def get_discounted_price(self, obj):
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(get_combo_unit_price(obj).quantize(Decimal('0.01')))
+        return str(obj.discounted_price)
+
 
 class MenuItemWriteSerializer(serializers.ModelSerializer):
+    components = MenuComboComponentWriteSerializer(many=True, required=False)
+    base_price = serializers.DecimalField(max_digits=8, decimal_places=2, required=False)
+
     class Meta:
         model = MenuItem
         fields = (
@@ -57,6 +124,7 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
             'description',
             'image',
             'food_type',
+            'item_type',
             'base_price',
             'discount_percent',
             'is_available',
@@ -66,12 +134,79 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
             'prep_time_minutes',
             'calories',
             'tags',
+            'components',
         )
 
     def validate_image(self, value):
         if not value:
             return ''
         return normalize_media_storage_path(value)
+
+    def validate(self, attrs):
+        item_type = attrs.get('item_type', getattr(self.instance, 'item_type', MenuItem.ItemType.STANDARD))
+        components = attrs.pop('components', None)
+        branch = self.context.get('branch')
+
+        if item_type == MenuItem.ItemType.COMBO:
+            if attrs.get('base_price') is not None and self.instance is None:
+                attrs.pop('base_price', None)
+            if components is None and self.instance is None:
+                raise serializers.ValidationError({'components': 'Combo items require at least one component.'})
+            if components is not None:
+                if not branch:
+                    raise serializers.ValidationError({'components': 'Branch context is required for combo validation.'})
+                try:
+                    attrs['validated_components'] = validate_combo_component_rows(
+                        branch_id=branch.id,
+                        components_data=components,
+                        combo_item=self.instance,
+                    )
+                except ValueError as exc:
+                    raise serializers.ValidationError({'components': str(exc)}) from exc
+        else:
+            if components:
+                raise serializers.ValidationError({'components': 'Only combo items can include components.'})
+            if not attrs.get('base_price') and not (self.instance and self.instance.base_price):
+                raise serializers.ValidationError({'base_price': 'This field is required.'})
+
+        attrs['item_type'] = item_type
+        return attrs
+
+    def create(self, validated_data):
+        validated_components = validated_data.pop('validated_components', None)
+        validated_data.pop('branch', None)
+        branch = self.context['branch']
+        item_type = validated_data.get('item_type', MenuItem.ItemType.STANDARD)
+
+        if item_type == MenuItem.ItemType.COMBO:
+            validated_data['base_price'] = Decimal('0')
+
+        item = MenuItem.objects.create(branch=branch, **validated_data)
+
+        if item_type == MenuItem.ItemType.COMBO and validated_components is not None:
+            sync_combo_components(combo_item=item, components_data=validated_components)
+            item.base_price = compute_combo_base_price(item)
+            item.save(update_fields=['base_price', 'updated_at'])
+
+        return item
+
+    def update(self, instance, validated_data):
+        validated_components = validated_data.pop('validated_components', None)
+        item_type = validated_data.get('item_type', instance.item_type)
+
+        if item_type == MenuItem.ItemType.STANDARD and instance.item_type == MenuItem.ItemType.COMBO:
+            instance.combo_components.all().delete()
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        if item_type == MenuItem.ItemType.COMBO and validated_components is not None:
+            sync_combo_components(combo_item=instance, components_data=validated_components)
+            instance.base_price = compute_combo_base_price(instance)
+            instance.save(update_fields=['base_price', 'updated_at'])
+
+        return instance
 
 
 class MenuCategorySerializer(serializers.ModelSerializer):
@@ -153,3 +288,9 @@ class MenuCategoryWriteSerializer(serializers.ModelSerializer):
         if error:
             raise serializers.ValidationError(error)
         return (value or '').strip()
+
+
+def public_combo_components_payload(menu_item: MenuItem) -> list[dict]:
+    if menu_item.item_type != MenuItem.ItemType.COMBO:
+        return []
+    return serialize_combo_components_for_read(menu_item)

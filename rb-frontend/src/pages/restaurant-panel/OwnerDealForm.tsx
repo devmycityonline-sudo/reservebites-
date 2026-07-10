@@ -12,11 +12,20 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { dealApi } from "@/services/dealService";
+import { offerApi } from "@/services/offerService";
 import {
   DEAL_SERVICE_OPTIONS,
   type DealDiscountType,
   type RestaurantDealWritePayload,
 } from "@/types/deal";
+import type { Offer } from "@/types/offer";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 const defaultValidFrom = () => format(new Date(), "yyyy-MM-dd");
@@ -35,6 +44,7 @@ const emptyForm = (): RestaurantDealWritePayload => ({
   validTill: defaultValidTill(),
   isActive: true,
   isFeatured: false,
+  linkedOfferId: null,
 });
 
 const OwnerDealForm = () => {
@@ -47,6 +57,15 @@ const OwnerDealForm = () => {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<RestaurantDealWritePayload>(emptyForm);
+  const [restaurantOffers, setRestaurantOffers] = useState<Offer[]>([]);
+
+  useEffect(() => {
+    if (!restaurantId) return;
+    offerApi
+      .list(restaurantId)
+      .then((res) => setRestaurantOffers(res.data.filter((o) => o.isActive)))
+      .catch(() => setRestaurantOffers([]));
+  }, [restaurantId]);
 
   useEffect(() => {
     if (!restaurantId || !isEdit) {
@@ -76,6 +95,7 @@ const OwnerDealForm = () => {
           validTill: deal.validTill,
           isActive: deal.isActive,
           isFeatured: deal.isFeatured,
+          linkedOfferId: deal.linkedOfferId ?? null,
         });
       })
       .catch(() => toast.error("Failed to load deal"))
@@ -263,6 +283,34 @@ const OwnerDealForm = () => {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Link to offer code (optional)</Label>
+              <Select
+                value={form.linkedOfferId != null ? String(form.linkedOfferId) : "none"}
+                onValueChange={(value) =>
+                  setForm({
+                    ...form,
+                    linkedOfferId: value === "none" ? null : Number(value),
+                  })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="No linked offer" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No linked offer (display only)</SelectItem>
+                  {restaurantOffers.map((offer) => (
+                    <SelectItem key={offer.id} value={String(offer.id)}>
+                      {offer.code} — {offer.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-slate-500">
+                When linked, customers can apply the real promo code from this deal badge.
+              </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

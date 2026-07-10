@@ -1,27 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2, X } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import { FoodTypeIcon } from "@/components/menu/FoodTypeIcon";
 import { useCartContext } from "@/components/cart/CartContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { CartOfferPicker } from "@/components/offers/CartOfferPicker";
 import { offerApi } from "@/services/offerService";
 import { publicApi } from "@/services/customerApi";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
-import { CustomerOfferCard } from "@/components/offers/CustomerOfferCard";
 import type { APIMenuItem, CartItemAPI, CartServiceType } from "@/types/customer";
 import type { Offer } from "@/types/offer";
 import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
 import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
+import { menuItemNeedsCustomization } from "@/lib/menuItemCart";
+import { formatAppliedOfferSummary, buildCartEligibilityContext, shouldShowOfferApplyBanner } from "@/lib/offerEligibility";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
-import { cn } from "@/lib/utils";
 
 const Cart = () => {
   const navigate = useNavigate();
@@ -48,9 +50,21 @@ const Cart = () => {
   const [customizeCartItem, setCustomizeCartItem] = useState<CartItemAPI | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [menuLoading, setMenuLoading] = useState(false);
+  const [menuByItemId, setMenuByItemId] = useState<Map<number, APIMenuItem>>(new Map());
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
+  const [offerApplyError, setOfferApplyError] = useState<string | null>(null);
 
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
+
+  const cartSignature = useMemo(
+    () => items.map((item) => `${item.id}:${item.menu_item}:${item.quantity}`).join("|"),
+    [items],
+  );
+
+  const cartMenuItemIds = useMemo(
+    () => [...new Set(items.map((item) => item.menu_item))].sort((a, b) => a - b).join(","),
+    [items],
+  );
 
   useEffect(() => {
     const notice = consumeReorderSkippedNotice();
@@ -78,6 +92,48 @@ const Cart = () => {
   }, [restaurantId, cart?.service_type, mode]);
 
   useEffect(() => {
+    if (!cart?.branch || items.length === 0) {
+      setMenuByItemId(new Map());
+      return;
+    }
+    let cancelled = false;
+    publicApi
+      .getPublicBranchMenu(cart.branch)
+      .then((res) => {
+        if (cancelled) return;
+        const next = new Map<number, APIMenuItem>();
+        for (const category of filterMenuCategoriesWithItems(res.data)) {
+          for (const menuItem of category.items) {
+            next.set(menuItem.id, menuItem);
+          }
+        }
+        setMenuByItemId(next);
+      })
+      .catch(() => {
+        if (!cancelled) setMenuByItemId(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cart?.branch, cartMenuItemIds, items.length]);
+
+  useEffect(() => {
+    setOfferApplyError(null);
+  }, [cartSignature, subtotal]);
+
+  const reportOfferApplyFailure = (code: string, error?: string) => {
+    const message = error ?? "This offer does not apply to your cart";
+    const offer = availableOffers.find((row) => row.code.toUpperCase() === code.trim().toUpperCase());
+    const cartContext = buildCartEligibilityContext(items, subtotal);
+    if (shouldShowOfferApplyBanner(message, offer, cartContext)) {
+      setOfferApplyError(message);
+      toast.error(message);
+    } else {
+      setOfferApplyError(null);
+    }
+  };
+
+  useEffect(() => {
     const pending = getPendingOffer();
     if (!pending || !restaurantId || appliedOffer) return;
     if (pending.restaurantId !== restaurantId || items.length === 0) return;
@@ -85,8 +141,12 @@ const Cart = () => {
       if (result.ok) {
         clearPendingOffer();
         setCoupon(pending.code);
+        setOfferApplyError(null);
         toast.success(`Offer ${pending.code} applied!`);
+        return;
       }
+      clearPendingOffer();
+      reportOfferApplyFailure(pending.code, result.error);
     });
   }, [restaurantId, items.length, appliedOffer, applyOffer]);
 
@@ -94,6 +154,7 @@ const Cart = () => {
     if (appliedOffer) {
       clearAppliedOffer();
       setCoupon("");
+      setOfferApplyError(null);
       toast.success("Coupon removed");
       return;
     }
@@ -105,9 +166,10 @@ const Cart = () => {
     try {
       const result = await applyOffer(coupon.trim());
       if (!result.ok) {
-        toast.error(result.error ?? "Invalid coupon code");
+        reportOfferApplyFailure(coupon.trim(), result.error);
         return;
       }
+      setOfferApplyError(null);
       toast.success("Coupon applied!");
     } finally {
       setCouponLoading(false);
@@ -120,9 +182,10 @@ const Cart = () => {
     try {
       const result = await applyOffer(code);
       if (!result.ok) {
-        toast.error(result.error ?? "This offer does not apply to your cart");
+        reportOfferApplyFailure(code, result.error);
         return;
       }
+      setOfferApplyError(null);
       toast.success(`Offer ${code} applied!`);
     } finally {
       setCouponLoading(false);
@@ -142,6 +205,14 @@ const Cart = () => {
       toast.error("Cannot customize this item");
       return;
     }
+    const cached = menuByItemId.get(cartItem.menu_item);
+    if (cached) {
+      if (!menuItemNeedsCustomization(cached)) return;
+      setCustomizeCartItem(cartItem);
+      setCustomizeItem(cached);
+      setCustomizeOpen(true);
+      return;
+    }
     setMenuLoading(true);
     setCustomizeCartItem(cartItem);
     try {
@@ -153,11 +224,8 @@ const Cart = () => {
         toast.error("Menu item not found");
         return;
       }
-      const hasOptions = menuItem.variants.length > 0 || menuItem.addon_groups.length > 0;
-      if (!hasOptions) {
-        toast.message("This item has no customization options");
-        return;
-      }
+      if (!menuItemNeedsCustomization(menuItem)) return;
+      setMenuByItemId((prev) => new Map(prev).set(menuItem.id, menuItem));
       setCustomizeItem(menuItem);
       setCustomizeOpen(true);
     } catch {
@@ -221,93 +289,131 @@ const Cart = () => {
         ) : (
           <div className="grid lg:grid-cols-5 gap-6">
             <div className="lg:col-span-3 space-y-4">
+              {offerApplyError ? (
+                <div
+                  className="flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950"
+                  role="alert"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <p className="min-w-0 flex-1">{offerApplyError}</p>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded p-1 text-red-500 hover:bg-red-100 hover:text-red-700"
+                    onClick={() => setOfferApplyError(null)}
+                    aria-label="Dismiss offer message"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : null}
               {reorderNotice ? (
                 <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <p>{reorderNotice}</p>
                 </div>
               ) : null}
-              {availableOffers.length > 0 ? (
-                <div className="bg-card rounded-xl border p-4">
-                  <h3 className="font-heading font-semibold text-sm mb-1 flex items-center gap-2">
-                    <Tag className="h-4 w-4 text-primary" />
-                    Offers for {offerServiceTypeLabel(cart?.service_type ?? mode)}
-                  </h3>
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    These codes work on your current {offerServiceTypeLabel(cart?.service_type ?? mode).toLowerCase()} order.
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {availableOffers.map((offer) => (
-                      <CustomerOfferCard
-                        key={offer.id}
-                        offer={offer}
-                        selected={appliedOffer?.code === offer.code}
-                        showApply
-                        onApply={(o) => void handleUseOfferCode(o.code)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
 
               <div className="bg-card rounded-xl border divide-y">
-                {items.map((cartItem) => (
-                  <div key={cartItem.id} className="flex items-center gap-3 p-4">
-                    {cartItem.menu_item_image?.trim() ? (
-                      <img
-                        src={resolveMediaUrl(cartItem.menu_item_image)}
-                        alt=""
-                        className="h-12 w-12 rounded-lg object-cover shrink-0"
-                      />
-                    ) : (
-                      <span
-                        className={cn(
-                          "h-4 w-4 rounded-sm border-2 flex items-center justify-center text-[8px] shrink-0",
-                          "border-green-600 text-green-600"
-                        )}
-                      >
-                        ●
-                      </span>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{cartItem.menu_item_name}</p>
-                      {cartItem.variant_name && (
-                        <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
+                {items.map((cartItem) => {
+                  const menuMeta = menuByItemId.get(cartItem.menu_item);
+                  const showCustomize = menuMeta ? menuItemNeedsCustomization(menuMeta) : false;
+
+                  return (
+                  <div key={cartItem.id} className="flex gap-3 p-4">
+                    <div className="shrink-0">
+                      {cartItem.menu_item_image?.trim() ? (
+                        <img
+                          src={resolveMediaUrl(cartItem.menu_item_image)}
+                          alt=""
+                          className="h-16 w-16 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-muted">
+                          {menuMeta?.food_type ? (
+                            <FoodTypeIcon type={menuMeta.food_type} size="sm" />
+                          ) : (
+                            <span className="text-lg opacity-40">🍽</span>
+                          )}
+                        </div>
                       )}
-                      {cartItem.addon_labels?.length > 0 && (
-                        <p className="text-xs text-muted-foreground line-clamp-2">
-                          {cartItem.addon_labels.join(", ")}
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        className="mt-1 flex items-center gap-1 text-xs font-medium text-[#f05a28]"
-                        disabled={menuLoading}
-                        onClick={() => void openCustomize(cartItem)}
-                      >
-                        <SlidersHorizontal className="h-3 w-3" />
-                        Customise
-                      </button>
-                      <p className="text-sm font-semibold">₹{cartItem.unit_price}</p>
                     </div>
-                    <div className="flex items-center gap-2 bg-muted rounded-lg px-2 py-1">
-                      <button type="button" onClick={() => void updateQuantity(cartItem.id, cartItem.quantity - 1)}>
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="text-sm font-bold w-5 text-center">{cartItem.quantity}</span>
-                      <button type="button" onClick={() => void updateQuantity(cartItem.id, cartItem.quantity + 1)}>
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
+                    <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start gap-2">
+                          {menuMeta?.food_type ? (
+                            <FoodTypeIcon type={menuMeta.food_type} size="xs" className="mt-0.5" />
+                          ) : null}
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold leading-snug">{cartItem.menu_item_name}</p>
+                            {cartItem.variant_name ? (
+                              <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
+                            ) : null}
+                            {cartItem.addon_labels?.length > 0 ? (
+                              <p className="text-xs text-muted-foreground line-clamp-2">
+                                {cartItem.addon_labels.join(", ")}
+                              </p>
+                            ) : null}
+                            {cartItem.combo_components?.length ? (
+                              <ul className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
+                                {cartItem.combo_components.map((component) => (
+                                  <li key={`${component.component_item}-${component.variant ?? "base"}`}>
+                                    {component.quantity > 1 ? `${component.quantity}× ` : ""}
+                                    {component.component_name}
+                                    {component.variant_name ? ` (${component.variant_name})` : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            {showCustomize ? (
+                              <button
+                                type="button"
+                                className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-[#f05a28] hover:underline"
+                                disabled={menuLoading}
+                                onClick={() => void openCustomize(cartItem)}
+                              >
+                                <SlidersHorizontal className="h-3 w-3" />
+                                Customise
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-center">
+                        <p className="text-sm font-bold tabular-nums">₹{cartItem.item_total}</p>
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 rounded-lg border bg-background px-2 py-1">
+                            <button
+                              type="button"
+                              className="rounded p-0.5 hover:bg-muted"
+                              onClick={() => void updateQuantity(cartItem.id, cartItem.quantity - 1)}
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-5 text-center text-sm font-bold tabular-nums">
+                              {cartItem.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              className="rounded p-0.5 hover:bg-muted"
+                              onClick={() => void updateQuantity(cartItem.id, cartItem.quantity + 1)}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void removeItem(cartItem.id)}
+                            className="rounded p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                            aria-label="Remove item"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void removeItem(cartItem.id)}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -336,20 +442,30 @@ const Cart = () => {
                     </Button>
                   </div>
                   {appliedOffer ? (
-                    <p className="mt-2 text-xs text-green-600">
-                      {appliedOffer.offer.title} applied — saved ₹{discount.toFixed(0)}
-                      {freeDelivery ? " + free delivery" : ""}
+                    <div className="mt-2 space-y-1 text-xs text-green-600">
+                      <p className="font-medium">{appliedOffer.code} applied</p>
                       {appliedOffer.offer.serviceTypes?.length ? (
-                        <span className="block text-muted-foreground">
+                        <p className="text-muted-foreground">
                           Valid for {offerServiceTypeLabel(cart?.service_type ?? mode)}
-                        </span>
+                        </p>
                       ) : null}
-                    </p>
+                    </div>
                   ) : (
                     <p className="text-[10px] text-muted-foreground mt-1">
-                      Use a restaurant offer code from above or enter manually
+                      Enter a code manually or pick from available offers below
                     </p>
                   )}
+                  {!appliedOffer && availableOffers.length > 0 ? (
+                    <CartOfferPicker
+                      className="mt-3"
+                      offers={availableOffers}
+                      selectedCode={appliedOffer?.code}
+                      applying={couponLoading}
+                      onApply={handleUseOfferCode}
+                      cartItems={items}
+                      cartSubtotal={subtotal}
+                    />
+                  ) : null}
                 </div>
 
                 <Separator />
@@ -361,7 +477,14 @@ const Cart = () => {
                   </div>
                   {discount > 0 && (
                     <div className="flex justify-between text-green-600">
-                      <span>Discount</span>
+                      <span>
+                        Discount
+                        {appliedOffer ? (
+                          <span className="block text-[10px] font-normal text-green-700/80">
+                            {formatAppliedOfferSummary(appliedOffer.offer, discount, freeDelivery)}
+                          </span>
+                        ) : null}
+                      </span>
                       <span>-₹{discount.toFixed(0)}</span>
                     </div>
                   )}

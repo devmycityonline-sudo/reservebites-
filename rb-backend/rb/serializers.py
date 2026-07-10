@@ -74,6 +74,15 @@ def _lock_otp_for_use(otp_record):
     return locked
 
 
+def verify_and_consume_owner_otp(email, otp):
+    """Verify and consume an OTP without issuing JWT (e.g. view-token recovery)."""
+    otp_record = _find_valid_otp(email, otp)
+    with transaction.atomic():
+        locked_otp = _lock_otp_for_use(otp_record)
+        locked_otp.is_used = True
+        locked_otp.save(update_fields=['is_used'])
+
+
 def _customer_verify_is_new_user(user):
     """True only for accounts created within 24h that have not finished onboarding."""
     profile, _ = CustomerProfile.objects.get_or_create(user=user)
@@ -878,6 +887,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
         user = request.user
         existing = self.context.get('existing_restaurant')
 
+        from rb.owner_application_tokens import issue_application_view_token
         from rb.upload_utils import normalize_document_upload
 
         for field, stem in (
@@ -889,140 +899,142 @@ class OwnerRegisterSerializer(serializers.Serializer):
             if validated_data.get(field):
                 validated_data[field] = normalize_document_upload(validated_data[field], stem)
 
-        user.full_name = validated_data['full_name']
-        user.phone = validated_data['phone']
-        user.save(update_fields=['full_name', 'phone'])
+        # NOTE: FileField/default_storage writes inside this block are NOT rolled back by
+        # transaction.atomic() if a later DB step fails. Orphaned media files are possible.
+        with transaction.atomic():
+            user.full_name = validated_data['full_name']
+            user.phone = validated_data['phone']
+            user.save(update_fields=['full_name', 'phone'])
 
-        restaurant_fields = {
-            'name': validated_data['name'],
-            'description': validated_data.get('description', ''),
-            'outlet_type': validated_data.get('outlet_type', ''),
-            'cuisine_types': validated_data['cuisine_types'],
-            'service_types': validated_data['service_types'],
-            'avg_cost_for_two': validated_data.get('avg_cost_for_two'),
-            'price_range': validated_data.get('price_range', ''),
-            'operating_hours': validated_data['operating_hours'],
-            'seating_capacity': validated_data.get('seating_capacity'),
-            'seating_type': validated_data.get('seating_type', ''),
-            'delivery_radius_km': validated_data.get('delivery_radius_km'),
-            'delivery_type': validated_data.get('delivery_type', ''),
-            'address_line1': validated_data.get('address_line1', ''),
-            'address_line2': validated_data.get('address_line2', ''),
-            'locality': validated_data.get('locality', ''),
-            'city': validated_data.get('city', ''),
-            'state': validated_data.get('state', ''),
-            'pincode': validated_data.get('pincode', ''),
-            'google_maps_link': validated_data.get('google_maps_link', ''),
-            'fssai_number': validated_data['fssai_number'],
-            'fssai_expiry': validated_data.get('fssai_expiry'),
-            'fssai_document': validated_data['fssai_document'],
-            'gst_number': validated_data.get('gst_number', ''),
-            'gst_document': validated_data.get('gst_document'),
-            'pan_number': validated_data['pan_number'],
-            'owner_name_on_pan': validated_data.get('owner_name_on_pan', ''),
-            'pan_document': validated_data['pan_document'],
-            'business_type': validated_data.get('business_type', ''),
-            'bank_account_number': validated_data.get('bank_account_number', ''),
-            'ifsc_code': validated_data.get('ifsc_code', ''),
-            'account_holder_name': validated_data.get('account_holder_name', ''),
-            'account_type': validated_data.get('account_type', ''),
-            'bank_name': validated_data.get('bank_name', ''),
-            'cancelled_cheque_document': validated_data['cancelled_cheque_document'],
-            'approval_status': Restaurant.ApprovalStatus.PENDING,
-            'is_active': False,
-            'submitted_at': timezone.now(),
-            'rejection_reason': None,
-        }
+            restaurant_fields = {
+                'name': validated_data['name'],
+                'description': validated_data.get('description', ''),
+                'outlet_type': validated_data.get('outlet_type', ''),
+                'cuisine_types': validated_data['cuisine_types'],
+                'service_types': validated_data['service_types'],
+                'avg_cost_for_two': validated_data.get('avg_cost_for_two'),
+                'price_range': validated_data.get('price_range', ''),
+                'operating_hours': validated_data['operating_hours'],
+                'seating_capacity': validated_data.get('seating_capacity'),
+                'seating_type': validated_data.get('seating_type', ''),
+                'delivery_radius_km': validated_data.get('delivery_radius_km'),
+                'delivery_type': validated_data.get('delivery_type', ''),
+                'address_line1': validated_data.get('address_line1', ''),
+                'address_line2': validated_data.get('address_line2', ''),
+                'locality': validated_data.get('locality', ''),
+                'city': validated_data.get('city', ''),
+                'state': validated_data.get('state', ''),
+                'pincode': validated_data.get('pincode', ''),
+                'google_maps_link': validated_data.get('google_maps_link', ''),
+                'fssai_number': validated_data['fssai_number'],
+                'fssai_expiry': validated_data.get('fssai_expiry'),
+                'fssai_document': validated_data['fssai_document'],
+                'gst_number': validated_data.get('gst_number', ''),
+                'gst_document': validated_data.get('gst_document'),
+                'pan_number': validated_data['pan_number'],
+                'owner_name_on_pan': validated_data.get('owner_name_on_pan', ''),
+                'pan_document': validated_data['pan_document'],
+                'business_type': validated_data.get('business_type', ''),
+                'bank_account_number': validated_data.get('bank_account_number', ''),
+                'ifsc_code': validated_data.get('ifsc_code', ''),
+                'account_holder_name': validated_data.get('account_holder_name', ''),
+                'account_type': validated_data.get('account_type', ''),
+                'bank_name': validated_data.get('bank_name', ''),
+                'cancelled_cheque_document': validated_data['cancelled_cheque_document'],
+                'approval_status': Restaurant.ApprovalStatus.PENDING,
+                'is_active': False,
+                'submitted_at': timezone.now(),
+                'rejection_reason': None,
+            }
 
-        if existing and existing.approval_status == Restaurant.ApprovalStatus.REJECTED:
-            restaurant = existing
-            for key, value in restaurant_fields.items():
-                setattr(restaurant, key, value)
-            restaurant.owner = user
-            restaurant.save()
-            restaurant.branches.all().delete()
-        else:
-            restaurant = Restaurant.objects.create(owner=user, **restaurant_fields)
+            if existing and existing.approval_status == Restaurant.ApprovalStatus.REJECTED:
+                restaurant = existing
+                for key, value in restaurant_fields.items():
+                    setattr(restaurant, key, value)
+                restaurant.owner = user
+                restaurant.save()
+                restaurant.branches.all().delete()
+            else:
+                restaurant = Restaurant.objects.create(owner=user, **restaurant_fields)
 
-        restaurant_uploads = list(request.FILES.getlist('restaurant_images'))
-        profile_image = request.FILES.get('profile_image')
-        if profile_image:
-            restaurant_uploads.insert(0, profile_image)
-        menu_uploads = list(request.FILES.getlist('menu_images'))
-        menu_uploads.extend(request.FILES.getlist('dining_menu_images'))
-        restaurant.restaurant_gallery = self._save_upload_list(
-            restaurant_uploads,
-            restaurant,
-            'restaurant',
-        )
-        restaurant.food_gallery = self._save_upload_list(
-            request.FILES.getlist('food_images'),
-            restaurant,
-            'food',
-        )
-        restaurant.menu_gallery = self._save_upload_list(
-            menu_uploads,
-            restaurant,
-            'menu',
-        )
-        restaurant.save(update_fields=['restaurant_gallery', 'food_gallery', 'menu_gallery'])
-
-        for index, branch_data in enumerate(validated_data['branches']):
-            hours = validated_data['operating_hours']
-            if not branch_data.get('same_as_restaurant_hours', True):
-                hours = branch_data.get('operating_hours') or validated_data['operating_hours']
-
-            line1 = branch_data.get('address_line1', '')
-            line2 = branch_data.get('address_line2', '')
-            address = ', '.join(part for part in (line1, line2) if part)
-
-            Branch.objects.create(
-                restaurant=restaurant,
-                branch_code=self._unique_branch_code(branch_data['name']),
-                name=branch_data['name'],
-                address=address,
-                address_line1=line1,
-                address_line2=line2 or '',
-                city=branch_data.get('city', ''),
-                state=branch_data.get('state', ''),
-                pincode=branch_data.get('pincode', ''),
-                phone=branch_data.get('phone', '') or validated_data['phone'],
-                email=branch_data.get('email', '') or user.email,
-                google_maps_link=branch_data.get('google_maps_link', ''),
-                operating_hours=hours,
-                is_primary=index == 0,
-                is_active=False,
+            restaurant_uploads = list(request.FILES.getlist('restaurant_images'))
+            profile_image = request.FILES.get('profile_image')
+            if profile_image:
+                restaurant_uploads.insert(0, profile_image)
+            menu_uploads = list(request.FILES.getlist('menu_images'))
+            menu_uploads.extend(request.FILES.getlist('dining_menu_images'))
+            restaurant.restaurant_gallery = self._save_upload_list(
+                restaurant_uploads,
+                restaurant,
+                'restaurant',
             )
-
-        # Assign area admin and create in-app notification
-        from rb.models import AreaAdmin, Notification as Notif
-        area_admin = get_area_admin_for_restaurant(restaurant)
-        if area_admin:
-            restaurant.assigned_area_admin = area_admin
-            restaurant.save(update_fields=['assigned_area_admin'])
-            Notif.objects.create(
-                user=area_admin.user,
-                type='new_restaurant_application',
-                title='New Restaurant Application',
-                message=f'New application from {restaurant.city or restaurant.state}: {restaurant.name}',
-                redirect_url=f'/admin/restaurants/pending',
+            restaurant.food_gallery = self._save_upload_list(
+                request.FILES.getlist('food_images'),
+                restaurant,
+                'food',
             )
-        else:
-            restaurant.assigned_area_admin = None
-            restaurant.save(update_fields=['assigned_area_admin'])
-
-        # Also notify superadmins
-        for su in User.objects.filter(role=User.Role.SUPER_ADMIN).exclude(email=''):
-            Notif.objects.create(
-                user=su,
-                type='new_restaurant_application',
-                title='New Restaurant Application',
-                message=f'New application from {restaurant.city}: {restaurant.name}',
-                redirect_url=f'/admin/restaurants/pending',
+            restaurant.menu_gallery = self._save_upload_list(
+                menu_uploads,
+                restaurant,
+                'menu',
             )
+            restaurant.save(update_fields=['restaurant_gallery', 'food_gallery', 'menu_gallery'])
 
-        restaurant_id = restaurant.id
-        transaction.on_commit(lambda: _send_registration_submitted_emails_by_id(restaurant_id))
+            for index, branch_data in enumerate(validated_data['branches']):
+                hours = validated_data['operating_hours']
+                if not branch_data.get('same_as_restaurant_hours', True):
+                    hours = branch_data.get('operating_hours') or validated_data['operating_hours']
+
+                line1 = branch_data.get('address_line1', '')
+                line2 = branch_data.get('address_line2', '')
+                address = ', '.join(part for part in (line1, line2) if part)
+
+                Branch.objects.create(
+                    restaurant=restaurant,
+                    branch_code=self._unique_branch_code(branch_data['name']),
+                    name=branch_data['name'],
+                    address=address,
+                    address_line1=line1,
+                    address_line2=line2 or '',
+                    city=branch_data.get('city', ''),
+                    state=branch_data.get('state', ''),
+                    pincode=branch_data.get('pincode', ''),
+                    phone=branch_data.get('phone', '') or validated_data['phone'],
+                    email=branch_data.get('email', '') or user.email,
+                    google_maps_link=branch_data.get('google_maps_link', ''),
+                    operating_hours=hours,
+                    is_primary=index == 0,
+                    is_active=False,
+                )
+
+            area_admin = get_area_admin_for_restaurant(restaurant)
+            if area_admin:
+                restaurant.assigned_area_admin = area_admin
+                restaurant.save(update_fields=['assigned_area_admin'])
+                Notification.objects.create(
+                    user=area_admin.user,
+                    type='new_restaurant_application',
+                    title='New Restaurant Application',
+                    message=f'New application from {restaurant.city or restaurant.state}: {restaurant.name}',
+                    redirect_url='/admin/restaurants/pending',
+                )
+            else:
+                restaurant.assigned_area_admin = None
+                restaurant.save(update_fields=['assigned_area_admin'])
+
+            for su in User.objects.filter(role=User.Role.SUPER_ADMIN).exclude(email=''):
+                Notification.objects.create(
+                    user=su,
+                    type='new_restaurant_application',
+                    title='New Restaurant Application',
+                    message=f'New application from {restaurant.city}: {restaurant.name}',
+                    redirect_url='/admin/restaurants/pending',
+                )
+
+            issue_application_view_token(restaurant)
+            restaurant_id = restaurant.id
+
+        transaction.on_commit(lambda rid=restaurant_id: _send_registration_submitted_emails_by_id(rid))
 
         return restaurant
 

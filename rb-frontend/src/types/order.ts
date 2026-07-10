@@ -39,6 +39,8 @@ export interface TakeawayOrderItem {
   special_instructions: string;
   kitchen_status?: KitchenItemStatus;
   item_status?: 'active' | 'cancelled';
+  is_combo?: boolean;
+  component_sub_lines?: { name: string; quantity: number; variant_name?: string }[];
 }
 
 export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
@@ -72,6 +74,7 @@ export interface TakeawayOrder {
   subtotal: string;
   tax_amount: string;
   discount_amount: string;
+  offer_code?: string;
   loyalty_points_redeemed?: number;
   loyalty_discount_amount?: string;
   estimated_loyalty_points?: number;

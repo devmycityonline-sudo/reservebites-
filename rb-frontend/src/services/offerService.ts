@@ -45,6 +45,7 @@ export const offerApi = {
       menuItemIds?: number[];
       categoryIds?: number[];
       serviceType?: string;
+      customerPhone?: string;
     },
   ) =>
     api.get<OfferValidateResult>(`/api/offers/${encodeURIComponent(code)}/validate/`, {
@@ -56,6 +57,7 @@ export const offerApi = {
         menuItemIds: params.menuItemIds?.join(',') ?? '',
         categoryIds: params.categoryIds?.join(',') ?? '',
         ...(params.serviceType ? { serviceType: params.serviceType } : {}),
+        ...(params.customerPhone ? { customerPhone: params.customerPhone } : {}),
       },
     }),
 

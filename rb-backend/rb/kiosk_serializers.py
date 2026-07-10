@@ -6,7 +6,7 @@ from rest_framework import serializers
 from rb.media_url_utils import build_media_absolute_url
 from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret
 from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, get_branch_upi_vpa
-from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order
+from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order, get_or_create_kiosk_guest_user
 from rb.models import Kiosk, KioskPaymentSession
 from rb.order_models import Order
 from rb.takeaway_serializers import TakeawayOrderItemInputSerializer
@@ -262,6 +262,8 @@ class KioskOrderCreateSerializer(serializers.Serializer):
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
     idempotency_key = serializers.CharField(max_length=64)
     payment_session_id = serializers.UUIDField(required=False, allow_null=True)
+    offer_code = serializers.CharField(required=False, allow_blank=True, default='')
+    customer_phone = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate_items(self, value):
         if not value:
@@ -302,6 +304,34 @@ class KioskOrderCreateSerializer(serializers.Serializer):
             else Order.ServiceType.TAKEAWAY
         )
 
+        subtotal, _, total_amount = compute_takeaway_totals(attrs['line_items'])
+        offer_code = (attrs.get('offer_code') or '').strip()
+        attrs['offer'] = None
+        attrs['offer_discount'] = Decimal('0')
+        attrs['offer_free_delivery'] = False
+        if offer_code:
+            from rb.offer_services import resolve_offer_for_order
+
+            api_service_type = 'dine_in' if service_type == 'dine_in' else 'takeaway'
+            customer_phone = (attrs.get('customer_phone') or '').strip()
+            try:
+                offer, discount, free_delivery = resolve_offer_for_order(
+                    offer_code,
+                    user=None,
+                    restaurant_id=branch.restaurant_id,
+                    subtotal=subtotal,
+                    delivery_fee=Decimal('0'),
+                    line_items=attrs['line_items'],
+                    service_type=api_service_type,
+                    customer_phone=customer_phone or None,
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({'offer_code': str(exc)}) from exc
+            attrs['offer'] = offer
+            attrs['offer_discount'] = discount
+            attrs['offer_free_delivery'] = free_delivery
+            total_amount = max(total_amount - discount, Decimal('0'))
+
         payment_method = attrs.get('payment_method', 'cash')
         payment_session_id = attrs.get('payment_session_id')
         if payment_method in ('card', 'upi', 'online'):
@@ -321,6 +351,8 @@ class KioskOrderCreateSerializer(serializers.Serializer):
                     {'payment_session_id': 'Payment session method does not match.'}
                 )
             _, _, total_amount = compute_takeaway_totals(attrs['line_items'])
+            if attrs.get('offer_discount'):
+                total_amount = max(total_amount - attrs['offer_discount'], Decimal('0'))
             from rb.kiosk_payments import validate_payment_session_for_order
 
             try:
@@ -339,7 +371,10 @@ class KioskOrderCreateSerializer(serializers.Serializer):
         if validated_data.get('existing_order'):
             return validated_data['existing_order']
         kiosk = self.context['kiosk']
-        return create_kiosk_order(kiosk, validated_data)
+        try:
+            return create_kiosk_order(kiosk, validated_data)
+        except serializers.ValidationError:
+            raise
 
 
 class KioskOrderResponseSerializer(serializers.ModelSerializer):

@@ -1,9 +1,23 @@
-import type { APIMenuItem, AddToCartPayload, CartItemAPI, MenuItemSearchResult } from '@/types/customer';
+import type { APIMenuItem, AddToCartPayload, CartItemAPI, MenuComboComponent, MenuItemSearchResult } from '@/types/customer';
 import type { AddToCartDisplayMeta } from '@/lib/guestCart';
 
+export function formatComboIncludes(
+  components: Pick<MenuComboComponent, 'component_name' | 'quantity' | 'variant_name'>[] | undefined,
+): string {
+  if (!components?.length) return '';
+  return components
+    .map((component) => {
+      const qty = component.quantity > 1 ? `${component.quantity}× ` : '';
+      const variant = component.variant_name ? ` (${component.variant_name})` : '';
+      return `${qty}${component.component_name}${variant}`;
+    })
+    .join(', ');
+}
+
 export function menuItemNeedsCustomization(
-  item: Pick<APIMenuItem, 'variants' | 'addon_groups'>,
+  item: Pick<APIMenuItem, 'item_type' | 'variants' | 'addon_groups'>,
 ): boolean {
+  if (item.item_type === 'combo') return false;
   return item.variants.length > 0 || item.addon_groups.some((group) => group.options.length > 0);
 }
 

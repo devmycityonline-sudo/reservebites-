@@ -91,6 +91,14 @@ class Order(models.Model):
 
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    offer = models.ForeignKey(
+        'rb.Offer',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='orders',
+    )
+    offer_code = models.CharField(max_length=50, blank=True, default='')
     loyalty_points_redeemed = models.PositiveIntegerField(default=0)
     loyalty_discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     delivery_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
@@ -259,6 +267,7 @@ class OrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=8, decimal_places=2)
     addons_snapshot = models.JSONField(default=list)
     addons_total = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    components_snapshot = models.JSONField(null=True, blank=True, default=None)
     item_total = models.DecimalField(max_digits=10, decimal_places=2)
     special_instructions = models.TextField(blank=True, default='')
     kitchen_status = models.CharField(

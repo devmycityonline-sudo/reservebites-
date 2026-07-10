@@ -10,6 +10,7 @@ class Offer(models.Model):
         BOGO = 'BOGO', 'Buy X Get Y'
         MIN_ORDER = 'MIN_ORDER', 'Min Order Discount'
         FREE_DELIVERY = 'FREE_DELIVERY', 'Free Delivery'
+        COMBO = 'COMBO', 'Combo Item'
 
     class DiscountType(models.TextChoices):
         PERCENTAGE = 'PERCENTAGE', 'Percentage'
@@ -48,6 +49,28 @@ class Offer(models.Model):
         blank=True,
         help_text='Empty list means the offer applies to all services (delivery, dine-in, etc.).',
     )
+    schedule = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            'Offer validity schedule: mode, timezone, date_range, specific_dates, '
+            'days_of_week, all_day, time_windows.'
+        ),
+    )
+    rules = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Type-specific rules (e.g. BOGO buy/get item ids and quantities).',
+    )
+    branch_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Empty list means the offer applies to all branches.',
+    )
+    auto_apply = models.BooleanField(
+        default=False,
+        help_text='When true, offer may be applied without a customer-entered code.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -74,6 +97,12 @@ class OfferRedemption(models.Model):
     offer = models.ForeignKey(Offer, on_delete=models.CASCADE, related_name='redemptions')
     user = models.ForeignKey('rb.User', on_delete=models.CASCADE, related_name='offer_redemptions')
     order = models.ForeignKey('rb.Order', null=True, blank=True, on_delete=models.SET_NULL)
+    redeemed_by_phone = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        help_text='Walk-up channel identity (POS/Kiosk) for per-user offer caps.',
+    )
     redeemed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -117,6 +146,14 @@ class RestaurantDeal(models.Model):
     valid_till = models.DateField()
     is_active = models.BooleanField(default=True)
     is_featured = models.BooleanField(default=False)
+    linked_offer = models.ForeignKey(
+        'rb.Offer',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='linked_deals',
+        help_text='Optional working promo code this display deal references.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

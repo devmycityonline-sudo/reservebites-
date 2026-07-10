@@ -32,7 +32,14 @@ import {
 import { cn } from "@/lib/utils";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import type { FoodType, MenuCategory, MenuItem } from "@/types/menu";
+import type { FoodType, MenuCategory, MenuItem, MenuItemType } from "@/types/menu";
+
+export type DraftComboRow = {
+  tempId: string;
+  component_item: number;
+  quantity: number;
+  variant: number | null;
+};
 
 export type ItemFormState = {
   name: string;
@@ -83,13 +90,7 @@ export const DEFAULT_EXTRAS_GROUP_NAME = "Extras";
 
 const isExtrasGroupName = (name: string) => name.trim().toLowerCase() === "extras";
 
-const FOOD_TYPES: { value: FoodType; label: string; symbol: string; ring: string }[] = [
-  { value: "veg", label: "Veg", symbol: "●", ring: "border-emerald-600 text-emerald-600" },
-  { value: "non_veg", label: "Non-Veg", symbol: "▲", ring: "border-red-600 text-red-600" },
-  { value: "egg", label: "Egg", symbol: "◆", ring: "border-amber-500 text-amber-500" },
-  { value: "jain", label: "Jain", symbol: "✦", ring: "border-lime-600 text-lime-600" },
-  { value: "vegan", label: "Vegan", symbol: "♣", ring: "border-green-700 text-green-700" },
-];
+import { FoodTypeIcon, FOOD_TYPE_OPTIONS } from "@/components/menu/FoodTypeIcon";
 
 type DisplayVariant = { key: string; name: string; price: string; is_default: boolean };
 type DisplayAddonGroup = {
@@ -131,6 +132,12 @@ type OwnerMenuItemDialogProps = {
   setOptionForms: React.Dispatch<React.SetStateAction<Record<string, { name: string; price: string }>>>;
   onAddAddonOption: (groupKey: string) => void;
   onRemoveAddonOption: (groupKey: string, optionKey: string) => void;
+  itemType: MenuItemType;
+  setItemType: (type: MenuItemType) => void;
+  comboRows: DraftComboRow[];
+  setComboRows: React.Dispatch<React.SetStateAction<DraftComboRow[]>>;
+  standardMenuItems: MenuItem[];
+  categoryNameById: Record<number, string>;
 };
 
 const SectionCard = ({
@@ -202,20 +209,43 @@ const OwnerMenuItemDialog = ({
   setOptionForms,
   onAddAddonOption,
   onRemoveAddonOption,
+  itemType,
+  setItemType,
+  comboRows,
+  setComboRows,
+  standardMenuItems,
+  categoryNameById,
 }: OwnerMenuItemDialogProps) => {
   const [formTab, setFormTab] = useState<FormTab>("details");
   const [showAdvancedAddons, setShowAdvancedAddons] = useState(false);
+  const [pickerItemId, setPickerItemId] = useState("");
+  const [pickerQty, setPickerQty] = useState("1");
+  const [pickerVariant, setPickerVariant] = useState("");
 
   const previewImage = useMemo(() => {
     if (imageFile) return URL.createObjectURL(imageFile);
     return itemForm.image ? resolveMediaUrl(itemForm.image) : null;
   }, [imageFile, itemForm.image]);
 
+  const comboBasePrice = useMemo(() => {
+    return comboRows.reduce((sum, row) => {
+      const item = standardMenuItems.find((entry) => entry.id === row.component_item);
+      if (!item) return sum;
+      const variant = row.variant ? item.variants.find((entry) => entry.id === row.variant) : null;
+      const unit = variant
+        ? parseFloat(variant.price)
+        : parseFloat(item.discounted_price || item.base_price);
+      return sum + (Number.isFinite(unit) ? unit : 0) * row.quantity;
+    }, 0);
+  }, [comboRows, standardMenuItems]);
+
+  const effectiveBase =
+    itemType === "combo" ? comboBasePrice : parseFloat(itemForm.base_price) || 0;
+
   const finalPrice = useMemo(() => {
-    const base = parseFloat(itemForm.base_price) || 0;
     const disc = parseFloat(itemForm.discount_percent) || 0;
-    return Math.max(0, base * (1 - disc / 100));
-  }, [itemForm.base_price, itemForm.discount_percent]);
+    return Math.max(0, effectiveBase * (1 - disc / 100));
+  }, [effectiveBase, itemForm.discount_percent]);
 
   const categoryName =
     selectableCategories.find((c) => String(c.id) === itemForm.category)?.name ?? "—";
@@ -224,21 +254,46 @@ const OwnerMenuItemDialog = ({
   const customAddonGroups = displayAddonGroups.filter((g) => !isExtrasGroupName(g.name));
   const totalAddonCount = displayAddonGroups.reduce((n, g) => n + g.options.length, 0);
 
-  const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
-    {
-      id: "variants",
-      label: "Variants",
-      icon: <Layers className="h-4 w-4" />,
-      count: displayVariants.length,
-    },
-    {
-      id: "addons",
-      label: "Add-ons",
-      icon: <Package className="h-4 w-4" />,
-      count: totalAddonCount,
-    },
-  ];
+  const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] =
+    itemType === "combo"
+      ? [{ id: "details", label: "Combo details", icon: <UtensilsCrossed className="h-4 w-4" /> }]
+      : [
+          { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
+          {
+            id: "variants",
+            label: "Variants",
+            icon: <Layers className="h-4 w-4" />,
+            count: displayVariants.length,
+          },
+          {
+            id: "addons",
+            label: "Add-ons",
+            icon: <Package className="h-4 w-4" />,
+            count: totalAddonCount,
+          },
+        ];
+
+  const pickerItem = pickerItemId
+    ? standardMenuItems.find((entry) => entry.id === Number(pickerItemId))
+    : undefined;
+
+  const addComboRow = () => {
+    if (!pickerItem) return;
+    const qty = Math.max(1, parseInt(pickerQty, 10) || 1);
+    const variantId = pickerVariant ? Number(pickerVariant) : null;
+    setComboRows((prev) => [
+      ...prev,
+      {
+        tempId: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        component_item: pickerItem.id,
+        quantity: qty,
+        variant: variantId,
+      },
+    ]);
+    setPickerItemId("");
+    setPickerQty("1");
+    setPickerVariant("");
+  };
 
   return (
     <Dialog
@@ -260,7 +315,9 @@ const OwnerMenuItemDialog = ({
               {editingItem ? `Edit — ${editingItem.name}` : "Add menu item"}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Set pricing, food type, variants and add-ons — like a POS menu builder.
+              {itemType === "combo"
+                ? "Bundle standard items into a fixed combo with auto-calculated pricing."
+                : "Set pricing, food type, variants and add-ons — like a POS menu builder."}
             </p>
             {!editingItem ? (
               <p className="mt-2 text-xs font-medium text-orange-700/90">
@@ -338,7 +395,7 @@ const OwnerMenuItemDialog = ({
 
                     <Field label="Food type" hint="Shown to customers as veg / non-veg indicator">
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                        {FOOD_TYPES.map((ft) => (
+                        {FOOD_TYPE_OPTIONS.map((ft) => (
                           <button
                             key={ft.value}
                             type="button"
@@ -350,38 +407,177 @@ const OwnerMenuItemDialog = ({
                                 : "border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-white",
                             )}
                           >
-                            <span
-                              className={cn(
-                                "flex h-6 w-6 items-center justify-center rounded border-2 text-[10px] font-bold",
-                                ft.ring,
-                              )}
-                            >
-                              {ft.symbol}
-                            </span>
+                            <FoodTypeIcon type={ft.value} size="md" />
                             {ft.label}
                           </button>
                         ))}
                       </div>
                     </Field>
+
+                    <Field label="Item type">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(editingItem)}
+                          onClick={() => {
+                            setItemType("standard");
+                            setFormTab("details");
+                          }}
+                          className={cn(
+                            "rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all",
+                            itemType === "standard"
+                              ? "border-orange-500 bg-orange-50 text-orange-800"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300",
+                            editingItem && "cursor-not-allowed opacity-60",
+                          )}
+                        >
+                          Standard item
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(editingItem)}
+                          onClick={() => {
+                            setItemType("combo");
+                            setFormTab("details");
+                          }}
+                          className={cn(
+                            "rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all",
+                            itemType === "combo"
+                              ? "border-orange-500 bg-orange-50 text-orange-800"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300",
+                            editingItem && "cursor-not-allowed opacity-60",
+                          )}
+                        >
+                          Combo
+                        </button>
+                      </div>
+                    </Field>
                   </div>
                 </SectionCard>
 
-                <SectionCard title="Pricing" description="Base price and optional discount">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Base price" required>
-                      <div className="relative">
-                        <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                {itemType === "combo" ? (
+                  <SectionCard
+                    title="Combo components"
+                    description="Pick standard menu items — price is summed automatically"
+                  >
+                    <div className="space-y-4">
+                      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+                        <Select value={pickerItemId} onValueChange={setPickerItemId}>
+                          <SelectTrigger className="h-11 rounded-xl">
+                            <SelectValue placeholder="Select menu item" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {standardMenuItems
+                              .filter((entry) => entry.id !== editingItem?.id)
+                              .map((entry) => (
+                                <SelectItem key={entry.id} value={String(entry.id)}>
+                                  {(categoryNameById[entry.category] ?? "Uncategorized") + ": " + entry.name}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
                         <Input
                           type="number"
-                          min="0"
-                          step="0.01"
-                          value={itemForm.base_price}
-                          onChange={(e) => setItemForm((f) => ({ ...f, base_price: e.target.value }))}
-                          placeholder="0"
-                          className="h-11 rounded-xl pl-9"
+                          min="1"
+                          value={pickerQty}
+                          onChange={(e) => setPickerQty(e.target.value)}
+                          className="h-11 w-20 rounded-xl"
+                          aria-label="Component quantity"
                         />
+                        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={addComboRow}>
+                          <Plus className="mr-1 h-4 w-4" />
+                          Add
+                        </Button>
                       </div>
-                    </Field>
+                      {pickerItem && pickerItem.variants.length > 0 ? (
+                        <Field label="Fixed variant" hint="Optional — lock size for this component">
+                          <Select value={pickerVariant} onValueChange={setPickerVariant}>
+                            <SelectTrigger className="h-11 rounded-xl">
+                              <SelectValue placeholder="Base / default price" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="">Base price</SelectItem>
+                              {pickerItem.variants.map((variant) => (
+                                <SelectItem key={variant.id} value={String(variant.id)}>
+                                  {variant.name} — ₹{parseFloat(variant.price).toFixed(0)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      ) : null}
+                      {comboRows.length > 0 ? (
+                        <ul className="divide-y rounded-xl border border-slate-200">
+                          {comboRows.map((row) => {
+                            const component = standardMenuItems.find((entry) => entry.id === row.component_item);
+                            const variant = row.variant
+                              ? component?.variants.find((entry) => entry.id === row.variant)
+                              : null;
+                            return (
+                              <li
+                                key={row.tempId}
+                                className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                              >
+                                <div>
+                                  <p className="font-medium text-slate-800">
+                                    {row.quantity > 1 ? `${row.quantity}× ` : ""}
+                                    {component?.name ?? "Item"}
+                                    {variant ? ` (${variant.name})` : ""}
+                                  </p>
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-red-500"
+                                  onClick={() =>
+                                    setComboRows((prev) => prev.filter((entry) => entry.tempId !== row.tempId))
+                                  }
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="text-sm text-slate-500">Add at least one component to build this combo.</p>
+                      )}
+                    </div>
+                  </SectionCard>
+                ) : null}
+
+                <SectionCard
+                  title={itemType === "combo" ? "Combo pricing" : "Pricing"}
+                  description={
+                    itemType === "combo"
+                      ? "Sum of component prices with optional combo discount"
+                      : "Base price and optional discount"
+                  }
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {itemType === "standard" ? (
+                      <Field label="Base price" required>
+                        <div className="relative">
+                          <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={itemForm.base_price}
+                            onChange={(e) => setItemForm((f) => ({ ...f, base_price: e.target.value }))}
+                            placeholder="0"
+                            className="h-11 rounded-xl pl-9"
+                          />
+                        </div>
+                      </Field>
+                    ) : (
+                      <Field label="Computed base" hint="Auto-sum of components">
+                        <div className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700">
+                          ₹{comboBasePrice.toFixed(0)}
+                        </div>
+                      </Field>
+                    )}
                     <Field label="Discount %" hint="Leave 0 for no discount">
                       <Input
                         type="number"
@@ -393,7 +589,7 @@ const OwnerMenuItemDialog = ({
                       />
                     </Field>
                   </div>
-                  {itemForm.base_price ? (
+                  {effectiveBase > 0 ? (
                     <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
                       <span className="text-sm font-medium text-emerald-800">Customer pays</span>
                       <div className="text-right">
@@ -402,7 +598,7 @@ const OwnerMenuItemDialog = ({
                         </p>
                         {Number(itemForm.discount_percent) > 0 ? (
                           <p className="text-xs text-emerald-600/80 line-through">
-                            ₹{parseFloat(itemForm.base_price).toFixed(0)}
+                            ₹{effectiveBase.toFixed(0)}
                           </p>
                         ) : null}
                       </div>
@@ -862,24 +1058,30 @@ const OwnerMenuItemDialog = ({
                   <p className="font-semibold text-slate-900 line-clamp-2">
                     {itemForm.name || "Item name"}
                   </p>
-                  <span
-                    className={cn(
-                      "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[8px] font-bold",
-                      FOOD_TYPES.find((f) => f.value === itemForm.food_type)?.ring,
-                    )}
-                  >
-                    {FOOD_TYPES.find((f) => f.value === itemForm.food_type)?.symbol}
-                  </span>
+                  <FoodTypeIcon type={itemForm.food_type} size="xs" />
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">{categoryName}</p>
                 <p className="mt-2 font-heading text-lg font-bold text-orange-600">
-                  {itemForm.base_price ? `₹${finalPrice.toFixed(0)}` : "₹—"}
-                  {Number(itemForm.discount_percent) > 0 && itemForm.base_price ? (
+                  {effectiveBase > 0 ? `₹${finalPrice.toFixed(0)}` : "₹—"}
+                  {Number(itemForm.discount_percent) > 0 && effectiveBase > 0 ? (
                     <span className="ml-1.5 text-sm font-normal text-slate-400 line-through">
-                      ₹{parseFloat(itemForm.base_price).toFixed(0)}
+                      ₹{effectiveBase.toFixed(0)}
                     </span>
                   ) : null}
                 </p>
+                {itemType === "combo" && comboRows.length > 0 ? (
+                  <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500">
+                    {comboRows.map((row) => {
+                      const component = standardMenuItems.find((entry) => entry.id === row.component_item);
+                      return (
+                        <li key={row.tempId}>
+                          {row.quantity > 1 ? `${row.quantity}× ` : ""}
+                          {component?.name ?? "Item"}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
                 {itemForm.description ? (
                   <p className="mt-2 line-clamp-3 text-xs text-slate-500">{itemForm.description}</p>
                 ) : null}

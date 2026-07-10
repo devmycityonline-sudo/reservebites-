@@ -36,6 +36,7 @@ import {
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
+import { offerApi } from "@/services/offerService";
 import { randomUUID } from "@/lib/uuid";
 import { mapPublicMenuToKiosk, type KioskMenuItem } from "@/utils/kioskMenuMapper";
 import { printKioskCustomerTicket } from "@/utils/printReceipt";
@@ -197,7 +198,14 @@ export default function KioskApp() {
 
   // Promo Code UI
   const [promoCode, setPromoCode] = useState<string>("");
-  const [isPromoApplied, setIsPromoApplied] = useState<boolean>(false);
+  const [customerPhone, setCustomerPhone] = useState<string>("");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discount: number;
+  } | null>(null);
+  const [promoValidating, setPromoValidating] = useState(false);
+  const [kioskRestaurantId, setKioskRestaurantId] = useState<number | null>(null);
+  const [kioskBranchId, setKioskBranchId] = useState<number | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>(["Recommended"]);
   const [menuLoading, setMenuLoading] = useState(true);
@@ -242,6 +250,8 @@ export default function KioskApp() {
         if (contextRes.data.success) {
           setRestaurantName(contextRes.data.data.restaurant.name);
           setKioskName(contextRes.data.data.kiosk.name);
+          setKioskRestaurantId(contextRes.data.data.restaurant.id);
+          setKioskBranchId(contextRes.data.data.branch.id);
         }
         if (!menuRes.data.success) {
           throw new Error("Failed to load menu");
@@ -346,8 +356,8 @@ export default function KioskApp() {
   }, [cartItems]);
 
   const discount = useMemo(() => {
-    return isPromoApplied ? Math.min(100, Math.round(subtotal * 0.1)) : 0;
-  }, [subtotal, isPromoApplied]);
+    return appliedPromo?.discount ?? 0;
+  }, [appliedPromo]);
 
   const gst = useMemo(() => {
     return Math.round((subtotal - discount) * 0.05);
@@ -357,10 +367,52 @@ export default function KioskApp() {
     return Math.max(0, subtotal - discount + gst);
   }, [subtotal, discount, gst]);
 
-  const orderTotalForPayment = useMemo(() => {
-    const tax = Math.round(subtotal * 0.05);
-    return subtotal + tax;
-  }, [subtotal]);
+  const orderTotalForPayment = useMemo(() => grandTotal, [grandTotal]);
+
+  const applyKioskPromo = async () => {
+    if (appliedPromo) {
+      setAppliedPromo(null);
+      setPromoCode("");
+      triggerToast("Promo code removed");
+      return;
+    }
+    const code = promoCode.trim();
+    if (!code) {
+      triggerToast("Enter a promo code");
+      return;
+    }
+    if (!kioskRestaurantId || cartItems.length === 0) {
+      triggerToast("Add items before applying a promo");
+      return;
+    }
+    setPromoValidating(true);
+    try {
+      const serviceType = orderType === "dine-in" ? "dine_in" : "takeaway";
+      const res = await offerApi.validate(code, {
+        restaurantId: kioskRestaurantId,
+        branchId: kioskBranchId ?? undefined,
+        orderAmount: subtotal,
+        menuItemIds: cartItems.map((item) => item.menuItemId),
+        serviceType,
+        customerPhone: customerPhone.trim() || undefined,
+      });
+      if (!res.data.valid) {
+        triggerToast(res.data.errors[0] ?? "Invalid promo code");
+        return;
+      }
+      const nextCode = code.toUpperCase();
+      setAppliedPromo({
+        code: nextCode,
+        discount: Number(res.data.discount_amount) || 0,
+      });
+      setPromoCode(nextCode);
+      triggerToast(`Promo ${nextCode} applied`);
+    } catch {
+      triggerToast("Could not validate promo code");
+    } finally {
+      setPromoValidating(false);
+    }
+  };
 
   // Generate confetti on Screen 6 load
   useEffect(() => {
@@ -392,7 +444,8 @@ export default function KioskApp() {
     setOrderType(null);
     setPaymentMethod(null);
     setPromoCode("");
-    setIsPromoApplied(false);
+    setCustomerPhone("");
+    setAppliedPromo(null);
     setPlacedOrder(null);
     setOrderError(null);
     setPaymentSession(null);
@@ -423,6 +476,8 @@ export default function KioskApp() {
       payment_method: paymentMap[method],
       idempotency_key: randomUUID(),
       ...(paymentSessionId ? { payment_session_id: paymentSessionId } : {}),
+      ...(appliedPromo?.code ? { offer_code: appliedPromo.code } : {}),
+      ...(customerPhone.trim() ? { customer_phone: customerPhone.trim() } : {}),
     });
     if (!data.success || !data.data) {
       throw new Error("Order failed");
@@ -1190,34 +1245,43 @@ export default function KioskApp() {
                 <div className="max-w-[800px] mx-auto space-y-6">
                   
                   {/* Coupon Code / Promo Row */}
-                  <div className="flex items-center gap-3">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="tel"
+                        placeholder="Phone (for limited promos)"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        disabled={promoValidating}
+                        className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-sm placeholder:text-gray-400 focus:outline-none focus:border-[#E8612C] disabled:bg-gray-100 disabled:text-gray-400"
+                      />
+                    </div>
+                    <div className="flex items-center gap-3">
                     <input 
                       type="text" 
-                      placeholder="Enter promo code (e.g. KIOSK10)" 
+                      placeholder="Enter promo code" 
                       value={promoCode}
                       onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                      disabled={isPromoApplied}
+                      disabled={Boolean(appliedPromo) || promoValidating}
                       className="flex-1 px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl font-bold uppercase text-sm placeholder:text-gray-400 focus:outline-none focus:border-[#E8612C] disabled:bg-gray-100 disabled:text-gray-400"
                     />
-                    {isPromoApplied ? (
+                    {appliedPromo ? (
                       <button 
-                        onClick={() => setIsPromoApplied(false)}
+                        onClick={() => void applyKioskPromo()}
                         className="px-6 py-3.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl font-bold text-sm transition"
                       >
                         Remove
                       </button>
                     ) : (
                       <button 
-                        onClick={() => {
-                          if (promoCode.trim()) {
-                            setIsPromoApplied(true);
-                          }
-                        }}
-                        className="px-6 py-3.5 bg-[#E8612C] text-white hover:bg-orange-600 rounded-xl font-bold text-sm transition"
+                        onClick={() => void applyKioskPromo()}
+                        disabled={promoValidating}
+                        className="px-6 py-3.5 bg-[#E8612C] text-white hover:bg-orange-600 rounded-xl font-bold text-sm transition disabled:opacity-60"
                       >
-                        Apply
+                        {promoValidating ? "…" : "Apply"}
                       </button>
                     )}
+                  </div>
                   </div>
 
                   {/* Calculations Details grid */}
@@ -1226,12 +1290,12 @@ export default function KioskApp() {
                       <span>Subtotal</span>
                       <span className="text-gray-800">{formatCurrency(subtotal)}</span>
                     </div>
-                    {isPromoApplied && (
+                    {appliedPromo ? (
                       <div className="flex justify-between text-[#16A34A]">
-                        <span>Promo Discount (10% max ₹100)</span>
+                        <span>Promo ({appliedPromo.code})</span>
                         <span>-{formatCurrency(discount)}</span>
                       </div>
-                    )}
+                    ) : null}
                     <div className="flex justify-between">
                       <span>GST (5%)</span>
                       <span className="text-gray-800">{formatCurrency(gst)}</span>

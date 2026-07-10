@@ -97,6 +97,20 @@ export interface MenuItemVariant {
 
 export type FoodType = 'veg' | 'non_veg' | 'egg' | 'jain' | 'vegan';
 
+export type MenuItemType = 'standard' | 'combo';
+
+export type MenuComboComponent = {
+  id?: number;
+  component_item: number;
+  component_name: string;
+  quantity: number;
+  variant?: number | null;
+  variant_name?: string;
+  unit_price?: string;
+  line_total?: string;
+  sort_order?: number;
+};
+
 export interface APIMenuItem {
   id: number;
   name: string;
@@ -104,6 +118,7 @@ export interface APIMenuItem {
   description: string;
   image: string;
   food_type: FoodType;
+  item_type?: MenuItemType;
   base_price: string;
   discount_percent: string;
   discounted_price: string;
@@ -114,6 +129,7 @@ export interface APIMenuItem {
   tags: string[];
   variants: MenuItemVariant[];
   addon_groups: AddOnGroup[];
+  combo_components?: MenuComboComponent[];
 }
 
 export interface MenuCategory {
@@ -134,6 +150,8 @@ export interface CartItemAPI {
   menu_item_name: string;
   menu_item_image: string;
   menu_category?: number;
+  item_type?: MenuItemType;
+  combo_components?: MenuComboComponent[];
   variant: number | null;
   variant_name: string | null;
   quantity: number;
@@ -194,6 +212,7 @@ export interface OrderItemAPI {
   quantity: number;
   unit_price: string;
   addons_snapshot: { name: string; price: string }[];
+  components_snapshot?: MenuComboComponent[] | null;
   addons_total: string;
   item_total: string;
   special_instructions: string;

@@ -1,6 +1,12 @@
 from rest_framework import serializers
 
 from rb.models import Restaurant
+from rb.offer_display import (
+    offer_public_serializer_context,
+    resolve_applicable_category_names,
+    resolve_applicable_item_names,
+    resolve_bogo_item_refs,
+)
 from rb.offer_models import Offer
 from rb.offer_services import format_discount_label, get_offer_status
 
@@ -27,6 +33,10 @@ class OfferSerializer(serializers.ModelSerializer):
     isActive = serializers.BooleanField(source='is_active', required=False, default=True)
     showOnPage = serializers.BooleanField(source='show_on_page', required=False, default=True)
     serviceTypes = serializers.JSONField(source='service_types', required=False, default=list)
+    schedule = serializers.JSONField(required=False, default=dict)
+    rules = serializers.JSONField(required=False, default=dict)
+    branchIds = serializers.JSONField(source='branch_ids', required=False, default=list)
+    autoApply = serializers.BooleanField(source='auto_apply', required=False, default=False)
     status = serializers.SerializerMethodField()
     discountLabel = serializers.SerializerMethodField()
 
@@ -55,6 +65,10 @@ class OfferSerializer(serializers.ModelSerializer):
             'isActive',
             'showOnPage',
             'serviceTypes',
+            'schedule',
+            'rules',
+            'branchIds',
+            'autoApply',
             'status',
             'discountLabel',
             'created_at',
@@ -99,7 +113,38 @@ class OfferSerializer(serializers.ModelSerializer):
                 if value and value not in cleaned:
                     cleaned.append(value)
             attrs['service_types'] = cleaned
+
+        schedule = attrs.get('schedule')
+        if schedule is None and self.instance:
+            schedule = self.instance.schedule
+        if schedule:
+            from rb.offer_schedule_utils import validate_offer_schedule_payload
+
+            try:
+                attrs['schedule'] = validate_offer_schedule_payload(schedule)
+            except ValueError as exc:
+                raise serializers.ValidationError({'schedule': str(exc)}) from exc
+            self._sync_legacy_dates_from_schedule(attrs, schedule)
+
         return attrs
+
+    def _sync_legacy_dates_from_schedule(self, attrs, schedule: dict):
+        from django.utils.dateparse import parse_datetime
+
+        mode = schedule.get('mode') or 'date_range'
+        if mode == 'date_range':
+            date_range = schedule.get('date_range') or {}
+            start_raw = date_range.get('start')
+            end_raw = date_range.get('end')
+            if start_raw and 'start_date' not in attrs:
+                parsed = parse_datetime(str(start_raw))
+                if parsed:
+                    attrs['start_date'] = parsed
+            if end_raw and 'end_date' not in attrs:
+                parsed = parse_datetime(str(end_raw))
+                if parsed:
+                    attrs['end_date'] = parsed
+        attrs['all_day'] = bool(schedule.get('all_day', True))
 
     def create(self, validated_data):
         restaurant_id = self.initial_data.get('restaurantId')
@@ -112,6 +157,11 @@ class OfferSerializer(serializers.ModelSerializer):
 
 
 class OfferPublicSerializer(OfferSerializer):
+    applicableItemNames = serializers.SerializerMethodField()
+    applicableCategoryNames = serializers.SerializerMethodField()
+    bogoBuyItems = serializers.SerializerMethodField()
+    bogoGetItems = serializers.SerializerMethodField()
+
     class Meta(OfferSerializer.Meta):
         fields = [
             'id',
@@ -124,10 +174,42 @@ class OfferPublicSerializer(OfferSerializer):
             'minOrderValue',
             'buyQuantity',
             'getQuantity',
+            'applicableTo',
+            'rules',
             'discountLabel',
             'serviceTypes',
             'status',
+            'applicableItemNames',
+            'applicableCategoryNames',
+            'bogoBuyItems',
+            'bogoGetItems',
         ]
+
+    def _display_maps(self) -> dict[str, dict[int, str]]:
+        cached = getattr(self, '_offer_display_maps', None)
+        if cached is not None:
+            return cached
+        maps = self.context.get('offer_display_maps') or {}
+        self._offer_display_maps = maps
+        return maps
+
+    def _item_names(self) -> dict[int, str]:
+        return self._display_maps().get('item_names_by_id', {})
+
+    def _category_names(self) -> dict[int, str]:
+        return self._display_maps().get('category_names_by_id', {})
+
+    def get_applicableItemNames(self, obj):
+        return resolve_applicable_item_names(obj, self._item_names())
+
+    def get_applicableCategoryNames(self, obj):
+        return resolve_applicable_category_names(obj, self._category_names())
+
+    def get_bogoBuyItems(self, obj):
+        return resolve_bogo_item_refs(obj, self._item_names(), side='buy')
+
+    def get_bogoGetItems(self, obj):
+        return resolve_bogo_item_refs(obj, self._item_names(), side='get')
 
 
 class PublicMarketplaceOfferSerializer(OfferPublicSerializer):

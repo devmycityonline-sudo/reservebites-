@@ -118,9 +118,10 @@ export const resumeOwnerRegistration = (email: string) =>
 export const getRegistrationDetail = () =>
   api.get<OwnerRegistrationDetail & { view_token?: string }>('/api/owner/registration-detail/');
 
-export const recoverApplicationViewToken = (email: string) =>
-  api.post<{ view_token: string }>('/api/owner/application-view-token/', {
+export const recoverApplicationViewToken = (email: string, otp: string) =>
+  api.post<{ view_token: string; expires_in_minutes?: number }>('/api/owner/application-view-token/', {
     email: email.trim().toLowerCase(),
+    otp: String(otp).replace(/\D/g, '').slice(0, 6),
   });
 
 export const getApplicationByViewToken = (token: string) =>

@@ -904,6 +904,73 @@ body {
   100% { opacity: 1; width: 12px; }
 }
 
+/* Customer offers — compact highlight */
+@keyframes offer-highlight-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(240, 90, 40, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(240, 90, 40, 0.12);
+  }
+}
+
+@keyframes offer-accent-slide {
+  0%,
+  100% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes offer-badge-shimmer {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+
+.offer-row-highlight {
+  animation: offer-highlight-glow 2.8s ease-in-out infinite;
+}
+
+.offer-row-highlight:hover {
+  animation: none;
+  box-shadow: 0 4px 20px rgba(240, 90, 40, 0.14);
+}
+
+.offer-accent-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: offer-accent-slide 3s ease-in-out infinite;
+}
+
+.offer-badge-shimmer {
+  background: linear-gradient(90deg, #f05a28 0%, #ff8f5a 45%, #f05a28 90%);
+  background-size: 200% auto;
+  animation: offer-badge-shimmer 3.5s linear infinite;
+}
+
+.offer-scroll-track {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.offer-scroll-track::-webkit-scrollbar {
+  display: none;
+}
+
 @media print {
   body * {
     visibility: hidden !important;

@@ -6,6 +6,16 @@ import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBranchContext } from "@/hooks/useBranchContext";
@@ -28,6 +38,8 @@ const OwnerOffers = () => {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterTab>("all");
   const [search, setSearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Offer | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadOffers = useCallback(async () => {
     if (!restaurantId) return;
@@ -56,14 +68,18 @@ const OwnerOffers = () => {
     });
   }, [offers, filter, search]);
 
-  const handleDelete = async (offer: Offer) => {
-    if (!window.confirm(`Delete offer "${offer.title}"?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await offerApi.delete(offer.id);
+      await offerApi.delete(deleteTarget.id);
       toast.success("Offer deleted");
+      setDeleteTarget(null);
       await loadOffers();
     } catch {
       toast.error("Failed to delete offer");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -233,7 +249,7 @@ const OwnerOffers = () => {
                           size="icon"
                           variant="ghost"
                           className="text-red-500 hover:text-red-600"
-                          onClick={() => void handleDelete(offer)}
+                          onClick={() => setDeleteTarget(offer)}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -246,6 +262,35 @@ const OwnerOffers = () => {
           )}
         </div>
       </div>
+
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}>
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete offer?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget
+                ? `"${deleteTarget.title}" (${deleteTarget.code}) will be permanently removed. This cannot be undone.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={deleting}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-xl bg-red-600 hover:bg-red-700"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDelete();
+              }}
+            >
+              {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Delete offer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </OwnerPanelLayout>
   );
 };

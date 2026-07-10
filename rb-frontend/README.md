@@ -28,4 +28,6 @@ python manage.py runserver 0.0.0.0:8000
 
 Allow Windows Firewall inbound TCP 8000/8080 if other devices cannot connect.
 
-Optional: set extra CORS origins via env `CORS_ALLOWED_ORIGINS` (comma-separated). In `DEBUG`, CORS already allows all origins.
+Optional: set extra CORS origins via env `CORS_ALLOWED_ORIGINS` (comma-separated). When `DJANGO_DEBUG=True`, CORS also allows all origins for LAN testing.
+
+Local backend: copy `rb-backend/.env.example` to `rb-backend/.env` and set `DJANGO_DEBUG=True` (plus your DB credentials).

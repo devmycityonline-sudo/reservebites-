@@ -65,6 +65,10 @@ class MenuItem(models.Model):
         JAIN = 'jain', 'Jain'
         VEGAN = 'vegan', 'Vegan'
 
+    class ItemType(models.TextChoices):
+        STANDARD = 'standard', 'Standard'
+        COMBO = 'combo', 'Combo'
+
     category = models.ForeignKey(MenuCategory, on_delete=models.CASCADE, related_name='items')
     branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='menu_items')
     name = models.CharField(max_length=200)
@@ -72,6 +76,11 @@ class MenuItem(models.Model):
     description = models.TextField(blank=True, default='')
     image = models.URLField(blank=True, default='')
     food_type = models.CharField(max_length=20, choices=FoodType.choices, default=FoodType.VEG)
+    item_type = models.CharField(
+        max_length=20,
+        choices=ItemType.choices,
+        default=ItemType.STANDARD,
+    )
     base_price = models.DecimalField(max_digits=8, decimal_places=2)
     discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     is_available = models.BooleanField(default=True)
@@ -142,6 +151,52 @@ class AddOnGroup(models.Model):
 
     def __str__(self):
         return f'{self.item.name} — {self.name}'
+
+
+class MenuComboComponent(models.Model):
+    combo_item = models.ForeignKey(
+        MenuItem,
+        on_delete=models.CASCADE,
+        related_name='combo_components',
+    )
+    component_item = models.ForeignKey(
+        MenuItem,
+        on_delete=models.CASCADE,
+        related_name='included_in_combos',
+    )
+    quantity = models.PositiveIntegerField(default=1)
+    variant = models.ForeignKey(
+        MenuItemVariant,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='combo_component_links',
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'menu_combo_components'
+        ordering = ['sort_order', 'id']
+
+    def clean(self):
+        if self.combo_item_id and self.combo_item.item_type != MenuItem.ItemType.COMBO:
+            raise ValidationError('combo_item must be a combo menu item.')
+        if self.component_item_id and self.component_item.item_type != MenuItem.ItemType.STANDARD:
+            raise ValidationError('component_item must be a standard menu item.')
+        if self.combo_item_id and self.component_item_id and self.combo_item_id == self.component_item_id:
+            raise ValidationError('A combo cannot include itself.')
+        if self.combo_item_id and self.component_item_id:
+            if self.combo_item.branch_id != self.component_item.branch_id:
+                raise ValidationError('Combo components must belong to the same branch as the combo.')
+        if self.variant_id and self.variant.item_id != self.component_item_id:
+            raise ValidationError('Variant must belong to the component menu item.')
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.combo_item.name} → {self.component_item.name} x{self.quantity}'
 
 
 class AddOnOption(models.Model):

@@ -9,15 +9,18 @@ import type { CartItemAPI } from '@/types/customer';
 
 describe('menuItemCart', () => {
   it('detects customization when variants or add-ons exist', () => {
-    expect(menuItemNeedsCustomization({ variants: [], addon_groups: [] })).toBe(false);
+    expect(menuItemNeedsCustomization({ item_type: 'standard', variants: [], addon_groups: [] })).toBe(false);
+    expect(menuItemNeedsCustomization({ item_type: 'combo', variants: [], addon_groups: [] })).toBe(false);
     expect(
       menuItemNeedsCustomization({
+        item_type: 'standard',
         variants: [{ id: 1, name: 'Regular', price: '100', is_default: true }],
         addon_groups: [],
       }),
     ).toBe(true);
     expect(
       menuItemNeedsCustomization({
+        item_type: 'standard',
         variants: [],
         addon_groups: [{ id: 1, name: 'Extras', is_required: false, min_select: 0, max_select: 1, options: [{ id: 2, name: 'Cheese', price: '20' }] }],
       }),

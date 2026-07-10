@@ -372,20 +372,41 @@ class PublicMenuItemVariantSerializer(serializers.ModelSerializer):
 class PublicMenuItemSerializer(serializers.ModelSerializer):
     variants = PublicMenuItemVariantSerializer(many=True)
     addon_groups = PublicAddOnGroupSerializer(many=True)
-    discounted_price = serializers.ReadOnlyField()
+    combo_components = serializers.SerializerMethodField()
+    base_price = serializers.SerializerMethodField()
+    discounted_price = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
         fields = [
             'id', 'name', 'slug', 'description', 'image',
-            'food_type', 'base_price', 'discount_percent', 'discounted_price',
+            'food_type', 'item_type', 'base_price', 'discount_percent', 'discounted_price',
             'is_available', 'is_featured', 'prep_time_minutes', 'calories',
-            'tags', 'variants', 'addon_groups',
+            'tags', 'variants', 'addon_groups', 'combo_components',
         ]
 
     def get_image(self, obj):
         return _absolute_media_url(self.context.get('request'), obj.image) or ''
+
+    def get_base_price(self, obj):
+        from menu.combo_services import compute_combo_base_price
+
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(compute_combo_base_price(obj).quantize(Decimal('0.01')))
+        return str(obj.base_price)
+
+    def get_discounted_price(self, obj):
+        from menu.combo_services import get_combo_unit_price
+
+        if obj.item_type == MenuItem.ItemType.COMBO:
+            return str(get_combo_unit_price(obj).quantize(Decimal('0.01')))
+        return str(obj.discounted_price)
+
+    def get_combo_components(self, obj):
+        from menu.serializers import public_combo_components_payload
+
+        return public_combo_components_payload(obj)
 
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):
@@ -405,7 +426,8 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
             is_available=True,
             branch_id=obj.branch_id,
         ).prefetch_related(
-            'variants', 'addon_groups__options'
+            'variants', 'addon_groups__options',
+            'combo_components__component_item', 'combo_components__variant',
         )
         return PublicMenuItemSerializer(items, many=True).data
 
@@ -414,6 +436,8 @@ class CartItemReadSerializer(serializers.ModelSerializer):
     menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
     menu_item_image = serializers.SerializerMethodField()
     menu_category = serializers.IntegerField(source='menu_item.category_id', read_only=True)
+    item_type = serializers.CharField(source='menu_item.item_type', read_only=True)
+    combo_components = serializers.SerializerMethodField()
     variant_name = serializers.CharField(source='variant.name', read_only=True, allow_null=True)
     addon_labels = serializers.SerializerMethodField()
     unit_price = serializers.SerializerMethodField()
@@ -423,6 +447,7 @@ class CartItemReadSerializer(serializers.ModelSerializer):
         model = CartItem
         fields = [
             'id', 'menu_item', 'menu_item_name', 'menu_item_image', 'menu_category',
+            'item_type', 'combo_components',
             'variant', 'variant_name', 'quantity',
             'selected_addons', 'addon_labels', 'special_instructions',
             'unit_price', 'item_total',
@@ -445,11 +470,27 @@ class CartItemReadSerializer(serializers.ModelSerializer):
                 labels.append(f'{opt.name} (+₹{opt.price})')
         return labels
 
+    def get_combo_components(self, obj):
+        from menu.serializers import public_combo_components_payload
+
+        if not obj.menu_item_id:
+            return []
+        return public_combo_components_payload(obj.menu_item)
+
     def get_unit_price(self, obj):
-        return str(obj.variant.price if obj.variant else obj.menu_item.discounted_price)
+        from menu.combo_services import get_menu_item_unit_price
+
+        if obj.variant_id:
+            return str(obj.variant.price)
+        return str(get_menu_item_unit_price(obj.menu_item))
 
     def get_item_total(self, obj):
-        price = obj.variant.price if obj.variant else obj.menu_item.discounted_price
+        from menu.combo_services import get_menu_item_unit_price
+
+        if obj.variant_id:
+            price = obj.variant.price
+        else:
+            price = get_menu_item_unit_price(obj.menu_item)
         addons_total = Decimal('0')
         if obj.selected_addons:
             addons_total = sum(
@@ -477,9 +518,11 @@ class CartReadSerializer(serializers.ModelSerializer):
         ]
 
     def _subtotal(self, obj):
+        from menu.combo_services import get_menu_item_unit_price
+
         total = Decimal('0')
         for item in obj.items.all():
-            price = item.variant.price if item.variant else item.menu_item.discounted_price
+            price = item.variant.price if item.variant else get_menu_item_unit_price(item.menu_item)
             addons = Decimal('0')
             if item.selected_addons:
                 addons = sum(opt.price for opt in AddOnOption.objects.filter(id__in=item.selected_addons))
@@ -534,20 +577,36 @@ class AddToCartSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
+        from menu.combo_services import get_unavailable_combo_component_names, is_combo_item
+
         try:
             branch = Branch.objects.get(id=attrs['branch_id'], is_active=True)
         except Branch.DoesNotExist:
             raise serializers.ValidationError({'branch_id': 'Branch not found or inactive.'})
 
         try:
-            item = MenuItem.objects.get(
+            item = MenuItem.objects.prefetch_related(
+                'combo_components__component_item',
+            ).get(
                 id=attrs['menu_item_id'], branch=branch, is_active=True, is_available=True
             )
         except MenuItem.DoesNotExist:
             raise serializers.ValidationError({'menu_item_id': 'Item not available at this branch.'})
 
         variant = None
-        if attrs.get('variant_id'):
+        if is_combo_item(item):
+            if attrs.get('variant_id'):
+                raise serializers.ValidationError({'variant_id': 'Combo items do not support variants.'})
+            if attrs.get('selected_addons'):
+                raise serializers.ValidationError({'selected_addons': 'Combo items do not support add-ons.'})
+            unavailable = get_unavailable_combo_component_names(item)
+            if unavailable:
+                raise serializers.ValidationError({
+                    'menu_item_id': (
+                        f'"{item.name}" is unavailable: {", ".join(unavailable)} is out of stock.'
+                    ),
+                })
+        elif attrs.get('variant_id'):
             try:
                 variant = MenuItemVariant.objects.get(id=attrs['variant_id'], item=item, is_active=True)
             except MenuItemVariant.DoesNotExist:
@@ -600,7 +659,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
         model = OrderItem
         fields = [
             'id', 'menu_item', 'menu_item_name', 'variant_name',
-            'quantity', 'unit_price', 'addons_snapshot',
+            'quantity', 'unit_price', 'addons_snapshot', 'components_snapshot',
             'addons_total', 'item_total', 'special_instructions',
         ]
 
@@ -779,6 +838,19 @@ class PlaceOrderSerializer(serializers.Serializer):
                     raise serializers.ValidationError({'unavailable_items': [{'message': err}]})
                 unavailable.append({'menu_item_id': cart_item.menu_item_id, 'message': err})
                 continue
+            from menu.combo_services import get_unavailable_combo_component_names, is_combo_item
+
+            if is_combo_item(menu_item):
+                component_names = get_unavailable_combo_component_names(menu_item)
+                if component_names:
+                    unavailable.append({
+                        'menu_item_id': cart_item.menu_item_id,
+                        'message': (
+                            f'"{menu_item.name}" is unavailable: '
+                            f'{", ".join(component_names)} is out of stock.'
+                        ),
+                    })
+                continue
             if cart_item.variant_id:
                 _variant, verr = resolve_variant(menu_item, cart_item.variant_id)
                 if verr:
@@ -828,7 +900,13 @@ class PlaceOrderSerializer(serializers.Serializer):
 
             subtotal = Decimal('0')
             for cart_item in cart.items.select_related('menu_item', 'variant').all():
-                unit_price = cart_item.variant.price if cart_item.variant else cart_item.menu_item.discounted_price
+                from menu.combo_services import get_menu_item_unit_price
+
+                unit_price = (
+                    cart_item.variant.price
+                    if cart_item.variant
+                    else get_menu_item_unit_price(cart_item.menu_item)
+                )
                 addons_total = Decimal('0')
                 if cart_item.selected_addons:
                     addons_total = sum(
@@ -849,7 +927,9 @@ class PlaceOrderSerializer(serializers.Serializer):
                 delivery_fee=delivery_fee,
                 cart_menu_item_ids=menu_item_ids,
                 cart_category_ids=category_ids,
+                cart_items=cart.items.select_related('menu_item').all(),
                 service_type=attrs['service_type'],
+                offer_code=offer_code,
             )
             if not result['valid']:
                 raise serializers.ValidationError({'offer_code': result['errors'][0]})
@@ -904,11 +984,37 @@ class PlaceOrderSerializer(serializers.Serializer):
         return attrs
 
     def _build_order_items_data(self, cart):
+        from menu.combo_services import (
+            build_order_components_snapshot,
+            get_combo_unit_price,
+            get_menu_item_unit_price,
+            is_combo_item,
+        )
+
         subtotal = Decimal('0')
         order_items_data = []
 
         for cart_item in cart.items.select_related('menu_item', 'variant').all():
-            unit_price = cart_item.variant.price if cart_item.variant else cart_item.menu_item.discounted_price
+            if is_combo_item(cart_item.menu_item):
+                unit_price = get_combo_unit_price(cart_item.menu_item)
+                components_snapshot = build_order_components_snapshot(cart_item.menu_item)
+                item_total = unit_price * cart_item.quantity
+                subtotal += item_total
+                order_items_data.append({
+                    'menu_item': cart_item.menu_item,
+                    'menu_item_name': cart_item.menu_item.name,
+                    'variant_name': '',
+                    'quantity': cart_item.quantity,
+                    'unit_price': unit_price,
+                    'addons_snapshot': [],
+                    'addons_total': Decimal('0'),
+                    'components_snapshot': components_snapshot,
+                    'item_total': item_total,
+                    'special_instructions': cart_item.special_instructions,
+                })
+                continue
+
+            unit_price = cart_item.variant.price if cart_item.variant else get_menu_item_unit_price(cart_item.menu_item)
             addons_total = Decimal('0')
             addons_snapshot = []
 
@@ -928,6 +1034,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 'unit_price': unit_price,
                 'addons_snapshot': addons_snapshot,
                 'addons_total': addons_total,
+                'components_snapshot': None,
                 'item_total': item_total,
                 'special_instructions': cart_item.special_instructions,
             })
@@ -1002,6 +1109,8 @@ class PlaceOrderSerializer(serializers.Serializer):
                 service_type=service_type,
                 subtotal=subtotal,
                 discount_amount=discount_amount,
+                offer=offer,
+                offer_code=offer.code if offer else '',
                 loyalty_points_redeemed=loyalty_points,
                 loyalty_discount_amount=loyalty_discount,
                 delivery_fee=delivery_fee,
@@ -1021,14 +1130,9 @@ class PlaceOrderSerializer(serializers.Serializer):
                 OrderItem.objects.create(order=order, **item_data)
 
             if offer:
-                from django.db.models import F
+                from rb.offer_services import apply_offer_redemption_at_checkout
 
-                from rb.offer_models import Offer, OfferRedemption
-
-                OfferRedemption.objects.create(offer=offer, user=user, order=order)
-                Offer.objects.filter(pk=offer.pk).update(
-                    total_used_count=F('total_used_count') + 1,
-                )
+                apply_offer_redemption_at_checkout(offer, user, order)
 
             if loyalty_points > 0:
                 redeem_loyalty_points(
