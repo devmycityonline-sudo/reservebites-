@@ -12,6 +12,17 @@ from inventory.views import (
     PurchaseRequestDetailView,
     PurchaseRequestListCreateView,
     StockTransactionListCreateView,
+    StockTransferApproveView,
+    StockTransferCancelView,
+    StockTransferDetailView,
+    StockTransferListCreateView,
+    StockTransferReceiveView,
+    StockTransferRejectView,
+    StockTransferSendView,
+    StockAuditCompleteView,
+    StockAuditDetailView,
+    StockAuditLinesUpdateView,
+    StockAuditListCreateView,
 )
 
 urlpatterns = [
@@ -26,4 +37,15 @@ urlpatterns = [
     path('purchase-requests/<int:pk>/', PurchaseRequestDetailView.as_view()),
     path('alerts/', LowStockAlertListView.as_view()),
     path('alerts/<int:pk>/resolve/', LowStockAlertResolveView.as_view()),
+    path('transfers/', StockTransferListCreateView.as_view()),
+    path('transfers/<int:pk>/', StockTransferDetailView.as_view()),
+    path('transfers/<int:pk>/approve/', StockTransferApproveView.as_view()),
+    path('transfers/<int:pk>/reject/', StockTransferRejectView.as_view()),
+    path('transfers/<int:pk>/cancel/', StockTransferCancelView.as_view()),
+    path('transfers/<int:pk>/send/', StockTransferSendView.as_view()),
+    path('transfers/<int:pk>/receive/', StockTransferReceiveView.as_view()),
+    path('audits/', StockAuditListCreateView.as_view()),
+    path('audits/<int:pk>/', StockAuditDetailView.as_view()),
+    path('audits/<int:pk>/lines/', StockAuditLinesUpdateView.as_view()),
+    path('audits/<int:pk>/complete/', StockAuditCompleteView.as_view()),
 ]

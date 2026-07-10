@@ -3,6 +3,7 @@ import { Loader2, Pencil, Plus, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import InventoryItemModal from '@/components/inventory/InventoryItemModal';
 import StockInModal from '@/components/inventory/StockInModal';
 import WastageModal from '@/components/inventory/WastageModal';
@@ -29,7 +30,7 @@ import {
 import type { InventoryCategory, InventoryItem } from '@/types/inventory';
 
 const InventoryItemsPage = () => {
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
   const [searchParams] = useSearchParams();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [categories, setCategories] = useState<InventoryCategory[]>([]);
@@ -45,11 +46,11 @@ const InventoryItemsPage = () => {
   const [actionItemId, setActionItemId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     setLoading(true);
     try {
       const [itemList, cats] = await Promise.all([
-        getItems(restaurantId, {
+        getItems(restaurantId, branchId, {
           is_active: activeOnly ? true : undefined,
           low_stock: lowStockOnly || undefined,
         }),
@@ -62,7 +63,7 @@ const InventoryItemsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [restaurantId, activeOnly, lowStockOnly]);
+  }, [restaurantId, branchId, activeOnly, lowStockOnly]);
 
   useEffect(() => {
     void load();
@@ -79,9 +80,9 @@ const InventoryItemsPage = () => {
   }, [items, search, categoryFilter]);
 
   const toggleActive = async (item: InventoryItem) => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     try {
-      await updateItem(restaurantId, item.id, { is_active: !item.is_active });
+      await updateItem(restaurantId, branchId, item.id, { is_active: !item.is_active });
       toast.success(item.is_active ? 'Item deactivated' : 'Item activated');
       await load();
     } catch {
@@ -90,9 +91,9 @@ const InventoryItemsPage = () => {
   };
 
   const handleDeactivate = async (item: InventoryItem) => {
-    if (!restaurantId || !window.confirm(`Deactivate "${item.name}"?`)) return;
+    if (!restaurantId || !branchId || !window.confirm(`Deactivate "${item.name}"?`)) return;
     try {
-      await deleteItem(restaurantId, item.id);
+      await deleteItem(restaurantId, branchId, item.id);
       toast.success('Item deactivated');
       await load();
     } catch {
@@ -100,18 +101,9 @@ const InventoryItemsPage = () => {
     }
   };
 
-  if (!restaurantId) {
-    return (
-      <OwnerPanelLayout>
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
-          Select a restaurant to manage inventory items.
-        </div>
-      </OwnerPanelLayout>
-    );
-  }
-
   return (
-    <OwnerPanelLayout>
+    <InventoryBranchGate moduleLabel="inventory items">
+      <OwnerPanelLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -284,6 +276,7 @@ const InventoryItemsPage = () => {
         open={stockInOpen}
         onOpenChange={setStockInOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         items={items}
         preselectedItemId={actionItemId}
         onSaved={() => void load()}
@@ -292,11 +285,13 @@ const InventoryItemsPage = () => {
         open={wastageOpen}
         onOpenChange={setWastageOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         items={items}
         preselectedItemId={actionItemId}
         onSaved={() => void load()}
       />
     </OwnerPanelLayout>
+    </InventoryBranchGate>
   );
 };
 

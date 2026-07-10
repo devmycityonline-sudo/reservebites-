@@ -8,8 +8,11 @@ import type {
   LowStockAlert,
   MenuItemIngredient,
   PurchaseRequest,
+  StockAudit,
   StockTransaction,
+  StockTransfer,
   TransactionType,
+  TransferStatus,
 } from '@/types/inventory';
 
 type ApiEnvelope<T> = {
@@ -33,15 +36,17 @@ function unwrapList<T>(response: AxiosResponse<ApiEnvelope<T[]>>): T[] {
   return response.data.data ?? [];
 }
 
-const ownerParams = (restaurantId: number) => ({ restaurant_id: restaurantId });
-const staffParams = (restaurantId: number) => ({ restaurant_id: restaurantId });
+const scopeParams = (restaurantId: number, branchId?: number | null) => ({
+  restaurant_id: restaurantId,
+  ...(branchId != null ? { branch_id: branchId } : {}),
+});
 
 // ——— Owner (api from @/lib/axios — Bearer via getAccessToken interceptor) ———
 
 export function getCategories(restaurantId: number) {
   return api
     .get<ApiEnvelope<InventoryCategory[]>>('/api/inventory/categories/', {
-      params: ownerParams(restaurantId),
+      params: { restaurant_id: restaurantId },
     })
     .then(unwrapList);
 }
@@ -49,7 +54,7 @@ export function getCategories(restaurantId: number) {
 export function createCategory(restaurantId: number, data: { name: string }) {
   return api
     .post<ApiEnvelope<InventoryCategory>>('/api/inventory/categories/', data, {
-      params: ownerParams(restaurantId),
+      params: { restaurant_id: restaurantId },
     })
     .then(unwrap);
 }
@@ -57,19 +62,20 @@ export function createCategory(restaurantId: number, data: { name: string }) {
 export function deleteCategory(restaurantId: number, categoryId: number) {
   return api
     .delete<ApiEnvelope<null>>(`/api/inventory/categories/${categoryId}/`, {
-      params: ownerParams(restaurantId),
+      params: { restaurant_id: restaurantId },
     })
     .then(unwrap);
 }
 
 export function getItems(
   restaurantId: number,
+  branchId?: number | null,
   params?: { search?: string; category?: number; is_active?: boolean; low_stock?: boolean },
 ) {
   return api
     .get<ApiEnvelope<InventoryItem[]>>('/api/inventory/items/', {
       params: {
-        ...ownerParams(restaurantId),
+        ...scopeParams(restaurantId, branchId),
         search: params?.search || undefined,
         category_id: params?.category || undefined,
         is_active:
@@ -80,34 +86,39 @@ export function getItems(
     .then(unwrapList);
 }
 
-export function getItem(restaurantId: number, itemId: number) {
+export function getItem(restaurantId: number, branchId: number | null, itemId: number) {
   return api
     .get<ApiEnvelope<InventoryItem>>(`/api/inventory/items/${itemId}/`, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-export function createItem(restaurantId: number, data: Partial<InventoryItem>) {
+export function createItem(restaurantId: number, branchId: number | null, data: Partial<InventoryItem>) {
   return api
     .post<ApiEnvelope<InventoryItem>>('/api/inventory/items/', data, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-export function updateItem(restaurantId: number, itemId: number, data: Partial<InventoryItem>) {
+export function updateItem(
+  restaurantId: number,
+  branchId: number | null,
+  itemId: number,
+  data: Partial<InventoryItem>,
+) {
   return api
     .put<ApiEnvelope<InventoryItem>>(`/api/inventory/items/${itemId}/`, data, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-export function deleteItem(restaurantId: number, itemId: number) {
+export function deleteItem(restaurantId: number, branchId: number | null, itemId: number) {
   return api
     .delete<ApiEnvelope<null>>(`/api/inventory/items/${itemId}/`, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
@@ -116,7 +127,7 @@ export function getIngredients(restaurantId: number, menuItemId?: number) {
   return api
     .get<ApiEnvelope<MenuItemIngredient[]>>('/api/inventory/ingredients/', {
       params: {
-        ...ownerParams(restaurantId),
+        restaurant_id: restaurantId,
         menu_item_id: menuItemId || undefined,
       },
     })
@@ -129,7 +140,7 @@ export function createIngredient(
 ) {
   return api
     .post<ApiEnvelope<MenuItemIngredient>>('/api/inventory/ingredients/', data, {
-      params: ownerParams(restaurantId),
+      params: { restaurant_id: restaurantId },
     })
     .then(unwrap);
 }
@@ -137,13 +148,14 @@ export function createIngredient(
 export function deleteIngredient(restaurantId: number, ingredientId: number) {
   return api
     .delete<ApiEnvelope<null>>('/api/inventory/ingredients/', {
-      params: { ...ownerParams(restaurantId), id: ingredientId },
+      params: { restaurant_id: restaurantId, id: ingredientId },
     })
     .then(unwrap);
 }
 
 export function getTransactions(
   restaurantId: number,
+  branchId?: number | null,
   params?: {
     inventory_item?: number;
     transaction_type?: string;
@@ -154,7 +166,7 @@ export function getTransactions(
   return api
     .get<ApiEnvelope<StockTransaction[]>>('/api/inventory/transactions/', {
       params: {
-        ...ownerParams(restaurantId),
+        ...scopeParams(restaurantId, branchId),
         inventory_item_id: params?.inventory_item || undefined,
         transaction_type: params?.transaction_type || undefined,
         date_from: params?.date_from || undefined,
@@ -166,6 +178,7 @@ export function getTransactions(
 
 export function createTransaction(
   restaurantId: number,
+  branchId: number | null,
   data: {
     inventory_item: number;
     transaction_type: TransactionType;
@@ -176,21 +189,26 @@ export function createTransaction(
 ) {
   return api
     .post<ApiEnvelope<StockTransaction>>('/api/inventory/transactions/', data, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-export function getPurchaseRequests(restaurantId: number, params?: { status?: string }) {
+export function getPurchaseRequests(
+  restaurantId: number,
+  branchId?: number | null,
+  params?: { status?: string },
+) {
   return api
     .get<ApiEnvelope<PurchaseRequest[]>>('/api/inventory/purchase-requests/', {
-      params: { ...ownerParams(restaurantId), status: params?.status || undefined },
+      params: { ...scopeParams(restaurantId, branchId), status: params?.status || undefined },
     })
     .then(unwrapList);
 }
 
 export function createPurchaseRequest(
   restaurantId: number,
+  branchId: number | null,
   data: {
     inventory_item: number;
     requested_qty: string | number;
@@ -200,13 +218,14 @@ export function createPurchaseRequest(
 ) {
   return api
     .post<ApiEnvelope<PurchaseRequest>>('/api/inventory/purchase-requests/', data, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
 export function updatePurchaseRequestStatus(
   restaurantId: number,
+  branchId: number | null,
   requestId: number,
   status: 'approved' | 'rejected',
 ) {
@@ -214,42 +233,142 @@ export function updatePurchaseRequestStatus(
     .patch<ApiEnvelope<PurchaseRequest>>(
       `/api/inventory/purchase-requests/${requestId}/`,
       { status },
-      { params: ownerParams(restaurantId) },
+      { params: scopeParams(restaurantId, branchId) },
     )
     .then(unwrap);
 }
 
-export function getAlerts(restaurantId: number, params?: { is_resolved?: boolean }) {
+export function getAlerts(
+  restaurantId: number,
+  branchId?: number | null,
+  params?: { is_resolved?: boolean },
+) {
   return api
     .get<ApiEnvelope<LowStockAlert[]>>('/api/inventory/alerts/', {
       params: {
-        ...ownerParams(restaurantId),
+        ...scopeParams(restaurantId, branchId),
         resolved: params?.is_resolved ? 'true' : undefined,
       },
     })
     .then(unwrapList);
 }
 
-export function resolveAlert(restaurantId: number, alertId: number) {
+export function resolveAlert(restaurantId: number, branchId: number | null, alertId: number) {
   return api
     .patch<ApiEnvelope<null>>(`/api/inventory/alerts/${alertId}/resolve/`, {}, {
-      params: ownerParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-/** Dashboard summary — uses backend dashboard endpoint */
-export function getDashboard(restaurantId: number) {
+export function getDashboard(restaurantId: number, branchId?: number | null) {
   return api
     .get<
       ApiEnvelope<{
+        branch_id: number;
         total_items: number;
         low_stock_count: number;
         pending_purchase_requests: number;
         low_stock_alerts: LowStockAlert[];
         recent_transactions: StockTransaction[];
       }>
-    >('/api/inventory/dashboard/', { params: ownerParams(restaurantId) })
+    >('/api/inventory/dashboard/', { params: scopeParams(restaurantId, branchId) })
+    .then(unwrap);
+}
+
+export function getTransfers(
+  restaurantId: number,
+  params?: {
+    branch_id?: number;
+    direction?: 'incoming' | 'outgoing';
+    status?: TransferStatus;
+  },
+) {
+  return api
+    .get<ApiEnvelope<StockTransfer[]>>('/api/inventory/transfers/', {
+      params: {
+        restaurant_id: restaurantId,
+        branch_id: params?.branch_id,
+        direction: params?.direction,
+        status: params?.status,
+      },
+    })
+    .then(unwrapList);
+}
+
+export function createTransfer(
+  restaurantId: number,
+  data: {
+    source_branch: number;
+    destination_branch: number;
+    notes?: string;
+    lines: { inventory_item: number; quantity_requested: string | number }[];
+  },
+) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      '/api/inventory/transfers/',
+      { restaurant_id: restaurantId, ...data },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function approveTransfer(restaurantId: number, transferId: number) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/approve/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function rejectTransfer(restaurantId: number, transferId: number) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/reject/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function cancelTransfer(restaurantId: number, transferId: number) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/cancel/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function sendTransfer(
+  restaurantId: number,
+  transferId: number,
+  lines: { line_id: number; quantity: string | number }[],
+) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/send/`,
+      { lines },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function receiveTransfer(
+  restaurantId: number,
+  transferId: number,
+  lines: { line_id: number; quantity: string | number }[],
+) {
+  return api
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/receive/`,
+      { lines },
+      { params: { restaurant_id: restaurantId } },
+    )
     .then(unwrap);
 }
 
@@ -257,12 +376,13 @@ export function getDashboard(restaurantId: number) {
 
 export function staffGetItems(
   restaurantId: number,
+  branchId?: number | null,
   params?: { search?: string; category?: number; is_active?: boolean },
 ) {
   return staffHttp
     .get<ApiEnvelope<InventoryItem[]>>('/api/inventory/items/', {
       params: {
-        ...staffParams(restaurantId),
+        ...scopeParams(restaurantId, branchId),
         search: params?.search || undefined,
         category_id: params?.category || undefined,
         is_active:
@@ -274,6 +394,7 @@ export function staffGetItems(
 
 export function staffCreateTransaction(
   restaurantId: number,
+  branchId: number | null,
   data: {
     inventory_item: number;
     transaction_type: TransactionType;
@@ -284,21 +405,26 @@ export function staffCreateTransaction(
 ) {
   return staffHttp
     .post<ApiEnvelope<StockTransaction>>('/api/inventory/transactions/', data, {
-      params: staffParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
     .then(unwrap);
 }
 
-export function staffGetPurchaseRequests(restaurantId: number, params?: { status?: string }) {
+export function staffGetPurchaseRequests(
+  restaurantId: number,
+  branchId?: number | null,
+  params?: { status?: string },
+) {
   return staffHttp
     .get<ApiEnvelope<PurchaseRequest[]>>('/api/inventory/purchase-requests/', {
-      params: { ...staffParams(restaurantId), status: params?.status || undefined },
+      params: { ...scopeParams(restaurantId, branchId), status: params?.status || undefined },
     })
     .then(unwrapList);
 }
 
 export function staffCreatePurchaseRequest(
   restaurantId: number,
+  branchId: number | null,
   data: {
     inventory_item: number;
     requested_qty: string | number;
@@ -308,7 +434,139 @@ export function staffCreatePurchaseRequest(
 ) {
   return staffHttp
     .post<ApiEnvelope<PurchaseRequest>>('/api/inventory/purchase-requests/', data, {
-      params: staffParams(restaurantId),
+      params: scopeParams(restaurantId, branchId),
     })
+    .then(unwrap);
+}
+
+export function staffGetTransfers(
+  restaurantId: number,
+  params?: {
+    branch_id?: number;
+    direction?: 'incoming' | 'outgoing';
+    status?: TransferStatus;
+  },
+) {
+  return staffHttp
+    .get<ApiEnvelope<StockTransfer[]>>('/api/inventory/transfers/', {
+      params: {
+        restaurant_id: restaurantId,
+        branch_id: params?.branch_id,
+        direction: params?.direction,
+        status: params?.status,
+      },
+    })
+    .then(unwrapList);
+}
+
+export function staffCreateTransfer(
+  restaurantId: number,
+  data: {
+    source_branch: number;
+    destination_branch: number;
+    notes?: string;
+    lines: { inventory_item: number; quantity_requested: string | number }[];
+  },
+) {
+  return staffHttp
+    .post<ApiEnvelope<StockTransfer>>(
+      '/api/inventory/transfers/',
+      { restaurant_id: restaurantId, ...data },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function staffApproveTransfer(restaurantId: number, transferId: number) {
+  return staffHttp
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/approve/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function staffRejectTransfer(restaurantId: number, transferId: number) {
+  return staffHttp
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/reject/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function staffSendTransfer(
+  restaurantId: number,
+  transferId: number,
+  lines: { line_id: number; quantity: string | number }[],
+) {
+  return staffHttp
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/send/`,
+      { lines },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function staffReceiveTransfer(
+  restaurantId: number,
+  transferId: number,
+  lines: { line_id: number; quantity: string | number }[],
+) {
+  return staffHttp
+    .post<ApiEnvelope<StockTransfer>>(
+      `/api/inventory/transfers/${transferId}/receive/`,
+      { lines },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function listAudits(restaurantId: number, branchId: number) {
+  return api
+    .get<ApiEnvelope<StockAudit[]>>('/api/inventory/audits/', {
+      params: scopeParams(restaurantId, branchId),
+    })
+    .then(unwrapList);
+}
+
+export function startAudit(restaurantId: number, branchId: number) {
+  return api
+    .post<ApiEnvelope<StockAudit>>('/api/inventory/audits/', {}, { params: scopeParams(restaurantId, branchId) })
+    .then(unwrap);
+}
+
+export function getAudit(restaurantId: number, auditId: number) {
+  return api
+    .get<ApiEnvelope<StockAudit>>(`/api/inventory/audits/${auditId}/`, {
+      params: { restaurant_id: restaurantId },
+    })
+    .then(unwrap);
+}
+
+export function updateAuditLines(
+  restaurantId: number,
+  auditId: number,
+  lines: Array<{ inventory_item_id: number; counted_qty: string; notes?: string }>,
+) {
+  return api
+    .patch<ApiEnvelope<StockAudit>>(
+      `/api/inventory/audits/${auditId}/lines/`,
+      { lines },
+      { params: { restaurant_id: restaurantId } },
+    )
+    .then(unwrap);
+}
+
+export function completeAudit(restaurantId: number, auditId: number) {
+  return api
+    .post<ApiEnvelope<StockAudit>>(
+      `/api/inventory/audits/${auditId}/complete/`,
+      {},
+      { params: { restaurant_id: restaurantId } },
+    )
     .then(unwrap);
 }

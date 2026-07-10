@@ -33,6 +33,7 @@ import OrderHistory from "./pages/OrderHistory";
 import SupportTickets from "./pages/SupportTickets";
 import OrderDetail from "./pages/OrderDetail";
 import Reservations from "./pages/Reservations";
+import ReservationDetail from "./pages/ReservationDetail";
 import Profile from "./pages/Profile";
 import MyReviews from "./pages/MyReviews";
 import SavedRestaurants from "./pages/SavedRestaurants";
@@ -101,6 +102,8 @@ import InventoryDashboard from "./pages/restaurant-panel/inventory/InventoryDash
 import InventoryItemsPage from "./pages/restaurant-panel/inventory/InventoryItemsPage";
 import TransactionHistoryPage from "./pages/restaurant-panel/inventory/TransactionHistoryPage";
 import PurchaseRequestsPage from "./pages/restaurant-panel/inventory/PurchaseRequestsPage";
+import StockTransfersPage from "./pages/restaurant-panel/inventory/StockTransfersPage";
+import StockAuditsPage from "./pages/restaurant-panel/inventory/StockAuditsPage";
 import IngredientsPage from "./pages/restaurant-panel/inventory/IngredientsPage";
 import StaffInventoryPage from "./pages/restaurant-staff/inventory/StaffInventoryPage";
 
@@ -239,6 +242,7 @@ const App = () => {
               <Route path="/orders/:id" element={<CustomerRequireAuth><OrderDetail /></CustomerRequireAuth>} />
               <Route path="/support-tickets" element={<CustomerRequireAuth><SupportTickets /></CustomerRequireAuth>} />
               <Route path="/reservations" element={<CustomerRequireAuth><Reservations /></CustomerRequireAuth>} />
+              <Route path="/reservations/:id" element={<CustomerRequireAuth><ReservationDetail /></CustomerRequireAuth>} />
               <Route path="/profile" element={<CustomerRequireAuth><Profile /></CustomerRequireAuth>} />
               <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
               <Route path="/saved" element={<CustomerRequireAuth><SavedRestaurants /></CustomerRequireAuth>} />
@@ -306,14 +310,18 @@ const App = () => {
                 <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
+                <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
                 <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
                 <Route path="/restaurant-panel/inventory" element={<InventoryDashboard />} />
                 <Route path="/restaurant-panel/inventory/items" element={<InventoryItemsPage />} />
                 <Route path="/restaurant-panel/inventory/transactions" element={<TransactionHistoryPage />} />
                 <Route path="/restaurant-panel/inventory/purchase-requests" element={<PurchaseRequestsPage />} />
+                <Route path="/restaurant-panel/inventory/transfers" element={<StockTransfersPage />} />
+                <Route path="/restaurant-panel/inventory/audits" element={<StockAuditsPage />} />
                 <Route path="/restaurant-panel/inventory/ingredients" element={<IngredientsPage />} />
                 <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
+                <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
                 <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
                 <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
                 <Route path="/restaurant-panel/drive-through/settings" element={<OwnerDriveThroughSettings />} />
@@ -322,6 +330,11 @@ const App = () => {
                 <Route path="/restaurant-panel/settlements" element={<OwnerSettlements />} />
                 <Route path="/restaurant-panel/reviews" element={<OwnerReviews />} />
                 <Route path="/restaurant-panel/offers" element={<OwnerOffers />} />
+                <Route path="/restaurant-panel/offers/new" element={<OwnerOfferForm />} />
+                <Route path="/restaurant-panel/offers/:id/edit" element={<OwnerOfferForm />} />
+                <Route path="/restaurant-panel/deals" element={<OwnerDeals />} />
+                <Route path="/restaurant-panel/deals/new" element={<OwnerDealForm />} />
+                <Route path="/restaurant-panel/deals/:id/edit" element={<OwnerDealForm />} />
                 <Route path="/restaurant-panel/staff" element={<OwnerStaffManagement />} />
                 <Route path="/restaurant-panel/settings" element={<OwnerSettings />} />
                 <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
@@ -331,45 +344,6 @@ const App = () => {
                 <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
                 <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
               </Route>
-
-              <Route path="/restaurant-panel" element={<OwnerDashboard />} />
-              <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
-              <Route path="/restaurant-panel/branches/add" element={<OwnerBranchForm />} />
-              <Route path="/restaurant-panel/branches/:branchId/edit" element={<OwnerBranchForm />} />
-              <Route path="/restaurant-panel/restaurants" element={<Navigate to="/restaurant-panel/branches" replace />} />
-              <Route path="/restaurant-panel/restaurants/:restaurantId/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
-              <Route path="/restaurant-panel/restaurants/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
-              <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
-              <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
-              <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
-              <Route path="/restaurant-panel/orders" element={<OwnerLiveOrders />} />
-              <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
-              <Route path="/restaurant-panel/inventory" element={<InventoryDashboard />} />
-              <Route path="/restaurant-panel/inventory/items" element={<InventoryItemsPage />} />
-              <Route path="/restaurant-panel/inventory/transactions" element={<TransactionHistoryPage />} />
-              <Route path="/restaurant-panel/inventory/purchase-requests" element={<PurchaseRequestsPage />} />
-              <Route path="/restaurant-panel/inventory/ingredients" element={<IngredientsPage />} />
-              <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
-              <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
-              <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
-              <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
-              <Route path="/restaurant-panel/drive-through/settings" element={<OwnerDriveThroughSettings />} />
-              <Route path="/restaurant-panel/drive-through/queue" element={<OwnerDriveThroughQueue />} />
-              <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
-              <Route path="/restaurant-panel/reviews" element={<OwnerReviews />} />
-              <Route path="/restaurant-panel/offers" element={<OwnerOffers />} />
-              <Route path="/restaurant-panel/offers/new" element={<OwnerOfferForm />} />
-              <Route path="/restaurant-panel/offers/:id/edit" element={<OwnerOfferForm />} />
-              <Route path="/restaurant-panel/deals" element={<OwnerDeals />} />
-              <Route path="/restaurant-panel/deals/new" element={<OwnerDealForm />} />
-              <Route path="/restaurant-panel/deals/:id/edit" element={<OwnerDealForm />} />
-              <Route path="/restaurant-panel/staff" element={<OwnerStaffManagement />} />
-              <Route path="/restaurant-panel/settings" element={<OwnerSettings />} />
-              <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
-              <Route path="/restaurant-panel/menu/add-category" element={<Navigate to="/restaurant-panel/menu" replace />} />
-              <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
-              <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
-              <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
               </Route>
 
               {/* Legacy partner routes -> owner panel */}

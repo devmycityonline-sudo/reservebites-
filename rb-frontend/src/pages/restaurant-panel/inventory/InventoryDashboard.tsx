@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, Package, ShoppingCart } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import StockInModal from '@/components/inventory/StockInModal';
 import WastageModal from '@/components/inventory/WastageModal';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
@@ -21,7 +22,7 @@ const txTone = (type: TransactionType) => {
 };
 
 const InventoryDashboard = () => {
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
   const [totalItems, setTotalItems] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [pendingRequests, setPendingRequests] = useState(0);
@@ -33,12 +34,12 @@ const InventoryDashboard = () => {
   const [wastageOpen, setWastageOpen] = useState(false);
 
   const load = useCallback(async () => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     setLoading(true);
     try {
       const [dash, itemList] = await Promise.all([
-        getDashboard(restaurantId),
-        getItems(restaurantId, { is_active: true }),
+        getDashboard(restaurantId, branchId),
+        getItems(restaurantId, branchId, { is_active: true }),
       ]);
       setTotalItems(dash.total_items);
       setLowStockCount(dash.low_stock_count);
@@ -51,24 +52,15 @@ const InventoryDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, [restaurantId]);
+  }, [restaurantId, branchId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (!restaurantId) {
-    return (
-      <OwnerPanelLayout>
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
-          Select a restaurant to view inventory.
-        </div>
-      </OwnerPanelLayout>
-    );
-  }
-
   return (
-    <OwnerPanelLayout>
+    <InventoryBranchGate moduleLabel="the inventory dashboard">
+      <OwnerPanelLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -118,6 +110,13 @@ const InventoryDashboard = () => {
                   <ShoppingCart className="h-5 w-5 text-amber-600" />
                 </div>
                 <p className="mt-2 text-3xl font-semibold text-amber-700">{pendingRequests}</p>
+              </Link>
+              <Link
+                to="/restaurant-panel/inventory/transfers"
+                className="rounded-2xl border border-violet-100 bg-violet-50/60 p-5 shadow-sm transition hover:border-violet-200 md:col-span-3"
+              >
+                <p className="text-sm text-slate-600">Inter-branch stock transfers</p>
+                <p className="mt-1 text-sm font-medium text-violet-700">Request, approve, and track stock between branches</p>
               </Link>
             </div>
 
@@ -197,6 +196,7 @@ const InventoryDashboard = () => {
         open={stockInOpen}
         onOpenChange={setStockInOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         items={items}
         onSaved={() => void load()}
       />
@@ -204,10 +204,12 @@ const InventoryDashboard = () => {
         open={wastageOpen}
         onOpenChange={setWastageOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         items={items}
         onSaved={() => void load()}
       />
     </OwnerPanelLayout>
+    </InventoryBranchGate>
   );
 };
 

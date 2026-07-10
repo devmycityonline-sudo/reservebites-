@@ -26,6 +26,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restaurantId: number;
+  branchId: number | null;
   items: InventoryItem[];
   preselectedItemId?: number | null;
   onSaved: () => void;
@@ -36,6 +37,7 @@ export default function PurchaseRequestModal({
   open,
   onOpenChange,
   restaurantId,
+  branchId,
   items,
   preselectedItemId,
   onSaved,
@@ -78,9 +80,9 @@ export default function PurchaseRequestModal({
         notes: notes.trim(),
       };
       if (staffMode) {
-        await staffCreatePurchaseRequest(restaurantId, payload);
+        await staffCreatePurchaseRequest(restaurantId, branchId, payload);
       } else {
-        await createPurchaseRequest(restaurantId, payload);
+        await createPurchaseRequest(restaurantId, branchId, payload);
       }
       toast.success('Purchase request raised');
       onSaved();

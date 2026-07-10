@@ -4,6 +4,7 @@ import { Loader2, Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import PurchaseRequestModal from '@/components/inventory/PurchaseRequestModal';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
@@ -37,7 +38,7 @@ const statusTone = (s: string) => {
 };
 
 const PurchaseRequestsPage = () => {
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
   const [searchParams] = useSearchParams();
   const [requests, setRequests] = useState<PurchaseRequest[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -51,12 +52,12 @@ const PurchaseRequestsPage = () => {
   );
 
   const load = useCallback(async () => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     setLoading(true);
     try {
       const [reqs, itemList] = await Promise.all([
-        getPurchaseRequests(restaurantId),
-        getItems(restaurantId, { is_active: true }),
+        getPurchaseRequests(restaurantId, branchId),
+        getItems(restaurantId, branchId, { is_active: true }),
       ]);
       setRequests(reqs);
       setItems(itemList);
@@ -65,7 +66,7 @@ const PurchaseRequestsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [restaurantId]);
+  }, [restaurantId, branchId]);
 
   useEffect(() => {
     void load();
@@ -77,9 +78,9 @@ const PurchaseRequestsPage = () => {
   }, [requests, filter]);
 
   const handleStatus = async (id: number, status: 'approved' | 'rejected') => {
-    if (!restaurantId) return;
+    if (!restaurantId || !branchId) return;
     try {
-      await updatePurchaseRequestStatus(restaurantId, id, status);
+      await updatePurchaseRequestStatus(restaurantId, branchId, id, status);
       toast.success(`Request ${status}`);
       await load();
     } catch {
@@ -87,18 +88,9 @@ const PurchaseRequestsPage = () => {
     }
   };
 
-  if (!restaurantId) {
-    return (
-      <OwnerPanelLayout>
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
-          Select a restaurant to manage purchase requests.
-        </div>
-      </OwnerPanelLayout>
-    );
-  }
-
   return (
-    <OwnerPanelLayout>
+    <InventoryBranchGate moduleLabel="purchase requests">
+      <OwnerPanelLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -215,11 +207,13 @@ const PurchaseRequestsPage = () => {
         open={modalOpen}
         onOpenChange={setModalOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         items={items}
         preselectedItemId={preselectedItem}
         onSaved={() => void load()}
       />
     </OwnerPanelLayout>
+    </InventoryBranchGate>
   );
 };
 

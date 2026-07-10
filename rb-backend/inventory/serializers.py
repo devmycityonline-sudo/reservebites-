@@ -3,15 +3,20 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from inventory.models import (
+    BranchStock,
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
     MenuItemIngredient,
     PurchaseRequest,
+    StockAudit,
+    StockAuditLine,
     StockTransaction,
+    StockTransfer,
+    StockTransferItem,
 )
 from menu.models import MenuItem
-from rb.models import Restaurant
+from rb.models import Branch, Restaurant
 
 
 class InventoryCategorySerializer(serializers.ModelSerializer):
@@ -36,6 +41,8 @@ class InventoryCategoryWriteSerializer(serializers.ModelSerializer):
 class InventoryItemSerializer(serializers.ModelSerializer):
     category_name = serializers.SerializerMethodField()
     is_low_stock = serializers.SerializerMethodField()
+    current_qty = serializers.SerializerMethodField()
+    branch_id = serializers.SerializerMethodField()
 
     class Meta:
         model = InventoryItem
@@ -46,19 +53,38 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             'category_name',
             'name',
             'unit',
+            'branch_id',
             'current_qty',
             'reorder_qty',
             'cost_per_unit',
+            'allow_negative',
             'is_active',
             'is_low_stock',
             'created_at',
         )
-        read_only_fields = ('id', 'restaurant', 'current_qty', 'created_at', 'is_low_stock')
+        read_only_fields = ('id', 'restaurant', 'current_qty', 'created_at', 'is_low_stock', 'branch_id')
+
+    def _branch_stock(self, obj):
+        branch_stocks = self.context.get('branch_stocks') or {}
+        return branch_stocks.get(obj.id)
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category_id else None
 
+    def get_branch_id(self, obj):
+        branch = self.context.get('branch')
+        return branch.id if branch else None
+
+    def get_current_qty(self, obj):
+        stock = self._branch_stock(obj)
+        if stock is not None:
+            return stock.current_qty
+        return Decimal('0')
+
     def get_is_low_stock(self, obj):
+        stock = self._branch_stock(obj)
+        if stock is not None:
+            return stock.is_low_stock
         return obj.current_qty <= obj.reorder_qty
 
 
@@ -71,6 +97,7 @@ class InventoryItemWriteSerializer(serializers.ModelSerializer):
             'unit',
             'reorder_qty',
             'cost_per_unit',
+            'allow_negative',
             'is_active',
         )
 
@@ -131,6 +158,7 @@ class MenuItemIngredientWriteSerializer(serializers.ModelSerializer):
 class StockTransactionSerializer(serializers.ModelSerializer):
     inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
     inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -140,9 +168,13 @@ class StockTransactionSerializer(serializers.ModelSerializer):
             'inventory_item',
             'inventory_item_name',
             'inventory_item_unit',
+            'branch',
+            'branch_name',
             'transaction_type',
             'quantity',
             'reference_order',
+            'reference_transfer',
+            'reference_audit',
             'supplier_name',
             'notes',
             'created_by',
@@ -189,6 +221,7 @@ class StockTransactionWriteSerializer(serializers.ModelSerializer):
 
 class PurchaseRequestSerializer(serializers.ModelSerializer):
     inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
     raised_by_name = serializers.SerializerMethodField()
     approved_by_name = serializers.SerializerMethodField()
 
@@ -199,6 +232,8 @@ class PurchaseRequestSerializer(serializers.ModelSerializer):
             'inventory_item',
             'inventory_item_name',
             'restaurant',
+            'branch',
+            'branch_name',
             'requested_qty',
             'urgency',
             'status',
@@ -261,12 +296,8 @@ class PurchaseRequestStatusSerializer(serializers.Serializer):
 
 class LowStockAlertSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source='inventory_item.name', read_only=True)
-    current_qty = serializers.DecimalField(
-        source='inventory_item.current_qty',
-        max_digits=10,
-        decimal_places=3,
-        read_only=True,
-    )
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    current_qty = serializers.SerializerMethodField()
     reorder_qty = serializers.DecimalField(
         source='inventory_item.reorder_qty',
         max_digits=10,
@@ -281,6 +312,8 @@ class LowStockAlertSerializer(serializers.ModelSerializer):
             'id',
             'inventory_item',
             'item_name',
+            'branch',
+            'branch_name',
             'current_qty',
             'reorder_qty',
             'unit',
@@ -289,6 +322,128 @@ class LowStockAlertSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
+    def get_current_qty(self, obj):
+        stocks = self.context.get('branch_stocks') or {}
+        stock = stocks.get((obj.branch_id, obj.inventory_item_id))
+        if stock is not None:
+            return stock.current_qty
+        return obj.inventory_item.current_qty
+
+
+class StockTransferItemSerializer(serializers.ModelSerializer):
+    inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
+    inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
+
+    class Meta:
+        model = StockTransferItem
+        fields = (
+            'id',
+            'inventory_item',
+            'inventory_item_name',
+            'inventory_item_unit',
+            'quantity_requested',
+            'quantity_sent',
+            'quantity_received',
+        )
+        read_only_fields = fields
+
+
+class StockTransferItemWriteSerializer(serializers.Serializer):
+    inventory_item = serializers.PrimaryKeyRelatedField(queryset=InventoryItem.objects.all())
+    quantity_requested = serializers.DecimalField(max_digits=10, decimal_places=3)
+
+    def validate_quantity_requested(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('Quantity must be greater than zero.')
+        return value
+
+
+class StockTransferSerializer(serializers.ModelSerializer):
+    source_branch_name = serializers.CharField(source='source_branch.name', read_only=True)
+    destination_branch_name = serializers.CharField(source='destination_branch.name', read_only=True)
+    requested_by_name = serializers.SerializerMethodField()
+    approved_by_name = serializers.SerializerMethodField()
+    received_by_name = serializers.SerializerMethodField()
+    lines = StockTransferItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = StockTransfer
+        fields = (
+            'id',
+            'restaurant',
+            'source_branch',
+            'source_branch_name',
+            'destination_branch',
+            'destination_branch_name',
+            'status',
+            'notes',
+            'requested_by',
+            'requested_by_name',
+            'approved_by',
+            'approved_by_name',
+            'received_by',
+            'received_by_name',
+            'requested_at',
+            'approved_at',
+            'sent_at',
+            'received_at',
+            'lines',
+        )
+        read_only_fields = fields
+
+    def get_requested_by_name(self, obj):
+        return obj.requested_by.full_name or obj.requested_by.username
+
+    def get_approved_by_name(self, obj):
+        if obj.approved_by_id:
+            return obj.approved_by.full_name or obj.approved_by.username
+        return None
+
+    def get_received_by_name(self, obj):
+        if obj.received_by_id:
+            return obj.received_by.full_name or obj.received_by.username
+        return None
+
+
+class StockTransferCreateSerializer(serializers.Serializer):
+    source_branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all())
+    destination_branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all())
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    lines = StockTransferItemWriteSerializer(many=True)
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one line item is required.')
+        return value
+
+
+class StockTransferLineQuantitySerializer(serializers.Serializer):
+    line_id = serializers.IntegerField()
+    quantity = serializers.DecimalField(max_digits=10, decimal_places=3)
+
+    def validate_quantity(self, value):
+        if value < 0:
+            raise serializers.ValidationError('Quantity cannot be negative.')
+        return value
+
+
+class StockTransferDispatchSerializer(serializers.Serializer):
+    lines = StockTransferLineQuantitySerializer(many=True)
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one line is required.')
+        return value
+
+
+class StockTransferReceiveSerializer(serializers.Serializer):
+    lines = StockTransferLineQuantitySerializer(many=True)
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one line is required.')
+        return value
+
 
 class InventoryDashboardSerializer(serializers.Serializer):
     total_items = serializers.IntegerField()
@@ -296,3 +451,78 @@ class InventoryDashboardSerializer(serializers.Serializer):
     pending_purchase_requests = serializers.IntegerField()
     recent_transactions = StockTransactionSerializer(many=True)
     low_stock_alerts = LowStockAlertSerializer(many=True)
+
+
+class StockAuditLineSerializer(serializers.ModelSerializer):
+    inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
+    inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
+    variance = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockAuditLine
+        fields = (
+            'id',
+            'inventory_item',
+            'inventory_item_name',
+            'inventory_item_unit',
+            'system_qty',
+            'counted_qty',
+            'variance',
+            'notes',
+        )
+        read_only_fields = (
+            'id',
+            'inventory_item',
+            'inventory_item_name',
+            'inventory_item_unit',
+            'system_qty',
+            'variance',
+        )
+
+    def get_variance(self, obj):
+        return obj.variance
+
+
+class StockAuditSerializer(serializers.ModelSerializer):
+    branch_name = serializers.CharField(source='branch.name', read_only=True)
+    initiated_by_name = serializers.SerializerMethodField()
+    lines = StockAuditLineSerializer(many=True, read_only=True)
+    variance_line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockAudit
+        fields = (
+            'id',
+            'restaurant',
+            'branch',
+            'branch_name',
+            'initiated_by',
+            'initiated_by_name',
+            'status',
+            'started_at',
+            'completed_at',
+            'lines',
+            'variance_line_count',
+        )
+        read_only_fields = fields
+
+    def get_initiated_by_name(self, obj):
+        return obj.initiated_by.full_name or obj.initiated_by.username
+
+    def get_variance_line_count(self, obj):
+        return sum(1 for line in obj.lines.all() if line.variance not in (None, 0))
+
+
+class StockAuditLineUpdateRowSerializer(serializers.Serializer):
+    inventory_item_id = serializers.IntegerField()
+    counted_qty = serializers.DecimalField(max_digits=10, decimal_places=3)
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class StockAuditLineUpdateSerializer(serializers.Serializer):
+    lines = StockAuditLineUpdateRowSerializer(many=True)
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one line is required.')
+        return value

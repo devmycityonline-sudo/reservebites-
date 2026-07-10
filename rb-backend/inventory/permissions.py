@@ -14,6 +14,16 @@ def parse_restaurant_id(request):
         return None
 
 
+def parse_branch_id(request):
+    raw = request.query_params.get('branch_id') or request.data.get('branch_id')
+    if raw is None or raw == '':
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def get_active_staff(user, restaurant_id):
     if restaurant_id is None:
         return None
