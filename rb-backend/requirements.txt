@@ -1,0 +1,17 @@
+# Production dependencies for ReserveBites API (Django + Channels).
+# Install: pip install -r requirements.txt
+
+Django==6.0.6
+asgiref==3.11.1
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.2
+django-cors-headers==4.9.0
+django-ratelimit==4.1.0
+djangorestframework==3.17.1
+djangorestframework-simplejwt==5.5.1
+mysqlclient==2.2.8
+Pillow==11.1.0
+python-dotenv==1.0.1
+requests==2.32.3
+PyJWT==2.12.1
