@@ -1,7 +1,9 @@
 import { Facebook, Instagram, Twitter, Youtube } from "lucide-react";
+import { Link } from "react-router-dom";
+
 import { Button } from "@/components/ui/button";
 
-const hoverClass = "transition-colors hover:text-primary";
+const linkClass = "transition-colors hover:text-primary";
 
 const SiteFooter = () => {
   return (
@@ -27,30 +29,39 @@ const SiteFooter = () => {
           <div>
             <h4 className="font-heading mb-3 font-semibold">Explore</h4>
             <ul className="space-y-2 text-sm text-zinc-400">
-              <li className={hoverClass}>Delivery</li>
-              <li className={hoverClass}>Takeaway</li>
-              <li className={hoverClass}>Dine In</li>
-              <li className={hoverClass}>Drive Through</li>
+              <li className={linkClass}>Delivery</li>
+              <li className={linkClass}>Takeaway</li>
+              <li className={linkClass}>Dine In</li>
+              <li className={linkClass}>Drive Through</li>
             </ul>
           </div>
 
           <div>
             <h4 className="font-heading mb-3 font-semibold">Company</h4>
             <ul className="space-y-2 text-sm text-zinc-400">
-              <li className={hoverClass}>About</li>
-              <li className={hoverClass}>Careers</li>
-              <li className={hoverClass}>Partner with Us</li>
-              <li className={hoverClass}>Blog</li>
+              <li className={linkClass}>About</li>
+              <li className={linkClass}>Careers</li>
+              <li>
+                <Link to="/restaurant" className={linkClass}>
+                  Partner with Us
+                </Link>
+              </li>
+              <li>
+                <Link to="/delivery-agent" className={linkClass}>
+                  Delivery Partner
+                </Link>
+              </li>
+              <li className={linkClass}>Blog</li>
             </ul>
           </div>
 
           <div>
             <h4 className="font-heading mb-3 font-semibold">Support</h4>
             <ul className="space-y-2 text-sm text-zinc-400">
-              <li className={hoverClass}>Help Center</li>
-              <li className={hoverClass}>Sitemap</li>
-              <li className={hoverClass}>Privacy Policy</li>
-              <li className={hoverClass}>Terms</li>
+              <li className={linkClass}>Help Center</li>
+              <li className={linkClass}>Sitemap</li>
+              <li className={linkClass}>Privacy Policy</li>
+              <li className={linkClass}>Terms</li>
             </ul>
           </div>
         </div>
