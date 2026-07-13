@@ -27,7 +27,7 @@ const PosMenuGrid = ({
 }: PosMenuGridProps) => {
   if (isLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-500">
+      <div className="flex h-full items-center justify-center text-base text-slate-500">
         Loading menu…
       </div>
     );
@@ -35,14 +35,14 @@ const PosMenuGrid = ({
 
   if (items.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-500">
+      <div className="flex h-full items-center justify-center text-base text-slate-500">
         No items in this category
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2.5 p-2.5 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 md:gap-4 md:p-4">
       {items.map((item) => {
         const qty = Object.entries(qtyByKey).reduce((sum, [lineKey, lineQty]) => {
           if (lineKey.startsWith(`${item.id}-`)) return sum + lineQty;
@@ -71,18 +71,18 @@ const PosMenuGrid = ({
           >
             {qty > 0 ? (
               <span
-                className="absolute right-2 top-2 z-10 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white shadow-md"
+                className="absolute right-2.5 top-2.5 z-10 flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-bold text-white shadow-md"
                 style={{ backgroundColor: POS_ORANGE }}
               >
                 {qty}
               </span>
             ) : null}
             {soldOut ? (
-              <span className="absolute inset-0 z-20 flex items-center justify-center bg-white/75 text-[11px] font-bold uppercase text-slate-700">
+              <span className="absolute inset-0 z-20 flex items-center justify-center bg-white/80 text-xs font-bold uppercase tracking-wide text-slate-700">
                 Sold out
               </span>
             ) : null}
-            <div className="relative h-24 shrink-0 overflow-hidden bg-slate-100 sm:h-28">
+            <div className="relative h-32 shrink-0 overflow-hidden bg-slate-100 sm:h-36 md:h-40 lg:h-44">
               <img
                 src={image}
                 alt=""
@@ -90,31 +90,31 @@ const PosMenuGrid = ({
               />
               <span
                 className={cn(
-                  'absolute bottom-0 left-0 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white',
+                  'absolute bottom-0 left-0 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white sm:text-xs',
                   veg ? 'bg-emerald-600' : 'bg-rose-600',
                 )}
               >
                 {veg ? 'Veg' : 'Non-Veg'}
               </span>
             </div>
-            <div className="flex flex-1 flex-col p-2.5">
-              <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-slate-900 sm:text-sm">
+            <div className="flex flex-1 flex-col p-3 md:p-3.5">
+              <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900 sm:text-base">
                 {item.name}
               </h3>
-              <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+              <div className="mt-auto flex items-end justify-between gap-2 pt-2.5">
                 <div>
-                  <p className="text-sm font-bold" style={{ color: POS_ORANGE }}>
+                  <p className="text-base font-bold sm:text-lg" style={{ color: POS_ORANGE }}>
                     {formatRupee(price)}
                   </p>
                   {item.prep_time_minutes ? (
-                    <p className="flex items-center gap-0.5 text-[10px] text-slate-400">
-                      <Clock className="h-3 w-3" />
-                      {item.prep_time_minutes}m
+                    <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                      <Clock className="h-3.5 w-3.5" />
+                      {item.prep_time_minutes} min
                     </p>
                   ) : null}
                 </div>
-                <span className="rounded-lg bg-orange-50 px-2 py-1 text-[10px] font-semibold text-[#FF5722] transition-colors group-hover:bg-[#FF5722] group-hover:text-white">
-                  View
+                <span className="rounded-lg bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-[#FF5722] transition-colors group-hover:bg-[#FF5722] group-hover:text-white sm:px-3 sm:text-sm">
+                  Add
                 </span>
               </div>
             </div>

@@ -222,14 +222,26 @@ class StaffManagementTests(APITestCase):
             {
                 'name': 'Updated Staff Name',
                 'permissions': {'menu': True, 'tables': True},
-                'branch_id': None,
             },
             format='json',
         )
         self.assertEqual(update_response.status_code, status.HTTP_200_OK)
         self.assertEqual(update_response.data['data']['name'], 'Updated Staff Name')
         self.assertTrue(update_response.data['data']['permissions']['menu'])
-        self.assertIsNone(update_response.data['data']['branch'])
+        self.assertEqual(update_response.data['data']['branch'], self.branch.id)
+
+    def test_owner_cannot_create_staff_without_branch(self):
+        response = self.client.post(
+            self.base_url,
+            {
+                'username': 'no_branch_staff',
+                'password': 'password123',
+                'name': 'No Branch Staff',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('branch_id', response.data.get('errors', {}))
 
     def test_all_branches_staff_login_returns_session_branch_and_flag(self):
         staff_user = UserModel.objects.create_user(

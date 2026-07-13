@@ -10,7 +10,7 @@ class StaffCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=200)
     email = serializers.EmailField(required=False, allow_blank=True, default='')
     phone = serializers.CharField(required=False, allow_blank=True, default='', max_length=15)
-    branch_id = serializers.IntegerField(required=False, allow_null=True)
+    branch_id = serializers.IntegerField(required=True)
     permissions = serializers.JSONField(required=False)
 
     def validate_username(self, value):
@@ -31,13 +31,10 @@ class StaffCreateSerializer(serializers.Serializer):
     def validate(self, attrs):
         restaurant = self.context['restaurant']
         branch_id = attrs.get('branch_id')
-        if branch_id is not None:
-            branch = Branch.objects.filter(id=branch_id, restaurant=restaurant, is_active=True).first()
-            if branch is None:
-                raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
-            attrs['branch'] = branch
-        else:
-            attrs['branch'] = None
+        branch = Branch.objects.filter(id=branch_id, restaurant=restaurant, is_active=True).first()
+        if branch is None:
+            raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
+        attrs['branch'] = branch
         return attrs
 
     @transaction.atomic
@@ -85,16 +82,15 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
         branch_id = attrs.pop('branch_id', serializers.empty)
         if branch_id is not serializers.empty:
             if branch_id is None:
-                attrs['branch'] = None
-            else:
-                branch = Branch.objects.filter(
-                    id=branch_id,
-                    restaurant=self.instance.restaurant,
-                    is_active=True,
-                ).first()
-                if branch is None:
-                    raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
-                attrs['branch'] = branch
+                raise serializers.ValidationError({'branch_id': 'A branch is required.'})
+            branch = Branch.objects.filter(
+                id=branch_id,
+                restaurant=self.instance.restaurant,
+                is_active=True,
+            ).first()
+            if branch is None:
+                raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
+            attrs['branch'] = branch
         return attrs
 
     def update(self, instance, validated_data):

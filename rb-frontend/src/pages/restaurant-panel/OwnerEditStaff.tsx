@@ -35,7 +35,7 @@ const OwnerEditStaff = () => {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [branchId, setBranchId] = useState<string>('all');
+  const [branchId, setBranchId] = useState<string>('');
   const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -68,7 +68,7 @@ const OwnerEditStaff = () => {
     setUsername(staff.username);
     setEmail(staff.email ?? '');
     setPhone(staff.phone ?? '');
-    setBranchId(staff.branch != null ? String(staff.branch) : 'all');
+    setBranchId(staff.branch != null ? String(staff.branch) : '');
     setPermissions({ ...staff.permissions });
     setHydrated(true);
   }, [staff, hydrated]);
@@ -76,7 +76,7 @@ const OwnerEditStaff = () => {
   const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const branchLabel = useMemo(() => {
-    if (branchId === 'all') return 'All branches';
+    if (!branchId) return 'Select branch';
     return branches.find((b) => String(b.id) === branchId)?.name ?? 'Branch';
   }, [branchId, branches]);
 
@@ -97,13 +97,17 @@ const OwnerEditStaff = () => {
       toast.error('Full name is required');
       return;
     }
+    if (!branchId) {
+      toast.error('Select a branch for this staff member');
+      return;
+    }
     setSaving(true);
     try {
       await staffApi.update(restaurantId, numericStaffId, {
         name: name.trim(),
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
-        branch_id: branchId === 'all' ? null : Number(branchId),
+        branch_id: Number(branchId),
         permissions,
       });
       toast.success('Staff member updated');
@@ -244,7 +248,7 @@ const OwnerEditStaff = () => {
 
             <div className="mt-4">
               <label htmlFor="edit-staff-branch" className="mb-1.5 block text-[13px] text-[#555]">
-                Branch access
+                Branch
               </label>
               <div className="relative">
                 <select
@@ -252,8 +256,11 @@ const OwnerEditStaff = () => {
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
                   className={cn(fieldInputClass, 'appearance-none pr-10')}
+                  required
                 >
-                  <option value="all">All branches</option>
+                  <option value="" disabled>
+                    Select a branch
+                  </option>
                   {branches.map((branch) => (
                     <option key={branch.id} value={String(branch.id)}>
                       {branch.name}

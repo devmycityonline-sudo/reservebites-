@@ -7,6 +7,7 @@ import {
   Clock,
   Hash,
   MapPin,
+  Pencil,
   Phone,
   Plus,
   RefreshCw,
@@ -44,6 +45,7 @@ import { cn } from '@/lib/utils';
 import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
 import { toast } from 'sonner';
 import type { Reservation } from '@/types/reservation';
+import ReservationSlotPicker from '@/components/reservations/ReservationSlotPicker';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -104,7 +106,7 @@ const statusStyle: Record<
   },
 };
 
-type ActionType = 'confirm' | 'reject' | 'seat' | 'no_show' | 'complete' | null;
+type ActionType = 'confirm' | 'reject' | 'seat' | 'no_show' | 'complete' | 'cancel' | null;
 
 type BranchReservationsPanelProps = {
   restaurantId: number;
@@ -129,13 +131,21 @@ export default function BranchReservationsPanel({
   const [internalNotes, setInternalNotes] = useState('');
   const [assignTableId, setAssignTableId] = useState('none');
   const [newBookingOpen, setNewBookingOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [newGuestName, setNewGuestName] = useState('');
   const [newGuestPhone, setNewGuestPhone] = useState('');
   const [newPartySize, setNewPartySize] = useState(2);
   const [newDate, setNewDate] = useState('');
-  const [newTime, setNewTime] = useState('19:00');
+  const [newTime, setNewTime] = useState('');
   const [newSource, setNewSource] = useState<'phone' | 'walk_in' | 'staff'>('phone');
   const [newRequests, setNewRequests] = useState('');
+  const [editGuestName, setEditGuestName] = useState('');
+  const [editGuestPhone, setEditGuestPhone] = useState('');
+  const [editPartySize, setEditPartySize] = useState(2);
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editRequests, setEditRequests] = useState('');
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
@@ -206,6 +216,7 @@ export default function BranchReservationsPanel({
       seat: 'seated',
       no_show: 'no_show',
       complete: 'completed',
+      cancel: 'cancelled',
     };
     await updateStatus.mutateAsync({
       id: selectedReservation.id,
@@ -241,9 +252,50 @@ export default function BranchReservationsPanel({
     setPage(1);
   };
 
+  const openEdit = (reservation: Reservation) => {
+    setEditingReservation(reservation);
+    setEditGuestName(reservation.guest_name);
+    setEditGuestPhone(reservation.guest_phone);
+    setEditPartySize(reservation.party_size);
+    setEditDate(reservation.reservation_date);
+    setEditTime(reservation.reservation_time);
+    setEditRequests(reservation.special_requests || '');
+    setEditOpen(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingReservation) return;
+    if (!editGuestName.trim() || !editDate || !editTime) {
+      toast.error('Fill in guest name, date, and time');
+      return;
+    }
+    if (!isValidIndianPhone(editGuestPhone)) {
+      toast.error(formatPhoneError());
+      return;
+    }
+    await updateStatus.mutateAsync({
+      id: editingReservation.id,
+      guest_name: editGuestName.trim(),
+      guest_phone: normalizePhoneDigits(editGuestPhone),
+      party_size: editPartySize,
+      reservation_date: editDate,
+      reservation_time: editTime.length === 5 ? `${editTime}:00` : editTime,
+      special_requests: editRequests,
+    });
+    setEditOpen(false);
+    setEditingReservation(null);
+    refetch();
+  };
+
+  const openNewBooking = () => {
+    setNewDate(todayStr);
+    setNewTime('');
+    setNewBookingOpen(true);
+  };
+
   const handleCreateBooking = async () => {
     if (!newGuestName.trim() || !newDate || !newTime) {
-      toast.error('Fill in guest name, date, and time');
+      toast.error('Fill in guest name, date, and time slot');
       return;
     }
     if (!isValidIndianPhone(newGuestPhone)) {
@@ -264,8 +316,11 @@ export default function BranchReservationsPanel({
     setNewGuestName('');
     setNewGuestPhone('');
     setNewRequests('');
+    setNewTime('');
     refetch();
   };
+
+  const canEditReservation = (status: string) => status === 'pending' || status === 'confirmed';
 
   if (!restaurantId || !branchId) {
     return (
@@ -366,7 +421,7 @@ export default function BranchReservationsPanel({
           <Button
             size="sm"
             className="h-8 bg-[#f05a28] px-2.5 text-xs text-white hover:bg-[#d94f21]"
-            onClick={() => setNewBookingOpen(true)}
+            onClick={openNewBooking}
           >
             <Plus className="mr-1 h-3.5 w-3.5" />
             New booking
@@ -545,6 +600,17 @@ export default function BranchReservationsPanel({
 
                 {/* Actions */}
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 pl-2">
+                  {canEditReservation(reservation.status) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => openEdit(reservation)}
+                    >
+                      <Pencil className="mr-1 h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                  ) : null}
                   {reservation.status === 'pending' ? (
                     <>
                       <Button
@@ -578,6 +644,25 @@ export default function BranchReservationsPanel({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 border-slate-200 px-2 text-xs text-slate-600 hover:bg-slate-50 active:scale-[0.98]"
+                        onClick={() => openAction(reservation, 'cancel')}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  ) : null}
+                  {reservation.status === 'seated' ? (
+                    <>
+                      <Button
+                        size="sm"
+                        className="h-7 bg-sky-600 px-2.5 text-xs text-white shadow-sm hover:bg-sky-700 active:scale-[0.98]"
+                        onClick={() => openAction(reservation, 'complete')}
+                      >
+                        Complete
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
                         className="h-7 border-orange-200 px-2 text-xs text-orange-600 hover:bg-orange-50 active:scale-[0.98]"
                         onClick={() => openAction(reservation, 'no_show')}
                       >
@@ -585,15 +670,6 @@ export default function BranchReservationsPanel({
                         <span className="sr-only sm:not-sr-only sm:ml-1">No show</span>
                       </Button>
                     </>
-                  ) : null}
-                  {reservation.status === 'seated' ? (
-                    <Button
-                      size="sm"
-                      className="h-7 bg-sky-600 px-2.5 text-xs text-white shadow-sm hover:bg-sky-700 active:scale-[0.98]"
-                      onClick={() => openAction(reservation, 'complete')}
-                    >
-                      Complete
-                    </Button>
                   ) : null}
                 </div>
               </div>
@@ -633,6 +709,7 @@ export default function BranchReservationsPanel({
               {actionType === 'seat' && 'Seat guest'}
               {actionType === 'no_show' && 'Mark as no show'}
               {actionType === 'complete' && 'Complete reservation'}
+              {actionType === 'cancel' && 'Cancel reservation'}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
@@ -722,14 +799,15 @@ export default function BranchReservationsPanel({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-sm font-medium">Date *</label>
-                <Input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+                <Input
+                  type="date"
+                  value={newDate}
+                  onChange={(e) => {
+                    setNewDate(e.target.value);
+                    setNewTime('');
+                  }}
+                />
               </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium">Time *</label>
-                <Input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-sm font-medium">Party size</label>
                 <Input
@@ -740,19 +818,29 @@ export default function BranchReservationsPanel({
                   onChange={(e) => setNewPartySize(Number(e.target.value) || 1)}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium">Source</label>
-                <Select value={newSource} onValueChange={(v) => setNewSource(v as typeof newSource)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="phone">Phone</SelectItem>
-                    <SelectItem value="walk_in">Walk-in</SelectItem>
-                    <SelectItem value="staff">Staff</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">Time slot *</label>
+              <ReservationSlotPicker
+                branchId={branchId}
+                date={newDate}
+                partySize={newPartySize}
+                selectedTime={newTime}
+                onSelectTime={setNewTime}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">Source</label>
+              <Select value={newSource} onValueChange={(v) => setNewSource(v as typeof newSource)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="phone">Phone</SelectItem>
+                  <SelectItem value="walk_in">Walk-in</SelectItem>
+                  <SelectItem value="staff">Staff</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">Notes</label>
@@ -765,10 +853,88 @@ export default function BranchReservationsPanel({
             </Button>
             <Button
               className="bg-[#f05a28] hover:bg-[#d94f21]"
-              disabled={createStaffReservation.isPending}
+              disabled={createStaffReservation.isPending || !newTime}
               onClick={() => void handleCreateBooking()}
             >
               Create booking
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={editOpen}
+        onOpenChange={(open) => {
+          setEditOpen(open);
+          if (!open) setEditingReservation(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit reservation</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium">Guest name *</label>
+              <Input value={editGuestName} onChange={(e) => setEditGuestName(e.target.value)} />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">Phone *</label>
+              <Input value={editGuestPhone} onChange={(e) => setEditGuestPhone(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium">Date *</label>
+                <Input
+                  type="date"
+                  value={editDate}
+                  onChange={(e) => {
+                    setEditDate(e.target.value);
+                    setEditTime('');
+                  }}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">Party size</label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={editPartySize}
+                  onChange={(e) => setEditPartySize(Number(e.target.value) || 1)}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">Time slot *</label>
+              <ReservationSlotPicker
+                branchId={branchId}
+                date={editDate}
+                partySize={editPartySize}
+                selectedTime={editTime}
+                onSelectTime={setEditTime}
+                includeTime={
+                  editingReservation && editDate === editingReservation.reservation_date
+                    ? editingReservation.reservation_time
+                    : undefined
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">Notes</label>
+              <Textarea value={editRequests} onChange={(e) => setEditRequests(e.target.value)} rows={2} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-[#f05a28] hover:bg-[#d94f21]"
+              disabled={updateStatus.isPending || !editTime}
+              onClick={() => void handleSaveEdit()}
+            >
+              Save changes
             </Button>
           </DialogFooter>
         </DialogContent>

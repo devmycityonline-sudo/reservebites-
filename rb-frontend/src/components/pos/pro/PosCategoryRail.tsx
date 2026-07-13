@@ -17,8 +17,8 @@ const categoryButtonClass = (active: boolean, horizontal: boolean) =>
   cn(
     'shrink-0 rounded-xl font-semibold transition-all',
     horizontal
-      ? 'px-3.5 py-2.5 text-sm whitespace-nowrap'
-      : 'mb-2 flex w-full flex-col items-center gap-1.5 px-2 py-3.5 text-center text-xs leading-snug',
+      ? 'px-4 py-2.5 text-sm whitespace-nowrap sm:text-base'
+      : 'mb-2 flex w-full flex-col items-center gap-2 px-2.5 py-4 text-center text-sm leading-snug sm:text-[15px]',
     active ? posActivePill : 'text-slate-600 hover:bg-white hover:text-[#FF5722]',
   );
 
@@ -40,12 +40,12 @@ const PosCategoryRail = ({
     >
       {horizontal ? (
         <span className="inline-flex items-center gap-1.5">
-          <LayoutGrid className="h-4 w-4" />
+          <LayoutGrid className="h-4 w-4 sm:h-5 sm:w-5" />
           All
         </span>
       ) : (
         <>
-          <LayoutGrid className="h-5 w-5" />
+          <LayoutGrid className="h-6 w-6" />
           <span>All</span>
         </>
       )}
@@ -53,7 +53,7 @@ const PosCategoryRail = ({
   );
 
   const categoryButtons = isLoading ? (
-    <p className={cn('text-slate-400', horizontal ? 'px-2 text-xs' : 'px-2 py-4 text-center text-[10px]')}>
+    <p className={cn('text-slate-400', horizontal ? 'px-2 text-sm' : 'px-2 py-4 text-center text-sm')}>
       …
     </p>
   ) : (
@@ -72,7 +72,7 @@ const PosCategoryRail = ({
   if (horizontal) {
     return (
       <div className={cn('shrink-0 border-b border-orange-100 bg-orange-50/30', className)}>
-        <div className="flex gap-1.5 overflow-x-auto p-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex gap-2 overflow-x-auto p-2.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {allButton}
           {categoryButtons}
         </div>
@@ -83,14 +83,14 @@ const PosCategoryRail = ({
   return (
     <aside
       className={cn(
-        'flex w-[132px] shrink-0 flex-col border-r border-orange-100 bg-orange-50/30 sm:w-[148px] lg:w-[156px]',
+        'flex w-[168px] shrink-0 flex-col border-r border-orange-100 bg-orange-50/30 sm:w-[184px] lg:w-[200px]',
         className,
       )}
     >
-      <div className="border-b border-orange-100 px-3 py-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#FF5722]">Menu</p>
+      <div className="border-b border-orange-100 px-4 py-3.5">
+        <p className="text-sm font-bold uppercase tracking-wider text-[#FF5722]">Menu</p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {allButton}
         {categoryButtons}
       </div>

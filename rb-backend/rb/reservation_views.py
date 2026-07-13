@@ -176,18 +176,31 @@ class PublicBranchTimeSlotsView(APIView):
             generate_virtual_time_slots,
         )
 
+        party_size = request.query_params.get('party_size')
         try:
             slots = TimeSlot.objects.filter(branch=branch, day_of_week=weekday, is_active=True)
             if slots.exists():
                 expanded = expand_configured_time_slots(slots, reservation_date)
                 return success_response(
-                    annotate_slots_with_capacity(branch, reservation_date, expanded)
+                    annotate_slots_with_capacity(
+                        branch,
+                        reservation_date,
+                        expanded,
+                        party_size=party_size,
+                    )
                 )
         except Exception:
             pass
 
         virtual = generate_virtual_time_slots(branch, reservation_date)
-        return success_response(annotate_slots_with_capacity(branch, reservation_date, virtual))
+        return success_response(
+            annotate_slots_with_capacity(
+                branch,
+                reservation_date,
+                virtual,
+                party_size=party_size,
+            )
+        )
 
 
 class CustomerReservationCreateView(generics.CreateAPIView):
@@ -429,7 +442,19 @@ class BranchReservationUpdateView(APIView):
         old_status = reservation.status
         new_status = serializer.validated_data.get('status', old_status)
 
-        for field in ('table', 'internal_notes', 'rejection_reason'):
+        updatable_fields = (
+            'table',
+            'internal_notes',
+            'rejection_reason',
+            'guest_name',
+            'guest_phone',
+            'guest_email',
+            'party_size',
+            'reservation_date',
+            'reservation_time',
+            'special_requests',
+        )
+        for field in updatable_fields:
             if field in serializer.validated_data:
                 setattr(reservation, field, serializer.validated_data[field])
 
@@ -445,9 +470,14 @@ class BranchReservationUpdateView(APIView):
             except Exception:
                 pass
 
+        message = (
+            'Reservation updated.'
+            if new_status == old_status
+            else f'Reservation {new_status}.'
+        )
         return success_response(
             ReservationSerializer(updated).data,
-            f'Reservation {new_status}.',
+            message,
         )
 
 

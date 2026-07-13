@@ -262,6 +262,10 @@ class AdminRestaurantCreateSerializer(serializers.Serializer):
             is_active=True,
         )
 
+        from rb.device_provisioning_services import provision_new_branch
+
+        provision_new_branch(branch, log_adjustments=True)
+
         area_admin = get_area_admin_for_restaurant(restaurant)
         if area_admin:
             restaurant.assigned_area_admin = area_admin

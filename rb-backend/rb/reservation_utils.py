@@ -117,21 +117,64 @@ def expand_configured_time_slots(slot_rows, reservation_date):
     return slots
 
 
-def annotate_slots_with_capacity(branch, reservation_date, slots):
-    from rb.reservation_services import count_slot_bookings
+def annotate_slots_with_capacity(branch, reservation_date, slots, party_size=None):
+    from rb.reservation_services import CAPACITY_STATUSES, count_slot_bookings
+    from rb.models import Reservation
+
+    parsed_party_size = None
+    max_tables_for_party = None
+    if party_size is not None:
+        try:
+            parsed_party_size = int(party_size)
+            if parsed_party_size > 0:
+                max_tables_for_party = len(
+                    _dedupe_merge_group_tables(
+                        list(
+                            _tables_for_party_size(branch, parsed_party_size).select_related('floor')
+                        )
+                    )
+                )
+        except (TypeError, ValueError):
+            parsed_party_size = None
 
     annotated = []
     for slot in slots:
         start_time = datetime.time.fromisoformat(slot['start_time'])
         booked = count_slot_bookings(branch.id, reservation_date, start_time)
-        max_capacity = int(slot.get('max_capacity') or 50)
-        remaining = max(0, max_capacity - booked)
+        config_max = int(slot.get('max_capacity') or 50)
+        reservation_remaining = max(0, config_max - booked)
+
+        if parsed_party_size and max_tables_for_party:
+            available_tables = get_reservation_available_tables(
+                branch,
+                reservation_date,
+                parsed_party_size,
+                start_time,
+            )
+            table_remaining = len(available_tables)
+            unassigned = Reservation.objects.filter(
+                branch_id=branch.id,
+                reservation_date=reservation_date,
+                reservation_time=start_time,
+                status__in=CAPACITY_STATUSES,
+                table__isnull=True,
+            ).count()
+            table_remaining = max(0, table_remaining - unassigned)
+            max_capacity = min(max_tables_for_party, config_max)
+            remaining = min(table_remaining, reservation_remaining)
+            booked_count = max(0, max_capacity - remaining)
+        else:
+            max_capacity = config_max
+            remaining = reservation_remaining
+            booked_count = booked
+
         annotated.append(
             {
                 **slot,
-                'booked_count': booked,
+                'booked_count': booked_count,
                 'remaining_capacity': remaining,
-                'is_full': booked >= max_capacity,
+                'is_full': remaining <= 0,
+                'max_capacity': max_capacity,
             }
         )
     return annotated

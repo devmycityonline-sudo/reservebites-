@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+import rb.device_provisioning_admin  # noqa: F401 — registers device provisioning models
+
 
 from rb.models import Branch, CustomerAddress, CustomerProfile, Kiosk, OTP, Permission, Restaurant, RestaurantStaff, Role, User
 from rb.offer_models import Offer, OfferRedemption, RestaurantDeal

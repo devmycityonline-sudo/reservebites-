@@ -187,7 +187,11 @@ def _validate_kds_status_transition(order, current_status, new_status):
 
 
 class KdsQueueView(APIView):
-    """GET /api/restaurants/my/<rid>/branches/<bid>/kds/queue/"""
+    """GET /api/restaurants/my/<rid>/branches/<bid>/kds/queue/
+
+    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation KDS quota on KDS sessions
+    # (this view and ws/restaurants/<rid>/branches/<bid>/kds/ websocket consumer).
+    """
 
     permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForKds]
 

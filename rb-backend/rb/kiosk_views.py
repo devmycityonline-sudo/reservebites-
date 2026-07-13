@@ -34,6 +34,10 @@ class OwnerKioskListCreateView(APIView):
 
     def post(self, request, restaurant_id, branch_id):
         branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        # TODO(enforcement-phase2): BranchDeviceAllocation now tracks kiosk quota per branch
+        # but is not enforced here yet. Add a check: active Kiosk count for this branch
+        # must not exceed BranchDeviceAllocation(device_type='kiosk').quantity before allowing
+        # new kiosk creation/activation.
         from rb.branch_querysets import validate_branch_allows_orders
 
         try:

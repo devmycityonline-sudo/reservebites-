@@ -26,11 +26,11 @@ const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders
         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           <Coffee className="h-5 w-5 shrink-0" style={{ color: POS_ORANGE }} />
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold sm:text-base" style={{ color: POS_ORANGE }}>
+            <span className="block truncate text-base font-bold sm:text-lg" style={{ color: POS_ORANGE }}>
               ReserveBites POS
             </span>
             {branchName ? (
-              <p className="truncate text-[10px] font-medium text-slate-500">{branchName}</p>
+              <p className="truncate text-xs font-medium text-slate-500 sm:text-sm">{branchName}</p>
             ) : null}
           </div>
         </div>
@@ -78,7 +78,7 @@ const PosTopBar = ({ branchName, staffName, heldOrderCount = 0, onOpenHeldOrders
                 type="button"
                 onClick={() => setOrderType(type)}
                 className={cn(
-                  'shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3 sm:text-xs md:px-4',
+                  'shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-all sm:px-4 sm:py-2.5 sm:text-sm md:px-5',
                   active
                     ? posActivePill
                     : 'text-slate-600 hover:bg-white hover:text-[#FF5722]',

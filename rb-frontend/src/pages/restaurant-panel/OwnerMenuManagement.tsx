@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -44,6 +44,8 @@ import {
   MenuCategoryPicker,
 } from "@/components/menu/MenuCategoryPicker";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
+import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,6 +64,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
+import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { filterCategoriesByMenuSearch, filterMenuItemsBySearch } from "@/lib/menuItemSearch";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -372,9 +376,16 @@ function SortableMenuItemCard({
   );
 }
 
-const OwnerMenuManagement = () => {
-  const { branchId } = useBranchContext();
-  const ownerCtx = useOwnerPanelContext(true);
+type OwnerMenuManagementProps = {
+  embeddedInStaffPanel?: boolean;
+};
+
+const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManagementProps) => {
+  const ownerBranch = useBranchContext();
+  const staffBranch = useStaffBranchIds();
+  const staffPanel = useStaffPanelProps('Menu Management');
+  const branchId = embeddedInStaffPanel ? staffBranch.branchId : ownerBranch.branchId;
+  const ownerCtx = useOwnerPanelContext(embeddedInStaffPanel);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -541,7 +552,7 @@ const OwnerMenuManagement = () => {
   const importableBranches = useMemo(() => {
     const branches = ownerCtx?.activeRestaurant?.branches ?? [];
     return branches.filter((b) => b.id !== branchId);
-  }, [ownerCtx?.activeRestaurant?.branches, branchId]);
+  }, [branchId, ownerCtx?.activeRestaurant?.branches]);
 
   useEffect(() => {
     setCategories([]);
@@ -1313,18 +1324,35 @@ const OwnerMenuManagement = () => {
         })),
       }));
 
-  if (!branchId) {
+  const renderLayout = (children: ReactNode) =>
+    embeddedInStaffPanel ? (
+      <RestaurantPanelLayout {...staffPanel}>{children}</RestaurantPanelLayout>
+    ) : (
+      <OwnerPanelLayout>{children}</OwnerPanelLayout>
+    );
+
+  if (embeddedInStaffPanel && !staffBranch.isReady) {
     return (
-      <OwnerPanelLayout>
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
-          Select a branch from the header switcher to manage the menu.
-        </div>
-      </OwnerPanelLayout>
+      <RestaurantPanelLayout {...staffPanel}>
+        <AppPageTransition>
+          <StaffBranchBlockingView context={staffBranch.ctx} />
+        </AppPageTransition>
+      </RestaurantPanelLayout>
     );
   }
 
-  return (
-    <OwnerPanelLayout>
+  if (!branchId) {
+    return renderLayout(
+      <div className="rounded-2xl bg-white p-8 text-center text-slate-600 shadow-sm">
+        {embeddedInStaffPanel
+          ? "Select a branch to manage the menu."
+          : "Select a branch from the header switcher to manage the menu."}
+      </div>,
+    );
+  }
+
+  return renderLayout(
+    <>
       <motion.div
         className="space-y-6"
         initial={{ opacity: 0, y: 10 }}
@@ -1351,14 +1379,16 @@ const OwnerMenuManagement = () => {
               >
                 Manage categories
               </Button>
-              <Button
-                variant="outline"
-                className="rounded-xl"
-                disabled={!branchId || importableBranches.length === 0}
-                onClick={openImportDialog}
-              >
-                Import from branch
-              </Button>
+              {!embeddedInStaffPanel ? (
+                <Button
+                  variant="outline"
+                  className="rounded-xl"
+                  disabled={!branchId || importableBranches.length === 0}
+                  onClick={openImportDialog}
+                >
+                  Import from branch
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 className="rounded-xl"
@@ -1985,6 +2015,7 @@ const OwnerMenuManagement = () => {
         </AlertDialogContent>
       </AlertDialog>
 
+      {!embeddedInStaffPanel ? (
       <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -2030,7 +2061,8 @@ const OwnerMenuManagement = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </OwnerPanelLayout>
+      ) : null}
+    </>,
   );
 };
 

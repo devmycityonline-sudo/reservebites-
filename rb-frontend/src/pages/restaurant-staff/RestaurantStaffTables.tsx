@@ -28,6 +28,7 @@ import {
 import {
   MERGE_GROUP_PADDING,
   getNextStatus,
+  STATUS_CARD_CLASS,
   STATUS_LABELS,
   STATUS_TONE,
   TABLE_CARD_HEIGHT,

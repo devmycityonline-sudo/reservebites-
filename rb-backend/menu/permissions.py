@@ -81,6 +81,36 @@ class IsRestaurantOwnerOrStaffMenuRead(BasePermission):
         return staff_has_menu_branch_access(request.user, branch_id)
 
 
+class IsRestaurantOwnerOrStaffMenuManage(BasePermission):
+    """Owners or staff with menu permission may create and edit branch menu data."""
+
+    message = 'You do not have permission to manage this branch menu.'
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        branch_id = view.kwargs.get('branch_id')
+        if branch_id is not None:
+            return staff_has_menu_branch_access(request.user, branch_id)
+
+        item_id = view.kwargs.get('item_id')
+        if item_id is not None:
+            item = MenuItem.objects.filter(pk=item_id).select_related('branch').first()
+            if item is None:
+                return False
+            return staff_has_menu_branch_access(request.user, item.branch_id)
+
+        group_id = view.kwargs.get('group_id')
+        if group_id is not None:
+            group = AddOnGroup.objects.filter(pk=group_id).select_related('item__branch').first()
+            if group is None:
+                return False
+            return staff_has_menu_branch_access(request.user, group.item.branch_id)
+
+        return request.user.role == User.Role.RESTAURANT_OWNER
+
+
 class IsRestaurantOwnerOrStaffMenuToggle(BasePermission):
     """Owners or staff with menu permission may toggle item availability."""
 

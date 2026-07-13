@@ -143,6 +143,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Support", path: "/admin/support", icon: Headset },
     { label: "Loyalty", path: "/admin/loyalty", icon: Gift },
     { label: "Settings", path: "/admin/settings", icon: Settings },
+    { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor },
   ],
   restaurant_owner: [
     { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard },

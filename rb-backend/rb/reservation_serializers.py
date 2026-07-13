@@ -265,14 +265,36 @@ class StaffReservationCreateSerializer(ReservationCreateSerializer):
 
 
 class OwnerReservationUpdateSerializer(serializers.ModelSerializer):
+    EDITABLE_DETAIL_STATUSES = {
+        Reservation.Status.PENDING,
+        Reservation.Status.CONFIRMED,
+    }
+
     class Meta:
         model = Reservation
-        fields = ('status', 'table', 'internal_notes', 'rejection_reason')
+        fields = (
+            'status',
+            'table',
+            'internal_notes',
+            'rejection_reason',
+            'guest_name',
+            'guest_phone',
+            'guest_email',
+            'party_size',
+            'reservation_date',
+            'reservation_time',
+            'special_requests',
+        )
 
     def validate_status(self, value):
         if self.instance:
             assert_valid_status_transition(self.instance.status, value)
         return value
+
+    def validate_guest_phone(self, value):
+        if value in (None, serializers.empty):
+            return value
+        return normalize_guest_phone(value)
 
     def validate_table(self, table):
         if table is None:
@@ -283,3 +305,41 @@ class OwnerReservationUpdateSerializer(serializers.ModelSerializer):
         if not table.is_active:
             raise serializers.ValidationError('Table is not active.')
         return table
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is None:
+            return attrs
+
+        detail_fields = {
+            'guest_name',
+            'guest_phone',
+            'guest_email',
+            'party_size',
+            'reservation_date',
+            'reservation_time',
+            'special_requests',
+        }
+        changing_details = any(field in attrs for field in detail_fields)
+        if changing_details and instance.status not in self.EDITABLE_DETAIL_STATUSES:
+            raise serializers.ValidationError(
+                'Cannot edit booking details for reservations that are already seated or completed.'
+            )
+
+        new_date = attrs.get('reservation_date', instance.reservation_date)
+        new_time = attrs.get('reservation_time', instance.reservation_time)
+        schedule_changed = (
+            'reservation_date' in attrs or 'reservation_time' in attrs
+        ) and (new_date != instance.reservation_date or new_time != instance.reservation_time)
+
+        if schedule_changed:
+            branch = instance.branch
+            validate_reservation_booking_allowed(branch, new_date, new_time)
+            assert_slot_has_capacity(
+                branch,
+                new_date,
+                new_time,
+                exclude_id=instance.pk,
+            )
+
+        return attrs

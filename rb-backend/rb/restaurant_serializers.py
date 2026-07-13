@@ -476,6 +476,10 @@ class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
 
 class OwnerBranchSerializer(serializers.ModelSerializer):
     walkin_url = serializers.SerializerMethodField()
+    kiosk_qty = serializers.SerializerMethodField()
+    pos_qty = serializers.SerializerMethodField()
+    kds_qty = serializers.SerializerMethodField()
+    monthly_device_cost = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
@@ -502,6 +506,10 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'kiosk_upi_vpa',
             'walkin_qr_token',
             'walkin_url',
+            'kiosk_qty',
+            'pos_qty',
+            'kds_qty',
+            'monthly_device_cost',
             'created_at',
         )
         read_only_fields = ('walkin_qr_token', 'walkin_url', 'created_at')
@@ -510,8 +518,36 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
         base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
         return f'{base}/walkin/{obj.walkin_qr_token}'
 
+    def _device_summary(self, obj):
+        # Per-request dedup only (same branch, multiple SerializerMethodFields).
+        # Cost is computed live from get_solo() + allocations — not persisted on Branch.
+        cached = getattr(obj, '_device_summary_cache', None)
+        if cached is not None:
+            return cached
+        from rb.device_provisioning_serializers import serialize_branch_device_summary
+
+        summary = serialize_branch_device_summary(obj)
+        obj._device_summary_cache = summary
+        return summary
+
+    def get_kiosk_qty(self, obj):
+        return self._device_summary(obj)['kiosk_qty']
+
+    def get_pos_qty(self, obj):
+        return self._device_summary(obj)['pos_qty']
+
+    def get_kds_qty(self, obj):
+        return self._device_summary(obj)['kds_qty']
+
+    def get_monthly_device_cost(self, obj):
+        return self._device_summary(obj)['monthly_cost']
+
 
 class OwnerBranchWriteSerializer(serializers.ModelSerializer):
+    kiosk_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
+    pos_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
+    kds_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
+
     class Meta:
         model = Branch
         fields = (
@@ -531,6 +567,9 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             'is_active',
             'is_warehouse',
             'kiosk_upi_vpa',
+            'kiosk_qty',
+            'pos_qty',
+            'kds_qty',
         )
 
     def validate_name(self, value):

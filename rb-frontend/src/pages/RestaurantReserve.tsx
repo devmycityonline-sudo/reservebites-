@@ -134,7 +134,7 @@ const RestaurantReserve = () => {
     isError: timeSlotsError,
     error: timeSlotsErrorObj,
     refetch: refetchTimeSlots,
-  } = useBranchTimeSlots(bId, date);
+  } = useBranchTimeSlots(bId, date, partySize);
   const {
     data: tablesPayload,
     isLoading: loadingTables,

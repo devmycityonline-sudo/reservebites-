@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
@@ -38,14 +38,14 @@ function getPasswordStrength(password: string): number {
 
 const OwnerAddStaff = () => {
   const navigate = useNavigate();
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId: contextBranchId } = useBranchContext();
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [branchId, setBranchId] = useState<string>('all');
+  const [branchId, setBranchId] = useState<string>('');
   const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
   const [saving, setSaving] = useState(false);
 
@@ -59,12 +59,21 @@ const OwnerAddStaff = () => {
 
   const activeBranches = useMemo(() => branches.filter((b) => b.is_active), [branches]);
 
+  useEffect(() => {
+    if (branchId || activeBranches.length === 0) return;
+    const preferred =
+      contextBranchId && activeBranches.some((b) => b.id === contextBranchId)
+        ? contextBranchId
+        : activeBranches[0].id;
+    setBranchId(String(preferred));
+  }, [activeBranches, branchId, contextBranchId]);
+
   const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const passwordStrength = getPasswordStrength(password);
 
   const branchLabel = useMemo(() => {
-    if (branchId === 'all') return 'All branches';
+    if (!branchId) return 'Select branch';
     return activeBranches.find((b) => String(b.id) === branchId)?.name ?? 'Branch';
   }, [branchId, activeBranches]);
 
@@ -85,6 +94,10 @@ const OwnerAddStaff = () => {
       toast.error('Name, username, and password (8+ chars) are required');
       return;
     }
+    if (!branchId) {
+      toast.error('Select a branch for this staff member');
+      return;
+    }
     setSaving(true);
     try {
       await staffApi.create(restaurantId, {
@@ -93,7 +106,7 @@ const OwnerAddStaff = () => {
         password,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
-        branch_id: branchId === 'all' ? null : Number(branchId),
+        branch_id: Number(branchId),
         permissions,
       });
       toast.success('Staff member created');
@@ -247,7 +260,7 @@ const OwnerAddStaff = () => {
 
             <div className="mt-4">
               <label htmlFor="staff-branch" className="mb-1.5 block text-[13px] text-[#555]">
-                Branch access
+                Branch
               </label>
               <div className="relative">
                 <select
@@ -255,8 +268,11 @@ const OwnerAddStaff = () => {
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
                   className={cn(fieldInputClass, 'appearance-none pr-10')}
+                  required
                 >
-                  <option value="all">All branches</option>
+                  <option value="" disabled>
+                    Select a branch
+                  </option>
                   {activeBranches.map((branch) => (
                     <option key={branch.id} value={String(branch.id)}>
                       {branch.name}
@@ -367,7 +383,7 @@ const OwnerAddStaff = () => {
               <ul className="mt-2 space-y-1.5 text-xs text-[#888]">
                 <li>• Use a unique username — staff will use it to sign in at their branch URL.</li>
                 <li>• Start with a role preset, then fine-tune individual module permissions.</li>
-                <li>• Restrict branch access if the staff member only works at one location.</li>
+                <li>• Assign the branch where this staff member will sign in and work.</li>
               </ul>
             </div>
           </div>

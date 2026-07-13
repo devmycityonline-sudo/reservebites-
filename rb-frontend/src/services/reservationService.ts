@@ -50,10 +50,13 @@ export const getAvailableTables = (
     )
     .then((response) => normalizeAvailableTables(unwrap(response)));
 
-export const getBranchTimeSlots = (branchId: number, date: string) =>
+export const getBranchTimeSlots = (branchId: number, date: string, partySize?: number) =>
   api
     .get<ApiEnvelope<TimeSlot[]>>(`/api/reservations/branches/${branchId}/time-slots/`, {
-      params: { date },
+      params: {
+        date,
+        ...(partySize != null && partySize > 0 ? { party_size: partySize } : {}),
+      },
     })
     .then(unwrap);
 
@@ -118,16 +121,25 @@ export const getBranchReservations = (
     )
     .then(unwrap);
 
+export type UpdateBranchReservationPayload = {
+  status?: string;
+  table?: number;
+  internal_notes?: string;
+  rejection_reason?: string;
+  guest_name?: string;
+  guest_phone?: string;
+  guest_email?: string;
+  party_size?: number;
+  reservation_date?: string;
+  reservation_time?: string;
+  special_requests?: string;
+};
+
 export const updateBranchReservation = (
   restaurantId: number,
   branchId: number,
   id: number,
-  payload: {
-    status: string;
-    table?: number;
-    internal_notes?: string;
-    rejection_reason?: string;
-  },
+  payload: UpdateBranchReservationPayload,
 ) =>
   api
     .patch<ApiEnvelope<Reservation>>(

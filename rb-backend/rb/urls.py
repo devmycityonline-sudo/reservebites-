@@ -18,6 +18,11 @@ from rb.admin_platform_dashboard import (
     AdminProfileMeView,
     AdminSettingsView,
 )
+from rb.device_provisioning_views import (
+    AdminDeviceAllocationsListView,
+    AdminDevicePricingView,
+    DevicePricingReadView,
+)
 from rb.loyalty_admin_views import (
     AdminLoyaltyAdjustmentCreateView,
     AdminLoyaltyCampaignDetailView,
@@ -437,6 +442,9 @@ urlpatterns = [
     path('admin/area-dashboard/', AdminAreaDashboardView.as_view()),
     path('admin/analytics/', AdminAnalyticsView.as_view()),
     path('admin/settings/', AdminSettingsView.as_view()),
+    path('admin/device-pricing/', AdminDevicePricingView.as_view()),
+    path('admin/device-allocations/', AdminDeviceAllocationsListView.as_view()),
+    path('device-pricing/', DevicePricingReadView.as_view()),
     path('admin/loyalty/settings/', AdminLoyaltySettingsView.as_view()),
     path('admin/loyalty/tiers/', AdminLoyaltyTierConfigListView.as_view()),
     path('admin/loyalty/tiers/<int:pk>/', AdminLoyaltyTierConfigDetailView.as_view()),

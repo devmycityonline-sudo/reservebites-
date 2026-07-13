@@ -145,7 +145,10 @@ class BranchOrderStatusConsumer(AsyncWebsocketConsumer):
 
 
 class BranchKdsConsumer(AsyncWebsocketConsumer):
-    """Subscribe to branch-level KDS / live-order board updates."""
+    """Subscribe to branch-level KDS / live-order board updates.
+
+    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation KDS quota before accept().
+    """
 
     async def connect(self):
         user = self.scope.get('user')

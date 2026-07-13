@@ -17,6 +17,7 @@ export type PartnerRegisterFiles = RegisterFiles & {
 };
 
 export type PartnerRegisterForm = RegisterFormState & {
+  numberOfOutlets: number;
   latitude: number;
   longitude: number;
   areaName: string;
@@ -66,6 +67,7 @@ export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
   phone: '',
   restaurantName: '',
   outletType: 'both',
+  numberOfOutlets: 1,
   cuisineTypes: [],
   description: '',
   priceRange: 'mid',

@@ -132,6 +132,11 @@ class KioskActivateSerializer(serializers.Serializer):
         qr_secret = self.validated_data.get('qr_secret')
         branch_id = self.validated_data.get('branch_id')
 
+        # TODO(enforcement-phase2): BranchDeviceAllocation now tracks kiosk quota per branch
+        # but is not enforced here yet. Add a check: active Kiosk count for this branch
+        # must not exceed BranchDeviceAllocation(device_type='kiosk').quantity before allowing
+        # new kiosk creation/activation.
+
         qs = Kiosk.objects.select_related('branch', 'branch__restaurant').filter(
             status=Kiosk.Status.ACTIVE,
         )

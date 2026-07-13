@@ -282,6 +282,53 @@ class ReservationApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('dine-in', str(response.data).lower())
 
+    def test_owner_can_edit_reservation_details(self):
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Guest',
+            guest_phone='9999999999',
+            party_size=2,
+            reservation_date=self._booking_date(),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-EDIT',
+            confirmation_code='EDIT01',
+            status=Reservation.Status.PENDING,
+        )
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+            {
+                'guest_name': 'Updated Guest',
+                'party_size': 4,
+                'reservation_time': '20:00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['data']['guest_name'], 'Updated Guest')
+        self.assertEqual(response.data['data']['party_size'], 4)
+        self.assertEqual(response.data['data']['reservation_time'], '20:00:00')
+
+    def test_owner_cannot_edit_seated_reservation_schedule(self):
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Seated Guest',
+            guest_phone='9999999998',
+            party_size=2,
+            reservation_date=self._booking_date(),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-SEATED',
+            confirmation_code='SEAT01',
+            status=Reservation.Status.SEATED,
+        )
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+            {'reservation_time': '20:00:00'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_invalid_status_transition_rejected(self):
         reservation = Reservation.objects.create(
             branch=self.branch,

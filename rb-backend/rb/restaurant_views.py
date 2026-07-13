@@ -202,6 +202,12 @@ class OwnerBranchListCreateView(APIView):
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
 
+        device_qty = {
+            'kiosk_qty': serializer.validated_data.pop('kiosk_qty', 1),
+            'pos_qty': serializer.validated_data.pop('pos_qty', 1),
+            'kds_qty': serializer.validated_data.pop('kds_qty', 1),
+        }
+
         is_first = not restaurant.branches.exists()
         is_warehouse = serializer.validated_data.get('is_warehouse', False)
         branch_code = generate_branch_code(serializer.validated_data['name'], restaurant.id)
@@ -210,6 +216,9 @@ class OwnerBranchListCreateView(APIView):
             branch_code=branch_code,
             is_primary=is_first and not is_warehouse,
         )
+        from rb.device_provisioning_services import provision_new_branch
+
+        provision_new_branch(branch, log_adjustments=True, **device_qty)
         return success_response(
             OwnerBranchSerializer(branch).data,
             message='Branch created successfully',
@@ -229,7 +238,24 @@ class OwnerBranchDetailView(APIView):
         serializer = OwnerBranchWriteSerializer(branch, data=request.data, partial=True)
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
+
+        device_qty = {}
+        for key in ('kiosk_qty', 'pos_qty', 'kds_qty'):
+            if key in serializer.validated_data:
+                device_qty[key] = serializer.validated_data.pop(key)
+
         branch = serializer.save()
+        if device_qty:
+            from rb.device_provisioning_services import get_branch_device_quantities, sync_branch_device_allocations
+
+            current = get_branch_device_quantities(branch)
+            sync_branch_device_allocations(
+                branch,
+                kiosk_qty=device_qty.get('kiosk_qty', current['kiosk']),
+                pos_qty=device_qty.get('pos_qty', current['pos']),
+                kds_qty=device_qty.get('kds_qty', current['kds']),
+                log_adjustments=True,
+            )
         return success_response(
             OwnerBranchSerializer(branch).data,
             message='Branch updated successfully',

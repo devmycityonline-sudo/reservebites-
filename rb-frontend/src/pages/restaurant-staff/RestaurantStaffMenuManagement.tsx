@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useBranchKdsLiveUpdates } from "@/hooks/useBranchKdsLiveUpdates";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
@@ -16,6 +17,8 @@ import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
 import { cn } from "@/lib/utils";
+import OwnerMenuManagement from "@/pages/restaurant-panel/OwnerMenuManagement";
+import { detectRoleFromPermissions } from "@/pages/restaurant-panel/staffFormShared";
 import { getMenuCategories, getMenuItems, toggleMenuItemAvailability } from "@/services/menuService";
 import type { FoodType, MenuItem } from "@/types/menu";
 
@@ -35,7 +38,7 @@ const foodTypeTone: Record<FoodType, string> = {
   vegan: "bg-lime-50 text-lime-700 border-lime-100",
 };
 
-const RestaurantStaffMenuManagement = () => {
+const StaffMenuAvailabilityPanel = () => {
   const panel = useStaffPanelProps("Menu Management");
   const { ctx, branchId, restaurantId, isReady } = useStaffBranchIds();
   const queryClient = useQueryClient();
@@ -264,6 +267,17 @@ const RestaurantStaffMenuManagement = () => {
       </AppPageTransition>
     </RestaurantPanelLayout>
   );
+};
+
+const RestaurantStaffMenuManagement = () => {
+  const { permissions } = useStaffPermission();
+  const isManager = detectRoleFromPermissions(permissions) === "manager";
+
+  if (isManager) {
+    return <OwnerMenuManagement embeddedInStaffPanel />;
+  }
+
+  return <StaffMenuAvailabilityPanel />;
 };
 
 export default RestaurantStaffMenuManagement;

@@ -102,6 +102,10 @@ export type Branch = {
   kiosk_upi_vpa?: string;
   walkin_qr_token?: string;
   walkin_url?: string;
+  kiosk_qty?: number;
+  pos_qty?: number;
+  kds_qty?: number;
+  monthly_device_cost?: string;
   created_at: string;
 };
 
@@ -125,4 +129,8 @@ export type BranchWrite = Partial<
     | 'is_warehouse'
     | 'kiosk_upi_vpa'
   >
->;
+> & {
+  kiosk_qty?: number;
+  pos_qty?: number;
+  kds_qty?: number;
+};

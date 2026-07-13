@@ -41,6 +41,9 @@ export function validateRegisterStep1(form: PartnerRegisterForm): RegisterFieldE
   if (!form.city.trim()) {
     errors.city = 'City is required';
   }
+  if (!form.numberOfOutlets || form.numberOfOutlets < 1) {
+    errors.numberOfOutlets = 'Enter at least 1 outlet';
+  }
 
   return errors;
 }

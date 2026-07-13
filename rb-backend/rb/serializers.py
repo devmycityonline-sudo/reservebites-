@@ -734,6 +734,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
     restaurant_name = serializers.CharField(max_length=200, required=False)
     description = serializers.CharField(required=False, allow_blank=True, default='')
     outlet_type = serializers.CharField(required=False, allow_blank=True, default='')
+    number_of_outlets = serializers.IntegerField(required=False, min_value=1, max_value=10, default=1)
     cuisine_types = serializers.CharField()
     service_types = serializers.CharField()
     avg_cost_for_two = serializers.IntegerField(required=False, allow_null=True)
@@ -860,6 +861,19 @@ class OwnerRegisterSerializer(serializers.Serializer):
         if len(attrs['branches']) > 10:
             raise serializers.ValidationError({'branches': 'Maximum 10 branches allowed.'})
 
+        number_of_outlets = attrs.get('number_of_outlets', 1)
+        if number_of_outlets < 1:
+            raise serializers.ValidationError({'number_of_outlets': 'Must be at least 1.'})
+        if len(attrs['branches']) > number_of_outlets:
+            raise serializers.ValidationError(
+                {
+                    'number_of_outlets': (
+                        'Must be at least the number of branch locations provided.'
+                    )
+                }
+            )
+        attrs['number_of_outlets'] = number_of_outlets
+
         branch_errors = []
         for index, branch in enumerate(attrs['branches']):
             errors = {}
@@ -921,6 +935,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
                 'name': validated_data['name'],
                 'description': validated_data.get('description', ''),
                 'outlet_type': validated_data.get('outlet_type', ''),
+                'number_of_outlets': validated_data.get('number_of_outlets', 1),
                 'cuisine_types': validated_data['cuisine_types'],
                 'service_types': validated_data['service_types'],
                 'avg_cost_for_two': validated_data.get('avg_cost_for_two'),
@@ -1002,7 +1017,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
                 line2 = branch_data.get('address_line2', '')
                 address = ', '.join(part for part in (line1, line2) if part)
 
-                Branch.objects.create(
+                branch = Branch.objects.create(
                     restaurant=restaurant,
                     branch_code=self._unique_branch_code(branch_data['name']),
                     name=branch_data['name'],
@@ -1019,6 +1034,9 @@ class OwnerRegisterSerializer(serializers.Serializer):
                     is_primary=index == 0,
                     is_active=False,
                 )
+                from rb.device_provisioning_services import provision_new_branch
+
+                provision_new_branch(branch, log_adjustments=True)
 
             area_admin = get_area_admin_for_restaurant(restaurant)
             if area_admin:

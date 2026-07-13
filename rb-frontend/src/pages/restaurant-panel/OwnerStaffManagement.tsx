@@ -386,7 +386,7 @@ const OwnerStaffManagement = () => {
 
                     <p className="text-xs text-slate-500">@{member.username}</p>
 
-                    <p className="text-xs text-slate-500">{member.branch_name ?? "All branches"}</p>
+                    <p className="text-xs text-slate-500">{member.branch_name ?? "No branch assigned"}</p>
 
                   </div>
 

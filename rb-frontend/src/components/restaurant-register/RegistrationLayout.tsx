@@ -338,7 +338,8 @@ const RegistrationLayout = ({
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const data = err.response?.data as Record<string, unknown> | undefined;
-        const branchErrors = data?.branches;
+        const apiErrors = (data?.errors ?? data) as Record<string, unknown> | undefined;
+        const branchErrors = apiErrors?.branches ?? data?.branches;
         if (Array.isArray(branchErrors)) {
           const first = branchErrors[0] as { errors?: Record<string, string> } | undefined;
           const fieldMsg = first?.errors ? Object.values(first.errors)[0] : null;
@@ -346,8 +347,17 @@ const RegistrationLayout = ({
           goToStep(1);
           return;
         }
+        const outletErrors = apiErrors?.number_of_outlets;
+        if (Array.isArray(outletErrors) && outletErrors[0]) {
+          setFieldErrors({ numberOfOutlets: String(outletErrors[0]) });
+          goToStep(1);
+          return;
+        }
         const detail = typeof data?.detail === 'string' ? data.detail : null;
-        setFieldErrors({ submit: detail || 'Submission failed. Please check your details and try again.' });
+        const message = typeof data?.message === 'string' ? data.message : null;
+        setFieldErrors({
+          submit: detail || message || 'Submission failed. Please check your details and try again.',
+        });
         return;
       }
       setFieldErrors({ submit: 'Submission failed. Please try again.' });

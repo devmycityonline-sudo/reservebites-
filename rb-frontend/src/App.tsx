@@ -129,6 +129,7 @@ import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminCoupons from "./pages/admin/AdminCoupons";
 import AdminSupport from "./pages/admin/AdminSupport";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminDeviceAllocations from "./pages/admin/AdminDeviceAllocations";
 import AdminProfile from "./pages/admin/AdminProfile";
 import AdminLoyalty from "./pages/admin/AdminLoyalty";
 import AdminDeliveryEarnings from "./pages/admin/AdminDeliveryEarnings";
@@ -373,6 +374,7 @@ const App = () => {
                   <Route path="/admin" element={<AdminDashboard />} />
                   <Route path="/admin/area" element={<AreaAdminDashboard />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
+                  <Route path="/admin/device-allocations" element={<AdminDeviceAllocations />} />
                   <Route path="/admin/loyalty" element={<AdminLoyalty />} />
                   <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
                   <Route path="/admin/categories" element={<AdminCategories />} />

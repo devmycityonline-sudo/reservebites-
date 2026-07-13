@@ -16,6 +16,7 @@ from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuIte
 from menu.platform_category_utils import get_or_create_platform_menu_category
 from menu.permissions import (
     IsRestaurantOwner,
+    IsRestaurantOwnerOrStaffMenuManage,
     IsRestaurantOwnerOrStaffMenuRead,
     IsRestaurantOwnerOrStaffMenuToggle,
     IsSuperAdmin,
@@ -37,11 +38,7 @@ from rb.utils import error_response, success_list_response, success_response
 
 
 def get_owner_branch(user, branch_id):
-    return get_object_or_404(
-        Branch.objects.select_related('restaurant'),
-        pk=branch_id,
-        restaurant__owner_id=user.id,
-    )
+    return get_branch_for_menu_user(user, branch_id)
 
 
 def get_branch_for_menu_user(user, branch_id):
@@ -114,10 +111,15 @@ def get_owner_item(user, branch_id, item_id):
 
 
 def get_owner_item_by_id(user, item_id):
+    item = get_object_or_404(
+        MenuItem.objects.select_related('branch__restaurant'),
+        pk=item_id,
+    )
+    get_branch_for_menu_user(user, item.branch_id)
     return get_object_or_404(
         MenuItem.objects.select_related('branch__restaurant'),
         pk=item_id,
-        branch__restaurant__owner_id=user.id,
+        branch__restaurant_id=item.branch.restaurant_id,
     )
 
 
@@ -127,18 +129,19 @@ def get_owner_addon_group(user, item_id, group_id):
 
 
 def get_owner_addon_group_by_id(user, group_id):
-    return get_object_or_404(
+    group = get_object_or_404(
         AddOnGroup.objects.select_related('item__branch__restaurant'),
         pk=group_id,
-        item__branch__restaurant__owner_id=user.id,
     )
+    get_branch_for_menu_user(user, group.item.branch_id)
+    return group
 
 
 class MenuCategoryListCreateView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
             return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuRead()]
-        return [IsAuthenticated(), IsRestaurantOwner()]
+        return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuManage()]
 
     def get(self, request, branch_id):
         branch = get_branch_for_menu_user(request.user, branch_id)
@@ -172,7 +175,7 @@ class MenuCategoryListCreateView(APIView):
 
 
 class MenuCategoryToggleView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def post(self, request, branch_id):
         from rb.models import FoodCategory
@@ -206,7 +209,7 @@ class MenuCategoryToggleView(APIView):
 
 
 class MenuCategoryDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, branch_id, pk):
         category = get_owner_category(request.user, branch_id, pk)
@@ -315,7 +318,7 @@ class MenuCategoryAllListView(APIView):
 
 
 class MenuCategoryReorderView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def post(self, request, branch_id):
         branch = get_owner_branch(request.user, branch_id)
@@ -350,7 +353,7 @@ class MenuCategoryReorderView(APIView):
 
 
 class MenuBranchImportView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     @staticmethod
     def _to_bool(value, default=False):
@@ -494,7 +497,7 @@ class MenuBranchImportView(APIView):
 
 
 class MenuItemImageUploadView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def post(self, request, branch_id):
         branch = get_owner_branch(request.user, branch_id)
@@ -520,7 +523,7 @@ class MenuItemImageUploadView(APIView):
 
 
 class MenuItemImportView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def post(self, request, branch_id):
         from menu.import_services import (
@@ -553,7 +556,7 @@ class MenuItemListCreateView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
             return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuRead()]
-        return [IsAuthenticated(), IsRestaurantOwner()]
+        return [IsAuthenticated(), IsRestaurantOwnerOrStaffMenuManage()]
 
     def get(self, request, branch_id):
         branch = get_branch_for_menu_user(request.user, branch_id)
@@ -614,7 +617,7 @@ class MenuItemListCreateView(APIView):
 
 
 class MenuItemDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, branch_id, pk):
         item = get_owner_item(request.user, branch_id, pk)
@@ -688,7 +691,7 @@ class MenuItemToggleAvailabilityView(APIView):
 
 
 class MenuItemVariantListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, item_id):
         item = get_owner_item_by_id(request.user, item_id)
@@ -709,7 +712,7 @@ class MenuItemVariantListCreateView(APIView):
 
 
 class MenuItemVariantDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, item_id, pk):
         item = get_owner_item_by_id(request.user, item_id)
@@ -742,7 +745,7 @@ class MenuItemVariantDetailView(APIView):
 
 
 class AddOnGroupListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, item_id):
         item = get_owner_item_by_id(request.user, item_id)
@@ -764,7 +767,7 @@ class AddOnGroupListCreateView(APIView):
 
 
 class AddOnGroupDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, item_id, pk):
         group = get_owner_addon_group(request.user, item_id, pk)
@@ -794,7 +797,7 @@ class AddOnGroupDetailView(APIView):
 
 
 class AddOnOptionListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, group_id):
         group = get_owner_addon_group_by_id(request.user, group_id)
@@ -815,7 +818,7 @@ class AddOnOptionListCreateView(APIView):
 
 
 class AddOnOptionDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwnerOrStaffMenuManage]
 
     def get(self, request, group_id, pk):
         group = get_owner_addon_group_by_id(request.user, group_id)

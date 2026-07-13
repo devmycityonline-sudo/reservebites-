@@ -54,6 +54,25 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
         </FormField>
       </FormSectionCard>
 
+      <FormSectionCard icon="🏪" title="Outlets" desc="How many outlets will you operate on ReserveBites? You register your primary location now and can add more branches after approval." delay={0.02}>
+        <FormField
+          label="Number of outlets"
+          htmlFor="numberOfOutlets"
+          error={fieldErrors.numberOfOutlets}
+          required
+        >
+          <input
+            id="numberOfOutlets"
+            type="number"
+            min={1}
+            max={10}
+            value={form.numberOfOutlets}
+            onChange={(e) => onChange({ numberOfOutlets: Math.max(1, Number(e.target.value) || 1) })}
+            className={inputClass}
+          />
+        </FormField>
+      </FormSectionCard>
+
       <FormSectionCard icon="👤" title="Owner details" desc="We will use these details for all business communications and updates" delay={0.05}>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField label="Full name" htmlFor="fullName" error={fieldErrors.fullName} required>

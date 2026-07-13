@@ -184,7 +184,11 @@ class StaffLoginInfoView(PublicAuthAPIView):
 
 
 class StaffPortalLoginView(PublicAuthAPIView):
-    """POST /api/auth/login/staff/ — username + password for restaurant/kitchen staff only."""
+    """POST /api/auth/login/staff/ — username + password for restaurant/kitchen staff only.
+
+    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation POS/KDS quotas here and on
+    # KDS websocket connect — block staff POS/KDS sessions when branch exceeds allocated quantity.
+    """
 
     def post(self, request):
         username = request.data.get('username')

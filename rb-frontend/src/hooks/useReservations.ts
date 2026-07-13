@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import * as api from '@/services/reservationService';
 import type { CreateReservationPayload } from '@/types/reservation';
 
+export type { UpdateBranchReservationPayload } from '@/services/reservationService';
+
 export const useMyReservations = (params?: {
   status?: string;
   status_group?: 'active' | 'past';
@@ -37,13 +39,13 @@ export const useAvailableTables = (
     staleTime: 30_000,
   });
 
-export const useBranchTimeSlots = (branchId: number, date: string) =>
+export const useBranchTimeSlots = (branchId: number, date: string, partySize?: number) =>
   useQuery({
-    queryKey: ['branch-time-slots', branchId, date],
-    queryFn: () => api.getBranchTimeSlots(branchId, date),
+    queryKey: ['branch-time-slots', branchId, date, partySize],
+    queryFn: () => api.getBranchTimeSlots(branchId, date, partySize),
     enabled: !!branchId && !!date,
     retry: 1,
-    staleTime: 60_000,
+    staleTime: 15_000,
   });
 
 export const useCreateReservation = () => {
@@ -52,6 +54,8 @@ export const useCreateReservation = () => {
     mutationFn: (payload: CreateReservationPayload) => api.createReservation(payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['my-reservations'] });
+      qc.invalidateQueries({ queryKey: ['branch-time-slots'] });
+      qc.invalidateQueries({ queryKey: ['available-tables'] });
       toast.success('Reservation created successfully!');
     },
     onError: (err: Error) => {
@@ -100,16 +104,12 @@ export const useUpdateBranchReservation = (restaurantId: number, branchId: numbe
     mutationFn: ({
       id,
       ...payload
-    }: {
-      id: number;
-      status: string;
-      table?: number;
-      internal_notes?: string;
-      rejection_reason?: string;
-    }) => api.updateBranchReservation(restaurantId, branchId, id, payload),
+    }: UpdateBranchReservationPayload & { id: number }) =>
+      api.updateBranchReservation(restaurantId, branchId, id, payload),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['branch-reservations'] });
       qc.invalidateQueries({ queryKey: ['branch-reservation-summary'] });
+      qc.invalidateQueries({ queryKey: ['branch-time-slots'] });
       qc.invalidateQueries({ queryKey: ['reservation', vars.id] });
       toast.success('Reservation updated.');
     },
@@ -125,6 +125,7 @@ export const useCreateStaffReservation = (restaurantId: number, branchId: number
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['branch-reservations'] });
       qc.invalidateQueries({ queryKey: ['branch-reservation-summary'] });
+      qc.invalidateQueries({ queryKey: ['branch-time-slots'] });
       toast.success('Reservation created.');
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to create reservation.'),

@@ -269,6 +269,7 @@ class Restaurant(models.Model):
     ifsc_code = models.CharField(max_length=11, blank=True, default='')
     account_holder_name = models.CharField(max_length=100, blank=True, default='')
     outlet_type = models.CharField(max_length=20, blank=True, default='')
+    number_of_outlets = models.PositiveIntegerField(default=1)
     locality = models.CharField(max_length=120, blank=True, default='')
     address_line1 = models.CharField(max_length=255, blank=True, default='')
     address_line2 = models.CharField(max_length=255, blank=True, default='')
@@ -1084,4 +1085,9 @@ from rb.platform_models import (  # noqa: E402, F401
     PlatformSettings,
     SupportTicket,
     TicketMessage,
+)
+from rb.device_provisioning_models import (  # noqa: E402, F401
+    BillingAdjustmentLog,
+    BranchDeviceAllocation,
+    SuperadminPricingConfig,
 )

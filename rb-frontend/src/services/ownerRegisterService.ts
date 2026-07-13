@@ -142,6 +142,7 @@ export const submitOwnerRegistration = (form: RegisterFormState, files: {
   fd.append('phone', form.phone);
   fd.append('restaurant_name', form.restaurantName);
   fd.append('outlet_type', form.outletType || 'both');
+  fd.append('number_of_outlets', String(form.numberOfOutlets ?? 1));
   fd.append('description', form.description);
   fd.append('cuisine_types', JSON.stringify(form.cuisineTypes));
   fd.append('service_types', JSON.stringify(form.serviceTypes.length ? form.serviceTypes : ['delivery', 'dine_in']));
@@ -188,6 +189,7 @@ export const submitPartnerRegistration = (form: PartnerRegisterForm, files: Part
   fd.append('phone', form.phone);
   fd.append('restaurant_name', form.restaurantName);
   fd.append('outlet_type', form.outletType || 'both');
+  fd.append('number_of_outlets', String(form.numberOfOutlets ?? 1));
   fd.append('description', form.description);
   fd.append('cuisine_types', JSON.stringify(buildCuisineTypesForSubmit(form)));
   fd.append('service_types', JSON.stringify(form.serviceTypes.length ? form.serviceTypes : ['delivery', 'dine_in']));
