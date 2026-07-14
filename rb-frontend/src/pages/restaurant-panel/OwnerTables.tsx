@@ -23,6 +23,7 @@ import TableShapeSelect from "@/components/panel/TableShapeSelect";
 import { TableQRModal } from "@/components/tables/TableQRModal";
 import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
 import { WalkInEntranceQR } from "@/components/walkin/WalkInEntranceQR";
+import { normalizePublicUrl } from "@/lib/publicUrl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -669,7 +670,7 @@ const OwnerTables = () => {
     setDownloadingAllQrs(true);
     try {
       for (const table of tables) {
-        const url = table.qr_url || `${window.location.origin}/menu?tableId=${table.id}`;
+        const url = normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
         const dataUrl = await QRCode.toDataURL(url, { width: 260, margin: 2 });
         const a = document.createElement("a");
         a.download = `table-${table.table_number}-qr.png`;

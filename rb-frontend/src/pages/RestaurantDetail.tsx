@@ -199,8 +199,9 @@ const RestaurantDetail = () => {
     setDealApplyLoadingCode(null);
 
     if (!result.ok) {
-      setDealApplyError(result.error || STALE_DEAL_MESSAGE);
-      toast.error(result.error || STALE_DEAL_MESSAGE);
+      const errorMessage = 'error' in result ? result.error : STALE_DEAL_MESSAGE;
+      setDealApplyError(errorMessage);
+      toast.error(errorMessage);
       return;
     }
     toast.success(`Offer ${result.code} will apply at checkout`);
@@ -429,6 +430,7 @@ const RestaurantDetail = () => {
         : currentMode === "drive-through"
           ? "drive_through"
           : "delivery";
+  const backPath = currentMode === "dine-in" ? "/dine-in" : "/restaurants";
 
   const openReservationPage = () => {
     if (bookingDisabled) {
@@ -437,7 +439,8 @@ const RestaurantDetail = () => {
     }
     const target = resolveRestaurantReserveNavigation(restaurantSlug, selectedBranchId);
     if (!target.ok) {
-      toast.error(target.error);
+      const errorMessage = 'error' in target ? target.error : 'Select a branch to book a table.';
+      toast.error(errorMessage);
       return;
     }
     setScanDialogOpen(false);
@@ -676,7 +679,7 @@ const RestaurantDetail = () => {
       <PageContainer className="bg-white py-4">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
           <div className="mb-4 flex items-center gap-4">
-            <Link to="/restaurants">
+            <Link to={backPath}>
               <Button variant="ghost" size="icon"><ArrowLeft className="h-5 w-5" /></Button>
             </Link>
             <div className="flex-1" />
@@ -792,20 +795,18 @@ const RestaurantDetail = () => {
             <div className="mb-28 space-y-6">
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="flex justify-start">
                   <Button
-                    className="bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                    className="h-12 w-full max-w-sm justify-start gap-3 rounded-2xl bg-gradient-to-r from-[#f05a28] via-[#ff6537] to-[#ff8a4c] px-4 text-white shadow-lg shadow-orange-500/20 ring-1 ring-orange-200/60 transition hover:brightness-105 disabled:opacity-60 sm:w-auto sm:min-w-[240px]"
                     disabled={bookingDisabled}
                     onClick={() => openReservationPage()}
                   >
-                    <CalendarDays className="mr-1 h-4 w-4" />
-                    {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
-                  </Button>
-                  <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
-                    <Users className="mr-1 h-4 w-4" />Direct Queue
-                  </Button>
-                  <Button variant="outline" onClick={() => setScanDialogOpen(true)}>
-                    <Camera className="mr-1 h-4 w-4" />Scan QR
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/18">
+                      <CalendarDays className="h-4 w-4" />
+                    </span>
+                    <span className="text-sm font-semibold tracking-tight">
+                      {bookingDisabled ? bookingDisabledLabel : 'Book table'}
+                    </span>
                   </Button>
                 </div>
               </section>
@@ -1172,7 +1173,7 @@ const RestaurantDetail = () => {
                 {currentMode === "dine-in" ? (
                   <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
                     <h4 className="text-sm font-bold text-gray-900">Dine-in</h4>
-                    <p className="mt-1 text-sm text-gray-500">Book a table or join the walk-in queue.</p>
+                    <p className="mt-1 text-sm text-gray-500">Book a table in advance.</p>
                     <div className="mt-4 space-y-2">
                       <Button
                         className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
@@ -1181,10 +1182,6 @@ const RestaurantDetail = () => {
                       >
                         <CalendarDays className="mr-2 h-4 w-4" />
                         {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
-                      </Button>
-                      <Button variant="outline" className="w-full" onClick={() => setQueueSheetOpen(true)}>
-                        <Users className="mr-2 h-4 w-4" />
-                        Join Queue
                       </Button>
                     </div>
                   </div>

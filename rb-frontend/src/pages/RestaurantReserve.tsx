@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { getRestaurantDetailPath } from '@/lib/restaurantBranch';
 import { cn } from '@/lib/utils';
 import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
 import { toast } from 'sonner';
@@ -128,6 +129,9 @@ const RestaurantReserve = () => {
   }, [user]);
 
   const bId = branchId ?? 0;
+  const backToRestaurantPath = branchId
+    ? getRestaurantDetailPath(slug ?? '', branchId, { mode: 'dine-in' })
+    : '/dine-in';
   const {
     data: timeSlots = [],
     isLoading: loadingSlots,
@@ -269,7 +273,7 @@ const RestaurantReserve = () => {
                 View my reservations
               </Button>
               <Button variant="outline" className="w-full" asChild>
-                <Link to={`/restaurant/${slug}`}>Back to restaurant</Link>
+                <Link to={backToRestaurantPath}>Back to restaurant</Link>
               </Button>
             </div>
           </div>
@@ -331,7 +335,7 @@ const RestaurantReserve = () => {
         <div className="border-b bg-white">
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
             <Button variant="ghost" size="icon" asChild className="shrink-0">
-              <Link to={`/restaurant/${slug}`}>
+              <Link to={backToRestaurantPath}>
                 <ChevronLeft className="h-5 w-5" />
               </Link>
             </Button>

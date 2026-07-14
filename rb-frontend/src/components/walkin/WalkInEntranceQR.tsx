@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { normalizePublicUrl } from "@/lib/publicUrl";
 
 type WalkInEntranceQRProps = {
   walkinUrl: string;
@@ -12,6 +13,7 @@ type WalkInEntranceQRProps = {
 
 export function WalkInEntranceQR({ walkinUrl, branchName }: WalkInEntranceQRProps) {
   const title = useMemo(() => `Walk-in — ${branchName}`, [branchName]);
+  const qrUrl = useMemo(() => normalizePublicUrl(walkinUrl, '/walkin'), [walkinUrl]);
 
   const handleDownload = () => {
     const svg = document.getElementById("walkin-entrance-qr-svg");
@@ -43,10 +45,10 @@ export function WalkInEntranceQR({ walkinUrl, branchName }: WalkInEntranceQRProp
       </p>
       <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row sm:items-start">
         <div className="rounded-lg border bg-white p-3">
-          <QRCodeSVG id="walkin-entrance-qr-svg" value={walkinUrl} size={160} level="M" />
+          <QRCodeSVG id="walkin-entrance-qr-svg" value={qrUrl} size={160} level="M" />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="break-all text-xs text-slate-600">{walkinUrl}</p>
+          <p className="break-all text-xs text-slate-600">{qrUrl}</p>
           <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={handleDownload}>
             <Download className="mr-2 h-4 w-4" />
             Download PNG

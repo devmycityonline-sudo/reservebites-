@@ -41,6 +41,7 @@ import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import { cn } from "@/lib/utils";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInEntry, WalkInQueueTab } from "@/types/walkin";
+import { normalizePublicUrl } from "@/lib/publicUrl";
 
 const playChime = () => {
   try {
@@ -105,6 +106,7 @@ function QueueEmptyState({
   walkinUrl?: string | null;
   tablesPath: string;
 }) {
+  const normalizedWalkinUrl = walkinUrl ? normalizePublicUrl(walkinUrl, '/walkin') : null;
   const copy =
     tab === "waiting"
       ? { title: "No guests waiting", body: "Guests appear here after scanning your entrance QR." }
@@ -114,10 +116,10 @@ function QueueEmptyState({
 
   return (
     <div className="flex h-full min-h-[180px] flex-col">
-      {tab === "waiting" && walkinUrl ? (
+      {tab === "waiting" && normalizedWalkinUrl ? (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-orange-100 bg-orange-50/70 px-3 py-2">
           <QrCode className="h-4 w-4 shrink-0 text-[#f05a28]" />
-          <p className="min-w-0 flex-1 truncate text-xs text-slate-600">{walkinUrl}</p>
+          <p className="min-w-0 flex-1 truncate text-xs text-slate-600">{normalizedWalkinUrl}</p>
           <Button asChild variant="outline" size="sm" className="h-7 shrink-0 rounded-md px-2 text-xs">
             <Link to={tablesPath}>Entrance QR</Link>
           </Button>

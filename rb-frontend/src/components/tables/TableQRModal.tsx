@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { normalizePublicUrl } from "@/lib/publicUrl";
 import type { Table } from "@/types/table";
 
 export interface TableQRModalProps {
@@ -19,7 +20,7 @@ export interface TableQRModalProps {
 }
 
 function getQrUrl(table: Table) {
-  return table.qr_url || `${window.location.origin}/menu?tableId=${table.id}`;
+  return normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
 }
 
 function getTitle(table: Table) {

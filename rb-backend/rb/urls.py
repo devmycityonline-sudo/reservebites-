@@ -291,6 +291,7 @@ from rb.table_views import (
     TableSplitView,
     TableStatusUpdateView,
 )
+from rb.qr_resolve_views import PublicQrResolveView
 from rb.views import (
     AdminLoginView,
     AdminSendOTPView,
@@ -860,6 +861,7 @@ urlpatterns = [
     ),
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
+    path('public/qr/resolve/', PublicQrResolveView.as_view()),
 
     path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),
     path('walkin/<int:branch_id>/join/', PublicWalkInJoinView.as_view()),
