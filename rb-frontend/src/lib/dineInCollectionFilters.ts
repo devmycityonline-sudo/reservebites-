@@ -11,7 +11,6 @@ export type DineCollectionId =
 export function filterRestaurantsForDineCollection(
   restaurants: RestaurantCard[],
   collectionId: string,
-  options?: { offerRestaurantIds?: Set<number> },
 ): RestaurantCard[] {
   switch (collectionId) {
     case "premium-evenings":
@@ -29,7 +28,7 @@ export function filterRestaurantsForDineCollection(
     case "luxury-table":
       return restaurants.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) > 1000);
     case "best-deals":
-      return restaurants.filter((restaurant) => options?.offerRestaurantIds?.has(restaurant.id) ?? false);
+      return restaurants.filter((restaurant) => Boolean(restaurant.offer_badge));
     case "open-now":
       return restaurants.filter((restaurant) => restaurant.is_open_now);
     default:

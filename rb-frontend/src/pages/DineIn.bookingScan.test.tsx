@@ -1,22 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-
-const mockNavigate = vi.fn();
-
-vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
-  return {
-    ...actual,
-    useNavigate: () => mockNavigate,
-  };
-});
-
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-  },
-}));
 
 vi.mock("@/components/layout/AppLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -32,22 +16,11 @@ vi.mock("@/hooks/useServiceRestaurants", () => ({
 
 vi.mock("@/hooks/useMarketplaceOffers", () => ({
   useMarketplaceOffers: vi.fn(() => ({ offers: [] })),
-  buildRestaurantOfferMap: vi.fn(() => new Map()),
-  buildRestaurantOfferCodeMap: vi.fn(() => new Map()),
-  restaurantIdsWithOffers: vi.fn(() => new Set()),
-}));
-
-vi.mock("@/lib/qrBookingRedirect", () => ({
-  resolveBookingScanTarget: vi.fn(),
-  buildRestaurantReservePath: vi.fn(
-    (slug: string, branchId: number) =>
-      `/restaurant/${slug}/reserve?branch=${branchId}&mode=dine-in`,
-  ),
+  buildBranchOfferCodeMap: vi.fn(() => new Map()),
 }));
 
 import DineIn from "@/pages/DineIn";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
-import { resolveBookingScanTarget } from "@/lib/qrBookingRedirect";
 import type { RestaurantCard } from "@/types/customer";
 
 const restaurant: RestaurantCard = {
@@ -71,7 +44,7 @@ const restaurant: RestaurantCard = {
   avg_rating: 4.6,
 };
 
-describe("DineIn Book Now QR redirect", () => {
+describe("DineIn mobile app modal", () => {
   beforeAll(() => {
     class IntersectionObserverMock {
       observe() {}
@@ -89,13 +62,9 @@ describe("DineIn Book Now QR redirect", () => {
       cityFilterUsed: undefined,
       cityFilterUnconfirmed: false,
     });
-    vi.mocked(resolveBookingScanTarget).mockResolvedValue({
-      slug: "ocean-flame",
-      branchId: 12,
-    });
   });
 
-  it("navigates to RestaurantReserve when a booking code is entered", async () => {
+  it("shows the mobile app modal when Book Now is clicked", () => {
     render(
       <MemoryRouter>
         <DineIn />
@@ -104,18 +73,23 @@ describe("DineIn Book Now QR redirect", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /book now/i }));
 
-    const input = screen.getByPlaceholderText(/enter qr code/i);
-    fireEvent.change(input, { target: { value: "5" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Available on Mobile App Only")).toBeInTheDocument();
+    expect(screen.getByText(/qr scanning, table booking, and menu browsing/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /google play/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /app store/i })).toBeInTheDocument();
+  });
 
-    await waitFor(() => {
-      expect(resolveBookingScanTarget).toHaveBeenCalledWith("5", [restaurant]);
-    });
+  it("shows the mobile app modal when Scan QR for Menu is clicked", () => {
+    render(
+      <MemoryRouter>
+        <DineIn />
+      </MemoryRouter>,
+    );
 
-    await waitFor(() => {
-      expect(mockNavigate).toHaveBeenCalledWith(
-        "/restaurant/ocean-flame/reserve?branch=12&mode=dine-in",
-      );
-    });
+    fireEvent.click(screen.getByRole("button", { name: /scan qr for menu/i }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Available on Mobile App Only")).toBeInTheDocument();
   });
 });

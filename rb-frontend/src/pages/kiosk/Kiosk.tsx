@@ -41,7 +41,7 @@ import {
 } from "@/lib/kioskCart";
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
-import { offerApi } from "@/services/offerService";
+import { offerApi, getOfferValidateErrorMessage } from "@/services/offerService";
 import { randomUUID } from "@/lib/uuid";
 import {
   mapPublicMenuToKiosk,
@@ -439,7 +439,7 @@ export default function KioskApp() {
         customerPhone: customerPhone.trim() || undefined,
       });
       if (!res.data.valid) {
-        triggerToast(res.data.errors[0] ?? "Invalid promo code");
+        triggerToast(getOfferValidateErrorMessage(res.data, "Invalid promo code"));
         return;
       }
       const nextCode = code.toUpperCase();

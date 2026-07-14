@@ -140,6 +140,24 @@ export function isAccountSuspendedMessage(message: string): boolean {
   return lower.includes('suspended') && lower.includes('contact');
 }
 
+export function isDuplicateOfferCodeError(err: unknown): boolean {
+  if (axios.isAxiosError(err)) {
+    const fieldError = getApiFieldError(err.response?.data, 'code');
+    if (fieldError) {
+      const lower = fieldError.toLowerCase();
+      if (
+        lower.includes('already exists') ||
+        lower.includes('already in use') ||
+        lower.includes('unique')
+      ) {
+        return true;
+      }
+    }
+  }
+  const message = getApiErrorMessage(err, '').toLowerCase();
+  return message.includes('already exists') || message.includes('already in use');
+}
+
 export function isEmailNotRegisteredMessage(message: string): boolean {
   const lower = message.toLowerCase();
   return (

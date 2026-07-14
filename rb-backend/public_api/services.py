@@ -1,15 +1,17 @@
 from django.db.models import Count, Q
 
 from rb.customer_serializers import (
-    filter_branches_by_menu_category,
-    filter_branches_by_service_type,
     get_public_menu_categories_for_branch,
+    normalize_service_type,
 )
+from rb.offer_services import build_branch_offer_badge_map
 from rb.review_display import annotate_branch_review_stats, annotate_restaurant_review_stats
-from public_api.search import build_search_match_metadata, filter_branches_by_search, order_branches_by_search_relevance
+from public_api.search import build_search_match_metadata
+from public_api.restaurant_filters import apply_discovery_filters
 
 __all__ = [
     'apply_public_restaurant_filters',
+    'branch_offer_badge_context',
     'get_public_marquee_categories',
     'get_public_branch_menu',
     'paginate_queryset',
@@ -17,6 +19,14 @@ __all__ = [
     'public_restaurant_queryset',
     'build_search_match_metadata',
 ]
+
+
+def branch_offer_badge_context(request, branches, *, default_service_type='delivery'):
+    """Serializer context with per-branch offer badges for public restaurant cards."""
+    service = request.query_params.get('order_mode') or request.query_params.get('service_type')
+    service_type = normalize_service_type(service or default_service_type)
+    badges = build_branch_offer_badge_map(branches, service_type=service_type)
+    return {'branch_offer_badges': badges, 'offer_badge_service_type': service_type}
 
 
 def paginate_queryset(request, queryset, default_size=20):
@@ -63,38 +73,7 @@ def public_restaurant_queryset():
 
 
 def apply_public_restaurant_filters(qs, params):
-    if city := params.get('city'):
-        qs = qs.filter(
-            Q(city__icontains=city)
-            | Q(restaurant__city__icontains=city)
-            | Q(restaurant__locality__icontains=city)
-        )
-
-    if search := params.get('search'):
-        qs = filter_branches_by_search(qs, search)
-        qs = order_branches_by_search_relevance(qs, search)
-
-    if cuisine := params.get('cuisine'):
-        qs = qs.filter(restaurant__cuisine_types__icontains=cuisine)
-
-    service = params.get('order_mode') or params.get('service_type')
-    if service:
-        qs = filter_branches_by_service_type(qs, service)
-
-    if category := params.get('category'):
-        qs = filter_branches_by_menu_category(qs, category)
-
-    if price_range := params.get('price_range'):
-        qs = qs.filter(restaurant__price_range=price_range)
-
-    if str(params.get('pure_veg', '')).lower() == 'true':
-        qs = qs.filter(restaurant__cuisine_types__icontains='veg')
-
-    if str(params.get('is_open', '')).lower() == 'true':
-        # Filter in Python after fetch would be expensive; keep queryset broad for now.
-        pass
-
-    return qs.order_by('restaurant__name', 'name')
+    return apply_discovery_filters(qs, params)
 
 
 def get_public_branch_menu(branch):

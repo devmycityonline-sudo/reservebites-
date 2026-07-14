@@ -1,9 +1,22 @@
 import api from '@/lib/axios';
 import type { Offer, MarketplaceOffer, OfferMenuItem, OfferValidateResult, OfferWritePayload } from '@/types/offer';
 
+export function getOfferValidateErrorMessage(
+  result: Pick<OfferValidateResult, 'message' | 'errors'> | null | undefined,
+  fallback = 'Invalid coupon code',
+): string {
+  if (!result) return fallback;
+  return result.message?.trim() || result.errors?.[0]?.trim() || fallback;
+}
+
 export const offerApi = {
-  list: (restaurantId: number) =>
-    api.get<Offer[]>('/api/offers/', { params: { restaurantId } }),
+  list: (restaurantId: number, branchId?: number) =>
+    api.get<Offer[]>('/api/offers/', {
+      params: {
+        restaurantId,
+        ...(typeof branchId === 'number' ? { branchId } : {}),
+      },
+    }),
 
   listPublic: (restaurantId: number, serviceType?: string, branchId?: number) =>
     api.get<Offer[]>('/api/offers/', {
@@ -33,7 +46,10 @@ export const offerApi = {
 
   duplicate: (id: number) => api.post<Offer>(`/api/offers/${id}/duplicate/`),
 
-  toggleActive: (id: number) => api.post<Offer>(`/api/offers/${id}/toggle/`),
+  toggleActive: (id: number, branchId: number) =>
+    api.post<Offer>(`/api/offers/${id}/toggle/`, { branchId }, { params: { branchId } }),
+
+  generateCode: () => api.get<{ code: string }>('/api/offers/generate-code/'),
 
   validate: (
     code: string,
@@ -69,6 +85,18 @@ export function generateOfferCode(prefix = 'OFFER'): string {
   const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
   return `${prefix}${suffix}`;
 }
+
+/** Prefer server-side generation with DB uniqueness checks. */
+export async function fetchUniqueOfferCode(): Promise<string> {
+  const res = await offerApi.generateCode();
+  const code = res.data.code?.trim().toUpperCase();
+  if (!code) {
+    throw new Error('Server did not return a promo code.');
+  }
+  return code;
+}
+
+export { isDuplicateOfferCodeError } from '@/lib/apiErrors';
 
 export function toDateTimeLocalValue(iso: string): string {
   const date = new Date(iso);

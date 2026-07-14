@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Info, Loader2 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { toast } from "sonner";
+import axios from "axios";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import OfferBogoRulesSection from "@/components/offers/OfferBogoRulesSection";
 import OfferScheduleSection from "@/components/offers/OfferScheduleSection";
 import { Button } from "@/components/ui/button";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,11 +23,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  fetchUniqueOfferCode,
   generateOfferCode,
+  isDuplicateOfferCodeError,
   offerApi,
 } from "@/services/offerService";
 import { buildOfferPreviewSummary } from "@/lib/offerPreview";
 import { buildScheduleFromForm, parseScheduleToForm, type OfferScheduleMode } from "@/lib/offerSchedule";
+import { getApiErrorMessage, getApiFieldError } from "@/lib/apiErrors";
 import type {
   DiscountType,
   Offer,
@@ -44,10 +49,10 @@ const defaultEnd = () => {
   return d.toISOString();
 };
 
-const emptyForm = (restaurantId: number): OfferWritePayload => ({
+const emptyForm = (restaurantId: number, code: string): OfferWritePayload => ({
   restaurantId,
   title: "",
-  code: generateOfferCode(),
+  code: code.trim().toUpperCase(),
   description: "",
   type: "FLAT",
   discountType: "PERCENTAGE",
@@ -65,6 +70,7 @@ const emptyForm = (restaurantId: number): OfferWritePayload => ({
   isActive: true,
   showOnPage: true,
   serviceTypes: [],
+  branchIds: [],
 });
 
 
@@ -107,10 +113,13 @@ const togglePillClass = (active: boolean) =>
 
 const OwnerOfferForm = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams<{ id: string }>();
   const editingId = id ? Number(id) : null;
   const isEdit = Boolean(editingId && Number.isFinite(editingId));
   const { restaurantId } = useBranchContext();
+  const ownerPanel = useOwnerPanelContext(true);
+  const restaurantBranches = ownerPanel?.activeRestaurant?.branches ?? [];
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
@@ -118,6 +127,7 @@ const OwnerOfferForm = () => {
   const [form, setForm] = useState<OfferWritePayload | null>(null);
   const [menuItems, setMenuItems] = useState<OfferMenuItem[]>([]);
   const [allServices, setAllServices] = useState(true);
+  const [allBranches, setAllBranches] = useState(true);
   const [itemSearch, setItemSearch] = useState("");
   const [categorySearch, setCategorySearch] = useState("");
   const [manualItemName, setManualItemName] = useState("");
@@ -139,6 +149,35 @@ const OwnerOfferForm = () => {
     get_quantity: 1,
     get_discount_percent: 100,
   });
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [regeneratingCode, setRegeneratingCode] = useState(false);
+  const [codeSource, setCodeSource] = useState<"auto" | "manual">("auto");
+  const lastAutoCodeRef = useRef("");
+
+  const regenerateOfferCode = useCallback(async (options?: { force?: boolean }) => {
+    if (!restaurantId) return null;
+    setRegeneratingCode(true);
+    setCodeError(null);
+    try {
+      let code: string;
+      try {
+        code = await fetchUniqueOfferCode();
+      } catch {
+        code = generateOfferCode();
+        toast.error("Could not reach the server — using a local code. Tap Auto to try again.");
+      }
+      lastAutoCodeRef.current = code;
+      setCodeSource("auto");
+      setForm((prev) => {
+        if (!prev) return emptyForm(restaurantId, code);
+        if (!options?.force && codeSource === "manual") return prev;
+        return { ...prev, code };
+      });
+      return code;
+    } finally {
+      setRegeneratingCode(false);
+    }
+  }, [restaurantId, codeSource]);
 
   const menuCategories = useMemo(() => {
     const map = new Map<number, string>();
@@ -161,13 +200,47 @@ const OwnerOfferForm = () => {
   useEffect(() => {
     if (!restaurantId) return;
     void loadFormOptions();
-    if (!isEdit) {
-      setForm(emptyForm(restaurantId));
-      setAllServices(true);
-      setLoading(false);
-      return;
-    }
+  }, [restaurantId, loadFormOptions]);
+
+  useEffect(() => {
+    if (!restaurantId || isEdit) return;
+
+    let cancelled = false;
     setLoading(true);
+    setForm(null);
+    setCodeError(null);
+    setCodeSource("auto");
+    lastAutoCodeRef.current = "";
+    setAllServices(true);
+    setAllBranches(true);
+
+    void (async () => {
+      try {
+        let code: string;
+        try {
+          code = await fetchUniqueOfferCode();
+        } catch {
+          if (cancelled) return;
+          code = generateOfferCode();
+          toast.error("Could not generate a code from the server. Tap Auto to try again.");
+        }
+        if (cancelled) return;
+        lastAutoCodeRef.current = code;
+        setForm(emptyForm(restaurantId, code));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId, isEdit, editingId, location.key]);
+
+  useEffect(() => {
+    if (!restaurantId || !isEdit) return;
+    setLoading(true);
+    setCodeError(null);
     offerApi
       .list(restaurantId)
       .then((res) => {
@@ -178,8 +251,12 @@ const OwnerOfferForm = () => {
           return;
         }
         const services = offer.serviceTypes ?? [];
+        const branches = offer.branchIds ?? [];
         setEditing(offer);
+        setCodeSource("manual");
+        lastAutoCodeRef.current = offer.code;
         setAllServices(services.length === 0);
+        setAllBranches(branches.length === 0);
         setForm({
           restaurantId: offer.restaurantId,
           title: offer.title,
@@ -201,6 +278,7 @@ const OwnerOfferForm = () => {
           isActive: offer.isActive,
           showOnPage: offer.showOnPage,
           serviceTypes: services,
+          branchIds: branches,
           schedule: offer.schedule,
           rules: offer.rules,
         });
@@ -235,6 +313,22 @@ const OwnerOfferForm = () => {
         applicableTo: checked ? [...current, itemId] : current.filter((x) => x !== itemId),
       };
     });
+  };
+
+  const handleAllBranchesChange = (checked: boolean) => {
+    setAllBranches(checked);
+    if (checked && form) setForm({ ...form, branchIds: [] });
+  };
+
+  const toggleBranchId = (branchId: number, checked: boolean) => {
+    if (!form) return;
+    setForm((prev) => {
+      if (!prev) return prev;
+      const current = prev.branchIds ?? [];
+      const next = checked ? [...current, branchId] : current.filter((x) => x !== branchId);
+      return { ...prev, branchIds: next };
+    });
+    if (checked) setAllBranches(false);
   };
 
   const toggleServiceType = (value: OfferServiceType, checked: boolean) => {
@@ -301,6 +395,10 @@ const OwnerOfferForm = () => {
       toast.error("Select at least one service, or choose “All services”");
       return;
     }
+    if (!allBranches && !(form.branchIds?.length ?? 0)) {
+      toast.error("Select at least one branch, or choose “All branches”");
+      return;
+    }
     if (form.type === "BOGO") {
       if (!bogoRules.buy_quantity || !bogoRules.get_quantity) {
         toast.error("Enter buy and free quantities for Buy X Get Y offers");
@@ -329,6 +427,7 @@ const OwnerOfferForm = () => {
     }
 
     setSaving(true);
+    setCodeError(null);
     try {
       const schedule = buildScheduleFromForm(scheduleForm);
       const rules =
@@ -343,6 +442,7 @@ const OwnerOfferForm = () => {
         ...form,
         restaurantId,
         serviceTypes: allServices ? [] : form.serviceTypes ?? [],
+        branchIds: allBranches ? [] : form.branchIds ?? [],
         schedule,
         rules,
         startDate: scheduleForm.startDate,
@@ -364,7 +464,17 @@ const OwnerOfferForm = () => {
       }
       navigate("/restaurant-panel/offers");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save offer");
+      if (isDuplicateOfferCodeError(err)) {
+        const fieldMsg = axios.isAxiosError(err)
+          ? getApiFieldError(err.response?.data, "code")
+          : null;
+        setCodeError(
+          fieldMsg ??
+            "This promo code is already in use. Generate a new unique code or enter a different one.",
+        );
+      } else {
+        toast.error(getApiErrorMessage(err, "Failed to save offer"));
+      }
     } finally {
       setSaving(false);
     }
@@ -464,25 +574,71 @@ const OwnerOfferForm = () => {
                   <div className="flex gap-2">
                     <Input
                       value={form.code}
-                      onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                      onChange={(e) => {
+                        const next = e.target.value.toUpperCase();
+                        setCodeError(null);
+                        setForm({ ...form, code: next });
+                        if (codeSource === "auto" && next !== lastAutoCodeRef.current) {
+                          setCodeSource("manual");
+                        }
+                      }}
                       placeholder="WEEKEND20"
-                      className="font-mono uppercase"
+                      className={cn(
+                        "font-mono uppercase",
+                        codeError && "border-destructive focus-visible:ring-destructive",
+                      )}
+                      aria-invalid={Boolean(codeError)}
                     />
                     <Button
                       type="button"
                       variant="outline"
                       className="shrink-0 rounded-xl"
-                      onClick={() => setForm({ ...form, code: generateOfferCode() })}
+                      disabled={regeneratingCode}
+                      onClick={() => void regenerateOfferCode({ force: true })}
                     >
-                      Auto
+                      {regeneratingCode ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        "Auto"
+                      )}
                     </Button>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-500">
-                    Active code:{" "}
-                    <span className="font-mono font-semibold text-[#E8471A]">
-                      {form.code.trim() || "—"}
-                    </span>
-                  </p>
+                  {codeError ? (
+                    <div className="mt-2 space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+                      <p className="text-xs text-destructive">{codeError}</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 rounded-lg border-destructive/40 text-xs text-destructive hover:bg-destructive/10"
+                        disabled={regeneratingCode}
+                        onClick={() => void regenerateOfferCode({ force: true })}
+                      >
+                        {regeneratingCode ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        Generate a new code
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-slate-500">
+                      {codeSource === "auto" ? (
+                        <>
+                          Fresh unique code from server:{" "}
+                          <span className="font-mono font-semibold text-[#E8471A]">
+                            {form.code.trim() || "—"}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Custom code:{" "}
+                          <span className="font-mono font-semibold text-[#E8471A]">
+                            {form.code.trim() || "—"}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </FieldGroup>
               </div>
               <div className="space-y-2">
@@ -523,6 +679,38 @@ const OwnerOfferForm = () => {
                 ))}
               </div>
             </FormBlock>
+
+            {restaurantBranches.length > 1 ? (
+              <FormBlock title="Applicable branches">
+                <p className="text-xs text-slate-500">
+                  Limit this offer to specific branches, or leave as all branches.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={servicePillClass(allBranches)}
+                    onClick={() => handleAllBranchesChange(true)}
+                  >
+                    All branches
+                  </button>
+                  {restaurantBranches.map((branch) => (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      className={servicePillClass(
+                        !allBranches && Boolean(form.branchIds?.includes(branch.id)),
+                      )}
+                      onClick={() => {
+                        handleAllBranchesChange(false);
+                        toggleBranchId(branch.id, !form.branchIds?.includes(branch.id));
+                      }}
+                    >
+                      {branch.name}
+                    </button>
+                  ))}
+                </div>
+              </FormBlock>
+            ) : null}
 
             <FormBlock title="Discount rules">
               <div className={fieldRow2}>

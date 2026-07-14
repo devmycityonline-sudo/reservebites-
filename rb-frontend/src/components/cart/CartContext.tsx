@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { cartApi } from '@/services/customerApi';
 import { isAdminPath } from '@/lib/auth';
 import { isKioskRoute } from '@/lib/kioskAuth';
-import { offerApi } from '@/services/offerService';
+import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
 import { toApiServiceType } from '@/types/offer';
 import { useAuth } from '@/context/AuthContext';
 import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
@@ -163,7 +163,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           serviceType,
         });
         if (!res.data.valid) {
-          return { ok: false, error: res.data.errors[0] ?? 'Invalid coupon code' };
+          return { ok: false, error: getOfferValidateErrorMessage(res.data) };
         }
         const next: AppliedOfferState = {
           restaurantId: currentCart.restaurant.id,

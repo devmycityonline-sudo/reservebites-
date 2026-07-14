@@ -10,8 +10,10 @@ from public_api.serializers import (
     PublicRestaurantListSerializer,
 )
 from public_api.menu_search import search_public_menu_items
+from public_api.menu_discovery import discover_public_menu_items
 from public_api.services import (
     apply_public_restaurant_filters,
+    branch_offer_badge_context,
     build_search_match_metadata,
     get_public_marquee_categories,
     get_public_branch_menu,
@@ -28,13 +30,19 @@ def serialize_public_review(review):
     customer_name = review.customer_name
     if not customer_name:
         customer_name = review.customer.full_name or review.customer.username or 'Customer'
-    return {
+    payload = {
         'id': review.id,
         'rating': review.rating,
         'comment': review.comment,
         'customer_name': customer_name,
         'created_at': review.created_at.isoformat(),
     }
+    owner_reply = (review.owner_reply or '').strip()
+    if owner_reply:
+        payload['owner_reply'] = owner_reply
+        if review.owner_replied_at:
+            payload['owner_replied_at'] = review.owner_replied_at.isoformat()
+    return payload
 
 
 class PublicRestaurantListView(APIView):
@@ -49,15 +57,20 @@ class PublicRestaurantListView(APIView):
         search_term = (request.query_params.get('search') or '').strip()
         qs = apply_public_restaurant_filters(public_branch_queryset(), request.query_params)
         page_qs, page, page_size, total = paginate_queryset(request, qs)
+        page_list = list(page_qs)
         search_matches = (
-            build_search_match_metadata(page_qs, search_term)
+            build_search_match_metadata(page_list, search_term)
             if search_term
             else {}
         )
         serializer = PublicRestaurantListSerializer(
-            page_qs,
+            page_list,
             many=True,
-            context={'request': request, 'search_matches': search_matches},
+            context={
+                'request': request,
+                'search_matches': search_matches,
+                **branch_offer_badge_context(request, page_list),
+            },
         )
         total_pages = (total + page_size - 1) // page_size if page_size else 0
         return Response({
@@ -80,10 +93,15 @@ class PublicNearbyRestaurantsView(APIView):
             limit = max(1, min(int(request.query_params.get('limit', 20)), 50))
         except (TypeError, ValueError):
             limit = 20
+        branch_list = list(qs[:limit])
         serializer = PublicRestaurantListSerializer(
-            qs[:limit],
+            branch_list,
             many=True,
-            context={'request': request, 'search_matches': {}},
+            context={
+                'request': request,
+                'search_matches': {},
+                **branch_offer_badge_context(request, branch_list),
+            },
         )
         return Response({'results': serializer.data})
 
@@ -116,6 +134,29 @@ class PublicSearchSuggestionsView(APIView):
     def get(self, request):
         city = request.query_params.get('city')
         return Response(get_search_suggestions(city))
+
+
+class PublicMenuItemDiscoverView(APIView):
+    """GET /api/public/menu-items/discover/ — filtered dish results for delivery discovery."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        try:
+            limit = min(50, max(1, int(request.query_params.get('limit', 24))))
+        except (TypeError, ValueError):
+            limit = 24
+
+        items = list(discover_public_menu_items(request.query_params, limit=limit))
+        serializer = PublicMenuItemSearchResultSerializer(
+            items,
+            many=True,
+            context={'request': request},
+        )
+        return Response({
+            'results': serializer.data,
+            'total': len(serializer.data),
+        })
 
 
 class PublicMenuItemSearchView(APIView):

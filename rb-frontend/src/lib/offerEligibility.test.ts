@@ -4,7 +4,11 @@ import {
   buildCartEligibilityContext,
   checkOfferEligibility,
   formatAppliedOfferSummary,
+  formatOfferMechanicHeadline,
+  formatOfferSavingsBadge,
+  formatOfferScopeFallbackText,
   formatOfferScopeText,
+  offerShowsScopeSummary,
   shouldShowOfferApplyBanner,
 } from '@/lib/offerEligibility';
 import type { CartItemAPI } from '@/types/customer';
@@ -55,6 +59,128 @@ const cartLine = (overrides: Partial<CartItemAPI> = {}): CartItemAPI =>
   }) as CartItemAPI;
 
 describe('offerEligibility', () => {
+  it('formats BOGO mechanic headline and omits savings badge without prices', () => {
+    expect(formatOfferMechanicHeadline(baseOffer())).toBe('Buy 2, get 1 free');
+    expect(formatOfferSavingsBadge(baseOffer())).toBeNull();
+  });
+
+  it('formats BOGO savings badge when get item prices are available', () => {
+    const offer = baseOffer({
+      bogoGetItems: [{ id: 11, name: 'Cheese Pizza', price: '90' }],
+    });
+    expect(formatOfferSavingsBadge(offer)).toBe('Save ₹90');
+  });
+
+  it('shows upper-bound savings when multiple get-items have different prices', () => {
+    const offer = baseOffer({
+      bogoGetItems: [
+        { id: 11, name: 'Premium Pizza', price: '300' },
+        { id: 12, name: 'Veggie Pizza', price: '260' },
+      ],
+      rules: {
+        buy_item_ids: [10],
+        get_item_ids: [11, 12],
+        buy_quantity: 2,
+        get_quantity: 1,
+      },
+    });
+    expect(formatOfferSavingsBadge(offer)).toBe('Save up to ₹300');
+  });
+
+  it('keeps exact savings when multiple get-items share the same price', () => {
+    const offer = baseOffer({
+      bogoGetItems: [
+        { id: 11, name: 'Cheese Pizza', price: '90' },
+        { id: 12, name: 'Margherita Pizza', price: '90' },
+      ],
+      rules: {
+        buy_item_ids: [10],
+        get_item_ids: [11, 12],
+        buy_quantity: 2,
+        get_quantity: 1,
+      },
+    });
+    expect(formatOfferSavingsBadge(offer)).toBe('Save ₹90');
+  });
+
+  it('uses buy-item price for same-item BOGO when get items are absent', () => {
+    const offer = baseOffer({
+      bogoBuyItems: [{ id: 10, name: 'Burger', price: '100' }],
+      bogoGetItems: [],
+      rules: {
+        buy_item_ids: [10],
+        get_item_ids: [],
+        buy_quantity: 2,
+        get_quantity: 1,
+      },
+    });
+    expect(formatOfferSavingsBadge(offer)).toBe('Save ₹100');
+  });
+
+  it('omits BOGO savings badge when any get item price is missing', () => {
+    const offer = baseOffer({
+      bogoGetItems: [
+        { id: 11, name: 'Cheese Pizza', price: '90' },
+        { id: 12, name: 'Mystery Pizza' },
+      ],
+    });
+    expect(formatOfferSavingsBadge(offer)).toBeNull();
+  });
+
+  it('formats percentage discount headline and savings badge', () => {
+    const offer = baseOffer({
+      type: 'FLAT',
+      discountType: 'PERCENTAGE',
+      discountValue: '20',
+    });
+    expect(formatOfferMechanicHeadline(offer)).toBe('20% off');
+    expect(formatOfferSavingsBadge(offer)).toBe('20% off');
+  });
+
+  it('omits savings badge for free delivery offers', () => {
+    const offer = baseOffer({ type: 'FREE_DELIVERY', discountValue: '0' });
+    expect(formatOfferMechanicHeadline(offer)).toBe('Free delivery');
+    expect(formatOfferSavingsBadge(offer)).toBeNull();
+  });
+
+  it('formats scope fallback for free delivery without min order', () => {
+    const offer = baseOffer({ type: 'FREE_DELIVERY', minOrderValue: '0' });
+    expect(offerShowsScopeSummary(offer)).toBe(false);
+    expect(formatOfferScopeFallbackText(offer)).toBe('Get free delivery on eligible orders');
+  });
+
+  it('formats scope fallback for free delivery with min order', () => {
+    const offer = baseOffer({ type: 'FREE_DELIVERY', minOrderValue: '399' });
+    expect(formatOfferScopeFallbackText(offer)).toBe('Get free delivery on orders over ₹399');
+  });
+
+  it('formats scope fallback for whole-order flat discount', () => {
+    const offer = baseOffer({
+      type: 'FLAT',
+      discountType: 'PERCENTAGE',
+      discountValue: '15',
+      applicableTo: [],
+      applicableItemNames: [],
+    });
+    expect(formatOfferScopeFallbackText(offer)).toBe('Applies to your entire order');
+  });
+
+  it('formats scope fallback for min-order discount without repeating headline', () => {
+    const offer = baseOffer({
+      type: 'MIN_ORDER',
+      discountType: 'PERCENTAGE',
+      discountValue: '10',
+      minOrderValue: '399',
+    });
+    expect(formatOfferMechanicHeadline(offer)).toBe('10% off orders over ₹399');
+    expect(formatOfferScopeFallbackText(offer)).toBe('Applies to your entire order');
+  });
+
+  it('does not add scope fallback for BOGO offers with real scope content', () => {
+    expect(offerShowsScopeSummary(baseOffer())).toBe(true);
+    expect(formatOfferScopeFallbackText(baseOffer())).toBeNull();
+  });
+
   it('formats BOGO scope with named items', () => {
     const text = formatOfferScopeText(baseOffer());
     expect(text).toContain('Capsicum Pizza');
@@ -89,6 +215,58 @@ describe('offerEligibility', () => {
     const cart = buildCartEligibilityContext([cartLine({ quantity: 2 })], 180);
     const result = checkOfferEligibility(baseOffer(), cart);
     expect(result.eligible).toBe(true);
+  });
+
+  it('does not count combo shell toward BOGO buy-item eligibility', () => {
+    const cart = buildCartEligibilityContext(
+      [
+        cartLine({
+          menu_item: 99,
+          menu_item_name: 'Combo Meal',
+          quantity: 1,
+          item_total: '180.00',
+          unit_price: '180.00',
+        }),
+      ],
+      180,
+    );
+    const result = checkOfferEligibility(baseOffer(), cart);
+    expect(result.eligible).toBe(false);
+    expect(result.message).toContain('Capsicum Pizza');
+  });
+
+  it('counts only standalone lines when combo and target item are both in cart', () => {
+    const cart = buildCartEligibilityContext(
+      [
+        cartLine({
+          menu_item: 99,
+          menu_item_name: 'Combo Meal',
+          quantity: 1,
+          item_total: '180.00',
+          unit_price: '180.00',
+        }),
+        cartLine({ quantity: 2 }),
+      ],
+      360,
+    );
+    expect(checkOfferEligibility(baseOffer(), cart).eligible).toBe(true);
+    expect(cart.quantities[10]).toBe(2);
+    expect(cart.quantities[99]).toBe(1);
+  });
+
+  it('does not count combo shell toward ITEM offer eligibility', () => {
+    const offer = baseOffer({
+      type: 'ITEM',
+      applicableTo: [10],
+      applicableItemNames: ['Capsicum Pizza'],
+    });
+    const cart = buildCartEligibilityContext(
+      [cartLine({ menu_item: 99, menu_item_name: 'Combo Meal', quantity: 1 })],
+      180,
+    );
+    const result = checkOfferEligibility(offer, cart);
+    expect(result.eligible).toBe(false);
+    expect(result.message).toBe('Add Capsicum Pizza to use this offer');
   });
 
   it('formats applied BOGO summary with discount', () => {

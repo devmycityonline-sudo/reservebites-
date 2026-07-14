@@ -9,9 +9,20 @@ from menu.models import MenuItem
 from menu.permissions import IsRestaurantOwner
 from rb.models import Branch, Restaurant, User
 from rb.offer_models import Offer
+from rb.offer_code_utils import generate_unique_offer_code
 from rb.offer_display import offer_public_serializer_context
 from rb.offer_serializers import OfferPublicSerializer, OfferSerializer, PublicMarketplaceOfferSerializer
-from rb.offer_services import offer_applies_to_branch, validate_offer_for_checkout
+from rb.offer_schedule_utils import filter_offers_active_now
+from rb.offer_services import (
+    get_offer_status,
+    get_offer_status_for_branch,
+    offer_applies_to_branch,
+    offer_applies_to_any_branch,
+    offer_is_enabled_for_branch,
+    offer_is_available_at_branch,
+    toggle_offer_for_branch,
+    validate_offer_for_checkout,
+)
 
 
 def get_owner_restaurant(user, restaurant_id):
@@ -55,7 +66,8 @@ class OfferListCreateView(APIView):
             else:
                 offers = list(offers)
             if branch_id is not None:
-                offers = [o for o in offers if offer_applies_to_branch(o, branch_id)]
+                offers = [o for o in offers if offer_is_available_at_branch(o, branch_id)]
+            offers = filter_offers_active_now(offers, now)
             serializer = OfferPublicSerializer(
                 offers,
                 many=True,
@@ -66,8 +78,14 @@ class OfferListCreateView(APIView):
         if not request.user.is_authenticated or request.user.role != User.Role.RESTAURANT_OWNER:
             return Response({'detail': 'Authentication required.'}, status=status.HTTP_401_UNAUTHORIZED)
         get_owner_restaurant(request.user, restaurant_id)
-        offers = Offer.objects.filter(restaurant_id=restaurant_id).order_by('-created_at')
-        serializer = OfferSerializer(offers, many=True)
+        offers = list(Offer.objects.filter(restaurant_id=restaurant_id).order_by('-created_at'))
+        if branch_id is not None:
+            offers = [o for o in offers if offer_applies_to_branch(o, branch_id)]
+        serializer = OfferSerializer(
+            offers,
+            many=True,
+            context={'branch_id': branch_id},
+        )
         return Response(serializer.data)
 
     def _marketplace_public_offers(self, request):
@@ -93,12 +111,16 @@ class OfferListCreateView(APIView):
             branch_qs = branch_qs.filter(city__icontains=city)
         branch_qs = filter_branches_by_service_type(branch_qs, normalized_service)
 
-        branch_map = {}
+        branches_by_restaurant = {}
         for branch in branch_qs.order_by('-is_primary', 'id'):
-            if branch.restaurant_id not in branch_map:
-                branch_map[branch.restaurant_id] = branch
+            branches_by_restaurant.setdefault(branch.restaurant_id, []).append(branch)
 
-        restaurant_ids = list(branch_map.keys())
+        branch_map = {
+            restaurant_id: branches[0]
+            for restaurant_id, branches in branches_by_restaurant.items()
+        }
+
+        restaurant_ids = list(branches_by_restaurant.keys())
         if not restaurant_ids:
             return Response([])
 
@@ -112,12 +134,18 @@ class OfferListCreateView(APIView):
         ).select_related('restaurant').order_by('end_date')
 
         offers = [o for o in offers_qs if offer_applies_to_service(o, normalized_service)]
+        offers = [
+            o for o in offers
+            if offer_applies_to_any_branch(o, branches_by_restaurant.get(o.restaurant_id, []))
+        ]
+        offers = filter_offers_active_now(offers, now)
         serializer = PublicMarketplaceOfferSerializer(
             offers,
             many=True,
             context={
                 'request': request,
                 'branch_map': branch_map,
+                'branches_by_restaurant': branches_by_restaurant,
                 **offer_public_serializer_context(offers),
             },
         )
@@ -162,18 +190,29 @@ class OfferDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class OfferGenerateCodeView(APIView):
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request):
+        try:
+            code = generate_unique_offer_code()
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({'code': code})
+
+
 class OfferDuplicateView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
     def post(self, request, pk):
         offer = get_object_or_404(Offer, pk=pk)
         get_owner_restaurant(request.user, offer.restaurant_id)
-        base_code = f'{offer.code}-COPY'
-        code = base_code
-        counter = 1
-        while Offer.objects.filter(restaurant=offer.restaurant, code__iexact=code).exists():
-            code = f'{base_code}{counter}'
-            counter += 1
+        stem = f'{offer.code}-COPY'
+        prefix = stem[: max(1, 50 - 6)]
+        try:
+            code = generate_unique_offer_code(prefix=prefix, suffix_length=6)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         duplicate = Offer.objects.create(
             restaurant=offer.restaurant,
             title=f'{offer.title} (Copy)',
@@ -195,6 +234,8 @@ class OfferDuplicateView(APIView):
             is_active=False,
             show_on_page=offer.show_on_page,
             service_types=list(offer.service_types or []),
+            branch_ids=list(offer.branch_ids or []),
+            disabled_branch_ids=list(offer.disabled_branch_ids or []),
         )
         return Response(OfferSerializer(duplicate).data, status=status.HTTP_201_CREATED)
 
@@ -205,9 +246,26 @@ class OfferToggleActiveView(APIView):
     def post(self, request, pk):
         offer = get_object_or_404(Offer, pk=pk)
         get_owner_restaurant(request.user, offer.restaurant_id)
-        offer.is_active = not offer.is_active
-        offer.save(update_fields=['is_active', 'updated_at'])
-        return Response(OfferSerializer(offer).data)
+
+        branch_id_raw = request.data.get('branchId', request.query_params.get('branchId'))
+        branch_id = None
+        if branch_id_raw not in (None, ''):
+            try:
+                branch_id = int(branch_id_raw)
+            except (TypeError, ValueError):
+                return Response({'detail': 'branchId must be an integer.'}, status=status.HTTP_400_BAD_REQUEST)
+            if not offer_applies_to_branch(offer, branch_id):
+                return Response(
+                    {'detail': 'This offer does not apply to the selected branch.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            toggle_offer_for_branch(offer, branch_id, restaurant_id=offer.restaurant_id)
+            offer.refresh_from_db()
+        else:
+            offer.is_active = not offer.is_active
+            offer.save(update_fields=['is_active', 'updated_at'])
+
+        return Response(OfferSerializer(offer, context={'branch_id': branch_id}).data)
 
 
 class OfferValidateView(APIView):
@@ -237,13 +295,22 @@ class OfferValidateView(APIView):
         ).first()
         if not offer:
             return Response(
-                {'valid': False, 'errors': ['Invalid offer code.'], 'discount_amount': '0', 'free_delivery': False},
+                {
+                    'valid': False,
+                    'reason': 'invalid_code',
+                    'message': 'Invalid offer code.',
+                    'errors': ['Invalid offer code.'],
+                    'discount_amount': '0',
+                    'free_delivery': False,
+                },
                 status=status.HTTP_404_NOT_FOUND,
             )
         if branch_id is not None and not offer_applies_to_branch(offer, branch_id):
             return Response(
                 {
                     'valid': False,
+                    'reason': 'invalid_branch',
+                    'message': 'This offer is not valid for the selected branch.',
                     'errors': ['This offer is not valid for the selected branch.'],
                     'discount_amount': '0',
                     'free_delivery': False,
@@ -265,6 +332,7 @@ class OfferValidateView(APIView):
             cart_menu_item_ids=cart_menu_item_ids,
             cart_category_ids=cart_category_ids,
             service_type=service_type,
+            branch_id=branch_id,
             customer_phone=customer_phone,
             existing_offer_code=current_offer_code,
             offer_code=code.strip(),
@@ -276,6 +344,22 @@ class OfferValidateView(APIView):
             'discount_amount': result['discount_amount'],
             'free_delivery': result['free_delivery'],
         }
+        if not result['valid']:
+            if result.get('reason'):
+                payload['reason'] = result['reason']
+            if result.get('message'):
+                payload['message'] = result['message']
+            for key in (
+                'allowed_days',
+                'start_time',
+                'end_time',
+                'time_windows',
+                'items_needed',
+                'item_name',
+                'min_order_value',
+            ):
+                if key in result:
+                    payload[key] = result[key]
         if result['valid']:
             payload['offer'] = OfferPublicSerializer(
                 offer,

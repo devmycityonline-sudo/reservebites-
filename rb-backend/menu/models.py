@@ -104,6 +104,10 @@ class MenuItem(models.Model):
             return self.base_price * (Decimal('1') - (self.discount_percent / Decimal('100')))
         return self.base_price
 
+    @property
+    def is_veg(self):
+        return self.food_type in (self.FoodType.VEG, self.FoodType.JAIN, self.FoodType.VEGAN)
+
     def save(self, *args, **kwargs):
         if self.category_id and self.branch_id and self.category.branch_id != self.branch_id:
             raise ValidationError('Menu item category must belong to the same branch as the item.')

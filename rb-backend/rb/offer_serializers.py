@@ -8,7 +8,7 @@ from rb.offer_display import (
     resolve_bogo_item_refs,
 )
 from rb.offer_models import Offer
-from rb.offer_services import format_discount_label, get_offer_status
+from rb.offer_services import format_discount_label, get_offer_status, get_offer_status_for_branch, offer_is_enabled_for_branch
 
 
 class OfferSerializer(serializers.ModelSerializer):
@@ -36,9 +36,13 @@ class OfferSerializer(serializers.ModelSerializer):
     schedule = serializers.JSONField(required=False, default=dict)
     rules = serializers.JSONField(required=False, default=dict)
     branchIds = serializers.JSONField(source='branch_ids', required=False, default=list)
+    disabledBranchIds = serializers.JSONField(source='disabled_branch_ids', required=False, default=list)
     autoApply = serializers.BooleanField(source='auto_apply', required=False, default=False)
     status = serializers.SerializerMethodField()
     discountLabel = serializers.SerializerMethodField()
+    isShowingNow = serializers.SerializerMethodField()
+    scheduleRestrictionSummary = serializers.SerializerMethodField()
+    isActiveForBranch = serializers.SerializerMethodField()
 
     class Meta:
         model = Offer
@@ -68,19 +72,46 @@ class OfferSerializer(serializers.ModelSerializer):
             'schedule',
             'rules',
             'branchIds',
+            'disabledBranchIds',
             'autoApply',
             'status',
             'discountLabel',
+            'isShowingNow',
+            'scheduleRestrictionSummary',
+            'isActiveForBranch',
             'created_at',
             'updated_at',
         ]
         read_only_fields = ['id', 'totalUsedCount', 'created_at', 'updated_at']
 
     def get_status(self, obj):
+        branch_id = self.context.get('branch_id')
+        if branch_id is not None:
+            return get_offer_status_for_branch(obj, branch_id)
         return get_offer_status(obj)
 
     def get_discountLabel(self, obj):
         return format_discount_label(obj)
+
+    def get_isActiveForBranch(self, obj):
+        branch_id = self.context.get('branch_id')
+        if branch_id is None:
+            return bool(obj.is_active)
+        return offer_is_enabled_for_branch(obj, branch_id)
+
+    def get_isShowingNow(self, obj):
+        from rb.offer_schedule_utils import offer_is_active_now
+
+        branch_id = self.context.get('branch_id')
+        if branch_id is not None and not offer_is_enabled_for_branch(obj, branch_id):
+            return False
+        return offer_is_active_now(obj)
+
+    def get_scheduleRestrictionSummary(self, obj):
+        from rb.offer_schedule_utils import summarize_offer_schedule_restriction
+
+        branch_id = self.context.get('branch_id')
+        return summarize_offer_schedule_restriction(obj, branch_id=branch_id)
 
     def validate_code(self, value):
         cleaned = (value or '').strip().upper()
@@ -89,14 +120,13 @@ class OfferSerializer(serializers.ModelSerializer):
         return cleaned
 
     def validate(self, attrs):
-        restaurant_id = self.initial_data.get('restaurantId') or getattr(self.instance, 'restaurant_id', None)
         code = attrs.get('code') or (self.instance.code if self.instance else None)
-        if restaurant_id and code:
-            qs = Offer.objects.filter(restaurant_id=restaurant_id, code__iexact=code)
+        if code:
+            qs = Offer.objects.filter(code__iexact=code)
             if self.instance:
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
-                raise serializers.ValidationError({'code': 'This offer code already exists for the restaurant.'})
+                raise serializers.ValidationError({'code': 'This offer code is already in use.'})
         start = attrs.get('start_date') or (self.instance.start_date if self.instance else None)
         end = attrs.get('end_date') or (self.instance.end_date if self.instance else None)
         if start and end and end <= start:
@@ -193,23 +223,29 @@ class OfferPublicSerializer(OfferSerializer):
         self._offer_display_maps = maps
         return maps
 
+    def _items_by_id(self) -> dict[int, dict]:
+        return self._display_maps().get('items_by_id', {})
+
     def _item_names(self) -> dict[int, str]:
-        return self._display_maps().get('item_names_by_id', {})
+        return {
+            item_id: meta.get('name') or f'Item #{item_id}'
+            for item_id, meta in self._items_by_id().items()
+        }
 
     def _category_names(self) -> dict[int, str]:
         return self._display_maps().get('category_names_by_id', {})
 
     def get_applicableItemNames(self, obj):
-        return resolve_applicable_item_names(obj, self._item_names())
+        return resolve_applicable_item_names(obj, self._items_by_id())
 
     def get_applicableCategoryNames(self, obj):
         return resolve_applicable_category_names(obj, self._category_names())
 
     def get_bogoBuyItems(self, obj):
-        return resolve_bogo_item_refs(obj, self._item_names(), side='buy')
+        return resolve_bogo_item_refs(obj, self._items_by_id(), side='buy')
 
     def get_bogoGetItems(self, obj):
-        return resolve_bogo_item_refs(obj, self._item_names(), side='get')
+        return resolve_bogo_item_refs(obj, self._items_by_id(), side='get')
 
 
 class PublicMarketplaceOfferSerializer(OfferPublicSerializer):
@@ -231,6 +267,12 @@ class PublicMarketplaceOfferSerializer(OfferPublicSerializer):
         ]
 
     def get_branchId(self, obj):
+        from rb.offer_services import resolve_marketplace_branch_for_offer
+
+        branches = self.context.get('branches_by_restaurant', {}).get(obj.restaurant_id) or []
+        resolved = resolve_marketplace_branch_for_offer(obj, branches)
+        if resolved is not None:
+            return resolved
         branch = self.context.get('branch_map', {}).get(obj.restaurant_id)
         return branch.id if branch else None
 

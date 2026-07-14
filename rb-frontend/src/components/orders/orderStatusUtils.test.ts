@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getOrderStatusHeadline } from "@/components/orders/orderStatusUtils";
+import {
+  canCustomerCancel,
+  getCustomerCancelBlockedMessage,
+  getOrderStatusHeadline,
+} from "@/components/orders/orderStatusUtils";
 
 describe("getOrderStatusHeadline", () => {
   it("uses delivery copy when a delivery order is ready", () => {
@@ -31,5 +35,19 @@ describe("getOrderStatusHeadline", () => {
     expect(getOrderStatusHeadline("ready", "drive_through")).toBe(
       "Your order is ready at the drive-through lane",
     );
+  });
+});
+
+describe("customer cancel eligibility", () => {
+  it("allows cancellation only while pending", () => {
+    expect(canCustomerCancel("pending")).toBe(true);
+    expect(canCustomerCancel("accepted")).toBe(false);
+    expect(canCustomerCancel("preparing")).toBe(false);
+  });
+
+  it("returns stage-specific blocked messages", () => {
+    expect(getCustomerCancelBlockedMessage("pending")).toBeNull();
+    expect(getCustomerCancelBlockedMessage("preparing")).toMatch(/cannot be cancelled at this stage/i);
+    expect(getCustomerCancelBlockedMessage("accepted")).toMatch(/already accepted/i);
   });
 });

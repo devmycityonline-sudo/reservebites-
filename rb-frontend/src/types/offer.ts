@@ -18,6 +18,7 @@ export type OfferServiceType = 'delivery' | 'dine_in' | 'takeaway' | 'drive_thro
 export interface OfferNamedItem {
   id: number;
   name: string;
+  price?: string | number;
 }
 
 export interface OfferBogoRules {
@@ -54,9 +55,13 @@ export interface Offer {
   schedule?: OfferSchedule;
   rules?: OfferBogoRules;
   branchIds?: number[];
+  disabledBranchIds?: number[];
   autoApply?: boolean;
   status?: OfferStatus;
   discountLabel?: string;
+  isShowingNow?: boolean;
+  scheduleRestrictionSummary?: string | null;
+  isActiveForBranch?: boolean;
   applicableItemNames?: string[];
   applicableCategoryNames?: string[];
   bogoBuyItems?: OfferNamedItem[];
@@ -109,11 +114,37 @@ export interface OfferMenuItem {
   branchName: string;
 }
 
+export type OfferValidationReason =
+  | 'invalid_code'
+  | 'invalid_branch'
+  | 'offer_stacking'
+  | 'not_live'
+  | 'expired'
+  | 'date_restricted'
+  | 'weekday_restricted'
+  | 'time_window_restricted'
+  | 'invalid_service_type'
+  | 'usage_limit_reached'
+  | 'customer_limit_reached'
+  | 'phone_required'
+  | 'min_order_not_met'
+  | 'min_items_not_met'
+  | 'cart_not_eligible';
+
 export interface OfferValidateResult {
   valid: boolean;
   errors: string[];
   discount_amount: string | number;
   free_delivery: boolean;
+  reason?: OfferValidationReason;
+  message?: string;
+  allowed_days?: string[];
+  start_time?: string;
+  end_time?: string;
+  time_windows?: Array<{ start?: string; end?: string }>;
+  items_needed?: number;
+  item_name?: string;
+  min_order_value?: string | number;
   offer?: Partial<Offer>;
 }
 

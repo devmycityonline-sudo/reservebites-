@@ -201,6 +201,19 @@ export function buildRestaurantReservePath(slug: string, branchId: number): stri
   return `/restaurant/${slug}/reserve?${params.toString()}`;
 }
 
+export function buildRestaurantDetailPath(
+  slug: string,
+  branchId: number | null | undefined,
+  mode: string = 'dine-in',
+): string {
+  const cleanSlug = slug.trim();
+  const params = new URLSearchParams();
+  if (branchId) params.set('branch', String(branchId));
+  if (mode) params.set('mode', mode);
+  const query = params.toString();
+  return query ? `/restaurant/${cleanSlug}?${query}` : `/restaurant/${cleanSlug}`;
+}
+
 export type RestaurantReserveNavigation =
   | { ok: true; path: string }
   | { ok: false; error: string };

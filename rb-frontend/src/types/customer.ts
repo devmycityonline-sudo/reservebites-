@@ -39,6 +39,7 @@ export interface RestaurantCard {
   temporarily_closed_until?: string | null;
   avg_rating: number | null;
   review_count?: number;
+  offer_badge?: string | null;
 }
 
 export interface RestaurantDetail extends Omit<RestaurantCard, 'branch_id' | 'branch_name' | 'branch_city' | 'branch_address'> {
@@ -61,6 +62,8 @@ export interface PublicRestaurantReview {
   comment: string;
   customer_name: string;
   created_at: string;
+  owner_reply?: string;
+  owner_replied_at?: string;
 }
 
 export interface PaginatedPublicRestaurantReviews {
@@ -289,6 +292,15 @@ export interface RestaurantListParams {
   category?: string;
   page?: number;
   page_size?: number;
+  min_rating?: number;
+  max_menu_price?: number;
+  max_avg_cost_for_two?: number;
+  fast_delivery?: boolean;
+  is_open_now?: boolean;
+  has_offers?: boolean;
+  has_free_delivery?: boolean;
+  has_non_veg?: boolean;
+  sort?: "relevance" | "rating" | "fastest" | "cost_low";
 }
 
 export interface PaginatedRestaurants<T> {
@@ -333,12 +345,18 @@ export interface MenuItemSearchResult {
   branch_id: number;
   branch_name: string;
   category_name: string;
+  is_available: boolean;
 }
 
 export interface MenuItemSearchResponse {
   results: MenuItemSearchResult[];
   total: number;
   q: string;
+}
+
+export interface MenuItemDiscoverResponse {
+  results: MenuItemSearchResult[];
+  total: number;
 }
 
 // ── Delivery Agent ────────────────────────────────────────────────────────

@@ -114,6 +114,32 @@ class RestaurantReviewDisplayTests(APITestCase):
         self.assertEqual(branch_response.data['review_count'], 1)
         self.assertEqual(branch_response.data['avg_rating'], 5.0)
 
+    def test_public_reviews_include_owner_reply_when_present(self):
+        from django.utils import timezone
+
+        review = self._create_review(
+            customer=self.customer_a,
+            rating=5,
+            comment='Great food',
+        )
+        review.owner_reply = 'Thanks for sharing your thoughts'
+        review.owner_replied_at = timezone.now()
+        review.save(update_fields=['owner_reply', 'owner_replied_at'])
+
+        response = self.client.get(f'/api/public/restaurants/{self.restaurant.id}/reviews/')
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data['results'] if item['id'] == review.id)
+        self.assertEqual(row['owner_reply'], 'Thanks for sharing your thoughts')
+        self.assertIsNotNone(row.get('owner_replied_at'))
+
+    def test_public_reviews_omit_owner_reply_when_empty(self):
+        review = self._create_review(customer=self.customer_a, rating=4, comment='Nice')
+        response = self.client.get(f'/api/public/restaurants/{self.restaurant.id}/reviews/')
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data['results'] if item['id'] == review.id)
+        self.assertNotIn('owner_reply', row)
+        self.assertNotIn('owner_replied_at', row)
+
     def test_public_reviews_list_empty(self):
         response = self.client.get(f'/api/public/restaurants/{self.restaurant.id}/reviews/')
         self.assertEqual(response.status_code, 200)

@@ -11,7 +11,6 @@ import CategoryMarquee from "@/components/home/CategoryMarquee";
 import { publicApi, type MarqueeCategory } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { platformApi, type PlatformOfferPublic } from "@/services/platformService";
-import { buildRestaurantOfferMap } from "@/hooks/useMarketplaceOffers";
 import { categoryToSlug } from "@/lib/categorySlug";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
@@ -96,12 +95,28 @@ const Index = () => {
   }, [cityFilter]);
 
   useEffect(() => {
-    offerApi
-      .listMarketplace("delivery")
-      .then((res) => setTopOffers(res.data.slice(0, 8)))
-      .catch(() => setTopOffers([]))
-      .finally(() => setTopOffersLoading(false));
-  }, []);
+    let cancelled = false;
+    setTopOffersLoading(true);
+
+    const loadTopOffers = async () => {
+      try {
+        let data = (await offerApi.listMarketplace("delivery", cityFilter)).data;
+        if (cityFilter && data.length === 0) {
+          data = (await offerApi.listMarketplace("delivery")).data;
+        }
+        if (!cancelled) setTopOffers(data.slice(0, 8));
+      } catch {
+        if (!cancelled) setTopOffers([]);
+      } finally {
+        if (!cancelled) setTopOffersLoading(false);
+      }
+    };
+
+    void loadTopOffers();
+    return () => {
+      cancelled = true;
+    };
+  }, [cityFilter]);
 
   useEffect(() => {
     platformApi
@@ -110,8 +125,6 @@ const Index = () => {
       .catch(() => setPlatformOffers([]))
       .finally(() => setPlatformOffersLoading(false));
   }, []);
-
-  const offerMap = useMemo(() => buildRestaurantOfferMap(topOffers), [topOffers]);
 
   const handleCategoryClick = (categoryName: string) => {
     navigate(`/category/${categoryToSlug(categoryName)}`);
@@ -259,7 +272,6 @@ const Index = () => {
                 <RestaurantCard
                   key={getRestaurantCardKey(restaurant)}
                   restaurant={restaurant}
-                  offerLabel={offerMap.get(restaurant.id)}
                 />
               ))}
             </div>

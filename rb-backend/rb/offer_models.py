@@ -67,6 +67,11 @@ class Offer(models.Model):
         blank=True,
         help_text='Empty list means the offer applies to all branches.',
     )
+    disabled_branch_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Branches where this offer is turned off while globally active.',
+    )
     auto_apply = models.BooleanField(
         default=False,
         help_text='When true, offer may be applied without a customer-entered code.',
@@ -78,7 +83,7 @@ class Offer(models.Model):
         db_table = 'offers'
         ordering = ['-created_at']
         constraints = [
-            models.UniqueConstraint(fields=['restaurant', 'code'], name='unique_offer_code_per_restaurant'),
+            models.UniqueConstraint(fields=['code'], name='unique_offer_code_global'),
         ]
 
     def __str__(self):

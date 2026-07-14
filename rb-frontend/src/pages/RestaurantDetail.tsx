@@ -38,9 +38,7 @@ import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import MobileAppOnlyModal from "@/components/dine-in/MobileAppOnlyModal";
 import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { useCartContext } from "@/components/cart/CartContext";
@@ -299,32 +297,10 @@ const RestaurantDetail = () => {
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const [scanDialogOpen, setScanDialogOpen] = useState(false);
-  const [queueSheetOpen, setQueueSheetOpen] = useState(false);
-
-  const [tableNumber, setTableNumber] = useState("5");
-  const [tableScanned, setTableScanned] = useState(false);
-
-  const [queueName, setQueueName] = useState("");
-  const [queuePhone, setQueuePhone] = useState("");
-  const [queuePartySize, setQueuePartySize] = useState(2);
-  const [queueJoined, setQueueJoined] = useState(false);
-  const [queuePosition, setQueuePosition] = useState(4);
-  const [queueWaitMinutes, setQueueWaitMinutes] = useState(20);
+  const [isMobileAppModalOpen, setIsMobileAppModalOpen] = useState(false);
 
   const menuTopRef = useRef<HTMLDivElement | null>(null);
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
-
-  useEffect(() => {
-    if (!queueJoined || !queueSheetOpen) return;
-
-    const interval = setInterval(() => {
-      setQueueWaitMinutes((prev) => Math.max(0, prev - 1));
-      setQueuePosition((prev) => (prev > 1 ? prev - 1 : 1));
-    }, 12000);
-
-    return () => clearInterval(interval);
-  }, [queueJoined, queueSheetOpen]);
 
   const flatMenu = useMemo(() => menuCategories.flatMap((c) => c.items), [menuCategories]);
 
@@ -443,7 +419,6 @@ const RestaurantDetail = () => {
       toast.error(errorMessage);
       return;
     }
-    setScanDialogOpen(false);
     navigate(target.path);
   };
 
@@ -595,24 +570,6 @@ const RestaurantDetail = () => {
     const line = [...items].reverse().find((ci) => ci.menu_item === menuItemId);
     if (!line) return;
     await updateQuantity(line.id, line.quantity - 1);
-  };
-
-  const joinQueue = () => {
-    if (!queueName.trim() || !queuePhone.trim()) {
-      toast.error("Name and phone are required");
-      return;
-    }
-    setQueueJoined(true);
-    setQueuePosition(4);
-    setQueueWaitMinutes(20);
-    toast.success("Joined walk-in queue");
-  };
-
-  const leaveQueue = () => {
-    setQueueJoined(false);
-    setQueuePosition(4);
-    setQueueWaitMinutes(20);
-    toast.success("Left walk-in queue");
   };
 
   const handleProceedFromMenu = () => {
@@ -808,6 +765,12 @@ const RestaurantDetail = () => {
                       {bookingDisabled ? bookingDisabledLabel : 'Book table'}
                     </span>
                   </Button>
+                  <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
+                    <Users className="mr-1 h-4 w-4" />Direct Queue
+                  </Button>
+                  <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
+                    <Camera className="mr-1 h-4 w-4" />Scan QR
+                  </Button>
                 </div>
               </section>
 
@@ -854,6 +817,7 @@ const RestaurantDetail = () => {
               {restaurant ? (
                 <RestaurantReviewsSection
                   restaurantId={restaurant.id}
+                  restaurantName={restaurant.name}
                   branchId={selectedBranchId}
                   avgRating={restaurant.avg_rating}
                   reviewCount={restaurant.review_count}
@@ -872,6 +836,7 @@ const RestaurantDetail = () => {
                 <div className="mb-6">
                   <RestaurantReviewsSection
                     restaurantId={restaurant.id}
+                    restaurantName={restaurant.name}
                     branchId={selectedBranchId}
                     avgRating={restaurant.avg_rating}
                     reviewCount={restaurant.review_count}
@@ -1183,6 +1148,10 @@ const RestaurantDetail = () => {
                         <CalendarDays className="mr-2 h-4 w-4" />
                         {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                       </Button>
+                      <Button variant="outline" className="w-full" onClick={() => setIsMobileAppModalOpen(true)}>
+                        <Users className="mr-2 h-4 w-4" />
+                        Join Queue
+                      </Button>
                     </div>
                   </div>
                 ) : (
@@ -1257,10 +1226,10 @@ const RestaurantDetail = () => {
                   <CalendarDays className="mr-1 h-4 w-4" />
                   {bookingDisabled ? 'Closed' : 'Book Table'}
                 </Button>
-                <Button variant="outline" onClick={() => setQueueSheetOpen(true)}>
+                <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
                   <Users className="mr-1 h-4 w-4" />Direct Queue
                 </Button>
-                <Button variant="outline" onClick={() => setScanDialogOpen(true)}>
+                <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
                   <Camera className="mr-1 h-4 w-4" />Scan QR
                 </Button>
               </div>
@@ -1286,90 +1255,7 @@ const RestaurantDetail = () => {
           ) : null}
         </AnimatePresence>
 
-       
-
-        <Dialog open={scanDialogOpen} onOpenChange={setScanDialogOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Scan Table QR</DialogTitle>
-              <DialogDescription>Open your camera and scan the QR code on your table</DialogDescription>
-            </DialogHeader>
-
-            <div className="rounded-xl border p-4">
-              <div className="relative mx-auto h-44 w-44 rounded-xl border-2 border-[#f05a28]/50 bg-gray-50">
-                <div className="absolute inset-3 rounded-lg border border-dashed border-[#f05a28]/60" />
-                <div className="absolute left-3 right-3 top-1/2 h-0.5 -translate-y-1/2 bg-[#f05a28] animate-[scan_2s_ease-in-out_infinite]" />
-                <Camera className="absolute right-2 top-2 h-4 w-4 text-[#f05a28]" />
-              </div>
-              <Input className="mt-4" value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} placeholder="Table number" />
-              <Button
-                className="mt-3 w-full bg-[#f05a28] text-white"
-                onClick={() => {
-                  setTableScanned(true);
-                  toast.success(`Linked to table ${tableNumber}`);
-                }}
-              >
-                Continue with Table {tableNumber}
-              </Button>
-            </div>
-
-            {tableScanned ? (
-              <div className="rounded-xl border bg-[#fff9f5] p-3">
-                <p className="font-semibold">{restaurant.name}</p>
-                <p className="mt-1 text-sm text-gray-600">You are at Table {tableNumber}</p>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  <Button variant="outline" onClick={() => setScanDialogOpen(false)}>View Menu</Button>
-                  <Button variant="outline" onClick={() => navigate("/cart")}>Order Food</Button>
-                  <Button variant="outline" disabled={bookingDisabled} onClick={openReservationPage}>
-                    Book for Later
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            <style>{`@keyframes scan { 0% { transform: translateY(-40px); } 50% { transform: translateY(40px); } 100% { transform: translateY(-40px); } }`}</style>
-          </DialogContent>
-        </Dialog>
-
-        <Sheet open={queueSheetOpen} onOpenChange={setQueueSheetOpen}>
-          <SheetContent side="bottom" className="h-[85vh] overflow-y-auto rounded-t-2xl">
-            <SheetHeader>
-              <SheetTitle>Join Walk-in Queue</SheetTitle>
-              <SheetDescription>Quickly join the live queue for this restaurant.</SheetDescription>
-            </SheetHeader>
-
-            {!queueJoined ? (
-              <div className="mt-4 space-y-4">
-                <Input placeholder="Name" value={queueName} onChange={(e) => setQueueName(e.target.value)} />
-                <Input placeholder="Phone" value={queuePhone} onChange={(e) => setQueuePhone(e.target.value)} />
-
-                <div className="rounded-lg border p-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Party size</p>
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="icon" onClick={() => setQueuePartySize((prev) => Math.max(1, prev - 1))}><Minus className="h-4 w-4" /></Button>
-                      <span className="w-6 text-center font-bold">{queuePartySize}</span>
-                      <Button variant="outline" size="icon" onClick={() => setQueuePartySize((prev) => Math.min(10, prev + 1))}><Plus className="h-4 w-4" /></Button>
-                    </div>
-                  </div>
-                </div>
-
-                <Button onClick={joinQueue} className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]">Join Queue</Button>
-              </div>
-            ) : (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-4">
-                <div className="rounded-xl border bg-[#fff9f5] p-4">
-                  <p className="text-sm text-gray-600">You are <span className="font-bold">#{queuePosition}</span> in queue</p>
-                  <p className="mt-1 text-sm text-gray-600">Estimated wait: <span className="font-bold">~{queueWaitMinutes} mins</span></p>
-                </div>
-
-                <Button variant="outline" className="w-full border-red-300 text-red-600 hover:bg-red-50" onClick={leaveQueue}>
-                  Leave Queue
-                </Button>
-              </motion.div>
-            )}
-          </SheetContent>
-        </Sheet>
+        <MobileAppOnlyModal open={isMobileAppModalOpen} onOpenChange={setIsMobileAppModalOpen} />
 
         {currentMode !== "dine-in" ? (
   <div className={cn(

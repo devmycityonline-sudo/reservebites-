@@ -339,6 +339,7 @@ from rb.catalog_views import (
 from rb.offer_views import (
     OfferDetailView,
     OfferDuplicateView,
+    OfferGenerateCodeView,
     OfferListCreateView,
     OfferToggleActiveView,
     OfferValidateView,
@@ -884,6 +885,7 @@ urlpatterns = [
 
     # Offers (restaurant owner + public validate/list)
     path('offers/', OfferListCreateView.as_view()),
+    path('offers/generate-code/', OfferGenerateCodeView.as_view()),
     path('offers/<int:pk>/', OfferDetailView.as_view()),
     path('offers/<int:pk>/duplicate/', OfferDuplicateView.as_view()),
     path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),

@@ -97,8 +97,10 @@ class OfferDisplayTests(TestCase):
 
     def test_build_offer_display_maps_batches_lookups(self):
         maps = build_offer_display_maps([self.bogo, self.item_offer, self.category_offer])
-        self.assertEqual(maps['item_names_by_id'][self.capsicum.id], 'Capsicum Pizza')
-        self.assertEqual(maps['item_names_by_id'][self.cheese.id], 'Cheese Pizza')
+        self.assertEqual(maps['items_by_id'][self.capsicum.id]['name'], 'Capsicum Pizza')
+        self.assertEqual(maps['items_by_id'][self.capsicum.id]['base_price'], Decimal('90.00'))
+        self.assertEqual(maps['items_by_id'][self.cheese.id]['name'], 'Cheese Pizza')
+        self.assertEqual(maps['items_by_id'][self.cheese.id]['base_price'], Decimal('80.00'))
         self.assertEqual(maps['category_names_by_id'][self.pizza_cat.id], 'Pizza')
 
     def test_public_serializer_includes_resolved_names(self):
@@ -110,7 +112,9 @@ class OfferDisplayTests(TestCase):
         ).data
         bogo_payload = next(row for row in data if row['code'] == 'B2G1TEST')
         self.assertEqual(bogo_payload['bogoBuyItems'][0]['name'], 'Capsicum Pizza')
+        self.assertEqual(bogo_payload['bogoBuyItems'][0]['price'], '90.00')
         self.assertEqual(bogo_payload['bogoGetItems'][0]['name'], 'Cheese Pizza')
+        self.assertEqual(bogo_payload['bogoGetItems'][0]['price'], '80.00')
 
         item_payload = next(row for row in data if row['code'] == 'PIZZA20')
         self.assertEqual(item_payload['applicableItemNames'], ['Capsicum Pizza', 'Cheese Pizza'])

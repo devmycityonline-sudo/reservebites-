@@ -227,10 +227,14 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
             'branch_id',
             'branch_name',
             'category_name',
+            'is_available',
         ]
 
     def get_price(self, obj):
         return str(obj.discounted_price)
+
+    def get_is_available(self, obj):
+        return bool(obj.is_available)
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image) or ''

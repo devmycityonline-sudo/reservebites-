@@ -5,6 +5,7 @@ import type { TakeawayOrder } from '@/types/order';
 import {
   countOrdersByTab,
   filterOrdersByTab,
+  formatOrderItemsHeading,
   getExtraItemCount,
   getPrimaryOrderItem,
   getPrimaryOrderImage,
@@ -98,6 +99,67 @@ describe('orderHistoryUtils', () => {
     expect(getPrimaryOrderItem(order)?.menu_item_name).toBe('Biryani');
     expect(getPrimaryOrderImage(order)).toBe('https://example.com/biryani.jpg');
     expect(getExtraItemCount(order)).toBe(1);
+  });
+
+  it('formats order card heading with first two items and overflow label', () => {
+    const order = baseOrder({
+      items: [
+        {
+          id: 1,
+          menu_item: 1,
+          variant: null,
+          menu_item_name: 'Margherita',
+          variant_name: '',
+          quantity: 3,
+          unit_price: '100.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '300.00',
+          special_instructions: '',
+        },
+        {
+          id: 2,
+          menu_item: 2,
+          variant: null,
+          menu_item_name: 'Garlic Bread',
+          variant_name: '',
+          quantity: 1,
+          unit_price: '50.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '50.00',
+          special_instructions: '',
+        },
+        {
+          id: 3,
+          menu_item: 3,
+          variant: null,
+          menu_item_name: 'Brownie',
+          variant_name: '',
+          quantity: 2,
+          unit_price: '80.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '160.00',
+          special_instructions: '',
+        },
+        {
+          id: 4,
+          menu_item: 4,
+          variant: null,
+          menu_item_name: 'Coke',
+          variant_name: '',
+          quantity: 1,
+          unit_price: '40.00',
+          selected_addons: [],
+          addons_total: '0.00',
+          item_total: '40.00',
+          special_instructions: '',
+        },
+      ],
+    });
+
+    expect(formatOrderItemsHeading(order)).toBe('3x Margherita, 1x Garlic Bread, +2 more');
   });
 
   it('falls back to restaurant logo when item images are missing', () => {

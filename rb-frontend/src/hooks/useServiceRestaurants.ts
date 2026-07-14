@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getBranchCities } from "@/lib/branchCitiesCache";
 import { PLACEHOLDER_LOCATION_LABELS, resolveCanonicalCity } from "@/lib/reverseGeocode";
 import { publicApi } from "@/services/customerApi";
-import type { RestaurantCard } from "@/types/customer";
+import type { RestaurantCard, RestaurantListParams } from "@/types/customer";
 
 export const CITY_FILTER_UNCONFIRMED_MESSAGE =
   "Showing all restaurants — couldn't confirm your area";
@@ -30,11 +30,21 @@ export function restaurantOffersService(restaurant: RestaurantCard, serviceType:
   return types.includes(normalized);
 }
 
-export function useServiceRestaurants(serviceType: string, city?: string) {
+type UseServiceRestaurantsOptions = {
+  listingParams?: Partial<RestaurantListParams>;
+};
+
+export function useServiceRestaurants(
+  serviceType: string,
+  city?: string,
+  options?: UseServiceRestaurantsOptions,
+) {
   const [restaurants, setRestaurants] = useState<RestaurantCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [cityFilterUsed, setCityFilterUsed] = useState<string | undefined>();
   const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
+  const listingParams = options?.listingParams;
+  const listingParamsKey = JSON.stringify(listingParams ?? {});
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +54,7 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
       publicApi.getPublicRestaurants({
         service_type: serviceType,
         page_size: 100,
+        ...listingParams,
         ...(cityParam ? { city: cityParam } : {}),
       });
 
@@ -96,7 +107,7 @@ export function useServiceRestaurants(serviceType: string, city?: string) {
     return () => {
       cancelled = true;
     };
-  }, [serviceType, city]);
+  }, [serviceType, city, listingParamsKey]);
 
   return { restaurants, loading, cityFilterUsed, cityFilterUnconfirmed };
 }

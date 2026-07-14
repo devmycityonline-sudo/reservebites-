@@ -9,6 +9,7 @@ import type { PublicRestaurantReview } from "@/types/customer";
 
 type RestaurantReviewsSectionProps = {
   restaurantId: number;
+  restaurantName?: string;
   branchId?: number | null;
   avgRating?: number | null;
   reviewCount?: number | null;
@@ -16,6 +17,7 @@ type RestaurantReviewsSectionProps = {
 
 const RestaurantReviewsSection = ({
   restaurantId,
+  restaurantName,
   branchId,
   avgRating,
   reviewCount,
@@ -119,6 +121,19 @@ const RestaurantReviewsSection = ({
               ) : (
                 <p className="text-sm italic text-gray-400">No written comment.</p>
               )}
+              {review.owner_reply ? (
+                <div className="mt-3 rounded-xl border border-orange-100 bg-orange-50/80 px-3 py-2.5">
+                  <p className="text-xs font-semibold text-orange-900">
+                    Response from {restaurantName?.trim() || "the restaurant"}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-orange-950">{review.owner_reply}</p>
+                  {review.owner_replied_at ? (
+                    <time className="mt-1.5 block text-xs text-orange-800/70">
+                      {format(new Date(review.owner_replied_at), "d MMM yyyy")}
+                    </time>
+                  ) : null}
+                </div>
+              ) : null}
             </article>
           ))}
           {page < totalPages ? (

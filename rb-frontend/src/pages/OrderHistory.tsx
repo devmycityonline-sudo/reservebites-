@@ -1,8 +1,7 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CarFront, Loader2, Store, UtensilsCrossed } from "lucide-react";
-import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
@@ -122,15 +121,6 @@ const OrderHistory = () => {
     setPollInterval(pollIntervalMs);
   }, [pollIntervalMs]);
 
-  const cancelMutation = useMutation({
-    mutationFn: (orderId: number) => ordersApi.cancelMyOrder(orderId),
-    onSuccess: () => {
-      toast.success("Order cancelled");
-      void queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   const handleReviewed = (orderId: number, rating: number) => {
     queryClient.setQueryData<TakeawayOrderListResponse | undefined>(["customer-orders"], (old) => {
       if (!old) return old;
@@ -244,8 +234,6 @@ const OrderHistory = () => {
                 <OrderHistoryCard
                   key={order.id}
                   order={order}
-                  cancelPending={cancelMutation.isPending}
-                  onCancel={(orderId) => void cancelMutation.mutateAsync(orderId)}
                   onSupport={(entry) =>
                     setSupportOrder({
                       id: entry.id,

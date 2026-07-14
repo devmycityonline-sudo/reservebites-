@@ -331,6 +331,7 @@ class KioskOrderCreateSerializer(serializers.Serializer):
                     delivery_fee=Decimal('0'),
                     line_items=attrs['line_items'],
                     service_type=api_service_type,
+                    branch_id=branch.id,
                     customer_phone=customer_phone or None,
                 )
             except ValueError as exc:

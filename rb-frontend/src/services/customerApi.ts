@@ -14,6 +14,7 @@ import type {
   PublicRestaurantListItem,
   PaginatedPublicRestaurantReviews,
   MenuItemSearchResponse,
+  MenuItemDiscoverResponse,
 } from '@/types/customer';
 
 function mapPublicListItemToCard(item: PublicRestaurantListItem): RestaurantCard {
@@ -94,6 +95,20 @@ export const publicApi = {
   ) =>
     api
       .get<MenuItemSearchResponse>('/api/public/menu-items/search/', { params, signal })
+      .then((res) => res.data),
+
+  discoverMenuItems: (
+    params?: Partial<RestaurantListParams> & { limit?: number },
+    signal?: AbortSignal,
+  ) =>
+    api
+      .get<MenuItemDiscoverResponse>('/api/public/menu-items/discover/', {
+        params: {
+          ...toPublicListParams(params),
+          limit: params?.limit ?? 24,
+        },
+        signal,
+      })
       .then((res) => res.data),
 };
 

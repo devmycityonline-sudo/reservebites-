@@ -32,10 +32,8 @@ function formatOfferBadgeLabel(label: string): string {
 
 const RestaurantCard = ({
   restaurant,
-  offerLabel,
 }: {
   restaurant: CustomerRestaurantCard | MockRestaurant;
-  offerLabel?: string;
 }) => {
   if (isApiRestaurant(restaurant)) {
     const image = getRestaurantCoverImage(restaurant);
@@ -45,6 +43,7 @@ const RestaurantCard = ({
     const closedOverlayLabel = restaurant.is_temporarily_closed
       ? getTemporaryClosureShortLabel(true, restaurant.temporarily_closed_until)
       : "Closed";
+    const offerBadge = restaurant.offer_badge?.trim() || null;
 
     return (
       <div className="group relative">
@@ -58,9 +57,9 @@ const RestaurantCard = ({
                 loading="lazy"
                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
-              {offerLabel ? (
+              {offerBadge ? (
                 <Badge className="absolute left-3 top-3 z-[1] border-0 bg-gradient-to-r from-[#f05a28] to-[#e8471a] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
-                  {formatOfferBadgeLabel(offerLabel)}
+                  {formatOfferBadgeLabel(offerBadge)}
                 </Badge>
               ) : null}
               {!showClosedOverlay ? null : (

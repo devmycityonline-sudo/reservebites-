@@ -5,7 +5,6 @@ import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
-import { restaurantIdsWithOffers, useMarketplaceOffers } from "@/hooks/useMarketplaceOffers";
 import { filterRestaurantsForDineCollection } from "@/lib/dineInCollectionFilters";
 import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
 
@@ -46,9 +45,6 @@ const DineCollection = () => {
   const navigate = useNavigate();
   const { collectionId = "" } = useParams();
   const { restaurants, loading } = useServiceRestaurants("dine_in");
-  const { offers } = useMarketplaceOffers("dine_in");
-
-  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
 
   const meta = collectionMeta[collectionId] ?? {
     title: "Dine Out Collection",
@@ -57,8 +53,8 @@ const DineCollection = () => {
   };
 
   const filteredRestaurants = useMemo(
-    () => filterRestaurantsForDineCollection(restaurants, collectionId, { offerRestaurantIds: offerIds }),
-    [restaurants, collectionId, offerIds],
+    () => filterRestaurantsForDineCollection(restaurants, collectionId),
+    [restaurants, collectionId],
   );
 
   return (
