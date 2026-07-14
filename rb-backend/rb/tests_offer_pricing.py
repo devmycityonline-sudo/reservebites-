@@ -164,7 +164,8 @@ class ScheduleEnforcementTests(OfferPricingMixin, TestCase):
             service_type='delivery',
         )
         self.assertFalse(result['valid'])
-        self.assertIn(OFFER_NOT_AVAILABLE_MESSAGE, result['errors'])
+        self.assertEqual(result['reason'], 'expired')
+        self.assertEqual(result['message'], 'This offer has expired.')
 
     def test_rejects_offer_on_wrong_weekday(self):
         today_key = WEEKDAY_KEYS[timezone.now().astimezone(IST).weekday()]
@@ -186,8 +187,9 @@ class ScheduleEnforcementTests(OfferPricingMixin, TestCase):
             service_type='delivery',
         )
         self.assertFalse(result['valid'])
-        self.assertIn(OFFER_NOT_AVAILABLE_MESSAGE, result['errors'])
-        self.assertFalse(offer_is_active_now(offer))
+        self.assertEqual(result['reason'], 'weekday_restricted')
+        self.assertIn('only available on', result['message'])
+        self.assertIn(allowed_day[:3].title(), result['allowed_days'][0])
 
     def test_legacy_date_range_fallback_still_validates(self):
         offer = self._create_offer(
@@ -278,6 +280,81 @@ class BogoDiscountTests(OfferPricingMixin, TestCase):
             offer,
             subtotal=Decimal('200'),
             line_items=[self._line(self.burger, 2)],
+        )
+        self.assertEqual(discount, Decimal('0'))
+
+
+class BogoComboExclusionTests(OfferPricingMixin, TestCase):
+    """Combo cart lines must not satisfy standalone ITEM/BOGO item-id matching."""
+
+    def setUp(self):
+        self.setUpOfferFixtures()
+
+    def _burger_bogo_offer(self):
+        return self._create_offer(
+            code='BOGOBURGER',
+            type=Offer.OfferType.BOGO,
+            discount_type=Offer.DiscountType.PERCENTAGE,
+            discount_value=Decimal('0'),
+            applicable_to=[self.burger.id],
+            buy_quantity=2,
+            get_quantity=1,
+            rules={
+                'buy_item_ids': [self.burger.id],
+                'get_item_ids': [self.burger.id],
+                'buy_quantity': 2,
+                'get_quantity': 1,
+                'get_discount_percent': 100,
+            },
+        )
+
+    def test_combo_with_target_component_does_not_qualify_for_bogo(self):
+        offer = self._burger_bogo_offer()
+        line_items = [self._line(self.combo, 1)]
+
+        self.assertEqual(
+            compute_offer_discount(offer, subtotal=Decimal('180.00'), line_items=line_items),
+            Decimal('0'),
+        )
+        result = validate_offer_for_checkout(
+            offer,
+            user=self.customer,
+            subtotal=Decimal('180.00'),
+            line_items=line_items,
+            service_type='delivery',
+        )
+        self.assertFalse(result['valid'])
+
+    def test_standalone_target_item_qualifies_for_bogo(self):
+        offer = self._burger_bogo_offer()
+        discount = compute_offer_discount(
+            offer,
+            subtotal=Decimal('200.00'),
+            line_items=[self._line(self.burger, 2)],
+        )
+        self.assertEqual(discount, Decimal('100.00'))
+
+    def test_combo_plus_standalone_counts_only_standalone_units(self):
+        offer = self._burger_bogo_offer()
+        line_items = [self._line(self.combo, 1), self._line(self.burger, 2)]
+        discount = compute_offer_discount(
+            offer,
+            subtotal=Decimal('380.00'),
+            line_items=line_items,
+        )
+        self.assertEqual(discount, Decimal('100.00'))
+
+    def test_item_offer_ineligible_when_only_combo_contains_target_component(self):
+        offer = self._create_offer(
+            code='ITEMBURGER',
+            type=Offer.OfferType.ITEM,
+            discount_value=Decimal('10'),
+            applicable_to=[self.burger.id],
+        )
+        discount = compute_offer_discount(
+            offer,
+            subtotal=Decimal('180.00'),
+            line_items=[self._line(self.combo, 1)],
         )
         self.assertEqual(discount, Decimal('0'))
 

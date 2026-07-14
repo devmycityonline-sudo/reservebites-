@@ -74,15 +74,14 @@ describe('OrderHistoryCard', () => {
       <MemoryRouter>
         <OrderHistoryCard
           order={order}
-          cancelPending={false}
-          onCancel={vi.fn()}
           onSupport={vi.fn()}
           onReviewed={vi.fn()}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Spice Garden' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2x Paneer Tikka, 1x Garlic Naan' })).toBeInTheDocument();
+    expect(screen.getByText('Spice Garden')).toBeInTheDocument();
     expect(screen.getByText(/your food is being prepared for delivery/i)).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: /order progress/i })).not.toBeInTheDocument();
     expect(screen.getByText('+1 more')).toBeInTheDocument();

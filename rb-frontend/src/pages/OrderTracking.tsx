@@ -21,9 +21,11 @@ import DeliveryTipPrompt from "@/components/delivery/DeliveryTipPrompt";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderSupportDialog from "@/components/orders/OrderSupportDialog";
+import CustomerCancelOrderDialog from "@/components/orders/CustomerCancelOrderDialog";
 import {
   canCustomerCancel,
   deliveryTimelineSteps,
+  getCustomerCancelBlockedMessage,
   getOrderStatusDisplay,
   getOrderStatusHeadline,
   timelineStepIndex,
@@ -61,6 +63,7 @@ const OrderTracking = () => {
   const queryClient = useQueryClient();
   const [pollInterval, setPollInterval] = useState<number | false>(10_000);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["order-tracking", orderNumber],
@@ -94,12 +97,13 @@ const OrderTracking = () => {
   }, [pollIntervalMs]);
 
   const cancelMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (reason: string) => {
       if (!order) throw new Error("Order not loaded");
-      return ordersApi.cancelMyOrder(order.id);
+      return ordersApi.cancelMyOrder(order.id, reason);
     },
     onSuccess: () => {
       toast.success("Order cancelled");
+      setCancelDialogOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["order-tracking", orderNumber] });
       void queryClient.invalidateQueries({ queryKey: ["customer-orders"] });
     },
@@ -146,6 +150,7 @@ const OrderTracking = () => {
 
   const status = getOrderStatusDisplay(order.status);
   const isTerminal = ["cancelled", "rejected", "delivered", "completed"].includes(order.status);
+  const cancelBlockedMessage = getCustomerCancelBlockedMessage(order.status);
   const VehicleIcon = vehicleIcon(order.delivery_agent_vehicle);
 
   return (
@@ -405,18 +410,14 @@ const OrderTracking = () => {
                   variant="outline"
                   className="h-11 w-full rounded-xl border-red-200 text-red-500 hover:bg-red-50"
                   disabled={cancelMutation.isPending}
-                  onClick={() => void cancelMutation.mutateAsync()}
+                  onClick={() => setCancelDialogOpen(true)}
                 >
-                  {cancelMutation.isPending ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <X className="mr-2 h-4 w-4" />
-                  )}
+                  <X className="mr-2 h-4 w-4" />
                   Cancel order
                 </Button>
-              ) : isAuthenticated && !canCustomerCancel(order.status) && order.status !== "cancelled" ? (
+              ) : isAuthenticated && cancelBlockedMessage ? (
                 <p className="rounded-xl bg-gray-50 px-4 py-3 text-center text-xs text-gray-500">
-                  Cannot cancel — restaurant has already accepted this order.
+                  {cancelBlockedMessage}
                 </p>
               ) : null}
 
@@ -457,6 +458,15 @@ const OrderTracking = () => {
           onOpenChange={setSupportOpen}
         />
       ) : null}
+
+      <CustomerCancelOrderDialog
+        open={cancelDialogOpen}
+        onOpenChange={setCancelDialogOpen}
+        isSubmitting={cancelMutation.isPending}
+        onConfirm={async (reason) => {
+          await cancelMutation.mutateAsync(reason);
+        }}
+      />
     </AppLayout>
   );
 };

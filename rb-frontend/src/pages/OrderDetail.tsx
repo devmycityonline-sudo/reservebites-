@@ -21,7 +21,6 @@ import {
 } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { ordersApi } from "@/services/ordersApi";
@@ -152,23 +151,47 @@ const OrderDetail = () => {
     ["confirmed", "accepted", "preparing", "ready", "ready_for_pickup", "out_for_delivery", "picked_up"].includes(
       order.status,
     );
+  const showCancelReorderActions = canCustomerCancel(order.status) || order.items.length > 0;
+
+  const cancelReorderActions = (
+    <>
+      {canCustomerCancel(order.status) ? (
+        <Button
+          variant="outline"
+          className="h-10 w-full rounded-lg border-red-200 text-red-500 hover:bg-red-50"
+          disabled={cancelMutation.isPending}
+          onClick={() => void cancelMutation.mutateAsync()}
+        >
+          {cancelMutation.isPending ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <X className="mr-2 h-4 w-4" />
+          )}
+          Cancel order
+        </Button>
+      ) : null}
+      {order.items.length > 0 ? (
+        <ReorderButton order={order} size="default" className="h-10 w-full rounded-lg" />
+      ) : null}
+    </>
+  );
 
   return (
     <AppLayout>
-      <PageContainer className="pb-10">
+      <PageContainer className="py-4 pb-28 lg:pb-6">
         {/* Header */}
-        <div className="mb-6 flex items-center gap-3">
+        <div className="mb-4 flex items-center gap-2.5">
           <Button
             variant="ghost"
             size="icon"
-            className="h-10 w-10 rounded-xl hover:bg-gray-100"
+            className="h-9 w-9 rounded-lg hover:bg-gray-100"
             onClick={() => navigate(-1)}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="font-heading text-2xl font-bold text-gray-900">Order details</h1>
-            <p className="text-sm text-gray-500">
+            <h1 className="font-heading text-xl font-bold text-gray-900">Order details</h1>
+            <p className="text-xs text-gray-500">
               {serviceLabel(order.service_type)} · #{order.order_number}
             </p>
           </div>
@@ -181,35 +204,34 @@ const OrderDetail = () => {
         </div>
 
         {/* Hero */}
-        <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-          <div className="flex items-center gap-4 p-5">
+        <div className="relative mb-4 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+          <Badge
+            className={cn(
+              "absolute right-3 top-3 shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+              status.className,
+            )}
+          >
+            {status.label}
+          </Badge>
+
+          <div className="flex items-start gap-3 p-4 pr-24">
             {order.restaurant_logo ? (
               <img
                 src={resolveMediaUrl(order.restaurant_logo)}
                 alt=""
-                className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-black/5"
+                className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
               />
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-2xl">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-xl">
                 🍽️
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="font-heading text-lg font-bold text-gray-900">{order.restaurant_name}</h2>
-                  <p className="text-sm text-gray-500">{order.branch_name}</p>
-                </div>
-                <Badge
-                  className={cn(
-                    "shrink-0 rounded-full border px-3 py-0.5 text-[11px] font-semibold",
-                    status.className,
-                  )}
-                >
-                  {status.label}
-                </Badge>
-              </div>
-              <p className="mt-1 text-sm text-gray-500">
+              <h2 className="font-heading text-lg font-bold text-gray-900">
+                {order.restaurant_name}
+              </h2>
+              <p className="text-xs text-gray-500">{order.branch_name}</p>
+              <p className="mt-1 text-xs text-gray-500">
                 Placed {formatTs(order.created_at) ?? "—"}
               </p>
               <p className="mt-0.5 text-base font-bold text-gray-900">
@@ -221,27 +243,27 @@ const OrderDetail = () => {
           {isActive ? (
             <div
               className={cn(
-                "border-t px-5 py-4",
+                "border-t px-4 py-3",
                 ["ready", "ready_for_pickup"].includes(order.status)
-                  ? "border-emerald-100 bg-gradient-to-r from-emerald-50 to-white"
-                  : "border-orange-100 bg-gradient-to-r from-orange-50/80 to-white",
+                  ? "border-emerald-100 bg-emerald-50/50"
+                  : "border-orange-100 bg-orange-50/50",
               )}
             >
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
                   {["ready", "ready_for_pickup"].includes(order.status) ? (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100">
-                      <Sparkles className="h-5 w-5 text-emerald-600" />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100">
+                      <Sparkles className="h-4 w-4 text-emerald-600" />
                     </div>
                   ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100">
-                      <Truck className="h-5 w-5 text-[#f05a28]" />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-100">
+                      <Truck className="h-4 w-4 text-[#f05a28]" />
                     </div>
                   )}
                   <div>
-                    <p className="font-heading text-base font-semibold text-gray-900">{headline}</p>
+                    <p className="text-sm font-semibold text-gray-900">{headline}</p>
                     {order.estimated_ready_at ? (
-                      <p className="mt-0.5 text-sm text-gray-600">
+                      <p className="mt-0.5 text-xs text-gray-600">
                         Est. ready {formatTs(order.estimated_ready_at)}
                       </p>
                     ) : null}
@@ -249,8 +271,8 @@ const OrderDetail = () => {
                 </div>
                 {showTrackCta ? (
                   <Link to={trackPath} className="shrink-0">
-                    <Button className="h-11 w-full rounded-xl bg-[#f05a28] px-6 text-white hover:bg-[#d94f21] sm:w-auto">
-                      <Navigation className="mr-2 h-4 w-4" />
+                    <Button className="h-9 w-full rounded-lg bg-[#f05a28] px-4 text-sm text-white hover:bg-[#d94f21] sm:w-auto">
+                      <Navigation className="mr-1.5 h-3.5 w-3.5" />
                       Track live
                     </Button>
                   </Link>
@@ -261,28 +283,20 @@ const OrderDetail = () => {
 
 
           {order.status === "cancelled" || order.status === "rejected" ? (
-            <div className="border-t border-red-100 bg-red-50 px-5 py-4 text-sm text-red-800">
+            <div className="border-t border-red-100 bg-red-50 px-4 py-2.5 text-xs text-red-800">
               {order.cancelled_reason || order.rejection_reason || "This order is no longer active."}
             </div>
           ) : null}
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-2">
-          {order.items.length > 0 ? <ReorderButton order={order} size="default" /> : null}
-          {canCustomerCancel(order.status) ? (
-            <Button
-              variant="outline"
-              className="text-destructive border-destructive/30"
-              disabled={cancelMutation.isPending}
-              onClick={() => void cancelMutation.mutateAsync()}
-            >
-              {cancelMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <X className="mr-2 h-4 w-4" />
-              )}
-              Cancel order
-            </Button>
+        <div className="mb-4 flex flex-wrap gap-2">
+          {showTrackCta ? (
+            <Link to={trackPath} className="lg:hidden">
+              <Button className="h-9 rounded-lg bg-[#f05a28] text-sm text-white hover:bg-[#d94f21]">
+                <Navigation className="mr-2 h-4 w-4" />
+                Track live
+              </Button>
+            </Link>
           ) : null}
           {!canCustomerCancel(order.status) &&
           ["confirmed", "preparing", "ready", "out_for_delivery", "picked_up"].includes(order.status) ? (
@@ -318,7 +332,7 @@ const OrderDetail = () => {
         />
 
         {!canCustomerCancel(order.status) && order.status !== "cancelled" ? (
-          <p className="mt-3 text-xs text-muted-foreground">
+          <p className="mb-3 text-xs text-muted-foreground">
             {order.status === "pending"
               ? null
               : "This order can no longer be cancelled because the restaurant has accepted it."}
@@ -327,8 +341,8 @@ const OrderDetail = () => {
 
         {/* Order number strip for active pickup */}
         {isPickup && isActive ? (
-          <div className="mb-6 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-            <div className="bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-5 py-5">
+          <div className="mb-4 overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div className="bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-4">
               <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
                 <div className="text-center sm:text-left">
                   <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">
@@ -361,15 +375,15 @@ const OrderDetail = () => {
           </div>
         ) : null}
 
-        <div className="grid gap-6 lg:grid-cols-5">
+        <div className="grid gap-4 lg:grid-cols-5">
           {/* Main column */}
-          <div className="space-y-5 lg:col-span-3">
+          <div className="space-y-3 lg:col-span-3">
             {/* Timeline */}
-            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-              <div className="mb-5 flex items-center justify-between">
-                <h3 className="font-heading text-base font-bold text-gray-900">Order timeline</h3>
+            <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-heading text-sm font-bold text-gray-900">Order timeline</h3>
                 {isActive ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                     Live
                   </span>
@@ -381,54 +395,60 @@ const OrderDetail = () => {
                   const isDone = index < activeStep;
                   const isCurrent =
                     index === activeStep && !["cancelled", "rejected"].includes(order.status);
+                  const isUpcoming = !isDone && !isCurrent;
                   const isLast = index === timelineSteps.length - 1;
                   const ts = timestampForStep(step.keys, order.status_logs);
 
                   return (
-                    <div key={step.label} className="flex gap-4">
+                    <div key={step.label} className="flex gap-3">
                       <div className="flex flex-col items-center">
                         <div
                           className={cn(
-                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300",
-                            isDone
-                              ? "border-[#f05a28] bg-[#f05a28] text-white"
-                              : isCurrent
-                                ? "border-[#f05a28] bg-orange-50 shadow-[0_0_0_4px_rgba(240,90,40,0.15)]"
-                                : "border-gray-200 bg-white",
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-all duration-300",
+                            isDone && "bg-[#f05a28] text-white",
+                            isCurrent &&
+                              "border-2 border-[#f05a28] bg-orange-50 shadow-[0_0_0_3px_rgba(240,90,40,0.12)]",
+                            isUpcoming && "border-2 border-gray-200 bg-gray-50",
                           )}
                         >
                           {isDone ? (
                             <Check className="h-3.5 w-3.5" strokeWidth={3} />
                           ) : isCurrent ? (
-                            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#f05a28]" />
+                            <span className="relative flex h-2.5 w-2.5">
+                              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#f05a28] opacity-40" />
+                              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#f05a28]" />
+                            </span>
                           ) : (
-                            <span className="h-2 w-2 rounded-full bg-gray-200" />
+                            <span className="h-2 w-2 rounded-full bg-gray-300" />
                           )}
                         </div>
                         {!isLast ? (
                           <div
                             className={cn(
-                              "my-1 min-h-[28px] w-0.5 flex-1 transition-colors duration-300",
+                              "my-1 min-h-[1.25rem] w-0.5 flex-1 rounded-full transition-colors duration-300",
                               isDone ? "bg-[#f05a28]" : "bg-gray-200",
                             )}
                           />
                         ) : null}
                       </div>
 
-                      <div className={cn("pb-6", isLast && "pb-0")}>
+                      <div className={cn("pb-4", isLast && "pb-0")}>
                         <p
                           className={cn(
                             "text-sm font-semibold",
-                            isDone || isCurrent ? "text-gray-900" : "text-gray-400",
+                            isDone && "text-gray-900",
                             isCurrent && "text-[#f05a28]",
+                            isUpcoming && "text-gray-400",
                           )}
                         >
                           {step.label}
                         </p>
                         {ts ? (
-                          <p className="mt-0.5 text-xs text-gray-400">{formatTs(ts)}</p>
+                          <p className="mt-0.5 text-xs text-gray-500">{formatTs(ts)}</p>
                         ) : isCurrent ? (
                           <p className="mt-0.5 text-xs font-medium text-[#f05a28]">In progress</p>
+                        ) : isUpcoming ? (
+                          <p className="mt-0.5 text-xs text-gray-300">Upcoming</p>
                         ) : null}
                       </div>
                     </div>
@@ -439,8 +459,8 @@ const OrderDetail = () => {
 
             {/* Delivery address */}
             {isDelivery && order.delivery_address_text ? (
-              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                <h3 className="mb-2 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+              <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-gray-900">
                   <MapPin className="h-4 w-4 text-[#f05a28]" />
                   Delivering to
                 </h3>
@@ -462,8 +482,8 @@ const OrderDetail = () => {
 
             {/* Restaurant location for pickup */}
             {isPickup && order.branch_address ? (
-              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                <h3 className="mb-2 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+              <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-gray-900">
                   <MapPin className="h-4 w-4 text-[#f05a28]" />
                   Pickup location
                 </h3>
@@ -482,11 +502,11 @@ const OrderDetail = () => {
 
             {/* Delivery partner */}
             {order.delivery_agent_name ? (
-              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Delivery partner</h3>
-                <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-orange-50">
-                    <Truck className="h-6 w-6 text-[#f05a28]" />
+              <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-bold text-gray-900">Delivery partner</h3>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50">
+                    <Truck className="h-5 w-5 text-[#f05a28]" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-gray-900">{order.delivery_agent_name}</p>
@@ -514,7 +534,7 @@ const OrderDetail = () => {
             {/* Map placeholder */}
             {order.status === "out_for_delivery" ? (
               <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-                <div className="relative flex h-48 items-center justify-center bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100">
+                <div className="relative flex h-36 items-center justify-center bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100">
                   <div
                     className="absolute inset-0 opacity-[0.35]"
                     style={{
@@ -536,14 +556,16 @@ const OrderDetail = () => {
           </div>
 
           {/* Sidebar */}
-          <div className="space-y-5 lg:col-span-2">
+          <aside className="flex flex-col gap-3 lg:col-span-2 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-1.5rem)]">
             {/* Items + bill */}
-            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
-              <h3 className="mb-4 font-heading text-base font-bold text-gray-900">Order summary</h3>
+            <section className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
+              <div className="border-b border-gray-100 px-4 py-2.5">
+                <h3 className="text-sm font-bold text-gray-900">Order summary</h3>
+              </div>
 
-              <div className="space-y-3">
+              <div className="divide-y divide-gray-100 px-4">
                 {order.items.map((item) => (
-                  <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                  <div key={item.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
                     <div className="min-w-0">
                       <span className="font-semibold text-gray-900">{item.quantity}×</span>{" "}
                       <span className="text-gray-700">{item.menu_item_name}</span>
@@ -556,16 +578,14 @@ const OrderDetail = () => {
                         </p>
                       ) : null}
                     </div>
-                    <span className="shrink-0 font-medium text-gray-900">
+                    <span className="shrink-0 font-semibold text-gray-900">
                       ₹{parseFloat(item.item_total).toFixed(0)}
                     </span>
                   </div>
                 ))}
               </div>
 
-              <Separator className="my-4" />
-
-              <div className="space-y-2 text-sm">
+              <div className="space-y-1.5 border-t border-gray-100 px-4 py-3 text-sm">
                 <div className="flex justify-between text-gray-500">
                   <span>Subtotal</span>
                   <span>₹{parseFloat(order.subtotal).toFixed(0)}</span>
@@ -598,22 +618,22 @@ const OrderDetail = () => {
                 ) : null}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-4">
-                <span className="font-heading text-base font-bold text-gray-900">Total paid</span>
-                <span className="font-heading text-lg font-bold text-gray-900">
+              <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3">
+                <span className="text-sm font-bold text-gray-900">Total paid</span>
+                <span className="text-lg font-bold text-gray-900">
                   ₹{parseFloat(order.total_amount).toFixed(0)}
                 </span>
               </div>
 
               {order.payment_method ? (
-                <p className="mt-2 text-xs capitalize text-gray-400">
+                <p className="border-t border-gray-100 px-4 py-2 text-xs capitalize text-gray-400">
                   {order.payment_method}
                   {order.payment_status ? ` · ${order.payment_status}` : ""}
                 </p>
               ) : null}
 
               {order.estimated_loyalty_points ? (
-                <div className="mt-4 flex items-start gap-2 rounded-xl bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-800">
                   <Crown className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
                     {order.status === "delivered" || order.status === "completed" || order.status === "picked_up"
@@ -624,43 +644,30 @@ const OrderDetail = () => {
               ) : null}
             </section>
 
-            {/* Actions */}
-            <div className="space-y-3">
-              {showTrackCta ? (
-                <Link to={trackPath} className="block lg:hidden">
-                  <Button className="h-11 w-full rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
-                    <Navigation className="mr-2 h-4 w-4" />
-                    Track live
-                  </Button>
-                </Link>
-              ) : null}
+            {/* Desktop: sticky action bar at bottom of right column */}
+            {showCancelReorderActions ? (
+              <div className="hidden shrink-0 space-y-2 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm lg:block">
+                {cancelReorderActions}
+              </div>
+            ) : null}
 
-              {canCustomerCancel(order.status) ? (
-                <Button
-                  variant="outline"
-                  className="h-11 w-full rounded-xl border-red-200 text-red-500 hover:bg-red-50"
-                  disabled={cancelMutation.isPending}
-                  onClick={() => void cancelMutation.mutateAsync()}
-                >
-                  {cancelMutation.isPending ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <X className="mr-2 h-4 w-4" />
-                  )}
-                  Cancel order
-                </Button>
-              ) : null}
+            {/* Secondary actions — desktop only note */}
+            {!canCustomerCancel(order.status) && order.status !== "cancelled" && order.status !== "pending" ? (
+              <p className="hidden rounded-lg bg-gray-50 px-3 py-2 text-center text-xs text-gray-500 lg:block">
+                This order can no longer be cancelled because the restaurant has accepted it.
+              </p>
+            ) : null}
+          </aside>
+        </div>
 
-              <OrderReviewActions order={order} onReviewed={handleReviewed} buttonSize="default" />
-
-              {!canCustomerCancel(order.status) && order.status !== "cancelled" && order.status !== "pending" ? (
-                <p className="rounded-xl bg-gray-50 px-4 py-3 text-center text-xs text-gray-500">
-                  This order can no longer be cancelled because the restaurant has accepted it.
-                </p>
-              ) : null}
+        {/* Mobile: fixed footer for Cancel + Reorder */}
+        {showCancelReorderActions ? (
+          <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-200 bg-white p-3 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
+            <div className="mx-auto flex max-w-7xl flex-col gap-2">
+              {cancelReorderActions}
             </div>
           </div>
-        </div>
+        ) : null}
       </PageContainer>
     </AppLayout>
   );

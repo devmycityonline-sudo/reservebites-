@@ -202,3 +202,25 @@ export function timestampForStep(
 export function canCustomerCancel(status: string): boolean {
   return status === 'pending';
 }
+
+export function getCustomerCancelBlockedMessage(status: string): string | null {
+  if (canCustomerCancel(status) || status === 'cancelled' || status === 'rejected') {
+    return null;
+  }
+
+  const cannotCancelLateStages = new Set([
+    'preparing',
+    'ready',
+    'ready_for_pickup',
+    'out_for_delivery',
+    'picked_up',
+    'delivered',
+    'completed',
+  ]);
+
+  if (cannotCancelLateStages.has(status)) {
+    return 'This order cannot be cancelled at this stage — the restaurant has started preparing or your order is already on the way.';
+  }
+
+  return 'This order cannot be cancelled — the restaurant has already accepted it.';
+}

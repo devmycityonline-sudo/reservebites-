@@ -1,3 +1,4 @@
+import { getOfferValidateErrorMessage } from '@/services/offerService';
 import type { OfferValidateResult } from '@/types/offer';
 import type { PendingOffer } from '@/lib/offerNavigation';
 
@@ -46,7 +47,7 @@ export async function validateAndStageDealOffer(
       serviceType: context.serviceType,
     });
     if (!res.data.valid) {
-      return { ok: false, error: res.data.errors[0] ?? STALE_DEAL_MESSAGE };
+      return { ok: false, error: getOfferValidateErrorMessage(res.data, STALE_DEAL_MESSAGE) };
     }
     deps.setPendingOffer({ code: normalized, restaurantId: context.restaurantId });
     return { ok: true, code: normalized };

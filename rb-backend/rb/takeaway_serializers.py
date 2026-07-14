@@ -162,6 +162,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                     delivery_fee=Decimal('0'),
                     line_items=line_items,
                     service_type='takeaway',
+                    branch_id=branch.id,
                 )
             except ValueError as exc:
                 raise serializers.ValidationError({'offer_code': str(exc)}) from exc

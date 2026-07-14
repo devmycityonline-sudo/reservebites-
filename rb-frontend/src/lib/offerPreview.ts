@@ -3,13 +3,7 @@ import { format } from 'date-fns';
 import type { OfferBogoRules, OfferSchedule, OfferType } from '@/types/offer';
 import { OFFER_TYPE_LABEL } from '@/types/offer';
 import type { OfferMenuItem } from '@/types/offer';
-import { WEEKDAY_OPTIONS } from '@/lib/offerSchedule';
-
-function formatDays(days: string[]) {
-  if (!days.length) return 'every day';
-  const labels = days.map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)?.label ?? d);
-  return labels.join(', ');
-}
+import { formatWeekdaysForDisplay } from '@/lib/offerSchedule';
 
 function formatSchedule(schedule?: OfferSchedule, legacy?: { startDate: string; endDate: string; allDay: boolean }) {
   if (!schedule?.mode && legacy) {
@@ -29,7 +23,8 @@ function formatSchedule(schedule?: OfferSchedule, legacy?: { startDate: string; 
     parts.push(`on ${schedule.specific_dates.join(', ')}`);
   }
   if (schedule.days_of_week?.length) {
-    parts.push(`every ${formatDays(schedule.days_of_week)}`);
+    const weekdayText = formatWeekdaysForDisplay(schedule.days_of_week);
+    parts.push(weekdayText === 'every day' ? 'every day' : `every ${weekdayText}`);
   }
   if (!schedule.all_day && schedule.time_windows?.[0]) {
     const w = schedule.time_windows[0];

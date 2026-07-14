@@ -20,6 +20,38 @@ export const WEEKDAY_OPTIONS = [
   { value: 'sunday', label: 'Sun' },
 ] as const;
 
+/** Canonical Monday-first order — matches backend `reservation_utils.WEEKDAY_KEYS`. */
+export const WEEKDAY_KEYS = WEEKDAY_OPTIONS.map((option) => option.value);
+
+const weekdayOrder = new Map(WEEKDAY_KEYS.map((key, index) => [key, index]));
+
+/** Sort weekday keys for human-readable display (storage order unchanged). */
+export function sortWeekdaysForDisplay(days: string[]): string[] {
+  const seen = new Set<string>();
+  const normalized = days
+    .map((day) => day.trim().toLowerCase())
+    .filter((day) => {
+      if (!day || seen.has(day)) return false;
+      seen.add(day);
+      return true;
+    });
+
+  const known = WEEKDAY_KEYS.filter((key) => seen.has(key));
+  const unknown = normalized.filter((day) => !weekdayOrder.has(day));
+  return [...known, ...unknown];
+}
+
+/** Short labels in calendar order, e.g. "Mon, Tue, Wed". */
+export function formatWeekdaysForDisplay(days: string[]): string {
+  const sorted = sortWeekdaysForDisplay(days);
+  if (!sorted.length) return 'every day';
+  const knownDays = sorted.filter((day) => weekdayOrder.has(day));
+  if (knownDays.length === WEEKDAY_KEYS.length) return 'every day';
+  return sorted
+    .map((day) => WEEKDAY_OPTIONS.find((option) => option.value === day)?.label ?? day)
+    .join(', ');
+}
+
 export function defaultOfferSchedule(startIso: string, endIso: string): OfferSchedule {
   return {
     mode: 'date_range',

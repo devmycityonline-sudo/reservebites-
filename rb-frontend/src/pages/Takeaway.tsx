@@ -9,9 +9,7 @@ import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import {
-  buildRestaurantOfferMap,
-  buildRestaurantOfferCodeMap,
-  restaurantIdsWithOffers,
+  buildBranchOfferCodeMap,
   useMarketplaceOffers,
 } from "@/hooks/useMarketplaceOffers";
 import { applyBasicRestaurantFilter, type BasicFilterId } from "@/lib/serviceRestaurantFilters";
@@ -43,20 +41,15 @@ const Takeaway = () => {
     return marketplaceOffers.filter((offer) => restaurantIds.has(offer.restaurantId));
   }, [marketplaceOffers, restaurants]);
 
-  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
-  const offerMap = useMemo(() => buildRestaurantOfferMap(offers), [offers]);
-  const offerCodeMap = useMemo(() => buildRestaurantOfferCodeMap(offers), [offers]);
+  const offerCodeMap = useMemo(() => buildBranchOfferCodeMap(offers), [offers]);
 
   const filteredRestaurants = useMemo(
-    () =>
-      applyBasicRestaurantFilter(restaurants, activeFilter, {
-        restaurantIdsWithOffers: offerIds,
-      }),
-    [activeFilter, restaurants, offerIds],
+    () => applyBasicRestaurantFilter(restaurants, activeFilter),
+    [activeFilter, restaurants],
   );
 
   const openRestaurant = (restaurant: RestaurantCardType) => {
-    const offerCode = offerCodeMap.get(restaurant.id);
+    const offerCode = offerCodeMap.get(restaurant.branch_id);
     navigate(
       getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
         mode: "takeaway",
@@ -171,7 +164,7 @@ const Takeaway = () => {
                 onClick={() => openRestaurant(restaurant)}
                 className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
               >
-                <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />
+                <RestaurantCard restaurant={restaurant} />
               </button>
             ))}
           </div>

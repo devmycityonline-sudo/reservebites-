@@ -125,6 +125,23 @@ export function formatItemsSummary(order: TakeawayOrder): string {
   return order.items.map((item) => `${item.quantity}× ${item.menu_item_name}`).join(', ');
 }
 
+/** Primary card title: up to 2 item lines, then "+N more" when needed. */
+export function formatOrderItemsHeading(order: TakeawayOrder): string {
+  if (!order.items.length) {
+    return order.restaurant_name || 'Order';
+  }
+
+  const parts = order.items
+    .slice(0, 2)
+    .map((item) => `${item.quantity}x ${item.menu_item_name}`);
+
+  if (order.items.length > 2) {
+    parts.push(`+${order.items.length - 2} more`);
+  }
+
+  return parts.join(', ');
+}
+
 export const ORDER_HISTORY_TABS: { id: OrderHistoryTab; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'active', label: 'Active' },

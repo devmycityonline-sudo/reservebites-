@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   BriefcaseBusiness,
@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { toast } from "sonner";
 import dineOutImage from "@/assets/dine_out.png";
 import AppLayout from "@/components/layout/AppLayout";
+import MobileAppOnlyModal from "@/components/dine-in/MobileAppOnlyModal";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,16 +30,10 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import {
-  buildRestaurantOfferMap,
-  buildRestaurantOfferCodeMap,
-  restaurantIdsWithOffers,
+  buildBranchOfferCodeMap,
   useMarketplaceOffers,
 } from "@/hooks/useMarketplaceOffers";
 import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
-import {
-  buildRestaurantReservePath,
-  resolveBookingScanTarget,
-} from "@/lib/qrBookingRedirect";
 import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary, restaurantRatingValue } from "@/lib/restaurantRating";
@@ -120,9 +114,7 @@ const DineIn = () => {
     return marketplaceOffers.filter((offer) => restaurantIds.has(offer.restaurantId));
   }, [marketplaceOffers, dineInRestaurantsList]);
 
-  const offerIds = useMemo(() => restaurantIdsWithOffers(offers), [offers]);
-  const offerMap = useMemo(() => buildRestaurantOfferMap(offers), [offers]);
-  const offerCodeMap = useMemo(() => buildRestaurantOfferCodeMap(offers), [offers]);
+  const offerCodeMap = useMemo(() => buildBranchOfferCodeMap(offers), [offers]);
 
   const availableCuisines = useMemo(
     () => getRestaurantCuisines(dineInRestaurantsList),
@@ -199,130 +191,14 @@ const DineIn = () => {
   });
 
   const handleBookNow = () => {
-    setScanPurpose("booking");
-    setIsScanDialogOpen(true);
+    setIsMobileAppModalOpen(true);
   };
 
   const handleScanQrMenu = () => {
-    setScanPurpose("menu");
-    setIsScanDialogOpen(true);
+    setIsMobileAppModalOpen(true);
   };
 
-  const [scanPurpose, setScanPurpose] = useState<"menu" | "booking">("menu");
-  const [isScanDialogOpen, setIsScanDialogOpen] = useState(false);
-  const [scanActive, setScanActive] = useState(false);
-  const [scanResult, setScanResult] = useState<string | null>(null);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const stopScan = useCallback(() => {
-    setScanActive(false);
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isScanDialogOpen) {
-      stopScan();
-      setScanResult(null);
-      setScanError(null);
-    }
-  }, [isScanDialogOpen, stopScan]);
-
-  const startCameraScan = async () => {
-    setScanError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-
-      setScanActive(true);
-
-      // Use BarcodeDetector if available
-      if ((window as any).BarcodeDetector) {
-        try {
-          const BarcodeDetector = (window as any).BarcodeDetector;
-          const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          const detectLoop = async () => {
-            if (!scanActive) return;
-            try {
-              const detections = await detector.detect(videoRef.current as HTMLVideoElement);
-              if (detections && detections.length > 0) {
-                handleDetectedCode(detections[0].rawValue || "");
-                return;
-              }
-            } catch (err) {
-              // ignore per-frame errors
-            }
-            requestAnimationFrame(detectLoop);
-          };
-          requestAnimationFrame(detectLoop);
-        } catch (err) {
-          setScanError("BarcodeDetector error");
-        }
-      } else {
-        // Fallback: no automatic decoding, user can enter code manually
-        setScanError("Camera ready — manual code entry available on this browser.");
-      }
-    } catch (err: any) {
-      setScanError(err?.message || "Could not access camera");
-    }
-  };
-
-  const handleManualCode = (code: string) => {
-    handleDetectedCode(code);
-  };
-
-  const navigateToBookingReserve = useCallback(
-    async (code: string) => {
-      setIsScanDialogOpen(false);
-      try {
-        const target = await resolveBookingScanTarget(code, dineInRestaurantsList);
-        if (!target) {
-          toast.error(
-            "Could not identify restaurant from this code. Try Advance Booking or open a restaurant and tap Reserve.",
-          );
-          return;
-        }
-        navigate(buildRestaurantReservePath(target.slug, target.branchId));
-      } catch {
-        toast.error("Could not load restaurant from QR code. Please try again.");
-      }
-    },
-    [dineInRestaurantsList, navigate],
-  );
-
-  const handleDetectedCode = (code: string) => {
-    const cleaned = code.trim();
-    const match = cleaned.match(/\d+/);
-    const restaurantId = match ? match[0] : cleaned || null;
-    setScanResult(cleaned);
-    stopScan();
-
-    if (scanPurpose === "booking") {
-      void navigateToBookingReserve(cleaned);
-    }
-    if (scanPurpose === "menu") {
-      setIsScanDialogOpen(false);
-      if (restaurantId) {
-        navigate(`/restaurant/${restaurantId}?focus=menu&qr=${encodeURIComponent(cleaned)}`);
-      } else if (cleaned.startsWith("http")) {
-        // try to open URL
-        window.open(cleaned, "_blank");
-      }
-    }
-  };
-
-  const handleScanActionNavigate = () => {
-    if (!scanResult) return;
-    void navigateToBookingReserve(scanResult);
-  };
+  const [isMobileAppModalOpen, setIsMobileAppModalOpen] = useState(false);
 
   const filteredRestaurants = useMemo(() => {
     const base = dineInRestaurantsList.filter((restaurant) => {
@@ -348,7 +224,7 @@ const DineIn = () => {
         }
       })();
 
-      const offersPass = !appliedFilters.offersOnly || offerIds.has(restaurant.id);
+      const offersPass = !appliedFilters.offersOnly || Boolean(restaurant.offer_badge);
 
       const morePass =
         !appliedFilters.outdoorSeating &&
@@ -393,7 +269,7 @@ const DineIn = () => {
           return restaurantRatingValue(b.avg_rating) - restaurantRatingValue(a.avg_rating);
       }
     });
-  }, [activeVibe, appliedFilters, dineInRestaurantsList, offerIds]);
+  }, [activeVibe, appliedFilters, dineInRestaurantsList]);
 
   const dineCollections = useMemo(() => {
     const premiumCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) >= 900).length;
@@ -628,7 +504,7 @@ const DineIn = () => {
                 key={getRestaurantCardKey(restaurant)}
                 type="button"
                 onClick={() => {
-                  const offerCode = offerCodeMap.get(restaurant.id);
+                  const offerCode = offerCodeMap.get(restaurant.branch_id);
                   navigate(
                     getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
                       mode: "dine-in",
@@ -639,7 +515,7 @@ const DineIn = () => {
                 className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
                 variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
               >
-                <RestaurantCard restaurant={restaurant} offerLabel={offerMap.get(restaurant.id)} />
+                <RestaurantCard restaurant={restaurant} />
               </motion.button>
             ))}
           </motion.div>
@@ -903,63 +779,7 @@ const DineIn = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Scan QR dialog */}
-      <Dialog open={isScanDialogOpen} onOpenChange={setIsScanDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Scan QR / Enter Code</DialogTitle>
-          </DialogHeader>
-          <div className="px-4 pb-4">
-            {!scanResult ? (
-              <div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={startCameraScan}
-                    className="px-3 py-2 rounded-md bg-[#0f9d58] text-white"
-                  >
-                    Open Camera
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { stopScan(); setScanError(null); }}
-                    className="px-3 py-2 rounded-md border"
-                  >
-                    Stop
-                  </button>
-                </div>
-
-                {scanError && <p className="mt-2 text-xs text-red-500">{scanError}</p>}
-
-                <div className="mt-3">
-                  <video ref={videoRef} className="w-full rounded-md bg-black" playsInline />
-                </div>
-
-                <div className="mt-3">
-                  <p className="text-xs text-muted-foreground">Or enter code manually</p>
-                  <div className="flex gap-2 mt-2">
-                    <Input placeholder="Enter QR code / restaurant id" onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleManualCode((e.target as HTMLInputElement).value);
-                    }} />
-                    <Button onClick={() => {
-                      const v = (document.querySelector('.max-w-lg input') as HTMLInputElement)?.value || '';
-                      handleManualCode(v);
-                    }}>Use</Button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="grid gap-3">
-                <p className="text-sm">Scanned: <span className="font-medium">{scanResult}</span></p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={handleScanActionNavigate} className="px-3 py-2 rounded-md bg-[#f05a28] text-white">Book a table</button>
-                  <button onClick={() => { setIsScanDialogOpen(false); navigate(`/restaurant/${scanResult}`); }} className="px-3 py-2 rounded-md border">View restaurant</button>
-                </div>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <MobileAppOnlyModal open={isMobileAppModalOpen} onOpenChange={setIsMobileAppModalOpen} />
 
     </AppLayout>
   );

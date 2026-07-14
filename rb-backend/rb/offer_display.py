@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rb.offer_models import Offer
 from rb.offer_services import _resolve_bogo_rules
 
@@ -32,19 +34,22 @@ def collect_offer_reference_ids(offers: list[Offer]) -> tuple[set[int], set[int]
     return item_ids, category_ids
 
 
-def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict[int, str]]:
+def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
     """Batch-resolve menu item and category names for a list of offers."""
     item_ids, category_ids = collect_offer_reference_ids(offers)
 
-    item_names_by_id: dict[int, str] = {}
+    items_by_id: dict[int, dict] = {}
     category_names_by_id: dict[int, str] = {}
 
     if item_ids:
         from menu.models import MenuItem
 
-        item_names_by_id = {
-            row['id']: row['name']
-            for row in MenuItem.objects.filter(id__in=item_ids).values('id', 'name')
+        items_by_id = {
+            row['id']: {
+                'name': row['name'],
+                'base_price': row['base_price'],
+            }
+            for row in MenuItem.objects.filter(id__in=item_ids).values('id', 'name', 'base_price')
         }
 
     if category_ids:
@@ -56,7 +61,7 @@ def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict[int, str]]:
         }
 
     return {
-        'item_names_by_id': item_names_by_id,
+        'items_by_id': items_by_id,
         'category_names_by_id': category_names_by_id,
     }
 
@@ -81,15 +86,26 @@ def _normalize_id_list(raw) -> list[int]:
     return ids
 
 
-def _item_ref(item_id: int, item_names: dict[int, str]) -> dict:
-    return {'id': item_id, 'name': item_names.get(item_id) or f'Item #{item_id}'}
+def _format_item_base_price(value) -> str | None:
+    if value is None:
+        return None
+    return str(Decimal(str(value)).quantize(Decimal('0.01')))
 
 
-def resolve_applicable_item_names(offer: Offer, item_names: dict[int, str]) -> list[str]:
+def _item_ref(item_id: int, items_by_id: dict[int, dict]) -> dict:
+    meta = items_by_id.get(item_id) or {}
+    ref = {'id': item_id, 'name': meta.get('name') or f'Item #{item_id}'}
+    price = _format_item_base_price(meta.get('base_price'))
+    if price is not None:
+        ref['price'] = price
+    return ref
+
+
+def resolve_applicable_item_names(offer: Offer, items_by_id: dict[int, dict]) -> list[str]:
     applicable = _normalize_id_list(offer.applicable_to)
     if offer.type not in (Offer.OfferType.ITEM, Offer.OfferType.COMBO):
         return []
-    return [item_names.get(item_id) or f'Item #{item_id}' for item_id in applicable]
+    return [_item_ref(item_id, items_by_id)['name'] for item_id in applicable]
 
 
 def resolve_applicable_category_names(offer: Offer, category_names: dict[int, str]) -> list[str]:
@@ -99,9 +115,9 @@ def resolve_applicable_category_names(offer: Offer, category_names: dict[int, st
     return [category_names.get(cat_id) or f'Category #{cat_id}' for cat_id in applicable]
 
 
-def resolve_bogo_item_refs(offer: Offer, item_names: dict[int, str], *, side: str) -> list[dict]:
+def resolve_bogo_item_refs(offer: Offer, items_by_id: dict[int, dict], *, side: str) -> list[dict]:
     if offer.type != Offer.OfferType.BOGO:
         return []
     config = _resolve_bogo_rules(offer)
     ids = config['buy_item_ids'] if side == 'buy' else config['get_item_ids']
-    return [_item_ref(item_id, item_names) for item_id in ids]
+    return [_item_ref(item_id, items_by_id) for item_id in ids]

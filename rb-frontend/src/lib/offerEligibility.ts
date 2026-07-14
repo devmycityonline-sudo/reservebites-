@@ -21,6 +21,7 @@ export function buildCartEligibilityContext(
   items: CartItemAPI[],
   subtotal: number,
 ): CartEligibilityContext {
+  // Count direct cart line menu_item ids only — combo components are not expanded.
   const quantities: Record<number, number> = {};
   const categoryIds: number[] = [];
 
@@ -68,6 +69,114 @@ function joinNames(names: string[], max = MAX_INLINE_NAMES): { text: string; ext
   };
 }
 
+function formatDiscountValue(offer: Offer): string | null {
+  const val = Number(offer.discountValue);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  if (offer.discountType === 'PERCENTAGE') return `${val}% off`;
+  return `₹${Math.round(val)} off`;
+}
+
+/** Plain-language primary mechanic statement for offer cards. */
+export function formatOfferMechanicHeadline(offer: Offer): string {
+  if (offer.type === 'BOGO') {
+    const buyQty = offer.rules?.buy_quantity ?? offer.buyQuantity ?? 1;
+    const getQty = offer.rules?.get_quantity ?? offer.getQuantity ?? 1;
+    const getDiscount = offer.rules?.get_discount_percent ?? 100;
+    if (getDiscount >= 100) {
+      return `Buy ${buyQty}, get ${getQty} free`;
+    }
+    return `Buy ${buyQty}, get ${getQty} at ${getDiscount}% off`;
+  }
+
+  if (offer.type === 'FREE_DELIVERY') {
+    return 'Free delivery';
+  }
+
+  if (offer.type === 'MIN_ORDER') {
+    const discount = formatDiscountValue(offer);
+    const min = Number(offer.minOrderValue ?? 0);
+    if (discount && Number.isFinite(min) && min > 0) {
+      return `${discount} orders over ₹${Math.round(min)}`;
+    }
+    return discount ?? offer.discountLabel ?? offer.title ?? 'Special offer';
+  }
+
+  if (
+    offer.type === 'FLAT' ||
+    offer.type === 'ITEM' ||
+    offer.type === 'CATEGORY' ||
+    offer.type === 'COMBO'
+  ) {
+    return formatDiscountValue(offer) ?? offer.discountLabel ?? offer.title ?? 'Special offer';
+  }
+
+  return offer.discountLabel ?? offer.title ?? 'Special offer';
+}
+
+function parseItemPrice(item: OfferNamedItem): number | null {
+  if (item.price == null || item.price === '') return null;
+  const value = Number(item.price);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function resolveBogoPricingItems(offer: Offer): OfferNamedItem[] {
+  if (offer.bogoGetItems?.length) return offer.bogoGetItems;
+  return offer.bogoBuyItems ?? [];
+}
+
+/**
+ * Pre-cart BOGO savings estimate for offer cards (display only).
+ *
+ * Checkout still discounts cheapest qualifying units via `_calculate_bogo_discount`.
+ * When multiple get-items have different prices we show the upper-bound savings
+ * using the highest eligible base_price; otherwise an exact "Save ₹N".
+ */
+function estimateBogoSavings(offer: Offer): { amount: number; upperBound: boolean } | null {
+  const getQty = Math.max(offer.rules?.get_quantity ?? offer.getQuantity ?? 1, 1);
+  const getDiscount = offer.rules?.get_discount_percent ?? 100;
+  const pricingItems = resolveBogoPricingItems(offer);
+  if (pricingItems.length === 0) return null;
+
+  const prices = pricingItems.map(parseItemPrice);
+  if (prices.some((price) => price == null)) return null;
+
+  const numericPrices = prices as number[];
+  const distinctPrices = [...new Set(numericPrices)];
+  const unitPrice =
+    distinctPrices.length > 1 ? Math.max(...numericPrices) : numericPrices[0];
+  const savings = Math.round(unitPrice * getQty * (getDiscount / 100));
+  if (savings <= 0) return null;
+  return { amount: savings, upperBound: distinctPrices.length > 1 };
+}
+
+/**
+ * Quantified savings pill for offer cards. Returns null when no clean figure
+ * is derivable (e.g. BOGO without item prices, FREE_DELIVERY).
+ */
+export function formatOfferSavingsBadge(offer: Offer): string | null {
+  if (offer.type === 'FREE_DELIVERY') return null;
+
+  if (
+    offer.type === 'FLAT' ||
+    offer.type === 'ITEM' ||
+    offer.type === 'CATEGORY' ||
+    offer.type === 'COMBO' ||
+    offer.type === 'MIN_ORDER'
+  ) {
+    return formatDiscountValue(offer);
+  }
+
+  if (offer.type === 'BOGO') {
+    const estimate = estimateBogoSavings(offer);
+    if (!estimate) return null;
+    return estimate.upperBound
+      ? `Save up to ₹${estimate.amount}`
+      : `Save ₹${estimate.amount}`;
+  }
+
+  return null;
+}
+
 export function formatOfferScopeText(offer: Offer): string {
   const label = offer.discountLabel ?? offer.title;
 
@@ -96,20 +205,58 @@ export function formatOfferScopeText(offer: Offer): string {
 
   if (offer.type === 'ITEM' || offer.type === 'COMBO') {
     const names = offer.applicableItemNames ?? [];
-    if (!names.length) return `${label} on selected items`;
+    if (!names.length) return 'On selected items';
     const joined = joinNames(names);
-    const prefix = offer.type === 'COMBO' ? 'Combo deal' : label;
-    return `${prefix}: ${joined.text}${joined.extra ? ` +${joined.extra} more` : ''}`;
+    return `${joined.text}${joined.extra ? ` +${joined.extra} more` : ''}`;
   }
 
   if (offer.type === 'CATEGORY') {
     const names = offer.applicableCategoryNames ?? [];
-    if (!names.length) return `${label} on selected categories`;
+    if (!names.length) return 'On selected categories';
     const joined = joinNames(names);
-    return `${label} off all items in ${joined.text}${joined.extra ? ` +${joined.extra} more` : ''}`;
+    return `On ${joined.text}${joined.extra ? ` +${joined.extra} more` : ''}`;
   }
 
   return label;
+}
+
+/** Whether OfferScopeSummary renders meaningful scope/chip content for this offer type. */
+export function offerShowsScopeSummary(offer: Offer): boolean {
+  return (
+    offer.type === 'BOGO' ||
+    offer.type === 'ITEM' ||
+    offer.type === 'CATEGORY' ||
+    offer.type === 'COMBO'
+  );
+}
+
+/**
+ * Secondary scope line for offer types that have no item/category chips
+ * (FREE_DELIVERY, whole-order FLAT/MIN_ORDER). Returns null when real scope UI handles it.
+ */
+export function formatOfferScopeFallbackText(offer: Offer): string | null {
+  if (offerShowsScopeSummary(offer)) return null;
+
+  const min = Number(offer.minOrderValue ?? 0);
+  const hasMinOrder = Number.isFinite(min) && min > 0;
+
+  if (offer.type === 'FREE_DELIVERY') {
+    if (hasMinOrder) return `Get free delivery on orders over ₹${Math.round(min)}`;
+    return 'Get free delivery on eligible orders';
+  }
+
+  if (offer.type === 'MIN_ORDER') {
+    return 'Applies to your entire order';
+  }
+
+  if (offer.type === 'FLAT') {
+    const ids = offer.applicableTo ?? [];
+    const names = offer.applicableItemNames ?? [];
+    if (ids.length > 0 || names.length > 0) return null;
+    return 'Applies to your entire order';
+  }
+
+  return null;
 }
 
 export function checkOfferEligibility(

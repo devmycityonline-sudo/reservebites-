@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Loader2, Minus, Plus, SlidersHorizontal, Tag, Trash2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
@@ -17,13 +18,15 @@ import { publicApi } from "@/services/customerApi";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { APIMenuItem, CartItemAPI, CartServiceType } from "@/types/customer";
 import type { Offer } from "@/types/offer";
-import { offerServiceTypeLabel, toApiServiceType } from "@/types/offer";
+import { toApiServiceType } from "@/types/offer";
 import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
 import { menuItemNeedsCustomization } from "@/lib/menuItemCart";
 import { formatAppliedOfferSummary, buildCartEligibilityContext, shouldShowOfferApplyBanner } from "@/lib/offerEligibility";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
+
+const OFFER_CELEBRATE_MS = 1000;
 
 const Cart = () => {
   const navigate = useNavigate();
@@ -52,14 +55,13 @@ const Cart = () => {
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuByItemId, setMenuByItemId] = useState<Map<number, APIMenuItem>>(new Map());
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
-  const [offerApplyError, setOfferApplyError] = useState<string | null>(null);
+  const [offerCelebrate, setOfferCelebrate] = useState(false);
+
+  const hasMountedOfferRef = useRef(false);
+  const prevAppliedOfferCodeRef = useRef<string | null>(null);
+  const celebrateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
-
-  const cartSignature = useMemo(
-    () => items.map((item) => `${item.id}:${item.menu_item}:${item.quantity}`).join("|"),
-    [items],
-  );
 
   const cartMenuItemIds = useMemo(
     () => [...new Set(items.map((item) => item.menu_item))].sort((a, b) => a - b).join(","),
@@ -118,19 +120,56 @@ const Cart = () => {
     };
   }, [cart?.branch, cartMenuItemIds, items.length]);
 
+  const triggerOfferCelebration = (code: string, savings: number) => {
+    setOfferCelebrate(true);
+    if (celebrateTimeoutRef.current) {
+      clearTimeout(celebrateTimeoutRef.current);
+    }
+    celebrateTimeoutRef.current = setTimeout(() => {
+      setOfferCelebrate(false);
+      celebrateTimeoutRef.current = null;
+    }, OFFER_CELEBRATE_MS);
+
+    const roundedSavings = Math.round(savings);
+    toast.success(
+      roundedSavings > 0
+        ? `🎉 Offer applied! You saved ₹${roundedSavings}`
+        : `🎉 Offer ${code} applied!`,
+      { duration: 2800 },
+    );
+  };
+
   useEffect(() => {
-    setOfferApplyError(null);
-  }, [cartSignature, subtotal]);
+    const nextCode = appliedOffer?.code ?? null;
+
+    if (!hasMountedOfferRef.current) {
+      hasMountedOfferRef.current = true;
+      prevAppliedOfferCodeRef.current = nextCode;
+      return;
+    }
+
+    const prevCode = prevAppliedOfferCodeRef.current;
+    if (nextCode && !prevCode) {
+      triggerOfferCelebration(nextCode, appliedOffer?.discountAmount ?? discount);
+    }
+
+    prevAppliedOfferCodeRef.current = nextCode;
+  }, [appliedOffer, discount]);
+
+  useEffect(() => {
+    return () => {
+      if (celebrateTimeoutRef.current) {
+        clearTimeout(celebrateTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const reportOfferApplyFailure = (code: string, error?: string) => {
     const message = error ?? "This offer does not apply to your cart";
     const offer = availableOffers.find((row) => row.code.toUpperCase() === code.trim().toUpperCase());
     const cartContext = buildCartEligibilityContext(items, subtotal);
     if (shouldShowOfferApplyBanner(message, offer, cartContext)) {
-      setOfferApplyError(message);
       toast.error(message);
-    } else {
-      setOfferApplyError(null);
     }
   };
 
@@ -142,8 +181,6 @@ const Cart = () => {
       if (result.ok) {
         clearPendingOffer();
         setCoupon(pending.code);
-        setOfferApplyError(null);
-        toast.success(`Offer ${pending.code} applied!`);
         return;
       }
       clearPendingOffer();
@@ -156,7 +193,6 @@ const Cart = () => {
     if (appliedOffer) {
       clearAppliedOffer();
       setCoupon("");
-      setOfferApplyError(null);
       toast.success("Coupon removed");
       return;
     }
@@ -171,8 +207,6 @@ const Cart = () => {
         reportOfferApplyFailure(coupon.trim(), result.error);
         return;
       }
-      setOfferApplyError(null);
-      toast.success("Coupon applied!");
     } finally {
       setCouponLoading(false);
     }
@@ -187,8 +221,6 @@ const Cart = () => {
         reportOfferApplyFailure(code, result.error);
         return;
       }
-      setOfferApplyError(null);
-      toast.success(`Offer ${code} applied!`);
     } finally {
       setCouponLoading(false);
     }
@@ -291,23 +323,6 @@ const Cart = () => {
         ) : (
           <div className="grid lg:grid-cols-5 gap-6">
             <div className="lg:col-span-3 space-y-4">
-              {offerApplyError ? (
-                <div
-                  className="flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950"
-                  role="alert"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                  <p className="min-w-0 flex-1">{offerApplyError}</p>
-                  <button
-                    type="button"
-                    className="shrink-0 rounded p-1 text-red-500 hover:bg-red-100 hover:text-red-700"
-                    onClick={() => setOfferApplyError(null)}
-                    aria-label="Dismiss offer message"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : null}
               {reorderNotice ? (
                 <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
@@ -425,7 +440,15 @@ const Cart = () => {
                   <h3 className="font-heading font-semibold text-sm mb-2 flex items-center gap-2">
                     <Tag className="h-4 w-4 text-primary" /> Coupon
                   </h3>
-                  <div className="flex gap-2">
+                  <motion.div
+                    className="flex gap-2 rounded-lg p-0.5"
+                    animate={{
+                      boxShadow: offerCelebrate
+                        ? "0 0 0 2px rgba(34, 197, 94, 0.45)"
+                        : "0 0 0 0px rgba(34, 197, 94, 0)",
+                    }}
+                    transition={{ duration: 0.35 }}
+                  >
                     <Input
                       placeholder="Enter code"
                       value={coupon}
@@ -433,30 +456,38 @@ const Cart = () => {
                       className="text-sm"
                       disabled={Boolean(appliedOffer)}
                     />
-                    <Button variant="outline" size="sm" onClick={() => void handleApplyCoupon()} disabled={couponLoading}>
-                      {couponLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : appliedOffer ? (
-                        "Remove"
-                      ) : (
-                        "Apply"
-                      )}
-                    </Button>
-                  </div>
-                  {appliedOffer ? (
-                    <div className="mt-2 space-y-1 text-xs text-green-600">
-                      <p className="font-medium">{appliedOffer.code} applied</p>
-                      {appliedOffer.offer.serviceTypes?.length ? (
-                        <p className="text-muted-foreground">
-                          Valid for {offerServiceTypeLabel(cart?.service_type ?? mode)}
-                        </p>
-                      ) : null}
+                    <div className="flex items-center gap-1.5">
+                      <AnimatePresence>
+                        {appliedOffer && offerCelebrate ? (
+                          <motion.span
+                            key="offer-applied-check"
+                            initial={{ opacity: 0, scale: 0.5 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.8 }}
+                            transition={{ duration: 0.25 }}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-green-50 text-green-600"
+                            aria-hidden
+                          >
+                            <Check className="h-4 w-4" />
+                          </motion.span>
+                        ) : null}
+                      </AnimatePresence>
+                      <Button variant="outline" size="sm" onClick={() => void handleApplyCoupon()} disabled={couponLoading}>
+                        {couponLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : appliedOffer ? (
+                          "Remove"
+                        ) : (
+                          "Apply"
+                        )}
+                      </Button>
                     </div>
-                  ) : (
+                  </motion.div>
+                  {!appliedOffer ? (
                     <p className="text-[10px] text-muted-foreground mt-1">
                       Enter a code manually or pick from available offers below
                     </p>
-                  )}
+                  ) : null}
                   {!appliedOffer && availableOffers.length > 0 ? (
                     <CartOfferPicker
                       className="mt-3"
@@ -477,19 +508,39 @@ const Cart = () => {
                     <span className="text-muted-foreground">Subtotal</span>
                     <span>₹{subtotal.toFixed(0)}</span>
                   </div>
-                  {discount > 0 && (
-                    <div className="flex justify-between text-green-600">
-                      <span>
-                        Discount
-                        {appliedOffer ? (
-                          <span className="block text-[10px] font-normal text-green-700/80">
-                            {formatAppliedOfferSummary(appliedOffer.offer, discount, freeDelivery)}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span>-₹{discount.toFixed(0)}</span>
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {discount > 0 ? (
+                      <motion.div
+                        key="cart-discount-row"
+                        layout
+                        initial={{ opacity: 0, y: -8 }}
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          backgroundColor: offerCelebrate
+                            ? ["rgba(34, 197, 94, 0.14)", "rgba(34, 197, 94, 0)"]
+                            : "rgba(34, 197, 94, 0)",
+                        }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{
+                          opacity: { duration: 0.35 },
+                          y: { duration: 0.35 },
+                          backgroundColor: { duration: 0.85, ease: "easeOut" },
+                        }}
+                        className="-mx-2 flex justify-between rounded-lg px-2 py-1.5 text-green-600"
+                      >
+                        <span>
+                          Discount
+                          {appliedOffer ? (
+                            <span className="block text-[10px] font-normal text-green-700/80">
+                              {formatAppliedOfferSummary(appliedOffer.offer, discount, freeDelivery)}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="tabular-nums">-₹{discount.toFixed(0)}</span>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Delivery</span>
                     <span>
@@ -503,7 +554,17 @@ const Cart = () => {
                   <Separator />
                   <div className="flex justify-between font-heading font-bold text-base">
                     <span>Total</span>
-                    <span>₹{total.toFixed(0)}</span>
+                    <motion.span
+                      animate={
+                        offerCelebrate
+                          ? { scale: [1, 1.07, 1], color: ["#111827", "#16a34a", "#111827"] }
+                          : { scale: 1, color: "#111827" }
+                      }
+                      transition={{ duration: 0.75, ease: "easeOut" }}
+                      className="tabular-nums"
+                    >
+                      ₹{total.toFixed(0)}
+                    </motion.span>
                   </div>
                 </div>
 

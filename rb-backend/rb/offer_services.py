@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from rb.offer_models import Offer, OfferRedemption
-from rb.offer_schedule_utils import offer_is_active_now
+from rb.offer_schedule_utils import get_offer_schedule_failure
 
 OFFER_NOT_AVAILABLE_MESSAGE = "This offer isn't available right now."
 OFFER_STACKING_MESSAGE = (
@@ -48,6 +48,70 @@ def get_offer_status(offer: Offer) -> str:
     return 'active'
 
 
+def _parse_branch_id_list(values) -> set[int]:
+    try:
+        return {int(x) for x in (values or []) if int(x) > 0}
+    except (TypeError, ValueError):
+        return set()
+
+
+def offer_is_enabled_for_branch(offer: Offer, branch_id: int | None) -> bool:
+    """Global is_active plus per-branch disable list."""
+    if not offer.is_active:
+        return False
+    if branch_id is None:
+        return True
+    return int(branch_id) not in _parse_branch_id_list(offer.disabled_branch_ids)
+
+
+def _scoped_branch_ids_for_offer(offer: Offer, restaurant_id: int) -> set[int]:
+    from rb.models import Branch
+
+    try:
+        scoped = {int(x) for x in (offer.branch_ids or []) if int(x) > 0}
+    except (TypeError, ValueError):
+        scoped = set()
+    if scoped:
+        return scoped
+    return set(
+        Branch.objects.filter(restaurant_id=restaurant_id, is_active=True).values_list('id', flat=True)
+    )
+
+
+def toggle_offer_for_branch(offer: Offer, branch_id: int, *, restaurant_id: int) -> bool:
+    """
+    Toggle whether an offer is enabled for a single branch.
+    Returns the new enabled state for that branch.
+    """
+    disabled = _parse_branch_id_list(offer.disabled_branch_ids)
+    branch_id = int(branch_id)
+    currently_enabled = bool(offer.is_active) and branch_id not in disabled
+
+    if currently_enabled:
+        disabled.add(branch_id)
+        offer.disabled_branch_ids = sorted(disabled)
+        scoped = _scoped_branch_ids_for_offer(offer, restaurant_id)
+        if scoped and scoped.issubset(disabled):
+            offer.is_active = False
+        offer.save(update_fields=['disabled_branch_ids', 'is_active', 'updated_at'])
+        return False
+
+    disabled.discard(branch_id)
+    offer.disabled_branch_ids = sorted(disabled)
+    offer.is_active = True
+    offer.save(update_fields=['disabled_branch_ids', 'is_active', 'updated_at'])
+    return True
+
+
+def get_offer_status_for_branch(offer: Offer, branch_id: int | None) -> str:
+    status = get_offer_status(offer)
+    if status != 'active':
+        return status
+    if branch_id is not None and not offer_is_enabled_for_branch(offer, branch_id):
+        return 'inactive'
+    return 'active'
+
+
 def format_discount_label(offer: Offer) -> str:
     if offer.type == Offer.OfferType.FREE_DELIVERY:
         return 'Free Delivery'
@@ -75,6 +139,24 @@ def reject_offer_stacking(
     return OFFER_STACKING_MESSAGE
 
 
+def _validation_failure(reason: str, message: str, **extra) -> dict:
+    payload = {'reason': reason, 'message': message}
+    payload.update(extra)
+    return payload
+
+
+def _attach_validation_failure(result: dict, failure: dict | None) -> dict:
+    if not failure:
+        return result
+    result['reason'] = failure['reason']
+    result['message'] = failure['message']
+    result['failure'] = failure
+    for key, value in failure.items():
+        if key not in {'reason', 'message'}:
+            result[key] = value
+    return result
+
+
 def build_offer_cart_context(
     *,
     line_items=None,
@@ -87,6 +169,10 @@ def build_offer_cart_context(
 
     Returns menu_item_ids (legacy repeated-per-unit list), category_ids, quantities,
     and base_prices keyed by menu item id.
+
+    Counts only direct cart line menu_item ids. Combo shells are not expanded into
+    their MenuComboComponent rows — bundled components do not count toward standalone
+    ITEM/BOGO eligibility (avoids stacking combo pricing with item-targeted offers).
     """
     quantities: dict[int, int] = {}
     base_prices: dict[int, Decimal] = {}
@@ -322,6 +408,80 @@ def compute_offer_discount(
     return discount.quantize(Decimal('0.01'))
 
 
+def _cart_discount_failure(
+    offer: Offer,
+    *,
+    subtotal: Decimal,
+    delivery_fee: Decimal,
+    cart_menu_item_ids: list | None,
+    cart_category_ids: list | None,
+    line_items=None,
+    cart_items=None,
+) -> dict:
+    context = build_offer_cart_context(
+        line_items=line_items,
+        cart_items=cart_items,
+        menu_item_ids=cart_menu_item_ids,
+        category_ids=cart_category_ids,
+    )
+    cart_quantities = context['quantities']
+    menu_item_ids = context['menu_item_ids']
+    category_ids = context['category_ids']
+    applicable = [int(x) for x in (offer.applicable_to or [])]
+
+    if offer.type == Offer.OfferType.BOGO:
+        config = _resolve_bogo_rules(offer)
+        buy_ids = config['buy_item_ids']
+        buy_quantity = max(config['buy_quantity'], 1)
+        if buy_ids:
+            total_buy_units = sum(cart_quantities.get(item_id, 0) for item_id in buy_ids)
+            if total_buy_units < buy_quantity:
+                shortfall = buy_quantity - total_buy_units
+                from menu.models import MenuItem
+
+                item = MenuItem.objects.filter(id__in=buy_ids).first()
+                item_name = item.name if item else 'qualifying item'
+                if shortfall == 1:
+                    message = f'Add 1 more {item_name} to use this offer.'
+                else:
+                    message = f'Add {shortfall} more {item_name} to use this offer.'
+                return _validation_failure(
+                    'min_items_not_met',
+                    message,
+                    items_needed=shortfall,
+                    item_name=item_name,
+                )
+
+    if offer.type in (Offer.OfferType.ITEM, Offer.OfferType.COMBO):
+        if applicable and not any(item_id in applicable for item_id in menu_item_ids):
+            from menu.models import MenuItem
+
+            item = MenuItem.objects.filter(id__in=applicable).first()
+            item_name = item.name if item else 'a qualifying item'
+            return _validation_failure(
+                'cart_not_eligible',
+                f'Add {item_name} to use this offer.',
+                item_name=item_name,
+            )
+
+    if offer.type == Offer.OfferType.CATEGORY:
+        if applicable and not any(cat_id in applicable for cat_id in category_ids):
+            from menu.models import MenuCategory
+
+            category = MenuCategory.objects.filter(id__in=applicable).first()
+            category_name = category.name if category else 'a qualifying category'
+            return _validation_failure(
+                'cart_not_eligible',
+                f'Add an item from {category_name} to use this offer.',
+                item_name=category_name,
+            )
+
+    return _validation_failure(
+        'cart_not_eligible',
+        'This offer does not apply to your cart.',
+    )
+
+
 def calculate_discount_amount(
     offer: Offer,
     *,
@@ -402,7 +562,7 @@ def offer_applies_to_service(offer: Offer, service_type: str | None) -> bool:
 
 
 def offer_applies_to_branch(offer: Offer, branch_id: int | None) -> bool:
-    """Ensure an offer can be used for the selected branch."""
+    """Empty branch_ids means all branches; otherwise branch_id must be listed."""
     if not branch_id:
         return True
 
@@ -411,58 +571,121 @@ def offer_applies_to_branch(offer: Offer, branch_id: int | None) -> bool:
     except (TypeError, ValueError):
         return False
 
-    if scoped_branch_ids:
-        return int(branch_id) in scoped_branch_ids
-
-    try:
-        normalized_ids = [int(x) for x in (offer.applicable_to or []) if int(x) > 0]
-    except (TypeError, ValueError):
-        return False
-
-    if not normalized_ids:
+    if not scoped_branch_ids:
         return True
 
-    from menu.models import MenuCategory, MenuItem
+    return int(branch_id) in scoped_branch_ids
 
-    if offer.type == Offer.OfferType.CATEGORY:
-        return MenuCategory.objects.filter(
-            id__in=normalized_ids,
-            branch_id=branch_id,
-            is_active=True,
-            is_disabled_by_admin=False,
-        ).exists()
 
-    if offer.type in (Offer.OfferType.ITEM, Offer.OfferType.BOGO):
-        return MenuItem.objects.filter(
-            id__in=normalized_ids,
-            branch_id=branch_id,
-            is_active=True,
-            is_available=True,
-        ).exists()
+def offer_is_available_at_branch(offer: Offer, branch_id: int | None) -> bool:
+    """Branch scope and per-branch enablement."""
+    if branch_id is None:
+        return bool(offer.is_active)
+    return offer_applies_to_branch(offer, branch_id) and offer_is_enabled_for_branch(offer, branch_id)
 
-    if offer.type == Offer.OfferType.COMBO:
-        return MenuItem.objects.filter(
-            id__in=normalized_ids,
-            branch_id=branch_id,
-            item_type=MenuItem.ItemType.COMBO,
-            is_active=True,
-            is_available=True,
-        ).exists()
 
-    return (
-        MenuItem.objects.filter(
-            id__in=normalized_ids,
-            branch_id=branch_id,
+def _public_branch_offers_for_service(restaurant_ids, *, service_type: str, now=None):
+    """Active, in-window, schedule-valid offers for listing badges."""
+    from collections import defaultdict
+
+    from django.utils import timezone
+
+    from rb.customer_serializers import normalize_service_type
+    from rb.offer_schedule_utils import filter_offers_active_now
+
+    if not restaurant_ids:
+        return {}
+
+    now = now or timezone.now()
+    normalized_service = normalize_service_type(service_type)
+    offers_qs = (
+        Offer.objects.filter(
+            restaurant_id__in=restaurant_ids,
             is_active=True,
-            is_available=True,
-        ).exists()
-        or MenuCategory.objects.filter(
-            id__in=normalized_ids,
-            branch_id=branch_id,
-            is_active=True,
-            is_disabled_by_admin=False,
-        ).exists()
+            show_on_page=True,
+            start_date__lte=now,
+            end_date__gte=now,
+        )
+        .order_by('end_date')
     )
+    offers = [o for o in offers_qs if offer_applies_to_service(o, normalized_service)]
+    offers = filter_offers_active_now(offers, now)
+
+    by_restaurant = defaultdict(list)
+    for offer in offers:
+        by_restaurant[offer.restaurant_id].append(offer)
+    return by_restaurant
+
+
+def get_branch_offer_badge(branch, *, service_type: str = 'delivery', now=None) -> str | None:
+    """First eligible public discount label for a branch card, or None."""
+    by_restaurant = _public_branch_offers_for_service(
+        [branch.restaurant_id],
+        service_type=service_type,
+        now=now,
+    )
+    for offer in by_restaurant.get(branch.restaurant_id, []):
+        if offer_is_available_at_branch(offer, branch.id):
+            return format_discount_label(offer)
+    return None
+
+
+def build_branch_offer_badge_map(branches, *, service_type: str = 'delivery', now=None) -> dict[int, str]:
+    """Map branch.id -> public discount label for eligible offers at that branch."""
+    branch_list = list(branches)
+    if not branch_list:
+        return {}
+
+    restaurant_ids = {branch.restaurant_id for branch in branch_list}
+    by_restaurant = _public_branch_offers_for_service(
+        restaurant_ids,
+        service_type=service_type,
+        now=now,
+    )
+
+    badge_map: dict[int, str] = {}
+    for branch in branch_list:
+        for offer in by_restaurant.get(branch.restaurant_id, []):
+            if offer_is_available_at_branch(offer, branch.id):
+                badge_map[branch.id] = format_discount_label(offer)
+                break
+    return badge_map
+
+
+def offer_applies_to_any_branch(offer: Offer, branches) -> bool:
+    """True when the offer is enabled on at least one branch in the iterable."""
+    for branch in branches or []:
+        branch_id = getattr(branch, 'id', branch)
+        if offer_is_available_at_branch(offer, branch_id):
+            return True
+    return False
+
+
+def resolve_marketplace_branch_for_offer(offer: Offer, branches) -> int | None:
+    """
+    Pick the branch id to surface on marketplace cards for this offer.
+    Prefers the first matching scoped branch (primary-first ordering in branches).
+    """
+    branch_list = list(branches or [])
+    if not branch_list:
+        return None
+
+    try:
+        scoped_branch_ids = [int(x) for x in (offer.branch_ids or []) if int(x) > 0]
+    except (TypeError, ValueError):
+        scoped_branch_ids = []
+
+    if not scoped_branch_ids:
+        for branch in branch_list:
+            if offer_is_enabled_for_branch(offer, branch.id):
+                return branch.id
+        return branch_list[0].id
+
+    scoped_set = set(scoped_branch_ids)
+    for branch in branch_list:
+        if branch.id in scoped_set and offer_is_enabled_for_branch(offer, branch.id):
+            return branch.id
+    return None
 
 
 def validate_offer_for_checkout(
@@ -476,41 +699,73 @@ def validate_offer_for_checkout(
     line_items=None,
     cart_items=None,
     service_type=None,
+    branch_id: int | None = None,
     customer_phone: str | None = None,
     existing_offer_code: str | None = None,
     offer_code: str | None = None,
 ):
-    errors = []
+    failures: list[dict] = []
 
     stacking_error = reject_offer_stacking(
         existing_offer_code=existing_offer_code,
         new_offer_code=offer_code or offer.code,
     )
     if stacking_error:
-        errors.append(stacking_error)
+        failures.append(_validation_failure('offer_stacking', stacking_error))
 
-    if not offer_is_active_now(offer):
-        errors.append(OFFER_NOT_AVAILABLE_MESSAGE)
+    schedule_failure = get_offer_schedule_failure(offer)
+    if schedule_failure:
+        failures.append(schedule_failure)
+
     if not offer_applies_to_service(offer, service_type):
-        errors.append('This offer is not valid for your order type.')
+        failures.append(_validation_failure(
+            'invalid_service_type',
+            'This offer is not valid for your order type.',
+        ))
+    if branch_id is not None and not offer_applies_to_branch(offer, branch_id):
+        failures.append(_validation_failure(
+            'invalid_branch',
+            'This offer is not valid for the selected branch.',
+        ))
+    elif branch_id is not None and not offer_is_enabled_for_branch(offer, branch_id):
+        failures.append(_validation_failure(
+            'invalid_branch',
+            'This offer is not active for the selected branch.',
+        ))
     if offer.max_total_uses is not None and offer.total_used_count >= offer.max_total_uses:
-        errors.append('This offer has reached its usage limit.')
+        failures.append(_validation_failure(
+            'usage_limit_reached',
+            'This offer has reached its usage limit.',
+        ))
 
     if offer.max_uses_per_user is not None:
         phone_norm = normalize_offer_phone(customer_phone)
         if phone_norm:
             if _per_user_limit_reached(offer, customer_phone=phone_norm):
-                errors.append('You have already used this offer the maximum number of times.')
+                failures.append(_validation_failure(
+                    'customer_limit_reached',
+                    'You have already used this offer the maximum number of times.',
+                ))
         elif _should_enforce_per_user_via_user_account(user):
             if _per_user_limit_reached(offer, user=user):
-                errors.append('You have already used this offer the maximum number of times.')
+                failures.append(_validation_failure(
+                    'customer_limit_reached',
+                    'You have already used this offer the maximum number of times.',
+                ))
         else:
-            errors.append(PHONE_REQUIRED_FOR_OFFER_MESSAGE)
+            failures.append(_validation_failure(
+                'phone_required',
+                PHONE_REQUIRED_FOR_OFFER_MESSAGE,
+            ))
 
     subtotal_dec = _as_decimal(subtotal)
     min_order = _as_decimal(offer.min_order_value)
     if min_order and subtotal_dec < min_order:
-        errors.append(f'Minimum order value of ₹{min_order:.0f} required.')
+        failures.append(_validation_failure(
+            'min_order_not_met',
+            f'Minimum order value of ₹{min_order:.0f} required.',
+            min_order_value=str(min_order.quantize(Decimal('0.01'))),
+        ))
 
     discount = compute_offer_discount(
         offer,
@@ -524,15 +779,25 @@ def validate_offer_for_checkout(
     )
 
     if offer.type != Offer.OfferType.FREE_DELIVERY and discount <= 0:
-        if not errors:
-            errors.append('This offer does not apply to your cart.')
+        if not failures:
+            failures.append(_cart_discount_failure(
+                offer,
+                subtotal=subtotal_dec,
+                delivery_fee=_as_decimal(delivery_fee),
+                cart_menu_item_ids=cart_menu_item_ids,
+                cart_category_ids=cart_category_ids,
+                line_items=line_items,
+                cart_items=cart_items,
+            ))
 
-    return {
-        'valid': len(errors) == 0,
-        'errors': errors,
+    first_failure = failures[0] if failures else None
+    result = {
+        'valid': len(failures) == 0,
+        'errors': [failure['message'] for failure in failures],
         'discount_amount': discount,
         'free_delivery': offer.type == Offer.OfferType.FREE_DELIVERY and discount > 0,
     }
+    return _attach_validation_failure(result, first_failure)
 
 
 def record_offer_redemption(
@@ -611,6 +876,7 @@ def resolve_offer_for_order(
     menu_item_ids=None,
     category_ids=None,
     service_type=None,
+    branch_id=None,
     customer_phone: str | None = None,
     existing_offer_code: str | None = None,
 ):
@@ -641,11 +907,12 @@ def resolve_offer_for_order(
         cart_category_ids=category_ids or [],
         line_items=line_items,
         service_type=service_type,
+        branch_id=branch_id,
         customer_phone=customer_phone,
         existing_offer_code=existing_offer_code,
         offer_code=code,
     )
     if not result['valid']:
-        raise ValueError(result['errors'][0] if result['errors'] else 'Invalid offer code.')
+        raise ValueError(result.get('message') or (result['errors'][0] if result['errors'] else 'Invalid offer code.'))
 
     return offer, result['discount_amount'], result['free_delivery']

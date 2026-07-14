@@ -19,21 +19,24 @@ export function useMarketplaceOffers(serviceType: string, city?: string) {
   return { offers, loading };
 }
 
-export function buildRestaurantOfferMap(offers: MarketplaceOffer[]) {
+export function buildBranchOfferCodeMap(offers: MarketplaceOffer[]) {
   const map = new Map<number, string>();
   for (const offer of offers) {
-    if (!map.has(offer.restaurantId)) {
-      map.set(offer.restaurantId, offer.discountLabel || offer.title);
+    const branchId = offer.branchId;
+    if (branchId == null) continue;
+    if (!map.has(branchId)) {
+      map.set(branchId, offer.code);
     }
   }
   return map;
 }
 
-export function buildRestaurantOfferCodeMap(offers: MarketplaceOffer[]) {
+/** @deprecated Use restaurant.offer_badge from the public restaurant list API instead. */
+export function buildRestaurantOfferMap(offers: MarketplaceOffer[]) {
   const map = new Map<number, string>();
   for (const offer of offers) {
     if (!map.has(offer.restaurantId)) {
-      map.set(offer.restaurantId, offer.code);
+      map.set(offer.restaurantId, offer.discountLabel || offer.title);
     }
   }
   return map;

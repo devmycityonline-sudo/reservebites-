@@ -65,7 +65,7 @@ function CompactOfferRow({
   return (
     <div
       className={cn(
-        "rounded-lg border px-2.5 py-2 text-left transition-colors",
+        "rounded-lg border px-2.5 py-2.5 text-left transition-colors",
         selected
           ? "border-[#f05a28]/40 bg-orange-50/80"
           : ineligible
@@ -162,7 +162,14 @@ export function CartOfferPicker({
         </button>
       </CollapsibleTrigger>
       <CollapsibleContent className="pt-2">
-        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
+        <div
+          className={cn(
+            "space-y-2 pb-1",
+            offers.length > 3
+              ? "max-h-[min(22rem,55vh)] overflow-y-auto overscroll-contain pr-1"
+              : undefined,
+          )}
+        >
           {offers.map((offer) => (
             <CompactOfferRow
               key={offer.id}

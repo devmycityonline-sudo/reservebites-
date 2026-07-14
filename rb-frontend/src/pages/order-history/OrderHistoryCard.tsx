@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
-import { CarFront, Clock3, Headset, MapPin, Package, UtensilsCrossed, X } from 'lucide-react';
+import { CarFront, Clock3, Headset, MapPin, Package, UtensilsCrossed } from 'lucide-react';
 
 import OrderReviewActions from '@/components/orders/OrderReviewActions';
 import ReorderButton from '@/components/orders/ReorderButton';
-import { canCustomerCancel, getOrderStatusHeadline } from '@/components/orders/orderStatusUtils';
+import { getOrderStatusHeadline } from '@/components/orders/orderStatusUtils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import heroFood from '@/assets/hero-food.jpg';
@@ -13,7 +13,7 @@ import { canShowOrderReviewTrigger, canShowReviewedBadge } from '@/lib/orderRevi
 import type { TakeawayOrder, TakeawayOrderStatus } from '@/types/order';
 
 import {
-  formatItemsSummary,
+  formatOrderItemsHeading,
   getExtraItemCount,
   getPrimaryOrderImage,
   getPrimaryOrderItem,
@@ -76,20 +76,15 @@ const trackPathFor = (order: TakeawayOrder) =>
 
 type OrderHistoryCardProps = {
   order: TakeawayOrder;
-  onCancel: (orderId: number) => void;
-  cancelPending: boolean;
   onSupport: (order: TakeawayOrder) => void;
   onReviewed: (orderId: number, rating: number) => void;
 };
 
 export default function OrderHistoryCard({
   order,
-  onCancel,
-  cancelPending,
   onSupport,
   onReviewed,
 }: OrderHistoryCardProps) {
-  const canCancel = canCustomerCancel(order.status);
   const trackable = TRACKABLE_STATUSES.has(order.status);
   const showReviewActions = canShowOrderReviewTrigger(order) || canShowReviewedBadge(order);
   const trackPath = trackPathFor(order);
@@ -99,13 +94,14 @@ export default function OrderHistoryCard({
   const primaryItem = getPrimaryOrderItem(order);
   const extraCount = getExtraItemCount(order);
   const statusHeadline = getOrderStatusHeadline(order.status, order.service_type);
+  const itemsHeading = formatOrderItemsHeading(order);
 
   return (
     <article className="group overflow-hidden rounded-2xl border border-gray-100/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-orange-100 hover:shadow-[0_14px_40px_rgba(240,90,40,0.12)]">
       <Link
         to={`/orders/${order.id}`}
         className="block p-4 sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2"
-        aria-label={`View order from ${order.restaurant_name}`}
+        aria-label={`View order: ${itemsHeading} from ${order.restaurant_name}`}
       >
         <div className="flex gap-4">
           <div className="relative shrink-0">
@@ -125,8 +121,8 @@ export default function OrderHistoryCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="font-heading text-lg font-bold leading-tight text-gray-900 sm:text-xl">
-                  {order.restaurant_name}
+                <h3 className="font-heading text-lg font-bold leading-snug text-gray-900 sm:text-xl">
+                  {itemsHeading}
                 </h3>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                   <Badge
@@ -143,6 +139,7 @@ export default function OrderHistoryCard({
                   <span aria-hidden>·</span>
                   <span>{formatOrderDate(order.created_at)}</span>
                 </div>
+                <p className="mt-1.5 text-sm text-gray-500">{order.restaurant_name}</p>
               </div>
               <p className="shrink-0 text-right text-sm font-bold text-gray-900 sm:text-base">
                 ₹{parseFloat(order.total_amount).toFixed(0)}
@@ -150,10 +147,6 @@ export default function OrderHistoryCard({
             </div>
 
             <p className="mt-2.5 text-sm font-medium leading-snug text-[#f05a28]">{statusHeadline}</p>
-
-            <p className="mt-2 line-clamp-2 text-sm font-normal text-gray-500">
-              {formatItemsSummary(order)}
-            </p>
 
             {ready ? (
               <div
@@ -172,21 +165,9 @@ export default function OrderHistoryCard({
         </div>
       </Link>
 
-      {(canCancel || trackable || showReviewActions || order.items.length > 0) && (
+      {(trackable || showReviewActions || order.items.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 bg-gray-50/60 px-4 py-3 sm:px-5">
           {order.items.length > 0 ? <ReorderButton order={order} /> : null}
-          {canCancel ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 rounded-xl border-red-200 px-4 text-red-500 hover:bg-red-50 focus-visible:ring-red-300"
-              disabled={cancelPending}
-              onClick={() => onCancel(order.id)}
-            >
-              <X className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Cancel
-            </Button>
-          ) : null}
           {trackable ? (
             <Button
               size="sm"

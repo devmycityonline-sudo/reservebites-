@@ -253,6 +253,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     is_open_now = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
+    offer_badge = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
@@ -264,7 +265,18 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'accepts_takeaway',
             'is_temporarily_closed', 'temporarily_closed_until',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
+            'offer_badge',
         ]
+
+    def get_offer_badge(self, obj):
+        badges = self.context.get('branch_offer_badges')
+        if badges is not None:
+            return badges.get(obj.id)
+
+        from rb.offer_services import get_branch_offer_badge
+
+        service_type = self.context.get('offer_badge_service_type', 'delivery')
+        return get_branch_offer_badge(obj, service_type=service_type)
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj.restaurant, self.context.get('request'))
@@ -977,10 +989,6 @@ class PlaceOrderSerializer(serializers.Serializer):
             ).first()
             if not offer:
                 raise serializers.ValidationError({'offer_code': 'Invalid offer code.'})
-            from rb.offer_services import offer_applies_to_branch
-
-            if not offer_applies_to_branch(offer, cart.branch_id):
-                raise serializers.ValidationError({'offer_code': 'This offer is not valid for this branch.'})
 
             subtotal = Decimal('0')
             for cart_item in cart.items.select_related('menu_item', 'variant').all():
@@ -1013,10 +1021,13 @@ class PlaceOrderSerializer(serializers.Serializer):
                 cart_category_ids=category_ids,
                 cart_items=cart.items.select_related('menu_item').all(),
                 service_type=attrs['service_type'],
+                branch_id=cart.branch_id,
                 offer_code=offer_code,
             )
             if not result['valid']:
-                raise serializers.ValidationError({'offer_code': result['errors'][0]})
+                raise serializers.ValidationError({
+                    'offer_code': result.get('message') or result['errors'][0],
+                })
 
             attrs['offer'] = offer
             attrs['offer_discount'] = result['discount_amount']

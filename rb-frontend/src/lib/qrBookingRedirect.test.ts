@@ -15,6 +15,7 @@ vi.mock('@/services/walkinApi', () => ({
 import { resolvePublicTable } from '@/services/tablesService';
 import { walkinApi } from '@/services/walkinApi';
 import {
+  buildRestaurantDetailPath,
   buildRestaurantReservePath,
   resolveBookingScanFromLocal,
   resolveBookingScanTarget,
@@ -72,6 +73,18 @@ describe('qrBookingRedirect (DineIn Book Now / QR scan)', () => {
   it('builds reserve URL with branch and dine-in mode', () => {
     expect(buildRestaurantReservePath('ocean-flame', 12)).toBe(
       '/restaurant/ocean-flame/reserve?branch=12&mode=dine-in',
+    );
+  });
+
+  it('builds restaurant detail URL with branch and dine-in mode', () => {
+    expect(buildRestaurantDetailPath('bitess-1', 17)).toBe(
+      '/restaurant/bitess-1?branch=17&mode=dine-in',
+    );
+  });
+
+  it('builds restaurant detail URL with explicit mode', () => {
+    expect(buildRestaurantDetailPath('ocean-flame', 18, 'takeaway')).toBe(
+      '/restaurant/ocean-flame?branch=18&mode=takeaway',
     );
   });
 

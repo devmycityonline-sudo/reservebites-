@@ -255,6 +255,7 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                     delivery_fee=lane_fee,
                     line_items=line_items,
                     service_type='drive_through',
+                    branch_id=branch.id,
                 )
             except ValueError as exc:
                 raise serializers.ValidationError({'offer_code': str(exc)}) from exc

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { addDays, format, parseISO } from 'date-fns';
 import {
+  Armchair,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -9,6 +10,8 @@ import {
   Clock,
   Loader2,
   MapPin,
+  Minus,
+  Plus,
   Sparkles,
   Users,
   Utensils,
@@ -16,6 +19,7 @@ import {
 
 import AppLayout from '@/components/layout/AppLayout';
 import ProceedToPayLoginSheet from '@/components/flows/ProceedToPayLoginSheet';
+import BookingDatePicker from '@/components/reservations/BookingDatePicker';
 import { useAuth } from '@/context/AuthContext';
 import {
   useAvailableTables,
@@ -36,14 +40,11 @@ import {
 } from '@/components/ui/select';
 import { getRestaurantDetailPath } from '@/lib/restaurantBranch';
 import { cn } from '@/lib/utils';
+import { buildRestaurantDetailPath } from '@/lib/qrBookingRedirect';
 import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
 import { toast } from 'sonner';
 
 const STEPS = ['Date & guests', 'Pick a time', 'Table (optional)', 'Confirm'];
-
-function todayIso() {
-  return format(new Date(), 'yyyy-MM-dd');
-}
 
 function quickDateOptions() {
   const today = new Date();
@@ -85,12 +86,25 @@ const RestaurantReserve = () => {
   const [guestEmail, setGuestEmail] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [success, setSuccess] = useState<{
     reservation_number: string;
     confirmation_code: string;
   } | null>(null);
 
   const selectedBranch = branches.find((b) => b.id === branchId);
+
+  const restaurantDetailBackPath = useMemo(() => {
+    if (!slug) return '/dine-in';
+
+    const branchParam = searchParams.get('branch');
+    const branchFromUrl = branchParam ? Number(branchParam) : NaN;
+    const resolvedBranchId =
+      Number.isFinite(branchFromUrl) && branchFromUrl > 0 ? branchFromUrl : branchId;
+    const mode = searchParams.get('mode') ?? 'dine-in';
+
+    return buildRestaurantDetailPath(slug, resolvedBranchId, mode);
+  }, [slug, searchParams, branchId]);
 
   useEffect(() => {
     if (!slug) {
@@ -283,40 +297,52 @@ const RestaurantReserve = () => {
   }
 
   const summaryCard = (
-    <div className="rounded-2xl border border-[#f8ddd3] bg-gradient-to-br from-[#fff7f4] to-white p-4">
-      <div className="mb-3 flex items-center gap-2">
+    <div className="overflow-hidden rounded-2xl border border-[#ecd9cf] bg-white shadow-[0_4px_24px_-8px_rgba(240,90,40,0.12)]">
+      <div className="flex items-center gap-2 border-b border-[#f5ddd0] bg-[#fff4ee] px-5 py-3.5">
         <Sparkles className="h-4 w-4 text-[#f05a28]" />
         <p className="text-sm font-bold text-gray-900">Booking summary</p>
       </div>
-      <dl className="space-y-2 text-sm">
-        <div className="flex justify-between gap-3">
+      <dl className="divide-y divide-[#f5ebe3] px-5 py-1">
+        <div className="flex items-start justify-between gap-3 py-3">
           <dt className="text-gray-500">Restaurant</dt>
           <dd className="text-right font-medium text-gray-900">{restaurantName}</dd>
         </div>
         {selectedBranch && branches.length > 1 ? (
-          <div className="flex justify-between gap-3">
+          <div className="flex items-start justify-between gap-3 py-3">
             <dt className="text-gray-500">Branch</dt>
             <dd className="text-right font-medium text-gray-900">{selectedBranch.name}</dd>
           </div>
         ) : null}
-        <div className="flex justify-between gap-3">
-          <dt className="text-gray-500">Date</dt>
+        <div className="flex items-center justify-between gap-3 py-3">
+          <dt className="flex items-center gap-2 text-gray-500">
+            <CalendarDays className="h-4 w-4 text-[#f05a28]" />
+            Date
+          </dt>
           <dd className="font-medium text-gray-900">
             {date ? format(parseISO(date), 'EEE, d MMM yyyy') : '—'}
           </dd>
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-gray-500">Guests</dt>
+        <div className="flex items-center justify-between gap-3 py-3">
+          <dt className="flex items-center gap-2 text-gray-500">
+            <Users className="h-4 w-4 text-[#f05a28]" />
+            Guests
+          </dt>
           <dd className="font-medium text-gray-900">{partySize}</dd>
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-gray-500">Time</dt>
+        <div className="flex items-center justify-between gap-3 py-3">
+          <dt className="flex items-center gap-2 text-gray-500">
+            <Clock className="h-4 w-4 text-[#f05a28]" />
+            Time
+          </dt>
           <dd className="font-medium text-gray-900">
             {selectedTime ? formatTimeLabel(selectedTime) : '—'}
           </dd>
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-gray-500">Table</dt>
+        <div className="flex items-start justify-between gap-3 py-3">
+          <dt className="flex items-center gap-2 text-gray-500">
+            <Armchair className="h-4 w-4 text-[#f05a28]" />
+            Table
+          </dt>
           <dd className="text-right font-medium text-gray-900">
             {selectedTable
               ? selectedTable.display_label || selectedTable.table_number
@@ -331,11 +357,11 @@ const RestaurantReserve = () => {
 
   return (
     <AppLayout>
-      <div className="min-h-screen bg-[#f8f8f8]">
+      <div className="min-h-screen bg-[#faf6f1]">
         <div className="border-b bg-white">
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
             <Button variant="ghost" size="icon" asChild className="shrink-0">
-              <Link to={backToRestaurantPath}>
+              <Link to={restaurantDetailBackPath}>
                 <ChevronLeft className="h-5 w-5" />
               </Link>
             </Button>
@@ -406,31 +432,42 @@ const RestaurantReserve = () => {
             </div>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <div className="rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div
+              className={cn(
+                'border bg-white',
+                step === 0
+                  ? 'rounded-3xl border-[#ecd9cf]/80 p-7 shadow-[0_8px_40px_-12px_rgba(240,90,40,0.14)] sm:p-9'
+                  : 'rounded-2xl p-5 shadow-sm sm:p-6',
+              )}
+            >
               {step === 0 && (
-                <div className="space-y-6">
+                <div className="space-y-8">
                   <div>
-                    <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
-                      <CalendarDays className="h-5 w-5 text-[#f05a28]" />
+                    <h2 className="flex items-center gap-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#fff4ee]">
+                        <CalendarDays className="h-6 w-6 text-[#f05a28]" />
+                      </span>
                       When are you dining?
                     </h2>
-                    <p className="mt-1 text-sm text-gray-500">Pick a date and party size to see available times.</p>
+                    <p className="mt-2 text-sm text-gray-500 sm:text-base">
+                      Pick a date and party size to see available times.
+                    </p>
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-900">Quick picks</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="mb-3 block text-sm font-semibold text-gray-900">Quick picks</label>
+                    <div className="flex flex-wrap gap-2.5">
                       {dateOptions.map((option) => (
                         <button
                           key={option.value}
                           type="button"
                           onClick={() => setDate(option.value)}
                           className={cn(
-                            'rounded-full border px-4 py-2 text-sm font-medium transition',
+                            'rounded-full px-5 py-2.5 text-sm font-semibold transition-all duration-200',
                             date === option.value
-                              ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28]'
-                              : 'border-gray-200 bg-white text-gray-700 hover:border-[#f8ddd3]',
+                              ? 'bg-[#f05a28] text-white shadow-md shadow-[#f05a28]/25 hover:bg-[#e85322]'
+                              : 'border border-[#ecd9cf] bg-white text-gray-700 hover:border-[#f05a28]/40 hover:bg-[#fff8f5] hover:text-[#f05a28]',
                           )}
                         >
                           {option.label}
@@ -440,65 +477,75 @@ const RestaurantReserve = () => {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-900">Or choose a date</label>
-                    <Input
-                      type="date"
-                      min={todayIso()}
+                    <label className="mb-3 block text-sm font-semibold text-gray-900">Or choose a date</label>
+                    <BookingDatePicker
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="h-11"
+                      onChange={setDate}
+                      open={datePickerOpen}
+                      onOpenChange={setDatePickerOpen}
                     />
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-900">Party size</label>
-                    <div className="flex flex-wrap gap-2">
-                      {[1, 2, 3, 4, 5, 6, 7, 8].map((size) => (
+                    <label className="mb-3 block text-sm font-semibold text-gray-900">Party size</label>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="grid flex-1 grid-cols-4 gap-2.5 sm:max-w-md">
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map((size) => (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => setPartySize(size)}
+                            className={cn(
+                              'flex h-12 items-center justify-center rounded-2xl border text-base font-bold transition-all duration-200',
+                              partySize === size
+                                ? 'border-[#f05a28] bg-[#f05a28] text-white shadow-md shadow-[#f05a28]/25'
+                                : 'border-[#ecd9cf] bg-white text-gray-700 hover:border-[#f05a28]/40 hover:bg-[#fff8f5] hover:text-[#f05a28]',
+                            )}
+                          >
+                            {size}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2 rounded-2xl border border-[#ecd9cf] bg-[#fffbf8] p-1.5">
                         <button
-                          key={size}
                           type="button"
-                          onClick={() => setPartySize(size)}
-                          className={cn(
-                            'flex h-11 min-w-[3rem] items-center justify-center rounded-xl border px-3 text-sm font-bold transition',
-                            partySize === size
-                              ? 'border-[#f05a28] bg-[#fff7f4] text-[#f05a28]'
-                              : 'border-gray-200 text-gray-700 hover:border-[#f8ddd3]',
-                          )}
-                        >
-                          {size}
-                        </button>
-                      ))}
-                      <div className="flex items-center gap-2 rounded-xl border border-gray-200 px-3">
-                        <button
-                          type="button"
-                          className="text-lg font-bold text-gray-500"
+                          aria-label="Decrease party size"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#ecd9cf] bg-white text-gray-600 transition hover:border-[#f05a28]/40 hover:bg-[#fff4ee] hover:text-[#f05a28] disabled:opacity-40"
+                          disabled={partySize <= 1}
                           onClick={() => setPartySize((p) => Math.max(1, p - 1))}
                         >
-                          −
+                          <Minus className="h-4 w-4" />
                         </button>
-                        <span className="w-6 text-center font-bold">{partySize}</span>
+                        <span className="w-8 text-center text-lg font-bold text-gray-900">{partySize}</span>
                         <button
                           type="button"
-                          className="text-lg font-bold text-gray-500"
+                          aria-label="Increase party size"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#ecd9cf] bg-white text-gray-600 transition hover:border-[#f05a28]/40 hover:bg-[#fff4ee] hover:text-[#f05a28] disabled:opacity-40"
+                          disabled={partySize >= 20}
                           onClick={() => setPartySize((p) => Math.min(20, p + 1))}
                         >
-                          +
+                          <Plus className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
-                    <p className="mt-2 flex items-center gap-1 text-xs text-gray-500">
-                      <Users className="h-3.5 w-3.5" />
+                    <p className="mt-3 flex items-center gap-1.5 text-xs text-gray-500">
+                      <Users className="h-3.5 w-3.5 text-[#f05a28]" />
                       Up to 20 guests supported
                     </p>
                   </div>
 
                   <Button
-                    className="h-11 w-full bg-[#f05a28] hover:bg-[#d94f21]"
+                    className={cn(
+                      'group h-12 w-full text-base font-semibold shadow-md transition-all duration-200',
+                      date
+                        ? 'bg-[#f05a28] text-white shadow-[#f05a28]/30 hover:bg-[#e85322] hover:shadow-lg hover:shadow-[#f05a28]/35'
+                        : 'bg-gray-200 text-gray-400 shadow-none',
+                    )}
                     disabled={!date}
                     onClick={() => setStep(1)}
                   >
                     Continue to time slots
-                    <ChevronRight className="ml-1 h-4 w-4" />
+                    <ChevronRight className="ml-2 h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
                   </Button>
                 </div>
               )}

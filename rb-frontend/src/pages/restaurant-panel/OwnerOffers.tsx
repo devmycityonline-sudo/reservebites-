@@ -32,7 +32,7 @@ function formatServiceSummary(serviceTypes?: OfferServiceType[]) {
 
 const OwnerOffers = () => {
   const navigate = useNavigate();
-  const { restaurantId } = useBranchContext();
+  const { restaurantId, branchId } = useBranchContext();
 
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,14 +45,14 @@ const OwnerOffers = () => {
     if (!restaurantId) return;
     setLoading(true);
     try {
-      const res = await offerApi.list(restaurantId);
+      const res = await offerApi.list(restaurantId, branchId ?? undefined);
       setOffers(res.data);
     } catch {
       toast.error("Failed to load offers");
     } finally {
       setLoading(false);
     }
-  }, [restaurantId]);
+  }, [restaurantId, branchId]);
 
   useEffect(() => {
     void loadOffers();
@@ -94,13 +94,26 @@ const OwnerOffers = () => {
   };
 
   const handleToggle = async (offer: Offer) => {
+    if (branchId == null) {
+      toast.error("Select a branch in the header to enable or disable offers per location.");
+      return;
+    }
     try {
-      await offerApi.toggleActive(offer.id);
+      await offerApi.toggleActive(offer.id, branchId);
+      toast.success(
+        isOfferEnabledForView(offer)
+          ? `Offer disabled for this branch`
+          : `Offer enabled for this branch`,
+      );
       await loadOffers();
-    } catch {
-      toast.error("Failed to toggle offer");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to toggle offer";
+      toast.error(message);
     }
   };
+
+  const isOfferEnabledForView = (offer: Offer) =>
+    branchId != null ? (offer.isActiveForBranch ?? offer.isActive) : offer.isActive;
 
   const statusTone = (status?: string) => {
     if (status === "active") return "green";
@@ -127,6 +140,7 @@ const OwnerOffers = () => {
             <h1 className="text-2xl font-bold text-slate-800">Offers & Promo Codes</h1>
             <p className="mt-1 text-sm text-slate-500">
               Create discounts customers can apply at cart and checkout
+              {branchId ? " — showing offers for the selected branch" : ""}
             </p>
           </div>
           <Button
@@ -220,7 +234,14 @@ const OwnerOffers = () => {
                     </td>
                     <td className="px-3 py-3">{format(new Date(offer.endDate), "dd MMM yyyy")}</td>
                     <td className="px-3 py-3">
-                      <StatusPill label={offer.status ?? "inactive"} tone={statusTone(offer.status)} />
+                      <div className="flex flex-col gap-1">
+                        <StatusPill label={offer.status ?? "inactive"} tone={statusTone(offer.status)} />
+                        {offer.status === "active" && offer.isShowingNow === false && offer.scheduleRestrictionSummary ? (
+                          <span className="text-[11px] leading-snug text-slate-500">
+                            Not showing today ({offer.scheduleRestrictionSummary})
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       {offer.totalUsedCount}
@@ -239,7 +260,7 @@ const OwnerOffers = () => {
                           <Copy className="h-4 w-4" />
                         </Button>
                         <Button size="icon" variant="ghost" onClick={() => void handleToggle(offer)}>
-                          {offer.isActive ? (
+                          {isOfferEnabledForView(offer) ? (
                             <ToggleRight className="h-4 w-4 text-emerald-600" />
                           ) : (
                             <ToggleLeft className="h-4 w-4 text-gray-400" />

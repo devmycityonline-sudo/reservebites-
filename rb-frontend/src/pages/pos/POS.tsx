@@ -55,7 +55,7 @@ import {
 import { getMenuCategories, getMenuItems } from '@/services/menuService';
 import { branchSettingsApi } from '@/services/branchSettingsApi';
 import { posApi } from '@/services/posApi';
-import { offerApi } from '@/services/offerService';
+import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
 import { listTables } from '@/services/tablesService';
 import type { AddToCartPayload } from '@/types/customer';
 import type { MenuItem } from '@/types/menu';
@@ -659,7 +659,7 @@ function PosWorkspace() {
       customerPhone: resolvePromoCustomerPhone() || undefined,
     });
     if (!res.data.valid) {
-      return { ok: false as const, error: res.data.errors[0] ?? 'Invalid promo code' };
+      return { ok: false as const, error: getOfferValidateErrorMessage(res.data, 'Invalid promo code') };
     }
     return {
       ok: true as const,

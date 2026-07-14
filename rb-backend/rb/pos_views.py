@@ -166,7 +166,7 @@ class PosOrderCreateView(APIView):
         offer_free_delivery = False
         offer_code = (serializer.validated_data.get('offer_code') or '').strip()
         if offer_code:
-            from rb.offer_services import offer_applies_to_branch, resolve_offer_for_order
+            from rb.offer_services import resolve_offer_for_order
             from rb.order_totals_services import subtotal_from_line_items
 
             subtotal = subtotal_from_line_items(line_items)
@@ -185,14 +185,11 @@ class PosOrderCreateView(APIView):
                     delivery_fee=delivery_fee,
                     line_items=line_items,
                     service_type=serializer.validated_data['service_type'],
+                    branch_id=branch.id,
                     customer_phone=customer_phone,
                 )
             except ValueError as exc:
                 return validation_error_response({'offer_code': str(exc)})
-            if not offer_applies_to_branch(offer, branch.id):
-                return validation_error_response(
-                    {'offer_code': 'This offer is not valid for this branch.'}
-                )
 
         try:
             order = create_pos_order(
