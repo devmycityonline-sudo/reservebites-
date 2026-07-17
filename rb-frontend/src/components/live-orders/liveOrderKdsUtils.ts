@@ -26,12 +26,18 @@ export function readOwnerLiveViewMode(): OwnerLiveViewMode {
 export function orderMatchesSearch(order: TakeawayOrder, term: string): boolean {
   const q = term.toLowerCase().trim();
   if (!q) return true;
+  const itemHit = order.items?.some(
+    (item) =>
+      item.menu_item_name?.toLowerCase().includes(q) ||
+      item.variant_name?.toLowerCase().includes(q),
+  );
   return (
     order.order_number.toLowerCase().includes(q) ||
     getTakeawayCustomerLabel(order).toLowerCase().includes(q) ||
     (order.customer_phone ?? "").includes(q) ||
     (order.table_number ?? "").toLowerCase().includes(q) ||
-    String(order.token_number ?? "").includes(q)
+    String(order.token_number ?? "").includes(q) ||
+    Boolean(itemHit)
   );
 }
 

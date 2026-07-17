@@ -13,6 +13,7 @@ import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useBranchKdsLiveUpdates } from "@/hooks/useBranchKdsLiveUpdates";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
@@ -45,6 +46,12 @@ const StaffMenuAvailabilityPanel = () => {
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<number | "all">("all");
   const [activeChip, setActiveChip] = useState<"all" | "available" | "unavailable">("all");
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search menu item…",
+    value: query,
+    onChange: setQuery,
+  });
 
   useBranchKdsLiveUpdates({
     restaurantId,

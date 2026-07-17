@@ -9,6 +9,7 @@ import StatusPill from '@/components/panel/StatusPill';
 import { Input } from '@/components/ui/input';
 import { useStaffBranchIds } from '@/hooks/useStaffBranchContext';
 import { useStaffPanelProps } from '@/hooks/useStaffPanelProps';
+import { useRegisterPanelPageSearch } from '@/context/PanelPageSearchContext';
 import { staffOrdersApi } from '@/services/staffOrdersApi';
 
 const RestaurantStaffOrders = () => {
@@ -16,6 +17,12 @@ const RestaurantStaffOrders = () => {
   const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+
+  useRegisterPanelPageSearch({
+    placeholder: 'Search order #, customer…',
+    value: search,
+    onChange: setSearch,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['staff-orders', restaurantId, branchId, search, status],
@@ -82,7 +89,38 @@ const RestaurantStaffOrders = () => {
             </div>
           ) : orders.length === 0 ? (
             <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">
-              No orders found for this branch.
+              {status || search.trim() ? (
+                <>
+                  <p>
+                    No orders match
+                    {status ? (
+                      <>
+                        {' '}
+                        status <span className="font-medium text-slate-700">{status}</span>
+                      </>
+                    ) : null}
+                    {search.trim() ? (
+                      <>
+                        {status ? ' and' : ''} search{' '}
+                        <span className="font-medium text-slate-700">“{search.trim()}”</span>
+                      </>
+                    ) : null}
+                    .
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-3 text-sm font-medium text-orange-600 hover:underline"
+                    onClick={() => {
+                      setStatus('');
+                      setSearch('');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                <p>No orders found for this branch.</p>
+              )}
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">

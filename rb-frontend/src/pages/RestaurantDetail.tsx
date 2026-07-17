@@ -94,6 +94,7 @@ const RestaurantDetail = () => {
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
+  const [branchMissing, setBranchMissing] = useState(false);
   const [menuLoading, setMenuLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
   const [pageOffers, setPageOffers] = useState<Offer[]>([]);
@@ -132,23 +133,40 @@ const RestaurantDetail = () => {
       return;
     }
     setPageLoading(true);
+    setBranchMissing(false);
     const branchParam = new URLSearchParams(routerLocation.search).get("branch");
-    const branchIdFromUrl = branchParam ? Number(branchParam) : NaN;
+    const hasExplicitBranch = branchParam != null && branchParam.trim() !== "";
+    const branchIdFromUrl = hasExplicitBranch ? Number(branchParam) : NaN;
 
     publicApi
       .getPublicRestaurantDetail(slug)
       .then((res) => {
         setRestaurant(res.data);
         const activeBranches = res.data.branches.filter((branch) => isOrderEligibleBranch(branch));
+
+        if (hasExplicitBranch) {
+          const matched =
+            Number.isFinite(branchIdFromUrl) && branchIdFromUrl > 0
+              ? activeBranches.find((branch) => branch.id === branchIdFromUrl)
+              : undefined;
+          if (!matched) {
+            setBranchMissing(true);
+            setSelectedBranchId(null);
+            setMenuCategories([]);
+            return null;
+          }
+          setSelectedBranchId(matched.id);
+          return publicApi.getPublicBranchMenu(matched.id);
+        }
+
         const selectedBranch =
-          (Number.isFinite(branchIdFromUrl) && activeBranches.find((branch) => branch.id === branchIdFromUrl)) ||
-          activeBranches.find((branch) => branch.is_primary) ||
-          activeBranches[0];
+          activeBranches.find((branch) => branch.is_primary) || activeBranches[0];
 
         if (selectedBranch) {
           setSelectedBranchId(selectedBranch.id);
           return publicApi.getPublicBranchMenu(selectedBranch.id);
         }
+        setSelectedBranchId(null);
         return null;
       })
       .then((menuRes) => {
@@ -157,6 +175,8 @@ const RestaurantDetail = () => {
       .catch(() => {
         setRestaurant(null);
         setMenuCategories([]);
+        setSelectedBranchId(null);
+        setBranchMissing(false);
       })
       .finally(() => setPageLoading(false));
   }, [slug, routerLocation.search]);
@@ -385,7 +405,7 @@ const RestaurantDetail = () => {
   );
 
   const selectedBranch = useMemo(
-    () => activeBranches.find((branch) => branch.id === selectedBranchId) ?? activeBranches[0] ?? null,
+    () => activeBranches.find((branch) => branch.id === selectedBranchId) ?? null,
     [activeBranches, selectedBranchId],
   );
 
@@ -635,6 +655,37 @@ const RestaurantDetail = () => {
       <AppLayout>
         <PageContainer className="py-20 text-center">
           <p className="text-muted-foreground mb-4">Restaurant not found</p>
+          <Link to="/restaurants">
+            <Button variant="outline">Browse restaurants</Button>
+          </Link>
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
+  if (branchMissing) {
+    return (
+      <AppLayout>
+        <PageContainer className="py-20 text-center">
+          <p className="mb-2 text-lg font-semibold text-slate-900">Branch not found</p>
+          <p className="text-muted-foreground mb-4">
+            This branch is not available for {restaurant.name}.
+          </p>
+          <Link to="/restaurants">
+            <Button variant="outline">Browse restaurants</Button>
+          </Link>
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
+  if (!selectedBranchId) {
+    return (
+      <AppLayout>
+        <PageContainer className="py-20 text-center">
+          <p className="text-muted-foreground mb-4">
+            No active branch is available for {restaurant.name}.
+          </p>
           <Link to="/restaurants">
             <Button variant="outline">Browse restaurants</Button>
           </Link>

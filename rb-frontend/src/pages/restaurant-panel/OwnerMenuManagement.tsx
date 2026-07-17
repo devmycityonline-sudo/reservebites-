@@ -16,6 +16,8 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  ChevronDown,
+  ChevronUp,
   GripVertical,
   Loader2,
   PenLine,
@@ -260,118 +262,126 @@ function SortableMenuItemCard({
     <motion.div
       ref={setNodeRef}
       style={style}
-      whileHover={isDragging ? undefined : { y: -4 }}
+      whileHover={isDragging ? undefined : { y: -2 }}
       className={
-        "rounded-2xl bg-white p-3 shadow-sm transition-shadow duration-300 hover:shadow-lg hover:shadow-orange-100/60 " +
+        "rounded-xl border border-slate-100 bg-white p-2.5 shadow-sm transition-shadow duration-200 hover:shadow-md hover:shadow-orange-100/50 " +
         (isDragging ? "z-10 opacity-80 shadow-lg" : "")
       }
     >
-      <div className="mb-2 flex items-center justify-between">
+      <div className="flex gap-2.5">
         {canReorder ? (
           <button
             type="button"
             ref={setActivatorNodeRef}
-            className="inline-flex cursor-grab items-center gap-1 rounded-lg px-1 py-0.5 text-xs text-slate-500 hover:bg-slate-100 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-1 inline-flex h-7 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
             aria-label={`Drag to reorder ${item.name}`}
             disabled={reordering}
             {...attributes}
             {...listeners}
           >
             <GripVertical className="h-4 w-4" />
-            <span className="hidden sm:inline">Drag</span>
           </button>
-        ) : (
-          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">View only</span>
-        )}
-      </div>
-      <button type="button" className="block w-full" onClick={() => onOpenDetails(item)}>
-        <img
-          src={getMenuItemImage(item.image)}
-          alt={item.name}
-          className="h-36 w-full rounded-xl object-cover"
-        />
-      </button>
-      <div className="mt-3 flex items-start justify-between gap-2">
-        <div>
-          <button
-            type="button"
-            className="text-left font-semibold text-slate-800 hover:text-orange-600"
-            onClick={() => onOpenDetails(item)}
-          >
-            {item.name}
-          </button>
-          {categoryLabel ? (
-            <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">{categoryLabel}</p>
-          ) : null}
-          <p className="text-xs text-slate-500">
-            ₹{item.discounted_price ?? item.base_price}
-            {Number(item.discount_percent) > 0 ? (
-              <span className="ml-1 line-through text-slate-400">₹{item.base_price}</span>
-            ) : null}
-          </p>
-        </div>
-        <FoodTypeIcon type={item.food_type} size="sm" title={foodTypeLabel} />
-      </div>
-      {item.description ? <p className="mt-1 line-clamp-1 text-xs text-slate-500">{item.description}</p> : null}
-      {item.item_type === "combo" ? (
-        <div className="mt-2 rounded-lg border border-orange-100 bg-orange-50/60 px-2.5 py-2 text-[11px] text-orange-800">
-          <div className="mb-1 flex items-center justify-between">
-            <Badge className="h-5 rounded-full bg-orange-500 px-2 text-[10px] text-white hover:bg-orange-500">
-              Combo
-            </Badge>
-            <span className="font-semibold">{formatCurrency(comboMetrics?.sellingPrice ?? 0)}</span>
+        ) : null}
+
+        <button type="button" className="shrink-0" onClick={() => onOpenDetails(item)}>
+          <img
+            src={getMenuItemImage(item.image)}
+            alt={item.name}
+            className="h-16 w-16 rounded-lg object-cover sm:h-[4.5rem] sm:w-[4.5rem]"
+          />
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <button
+                type="button"
+                className="line-clamp-1 text-left text-sm font-semibold text-slate-800 hover:text-orange-600"
+                onClick={() => onOpenDetails(item)}
+              >
+                {item.name}
+              </button>
+              {categoryLabel ? (
+                <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                  {categoryLabel}
+                </p>
+              ) : null}
+              <p className="mt-0.5 text-xs font-medium text-slate-600">
+                ₹{item.discounted_price ?? item.base_price}
+                {Number(item.discount_percent) > 0 ? (
+                  <span className="ml-1 font-normal line-through text-slate-400">₹{item.base_price}</span>
+                ) : null}
+                <span className="ml-1.5 font-normal text-slate-400">
+                  · {item.variants?.length ?? 0} var
+                </span>
+              </p>
+            </div>
+            <FoodTypeIcon type={item.food_type} size="sm" title={foodTypeLabel} />
           </div>
-          {comboMetrics ? (
-            <p>
-              {comboMetrics.isDiscount ? "Saves" : "Markup"} {formatCurrency(Math.abs(comboMetrics.delta))} (
-              {comboMetrics.deltaPercent.toFixed(1)}%) vs combined {formatCurrency(comboMetrics.componentTotal)}
-            </p>
+
+          {item.description ? (
+            <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">{item.description}</p>
           ) : null}
+
+          {item.item_type === "combo" ? (
+            <div className="mt-1.5 rounded-md border border-orange-100 bg-orange-50/60 px-2 py-1 text-[10px] text-orange-800">
+              <div className="flex items-center justify-between gap-2">
+                <Badge className="h-4 rounded-full bg-orange-500 px-1.5 text-[9px] text-white hover:bg-orange-500">
+                  Combo
+                </Badge>
+                <span className="font-semibold">{formatCurrency(comboMetrics?.sellingPrice ?? 0)}</span>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <label className="mr-auto inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700">
+              <Checkbox checked={item.is_available} onCheckedChange={() => onToggleStock(item)} />
+              In stock
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 rounded-md px-2 text-xs"
+              onClick={() => onEdit(item)}
+            >
+              <PenLine className="mr-1 h-3 w-3" /> Edit
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 rounded-md px-2 text-xs text-red-600 hover:bg-red-50"
+              onClick={() => onDelete(item)}
+              aria-label={`Delete ${item.name}`}
+            >
+              <Trash2 className="h-3 w-3" />
+            </Button>
+            {canReorder && index > 0 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-7 rounded-md p-0"
+                disabled={reordering}
+                onClick={() => onMoveUp(index)}
+                aria-label="Move up"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </Button>
+            ) : null}
+            {canReorder && index < itemCount - 1 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-7 rounded-md p-0"
+                disabled={reordering}
+                onClick={() => onMoveDown(index)}
+                aria-label="Move down"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+            ) : null}
+          </div>
         </div>
-      ) : null}
-
-      <div className="mt-2 flex items-center justify-between text-xs">
-        <label className="inline-flex items-center gap-2 font-medium text-slate-700">
-          <Checkbox checked={item.is_available} onCheckedChange={() => onToggleStock(item)} />
-          In stock
-        </label>
-        <span className="text-slate-500">{item.variants?.length ?? 0} variants</span>
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-1">
-        <Button size="sm" variant="outline" className="h-8 rounded-lg" onClick={() => onEdit(item)}>
-          <PenLine className="mr-1 h-3.5 w-3.5" /> Edit
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 rounded-lg text-red-600 hover:bg-red-50"
-          onClick={() => onDelete(item)}
-        >
-          <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
-        </Button>
-        {canReorder && index > 0 ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 rounded-lg"
-            disabled={reordering}
-            onClick={() => onMoveUp(index)}
-          >
-            Move Up
-          </Button>
-        ) : null}
-        {canReorder && index < itemCount - 1 ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 rounded-lg"
-            disabled={reordering}
-            onClick={() => onMoveDown(index)}
-          >
-            Move Down
-          </Button>
-        ) : null}
       </div>
     </motion.div>
   );
@@ -1375,27 +1385,30 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
   return renderLayout(
     <>
       <motion.div
-        className="space-y-6"
+        className="space-y-4"
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
         <div className="rounded-2xl border border-orange-100/70 bg-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4 p-5 pb-4">
-            <div>
-              <p className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-600">
-                <Sparkles className="h-3 w-3" />
-                Menu builder
-              </p>
-              <h1 className="mt-2 text-2xl font-bold text-slate-800">Menu Management</h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Organize categories, add items, set prices and availability.
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-800 sm:text-2xl">Menu Management</h1>
+                <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-600">
+                  <Sparkles className="h-3 w-3" />
+                  Builder
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                Categories, prices, and availability for this branch.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                className="rounded-xl"
+                size="sm"
+                className="h-9 rounded-xl"
                 onClick={() => setManageCategoriesOpen(true)}
               >
                 Manage categories
@@ -1403,7 +1416,8 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               {!embeddedInStaffPanel ? (
                 <Button
                   variant="outline"
-                  className="rounded-xl"
+                  size="sm"
+                  className="h-9 rounded-xl"
                   disabled={!branchId || importableBranches.length === 0}
                   onClick={openImportDialog}
                 >
@@ -1412,7 +1426,8 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               ) : null}
               <Button
                 variant="outline"
-                className="rounded-xl"
+                size="sm"
+                className="h-9 rounded-xl"
                 onClick={() => {
                   setImportFile(null);
                   setImportResult(null);
@@ -1422,7 +1437,8 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
                 <FileUp className="mr-1 h-4 w-4" /> Import CSV
               </Button>
               <Button
-                className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+                size="sm"
+                className="h-9 rounded-xl bg-orange-500 text-white hover:bg-orange-600"
                 disabled={selectableCategories.length === 0}
                 onClick={openCreateItem}
               >
@@ -1431,7 +1447,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
             </div>
           </div>
 
-          <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+          <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 sm:px-5">
             <MenuCategoryPicker
               categories={visibleCategories}
               activeCategoryId={activeCategoryId}
@@ -1443,7 +1459,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               loading={loadingCategories || loadingItems}
             />
             {!loadingItems ? (
-              <p className="mt-2 text-[11px] text-slate-500">
+              <p className="mt-1.5 text-[11px] text-slate-500">
                 {isSearchActive ? (
                   <>
                     {displayItems.length} product{displayItems.length === 1 ? "" : "s"} ·{" "}
@@ -1462,11 +1478,11 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
 
         <div>
             {loadingItems ? (
-              <div className="flex min-h-[240px] items-center justify-center rounded-2xl bg-white shadow-sm">
+              <div className="flex min-h-[200px] items-center justify-center rounded-2xl bg-white shadow-sm">
                 <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
               </div>
             ) : displayItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-8 py-16 text-center shadow-sm">
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-8 py-12 text-center shadow-sm">
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-50">
                   {isSearchActive ? (
                     <Search className="h-7 w-7 text-orange-500" />
@@ -1508,21 +1524,20 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               <div className="space-y-2">
                 {isSearchActive ? (
                   <p className="text-xs text-slate-500">
-                    Search results — pick a category above to narrow further, or clear search to browse normally.
+                    Search results — pick a category above to narrow, or clear search to browse all.
                   </p>
                 ) : !viewAllItems && displayItems.length > 1 ? (
                   <p className="text-xs text-slate-500">
-                    Drag items by the grip handle to reorder. On mobile, touch and hold the grip, then drag.
-                    Move Up/Down buttons remain for keyboard accessibility.
+                    Drag the grip to reorder. Use ↑↓ for keyboard accessibility.
                   </p>
                 ) : viewAllItems ? (
                   <p className="text-xs text-slate-500">
-                    Showing all items — pick a single category above to reorder within that category.
+                    All items — select one category to reorder within it.
                   </p>
                 ) : null}
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleItemDragEnd}>
                   <SortableContext items={displayItems.map((item) => item.id)} strategy={rectSortingStrategy}>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                       {displayItems.map((item, index) => (
                         <SortableMenuItemCard
                           key={item.id}

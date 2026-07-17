@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { format } from 'date-fns';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { CalendarClock, CreditCard, ExternalLink, Loader2, Receipt, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
@@ -54,6 +54,13 @@ function billableUnits(total: number, included: number): number {
   return Math.max(0, total - included);
 }
 
+type AddonChip = {
+  key: string;
+  label: string;
+  quantity: number;
+  note: string | null;
+};
+
 function summarizeBranchAddons(
   rows: BranchAddonRow[],
   plan: RestaurantSubscription['plan_detail'] | null | undefined,
@@ -66,19 +73,28 @@ function summarizeBranchAddons(
     byBranch.set(row.branch_name, list);
   }
   return Array.from(byBranch.entries()).map(([branchName, items]) => {
-    const parts = items.map((row) => {
+    const chips: AddonChip[] = items.map((row) => {
       const label = row.addon_detail.name;
       if (row.addon_detail.billing_unit === 'flat_per_branch') {
-        return `1 extra ${label}`;
+        return { key: `${row.branch}-${row.addon_detail.code}`, label, quantity: 1, note: 'Enabled' };
       }
       const included = planIncludedFor(plan, row.addon_detail.code);
       const extra = billableUnits(row.quantity, included);
-      if (extra > 0) {
-        return `${row.quantity} ${label} (${included} included, ${extra} extra billed)`;
+      let note: string | null = null;
+      if (plan) {
+        note =
+          extra > 0
+            ? `${included} included · ${extra} extra`
+            : `${included} included · no extra charge`;
       }
-      return `${row.quantity} ${label} (${included} included, no extra charge)`;
+      return {
+        key: `${row.branch}-${row.addon_detail.code}`,
+        label,
+        quantity: row.quantity,
+        note,
+      };
     });
-    return { branchName, summary: parts.join(', ') };
+    return { branchName, chips };
   });
 }
 
@@ -265,6 +281,19 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
   const periodEnd = formatBillingDate(sub?.current_period_end);
   const reactivatePath = sub ? reactivateCheckoutPath(sub) : null;
   const isCancelling = isSubscriptionCancelling(sub);
+  const isAddonsOnly = Boolean(sub?.status === 'active' && !sub.plan_detail);
+  const planTitle = sub?.plan_detail?.name ?? (isAddonsOnly ? 'Add-ons only' : 'No plan selected');
+  const planSubtitle = sub?.plan_detail && unitPrice != null
+    ? `${money(unitPrice)} / branch / ${sub.billing_cycle === 'annual' ? 'year' : 'month'} · ${
+        sub.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'
+      } billing`
+    : sub?.status === 'trial'
+      ? 'You are on a free trial. Pick a plan when you are ready.'
+      : sub?.status === 'cancelled'
+        ? 'Your subscription is cancelled but access continues until the period ends.'
+        : isAddonsOnly
+          ? 'No base plan — you are billed only for active branch add-ons.'
+          : 'Choose a plan to get started.';
 
   return (
     <div className="space-y-6">
@@ -275,7 +304,17 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
+            <CreditCard className="h-5 w-5 text-orange-600" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Subscription</p>
+            <p className="text-sm font-bold text-slate-900">Manage your plan &amp; billing</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
         {sub?.status === 'cancelled' ? (
           reactivatePath ? (
             <Button asChild className="rounded-xl bg-orange-500 hover:bg-orange-600">
@@ -298,7 +337,9 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
           </Button>
         ) : null}
         <Button asChild variant="outline" className="rounded-xl">
-          <Link to="/restaurant-panel/billing/plans">Change plan</Link>
+          <Link to="/restaurant-panel/billing/plans">
+            {isAddonsOnly ? 'Add a base plan' : 'Change plan'}
+          </Link>
         </Button>
         {sub?.status === 'active' && !isCancelling ? (
           <Button
@@ -311,30 +352,18 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
             Cancel subscription
           </Button>
         ) : null}
+        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Current plan</p>
-              <h2 className="mt-1 text-xl font-bold text-slate-900">
-                {sub?.plan_detail?.name ?? 'No plan selected'}
-              </h2>
-              {sub?.plan_detail && unitPrice != null ? (
-                <p className="mt-1 text-sm text-slate-600">
-                  {money(unitPrice)} / branch / {sub.billing_cycle === 'annual' ? 'year' : 'month'} ·{' '}
-                  {sub.billing_cycle === 'annual' ? 'Yearly' : 'Monthly'} billing
-                </p>
-              ) : (
-                <p className="mt-1 text-sm text-slate-500">
-                  {sub?.status === 'trial'
-                    ? 'You are on a free trial. Pick a plan when you are ready.'
-                    : sub?.status === 'cancelled'
-                      ? 'Your subscription is cancelled but access continues until the period ends.'
-                      : 'Choose a plan to get started.'}
-                </p>
-              )}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                {isAddonsOnly ? 'Billing mode' : 'Current plan'}
+              </p>
+              <h2 className="mt-1 truncate text-xl font-bold text-slate-900">{planTitle}</h2>
+              <p className="mt-1 text-sm text-slate-600">{planSubtitle}</p>
             </div>
             {sub ? (
               <SubscriptionStatusBadge
@@ -343,15 +372,20 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
               />
             ) : null}
           </div>
-          {!sub?.plan_detail && sub?.status === 'trial' ? (
+          {!sub?.plan_detail && (sub?.status === 'trial' || isAddonsOnly) ? (
             <Button asChild className="mt-4 rounded-xl bg-orange-500 hover:bg-orange-600">
-              <Link to="/restaurant-panel/billing/plans">Choose a plan</Link>
+              <Link to="/restaurant-panel/billing/plans">
+                {isAddonsOnly ? 'Browse plans' : 'Choose a plan'}
+              </Link>
             </Button>
           ) : null}
         </section>
 
         <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Renewal</p>
+          <div className="flex items-center gap-2 text-slate-400">
+            <CalendarClock className="h-4 w-4" />
+            <p className="text-xs font-semibold uppercase tracking-wide">Renewal</p>
+          </div>
           {isCancelling && periodEnd ? (
             <p className="mt-2 text-sm text-slate-800">
               Access ends on <strong>{periodEnd}</strong> — no further charges
@@ -377,7 +411,10 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
         </section>
 
         <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Payment method</p>
+          <div className="flex items-center gap-2 text-slate-400">
+            <Wallet className="h-4 w-4" />
+            <p className="text-xs font-semibold uppercase tracking-wide">Payment method</p>
+          </div>
           {paymentQuery.data?.has_method && paymentQuery.data.summary ? (
             <p className="mt-2 text-sm font-medium text-slate-800">{paymentQuery.data.summary.label}</p>
           ) : (
@@ -403,7 +440,10 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
         </section>
 
         <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">This period&apos;s cost</p>
+          <div className="flex items-center gap-2 text-slate-400">
+            <Receipt className="h-4 w-4" />
+            <p className="text-xs font-semibold uppercase tracking-wide">This period&apos;s cost</p>
+          </div>
           {latestInvoice ? (
             <>
               <p className="mt-2 text-2xl font-bold text-slate-900">{money(latestInvoice.grand_total)}</p>
@@ -426,7 +466,14 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
 
       <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Branch add-ons</p>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Branch add-ons</p>
+            <p className="mt-1 text-sm text-slate-500">
+              {isAddonsOnly
+                ? 'These modules are what you are billed for each period.'
+                : 'Extras beyond what your plan includes.'}
+            </p>
+          </div>
           <Link
             to="/restaurant-panel/billing/addons"
             className="text-sm font-medium text-orange-600 hover:underline"
@@ -435,15 +482,36 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
           </Link>
         </div>
         {branchSummaries.length ? (
-          <ul className="mt-3 space-y-2 text-sm text-slate-700">
+          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {branchSummaries.map((row) => (
-              <li key={row.branchName}>
-                <span className="font-medium text-slate-900">{row.branchName}</span>: {row.summary}
-              </li>
+              <div
+                key={row.branchName}
+                className="rounded-xl border border-slate-100 bg-slate-50/80 p-4"
+              >
+                <p className="text-sm font-semibold text-slate-900">{row.branchName}</p>
+                <ul className="mt-3 space-y-2">
+                  {row.chips.map((chip) => (
+                    <li
+                      key={chip.key}
+                      className="flex items-start justify-between gap-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-slate-800">{chip.label}</p>
+                        {chip.note ? (
+                          <p className="text-xs text-slate-500">{chip.note}</p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                        ×{chip.quantity}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">No active branch extras.</p>
+          <p className="mt-3 text-sm text-slate-500">No active branch extras.</p>
         )}
       </section>
     </div>

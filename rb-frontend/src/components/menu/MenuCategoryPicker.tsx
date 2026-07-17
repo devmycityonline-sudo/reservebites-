@@ -46,19 +46,19 @@ export function MenuCategoryPicker({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center gap-2 sm:gap-3">
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-slate-600">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600">
           <FolderOpen className="h-4 w-4 text-orange-500" />
           Categories
         </span>
-        <div className="relative w-[9.5rem] shrink-0 sm:w-[11rem]">
+        <div className="relative w-full min-w-[10rem] sm:w-44">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search…"
-            className="h-9 rounded-lg border-slate-200 bg-white pl-8 pr-8 text-xs"
+            placeholder="Search menu…"
+            className="h-8 rounded-lg border-slate-200 bg-white pl-8 pr-8 text-xs"
             disabled={loading}
             aria-label="Search categories and products"
           />
@@ -75,7 +75,7 @@ export function MenuCategoryPicker({
         </div>
       </div>
 
-      <div className="relative">
+      <div className="relative min-w-0 flex-1">
         {sortedCategories.length > 3 ? (
           <>
             <button
@@ -150,7 +150,7 @@ function CategoryChip({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition",
         active
           ? "border-orange-500 bg-orange-500 text-white shadow-sm"
           : "border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:bg-orange-50/60",

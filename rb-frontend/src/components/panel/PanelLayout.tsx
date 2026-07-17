@@ -22,7 +22,6 @@ import {
   Menu,
   Megaphone,
   Package,
-  Search,
   Settings,
   ShoppingCart,
   SquareMenu,
@@ -41,7 +40,6 @@ import {
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +49,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import PanelPageSkeleton from "@/components/panel/PanelPageSkeleton";
+import PanelNavSearch, { flattenNavPages } from "@/components/panel/PanelNavSearch";
 import StaffHeader from "@/components/staff/StaffHeader";
 import { cn } from "@/lib/utils";
 
@@ -222,6 +221,8 @@ type PanelLayoutProps = {
   enabledFeatures?: Partial<Record<"pos" | "kds" | "kiosk" | "captain_app" | "delivery", boolean>> | null;
   pageTitle?: string;
   topbarLeft?: React.ReactNode;
+  /** Compact status chips (trial, plan, etc.) — sits before notifications. */
+  topbarStatus?: React.ReactNode;
   notificationItems?: PanelNotification[];
   onLogout?: () => void;
   isSuperAdmin?: boolean;
@@ -279,6 +280,7 @@ const PanelLayout = ({
   enabledFeatures,
   pageTitle,
   topbarLeft,
+  topbarStatus,
   notificationItems,
   onLogout,
   isSuperAdmin,
@@ -400,6 +402,7 @@ const PanelLayout = ({
 
   const sidebarWidthClass = collapsed ? "lg:pl-20" : "lg:pl-72";
   const activeLabel = useMemo(() => pageTitle ?? getActiveLabel(navItems, pathname), [navItems, pageTitle, pathname]);
+  const searchablePages = useMemo(() => flattenNavPages(navItems), [navItems]);
   const notificationCount = role === "restaurant_owner" ? unreadCount : (notificationItems?.length ?? 0);
 
   return (
@@ -526,7 +529,7 @@ const PanelLayout = ({
 
       <div className={sidebarWidthClass}>
         {role === "restaurant_staff" ? (
-          <StaffHeader onMenuClick={() => setOpen(true)} />
+          <StaffHeader onMenuClick={() => setOpen(true)} searchablePages={searchablePages} />
         ) : (
         <header
           className={cn(
@@ -539,14 +542,20 @@ const PanelLayout = ({
               <Menu className="h-5 w-5" />
             </Button>
 
-            {topbarLeft ? <div className="min-w-0 shrink-0">{topbarLeft}</div> : null}
+            {topbarLeft ? <div className="min-w-0 max-w-[42%] shrink sm:max-w-none">{topbarLeft}</div> : null}
 
-            <div className="relative min-w-0 max-w-md flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <Input className="rounded-xl border-gray-200 bg-gray-50 pl-9 transition-all duration-300 focus:bg-white focus:ring-2 focus:ring-orange-200" placeholder="Search orders, restaurants, users..." />
-            </div>
+            <PanelNavSearch
+              pages={searchablePages}
+              className="hidden sm:block"
+              placeholder="Search pages in sidebar…"
+            />
 
-            <div className="relative z-[60] ml-auto flex shrink-0 items-center gap-2">
+            <div className="relative z-[60] ml-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
+            {topbarStatus ? (
+              <div className="flex min-w-0 max-w-[9.5rem] items-center gap-1.5 overflow-hidden sm:max-w-none">
+                {topbarStatus}
+              </div>
+            ) : null}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <button

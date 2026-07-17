@@ -8,7 +8,6 @@ import {
   Loader2,
   Printer,
   Search,
-  Sparkles,
   Timer,
   UserRound,
   XCircle,
@@ -28,6 +27,7 @@ import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import StaffDriveThroughPanel from "@/components/staff/StaffDriveThroughPanel";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { cn } from "@/lib/utils";
 import { takeawayApi } from "@/services/takeawayApi";
 import {
@@ -86,16 +86,18 @@ const KdsColumn = ({
     initial={{ opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: 0.25 }}
-    className="min-h-[520px] overflow-hidden rounded-3xl border border-slate-100 bg-white p-3 shadow-lg shadow-slate-200/45"
+    className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm"
   >
-    <div className={cn("flex items-center justify-between rounded-2xl border px-3 py-2", column.tone)}>
-      <div>
-        <p className="text-sm font-semibold">{column.title}</p>
-        <p className="text-[11px] text-current/70">{column.hint}</p>
+    <div className={cn("flex shrink-0 items-center justify-between border-b px-3 py-2", column.tone)}>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold leading-tight">{column.title}</p>
+        <p className="truncate text-[11px] text-current/70">{column.hint}</p>
       </div>
-      <Badge className="rounded-full border border-white/60 bg-white/75 text-xs text-slate-700">{count}</Badge>
+      <Badge className="shrink-0 rounded-full border border-white/60 bg-white/80 text-xs text-slate-700">
+        {count}
+      </Badge>
     </div>
-    <div className="mt-3 space-y-3">{children}</div>
+    <div className="flex-1 space-y-1.5 overflow-y-auto p-2">{children}</div>
   </motion.section>
 );
 
@@ -126,122 +128,173 @@ const OrderCard = ({
   onOpen: (order: TakeawayOrder) => void;
   busy: boolean;
 }) => {
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const isPending = column.key === "pending";
   const prepMinutes = isPending ? resolveAcceptPrepMinutes(order.id, prepState) : null;
   const overdue = isOverdue(order);
   const sourceBadge = getTakeawayOrderSourceBadge(order);
   const customerLabel = getTakeawayCustomerLabel(order);
+  const itemSummary =
+    order.items.length === 0
+      ? "No items"
+      : order.items.length === 1
+        ? `${order.items[0].quantity}x ${order.items[0].menu_item_name}`
+        : `${order.items.reduce((sum, item) => sum + item.quantity, 0)} items`;
+
+  const showDetails = pinned || hovered;
 
   return (
     <motion.article
       layout
-      whileHover={{ y: -3 }}
-      className="cursor-pointer rounded-2xl border border-slate-100 bg-slate-50 p-3 shadow-sm transition-all"
-      onClick={() => onOpen(order)}
+      className={cn(
+        "rounded-xl border bg-white transition-shadow",
+        showDetails
+          ? "border-orange-200 shadow-md shadow-orange-100/50"
+          : "border-slate-100 hover:border-slate-200 hover:shadow-sm",
+        overdue && "border-amber-200",
+      )}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-sm font-semibold text-slate-900">{order.order_number}</p>
-            {sourceBadge ? (
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-                  sourceBadge.className,
-                )}
-              >
-                {sourceBadge.label}
+      <button
+        type="button"
+        className="flex w-full items-start gap-2 px-2.5 py-2 text-left"
+        onClick={() => setPinned((v) => !v)}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-sm font-semibold text-slate-900">{customerLabel}</p>
+            {overdue ? (
+              <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                Late
               </span>
             ) : null}
           </div>
-          <p className="text-xs text-slate-500">{formatElapsed(order.created_at)} ago</p>
+          <p className="mt-0.5 truncate text-xs text-slate-500">
+            <span className="font-medium text-slate-700">{order.order_number}</span>
+            <span className="mx-1 text-slate-300">·</span>
+            {itemSummary}
+          </p>
         </div>
-        {overdue ? (
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Overdue</span>
-        ) : null}
-      </div>
-
-      <div className="mt-2 space-y-1 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-1">
-          <UserRound className="h-3.5 w-3.5 text-orange-500" />
-          {customerLabel}
-          {order.order_source !== "kiosk" && order.order_source !== "pos" && order.customer_phone
-            ? ` • ${order.customer_phone}`
-            : ""}
-        </span>
-        {order.order_source === "kiosk" && order.service_type === "dine_in" && order.table_number ? (
-          <span className="inline-flex items-center gap-1">
-            Table {order.table_number}
+        {sourceBadge ? (
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+              sourceBadge.className,
+            )}
+          >
+            {sourceBadge.label}
           </span>
         ) : null}
-        <span className="inline-flex items-center gap-1">
-          <Timer className="h-3.5 w-3.5 text-orange-500" />
-          {order.estimated_ready_at
-            ? `Ready by ${new Date(order.estimated_ready_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : "ETA pending"}
-        </span>
-      </div>
+      </button>
 
-      <ul className="mt-2 space-y-0.5 text-xs text-slate-700">
-        {order.items.slice(0, 3).map((item) => (
-          <li key={item.id}>
-            {item.quantity}x {item.menu_item_name}
-          </li>
-        ))}
-        {order.items.length > 3 ? <li className="text-slate-400">+{order.items.length - 3} more</li> : null}
-      </ul>
+      <AnimatePresence initial={false}>
+        {showDetails ? (
+          <motion.div
+            key="details"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-2 border-t border-slate-100 px-2.5 pb-2.5 pt-2">
+              <div className="space-y-1 text-[11px] text-slate-600">
+                <p className="inline-flex items-center gap-1">
+                  <Timer className="h-3 w-3 text-orange-500" />
+                  {formatElapsed(order.created_at)} ago
+                  {order.estimated_ready_at
+                    ? ` · Ready ${new Date(order.estimated_ready_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : ""}
+                </p>
+                {order.order_source !== "kiosk" &&
+                order.order_source !== "pos" &&
+                order.customer_phone ? (
+                  <p className="inline-flex items-center gap-1">
+                    <UserRound className="h-3 w-3 text-orange-500" />
+                    {order.customer_phone}
+                  </p>
+                ) : null}
+              </div>
 
-      <div className="mt-3 space-y-2" onClick={(e) => e.stopPropagation()}>
-        {isPending ? (
-          <OrderAcceptPrepSelector
-            orderId={order.id}
-            state={prepState}
-            onSelectPreset={onSelectPrepPreset}
-            onSelectCustom={onSelectPrepCustom}
-            onCustomChange={onPrepCustomChange}
-          />
+              <ul className="space-y-0.5 text-xs text-slate-700">
+                {order.items.slice(0, 4).map((item) => (
+                  <li key={item.id} className="truncate">
+                    {item.quantity}x {item.menu_item_name}
+                  </li>
+                ))}
+                {order.items.length > 4 ? (
+                  <li className="text-slate-400">+{order.items.length - 4} more</li>
+                ) : null}
+              </ul>
+
+              <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                {isPending ? (
+                  <OrderAcceptPrepSelector
+                    orderId={order.id}
+                    state={prepState}
+                    onSelectPreset={onSelectPrepPreset}
+                    onSelectCustom={onSelectPrepCustom}
+                    onCustomChange={onPrepCustomChange}
+                  />
+                ) : null}
+                <div className="flex flex-wrap gap-1.5">
+                  {column.key === "pending" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 rounded-lg border-red-100 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                      disabled={busy}
+                      onClick={() => onReject(order)}
+                    >
+                      Reject
+                    </Button>
+                  ) : null}
+                  {column.nextStatus ? (
+                    <Button
+                      size="sm"
+                      className="h-7 rounded-lg bg-orange-500 px-2 text-[11px] text-white hover:bg-orange-600"
+                      disabled={busy || (isPending && !prepMinutes)}
+                      onClick={() => onAdvance(order)}
+                    >
+                      {column.actionLabel}
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 rounded-lg border-orange-100 px-2 text-[11px] hover:bg-orange-50"
+                    onClick={() => onPrint(order)}
+                  >
+                    <Printer className="mr-1 h-3 w-3" /> Print
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 rounded-lg border-red-100 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                    disabled={busy}
+                    onClick={() => onCancel(order)}
+                  >
+                    <XCircle className="mr-1 h-3 w-3" /> Cancel
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 rounded-lg px-2 text-[11px] text-slate-500 hover:text-orange-600"
+                    onClick={() => onOpen(order)}
+                  >
+                    Full details
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-        {column.key === "pending" ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 rounded-xl border-red-100 text-xs text-red-700 hover:bg-red-50"
-            disabled={busy}
-            onClick={() => onReject(order)}
-          >
-            Reject
-          </Button>
-        ) : null}
-        {column.nextStatus ? (
-          <Button
-            size="sm"
-            className="h-8 rounded-xl bg-orange-500 text-xs text-white hover:bg-orange-600"
-            disabled={busy || (isPending && !prepMinutes)}
-            onClick={() => onAdvance(order)}
-          >
-            {column.actionLabel}
-          </Button>
-        ) : null}
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-          onClick={() => onPrint(order)}
-        >
-          <Printer className="mr-1 h-3.5 w-3.5" /> Print ticket
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 rounded-xl border-red-100 text-xs text-red-700 hover:bg-red-50"
-          disabled={busy}
-          onClick={() => onCancel(order)}
-        >
-          <XCircle className="mr-1 h-3.5 w-3.5" /> Cancel
-        </Button>
-        </div>
-      </div>
+      </AnimatePresence>
     </motion.article>
   );
 };
@@ -253,6 +306,13 @@ const RestaurantStaffTakeaway = () => {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search order #, name, or phone…",
+    value: search,
+    onChange: setSearch,
+  });
+
   const [openOrder, setOpenOrder] = useState<TakeawayOrder | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TakeawayOrder | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -324,10 +384,16 @@ const RestaurantStaffTakeaway = () => {
       if (!columnKeyForStatus(order.status)) return false;
       if (!term) return true;
       const customerLabel = getTakeawayCustomerLabel(order);
+      const itemHit = order.items.some(
+        (item) =>
+          item.menu_item_name.toLowerCase().includes(term) ||
+          (item.variant_name ?? "").toLowerCase().includes(term),
+      );
       return (
         order.order_number.toLowerCase().includes(term) ||
         customerLabel.toLowerCase().includes(term) ||
-        (order.customer_phone ?? "").includes(term)
+        (order.customer_phone ?? "").includes(term) ||
+        itemHit
       );
     });
   }, [queueOrders, debouncedSearch]);
@@ -462,17 +528,14 @@ const RestaurantStaffTakeaway = () => {
   return (
     <RestaurantPanelLayout {...panel}>
       <AppPageTransition>
-        <div className="space-y-6">
-          <section className="rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">
-            <p className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-orange-600">
-              <Sparkles className="h-3.5 w-3.5" /> {activeTab === "takeaway" ? "Takeaway Queue" : "Drive-Through Queue"}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-semibold text-slate-900">Takeaway & Drive</h1>
-                <p className="mt-1 text-sm text-slate-500">
+        <div className="space-y-3">
+          <section className="rounded-2xl border border-orange-100/70 bg-white px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold text-slate-900">Takeaway & Drive</h1>
+                <p className="mt-0.5 text-xs text-slate-500">
                   {activeTab === "takeaway"
-                    ? "Live queue for pickup orders. Refreshes every 15 seconds."
+                    ? "Live pickup queue · refreshes every 15s"
                     : "Manage vehicles in the drive-through lane."}
                 </p>
               </div>
@@ -480,7 +543,7 @@ const RestaurantStaffTakeaway = () => {
                 <button
                   type="button"
                   className={cn(
-                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     activeTab === "takeaway" ? "bg-white text-orange-600 shadow-sm" : "text-slate-600",
                   )}
                   onClick={() => setActiveTab("takeaway")}
@@ -490,7 +553,7 @@ const RestaurantStaffTakeaway = () => {
                 <button
                   type="button"
                   className={cn(
-                    "rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                    "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     activeTab === "drive" ? "bg-white text-orange-600 shadow-sm" : "text-slate-600",
                   )}
                   onClick={() => setActiveTab("drive")}
@@ -505,44 +568,45 @@ const RestaurantStaffTakeaway = () => {
             <StaffDriveThroughPanel restaurantId={restaurantId} branchId={branchId} />
           ) : (
           <>
-          <section className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section className="rounded-xl border border-slate-100 bg-white px-3 py-2 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div
                   className={cn(
-                    "rounded-2xl border px-3 py-2 text-xs font-semibold",
+                    "rounded-xl border px-2.5 py-1.5 text-xs font-semibold",
                     overdueCount ? "border-amber-200 bg-amber-50 text-amber-700" : "border-emerald-200 bg-emerald-50 text-emerald-700",
                   )}
                 >
                   {overdueCount ? `${overdueCount} overdue` : "All on time"}
                 </div>
-                <Button variant="outline" className="rounded-xl" onClick={() => setSoundOn((v) => !v)}>
-                  <BellRing className="mr-2 h-4 w-4" /> {soundOn ? "Sound On" : "Sound Off"}
+                <Button variant="outline" size="sm" className="h-8 rounded-xl" onClick={() => setSoundOn((v) => !v)}>
+                  <BellRing className="mr-1.5 h-3.5 w-3.5" /> {soundOn ? "Sound On" : "Sound Off"}
                 </Button>
               </div>
-              <div className="relative w-full max-w-md sm:w-auto sm:flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <div className="relative w-full max-w-sm sm:w-auto sm:flex-1">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search order #, name, or phone"
-                  className="rounded-xl pl-9"
+                  className="h-8 rounded-xl pl-8 text-sm"
                 />
               </div>
             </div>
           </section>
 
           {isLoading ? (
-            <div className="flex items-center justify-center py-20 text-slate-500">
+            <div className="flex items-center justify-center py-16 text-slate-500">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading queue...
             </div>
           ) : (
-            <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
+            <div className="grid min-h-[calc(100vh-16rem)] grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {columns.map((column, colIdx) => {
                 const items = activeOrders.filter((order) => columnKeyForStatus(order.status) === column.key);
                 return (
                   <motion.div
                     key={column.key}
+                    className="min-h-[280px]"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.25, delay: colIdx * 0.04 }}
@@ -581,6 +645,9 @@ const RestaurantStaffTakeaway = () => {
                           </motion.div>
                         ))}
                       </AnimatePresence>
+                      {items.length === 0 ? (
+                        <p className="px-1 py-6 text-center text-[11px] text-slate-400">No orders</p>
+                      ) : null}
                     </KdsColumn>
                   </motion.div>
                 );

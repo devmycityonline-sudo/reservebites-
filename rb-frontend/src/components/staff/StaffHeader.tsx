@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, MapPin, Menu } from 'lucide-react';
 
+import PanelNavSearch, { type SearchableNavPage } from '@/components/panel/PanelNavSearch';
 import { Button } from '@/components/ui/button';
 import {
   buildStaffLoginPath,
@@ -32,9 +33,10 @@ type MeResponse = {
 
 type StaffHeaderProps = {
   onMenuClick?: () => void;
+  searchablePages?: SearchableNavPage[];
 };
 
-const StaffHeader = ({ onMenuClick }: StaffHeaderProps) => {
+const StaffHeader = ({ onMenuClick, searchablePages = [] }: StaffHeaderProps) => {
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState<string>(() => getStaffName() ?? 'Staff');
 
@@ -110,7 +112,7 @@ const StaffHeader = ({ onMenuClick }: StaffHeaderProps) => {
           </Button>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3 sm:max-w-[40%] sm:shrink-0">
           {restaurantLogo ? (
             <img
               src={resolveMediaUrl(restaurantLogo)}
@@ -135,8 +137,18 @@ const StaffHeader = ({ onMenuClick }: StaffHeaderProps) => {
           </div>
         </div>
 
+        {searchablePages.length > 0 ? (
+          <PanelNavSearch
+            pages={searchablePages}
+            className="hidden min-w-0 flex-1 sm:block"
+            placeholder="Search pages…"
+          />
+        ) : (
+          <div className="hidden flex-1 sm:block" />
+        )}
+
         <div className="flex shrink-0 items-center gap-2">
-          <p className="hidden max-w-[140px] truncate text-sm font-medium text-gray-700 dark:text-gray-300 sm:block">
+          <p className="hidden max-w-[140px] truncate text-sm font-medium text-gray-700 dark:text-gray-300 md:block">
             {displayName}
           </p>
 

@@ -62,6 +62,7 @@ type StaffKdsTableViewProps = {
   busyItemKey: string | null;
   onItemStatusAdvance: (dish: ClubbedKdsDish, tableNumber: string) => void;
   onSelectOrder: (order: import("@/types/order").TakeawayOrder) => void;
+  search?: string;
 };
 
 const StaffKdsTableView = ({
@@ -71,6 +72,7 @@ const StaffKdsTableView = ({
   busyItemKey,
   onItemStatusAdvance,
   onSelectOrder,
+  search = "",
 }: StaffKdsTableViewProps) => {
   const [sortKey, setSortKey] = useState<SortKey>("table");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -85,7 +87,20 @@ const StaffKdsTableView = ({
   };
 
   const flatRows = useMemo(() => {
-    const rows = buildFlatKdsRows(orders, statusFilter);
+    const term = search.toLowerCase().trim();
+    let rows = buildFlatKdsRows(orders, statusFilter);
+    if (term) {
+      rows = rows.filter((row) => {
+        const dishName = row.dish.name.toLowerCase();
+        const orderHit = row.orders.some(
+          (order) =>
+            order.order_number.toLowerCase().includes(term) ||
+            (order.table_number ?? "").toLowerCase().includes(term) ||
+            String(order.token_number ?? "").includes(term),
+        );
+        return dishName.includes(term) || orderHit || row.displayLabel.toLowerCase().includes(term);
+      });
+    }
     return [...rows].sort((a, b) => {
       const aVal = getSortValue(a, sortKey);
       const bVal = getSortValue(b, sortKey);
@@ -95,7 +110,7 @@ const StaffKdsTableView = ({
           : String(aVal).localeCompare(String(bVal), undefined, { numeric: true });
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [orders, statusFilter, sortKey, sortDir]);
+  }, [orders, statusFilter, sortKey, sortDir, search]);
 
   const filterCounts = useMemo(() => {
     const allRows = buildFlatKdsRows(orders, "all");

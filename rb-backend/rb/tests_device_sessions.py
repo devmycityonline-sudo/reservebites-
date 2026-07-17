@@ -153,7 +153,8 @@ class StaffPosLoginCapacityTests(APITestCase):
     def tearDown(self):
         cache.clear()
 
-    def test_staff_login_rejected_when_pos_at_capacity(self):
+    def test_staff_login_allowed_when_pos_at_capacity(self):
+        """POS capacity must not block staff login — other modules stay available."""
         response = self.client.post(
             '/api/auth/login/staff/',
             {
@@ -164,8 +165,10 @@ class StaffPosLoginCapacityTests(APITestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertIn('3/3', str(response.data))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = response.data.get('data') or response.data
+        self.assertIsNone(body.get('pos_session_id'))
+        self.assertTrue(body.get('access'))
 
 
 class OwnerPosSessionAcquireTests(APITestCase):

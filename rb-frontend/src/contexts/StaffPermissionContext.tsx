@@ -21,6 +21,7 @@ import {
 } from '@/lib/staffAuth';
 import { staffLogout } from '@/lib/staffHttp';
 import { useStaffSessionKeepAlive } from '@/hooks/useStaffSessionKeepAlive';
+import { PanelPageSearchProvider } from '@/context/PanelPageSearchContext';
 
 interface StaffPermissionContextType {
   permissions: StaffPermissions;
@@ -94,7 +95,9 @@ export const StaffPermissionProvider = ({ children }: { children: React.ReactNod
   }, [navigate, refreshFromStorage, version]);
 
   return (
-    <StaffPermissionContext.Provider value={value}>{children}</StaffPermissionContext.Provider>
+    <StaffPermissionContext.Provider value={value}>
+      <PanelPageSearchProvider>{children}</PanelPageSearchProvider>
+    </StaffPermissionContext.Provider>
   );
 };
 

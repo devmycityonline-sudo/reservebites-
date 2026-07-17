@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +41,12 @@ const OwnerOffers = () => {
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Offer | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search offers by name or code…",
+    value: search,
+    onChange: setSearch,
+  });
 
   const loadOffers = useCallback(async () => {
     if (!restaurantId) return;

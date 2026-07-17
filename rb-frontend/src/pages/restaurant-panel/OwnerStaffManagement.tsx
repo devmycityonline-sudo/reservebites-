@@ -14,6 +14,8 @@ import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 
 import StatusPill from "@/components/panel/StatusPill";
 
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
+
 import { Button } from "@/components/ui/button";
 
 import { confirmAction } from "@/components/ui/ConfirmDialog";
@@ -71,6 +73,12 @@ const OwnerStaffManagement = () => {
   const queryClient = useQueryClient();
 
   const [query, setQuery] = useState("");
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search staff…",
+    value: query,
+    onChange: setQuery,
+  });
 
   const [resetTarget, setResetTarget] = useState<StaffMember | null>(null);
 

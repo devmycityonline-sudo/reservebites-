@@ -146,6 +146,13 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
 
     allowed_modules = [m for m in modules if m['enabled']]
 
+    # Effective permissions for the UI: hide POS/KDS when the branch has no entitlement.
+    effective_permissions = dict(permissions)
+    if enforce_features:
+        for feature_code in ('pos', 'kds'):
+            if not features.get(feature_code, False):
+                effective_permissions[feature_code] = False
+
     return {
         'staff': {
             'id': staff.id,
@@ -170,7 +177,7 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
             else None
         ),
         'has_all_branches': staff.branch_id is None,
-        'permissions': permissions,
+        'permissions': effective_permissions,
         'allowed_modules_count': len(allowed_modules),
         'modules': modules,
         'live_ops_allowed': live_ops_allowed,

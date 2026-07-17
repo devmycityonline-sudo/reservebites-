@@ -90,6 +90,7 @@ import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import type { KdsAggregateTile, KdsMenuItemAvailability } from "@/lib/branchKdsWebSocket";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 
 import { cn } from "@/lib/utils";
 
@@ -368,7 +369,7 @@ const StaffKdsWorkspace = ({
         <div className="relative min-w-0 flex-1 basis-[140px] sm:max-w-[260px]">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
-            placeholder="Search table, token, order #…"
+            placeholder="Search dish, table, token, order #…"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             className="h-8 rounded-lg border-slate-200 bg-white pl-8 text-xs"
@@ -522,6 +523,8 @@ const StaffKdsWorkspace = ({
 
           onSelectOrder={onOpenOrderChange}
 
+          search={search}
+
         />
 
       )}
@@ -629,6 +632,12 @@ const RestaurantStaffLiveOrders = () => {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search dish, table, token, order #…",
+    value: search,
+    onChange: setSearch,
+  });
 
   const [channelFilter, setChannelFilter] = useState<KdsChannelFilter>("all");
 
@@ -958,6 +967,12 @@ const RestaurantStaffLiveOrders = () => {
 
       if (!term) return true;
 
+      const itemHit = order.items.some(
+        (item) =>
+          item.menu_item_name.toLowerCase().includes(term) ||
+          (item.variant_name ?? "").toLowerCase().includes(term),
+      );
+
       return (
 
         order.order_number.toLowerCase().includes(term) ||
@@ -968,7 +983,9 @@ const RestaurantStaffLiveOrders = () => {
 
         (order.kiosk_name ?? "").toLowerCase().includes(term) ||
 
-        order.service_type.toLowerCase().includes(term)
+        order.service_type.toLowerCase().includes(term) ||
+
+        itemHit
 
       );
 
