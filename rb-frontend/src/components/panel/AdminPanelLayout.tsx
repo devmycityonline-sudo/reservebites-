@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
 
 import PanelLayout, { type PanelNotification } from '@/components/panel/PanelLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { fetchPendingRestaurants, getNotifications } from '@/services/ownerRegisterService';
 import { adminPlatformApi } from '@/services/adminPlatformService';
+import { saasBillingApi } from '@/services/saasBillingApi';
 
 type AdminPanelLayoutProps = {
   children: React.ReactNode;
@@ -24,6 +27,12 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       const { data } = await adminPlatformApi.profileMe();
       return data;
     },
+  });
+
+  const { data: saasBillingConfig } = useQuery({
+    queryKey: ['admin-saas-billing-config'],
+    queryFn: () => saasBillingApi.adminGetBillingConfig(),
+    enabled: isSuperAdmin,
   });
 
   const loadNotifications = useCallback(async () => {
@@ -93,6 +102,41 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
     profile?.role_label ||
     (isSuperAdmin ? 'Super Admin' : isAreaAdmin ? 'Area Admin' : 'Admin');
 
+  const offlineBillingBanner =
+    isSuperAdmin && saasBillingConfig?.manual_offline_billing ? (
+      <div
+        role="alert"
+        className="mb-4 flex items-start gap-3 rounded-xl border-2 border-red-600 bg-red-50 px-4 py-3 text-red-900 shadow-sm"
+      >
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">
+            Manual offline billing is ON — new activations skip payment verification
+          </p>
+          {saasBillingConfig.manual_offline_billing_reason ? (
+            <p className="mt-1 text-sm">
+              Reason: {saasBillingConfig.manual_offline_billing_reason}
+            </p>
+          ) : null}
+          {saasBillingConfig.manual_offline_billing_enabled_at ? (
+            <p className="mt-1 text-xs text-red-800">
+              Enabled{' '}
+              {format(
+                parseISO(saasBillingConfig.manual_offline_billing_enabled_at),
+                'dd MMM yyyy, h:mm a',
+              )}
+              {saasBillingConfig.manual_offline_billing_enabled_by_name
+                ? ` by ${saasBillingConfig.manual_offline_billing_enabled_by_name}`
+                : ''}
+            </p>
+          ) : null}
+          <p className="mt-2 text-xs font-medium text-red-700">
+            Turn off in Plans &amp; Billing → Offline billing when no longer needed.
+          </p>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <PanelLayout
       role="admin"
@@ -103,6 +147,7 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       isSuperAdmin={isSuperAdmin}
       onLogout={handleLogout}
     >
+      {offlineBillingBanner}
       {children}
     </PanelLayout>
   );

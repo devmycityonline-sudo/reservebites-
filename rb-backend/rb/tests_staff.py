@@ -144,6 +144,8 @@ class StaffManagementTests(APITestCase):
         self.assertEqual(payload['restaurant_name'], self.restaurant.name)
         self.assertEqual(payload['restaurant_slug'], self.restaurant.slug)
         self.assertEqual(payload['branch_code'], self.branch.branch_code)
+        self.assertIn('saas_access', payload)
+        self.assertIn('live_ops_allowed', payload['saas_access'])
 
     def test_staff_login_info_public(self):
         response = self.client.get(
@@ -366,6 +368,47 @@ class StaffManagementTests(APITestCase):
         pos_module = next(module for module in payload['modules'] if module['key'] == 'pos')
         self.assertEqual(pos_module['icon'], '/media/staff_modules/monitor.svg')
         self.assertNotIn('127.0.0.1', kds_module['icon'])
+        self.assertIn('saas_access', payload)
+        self.assertIn('live_ops_allowed', payload)
+
+    def test_staff_dashboard_blocks_live_ops_modules_when_past_due(self):
+        from rb.saas_billing_services import create_trial_subscription
+
+        staff_user = UserModel.objects.create_user(
+            username='past_due_staff',
+            password='password123',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Past Due Staff',
+        )
+        RestaurantStaff.objects.create(
+            user=staff_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            permissions={'kds': True, 'pos': True, 'menu': True},
+            is_active=True,
+        )
+        sub = create_trial_subscription(self.restaurant)
+        sub.status = 'past_due'
+        sub.save(update_fields=['status', 'updated_at'])
+
+        staff_client = APIClient()
+        staff_token = RefreshToken.for_user(staff_user)
+        staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {staff_token.access_token}')
+        response = staff_client.get('/api/staff/dashboard/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = response.data['data']
+        self.assertFalse(payload['live_ops_allowed'])
+        pos_module = next(module for module in payload['modules'] if module['key'] == 'pos')
+        kds_module = next(module for module in payload['modules'] if module['key'] == 'kds')
+        menu_module = next(module for module in payload['modules'] if module['key'] == 'menu')
+        self.assertFalse(pos_module['enabled'])
+        self.assertTrue(pos_module['blocked_by_plan'])
+        self.assertFalse(kds_module['enabled'])
+        self.assertTrue(menu_module['enabled'])
+
+        access_response = staff_client.get('/api/staff/saas-access/')
+        self.assertEqual(access_response.status_code, status.HTTP_200_OK)
+        self.assertFalse(access_response.data['data']['live_ops_allowed'])
 
     def test_staff_dashboard_rejects_invalid_branch_id(self):
         staff_user = UserModel.objects.create_user(

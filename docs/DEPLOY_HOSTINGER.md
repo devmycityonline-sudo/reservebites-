@@ -147,6 +147,63 @@ Open `https://yourdomain.com` in a browser.
 
 ---
 
+## 10. SaaS billing cron jobs
+
+ReserveBites uses **system cron** (not Celery) for subscription billing tasks. Install as the `reservebites` user:
+
+```bash
+sudo -u reservebites crontab -e
+```
+
+Add:
+
+```cron
+# Daily renewal invoicing + reconciliation (02:00 IST server time — adjust TZ as needed)
+0 2 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py run_daily_billing >> /var/log/reservebites/daily_billing.log 2>&1
+
+# Trial ending reminders (09:00 daily)
+0 9 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py send_trial_reminders >> /var/log/reservebites/trial_reminders.log 2>&1
+```
+
+### Razorpay SaaS webhook (required for renewals)
+
+Register this URL in the Razorpay Dashboard → Webhooks (same secret as `RAZORPAY_WEBHOOK_SECRET`):
+
+```
+https://YOUR_DOMAIN/api/saas/payments/razorpay/webhook/
+```
+
+Enable at minimum: `subscription.charged`, `invoice.paid`, `payment.captured` (mandate activation), and `payment_link.paid` (add-on invoices).
+
+Renewal base-plan charges are confirmed **primarily** via `subscription.charged`; `run_daily_billing` only reconciles missed events.
+
+**Verify reachability from the VPS:**
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" -X POST https://YOUR_DOMAIN/api/saas/payments/razorpay/webhook/ \
+  -H "Content-Type: application/json" \
+  -d '{}'
+# Expect 400 (invalid signature) — proves the route is live, not 404.
+```
+
+Create log directory once:
+
+```bash
+mkdir -p /var/log/reservebites
+chown reservebites:reservebites /var/log/reservebites
+```
+
+**Verify on the VPS:**
+
+```bash
+sudo -u reservebites crontab -l
+# Manual dry run:
+sudo -u reservebites /var/www/reservebites/venv/bin/python \
+  /var/www/reservebites/rb-backend/manage.py run_daily_billing --dry-run
+```
+
+---
+
 ## Updates (re-deploy)
 
 ```bash

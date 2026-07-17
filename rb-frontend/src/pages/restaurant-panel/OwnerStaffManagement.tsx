@@ -16,6 +16,8 @@ import StatusPill from "@/components/panel/StatusPill";
 
 import { Button } from "@/components/ui/button";
 
+import { confirmAction } from "@/components/ui/ConfirmDialog";
+
 import {
 
   Dialog,
@@ -441,13 +443,14 @@ const OwnerStaffManagement = () => {
                       className="text-red-600"
 
                       onClick={() => {
-
-                        if (window.confirm(`Deactivate ${member.name}?`)) {
-
-                          void deactivateMutation.mutateAsync(member.id);
-
-                        }
-
+                        void (async () => {
+                          const ok = await confirmAction({
+                            title: `Deactivate ${member.name}?`,
+                            description: 'They will no longer be able to sign in.',
+                            confirmLabel: 'Deactivate',
+                          });
+                          if (ok) void deactivateMutation.mutateAsync(member.id);
+                        })();
                       }}
 
                     >
@@ -469,13 +472,15 @@ const OwnerStaffManagement = () => {
                       disabled={activateMutation.isPending}
 
                       onClick={() => {
-
-                        if (window.confirm(`Reactivate ${member.name}? They will be able to sign in again.`)) {
-
-                          void activateMutation.mutateAsync(member.id);
-
-                        }
-
+                        void (async () => {
+                          const ok = await confirmAction({
+                            title: `Reactivate ${member.name}?`,
+                            description: 'They will be able to sign in again.',
+                            confirmLabel: 'Reactivate',
+                            destructive: false,
+                          });
+                          if (ok) void activateMutation.mutateAsync(member.id);
+                        })();
                       }}
 
                     >

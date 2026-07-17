@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -134,7 +135,12 @@ export default function AdminFoodItems() {
   };
 
   const handleDelete = async (item: FoodItem) => {
-    if (!window.confirm(`Delete "${item.name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete "${item.name}"?`,
+      description: 'This food item will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await foodItemApi.delete(item.id);
       toast.success("Food item deleted");

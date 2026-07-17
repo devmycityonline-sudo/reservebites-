@@ -2,6 +2,9 @@
 
 from rb.models import Branch, RestaurantStaff
 from rb.restaurant_permissions import user_has_branch_access
+from rb.saas_billing_services import get_subscription_access_payload, restaurant_saas_live_ops_allowed
+
+LIVE_OPS_MODULE_KEYS = frozenset({'pos', 'kds'})
 
 STAFF_DASHBOARD_MODULES = (
     {
@@ -96,10 +99,14 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
     if staff is None or not staff.restaurant.is_active:
         return None
 
+    restaurant = staff.restaurant
     permissions = staff.get_permissions()
+    live_ops_allowed = restaurant_saas_live_ops_allowed(restaurant)
     modules = []
     for module in STAFF_DASHBOARD_MODULES:
-        enabled = bool(permissions.get(module['permission']))
+        has_permission = bool(permissions.get(module['permission']))
+        needs_live_ops = module['key'] in LIVE_OPS_MODULE_KEYS
+        enabled = has_permission and (live_ops_allowed if needs_live_ops else True)
         modules.append(
             {
                 'key': module['key'],
@@ -109,12 +116,13 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
                 'permission': module['permission'],
                 'icon': module['icon'],
                 'enabled': enabled,
+                'requires_live_ops': needs_live_ops,
+                'blocked_by_plan': has_permission and needs_live_ops and not live_ops_allowed,
             }
         )
 
     allowed_modules = [m for m in modules if m['enabled']]
     branch = _resolve_active_branch(staff, branch_id)
-    restaurant = staff.restaurant
 
     return {
         'staff': {
@@ -143,4 +151,6 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
         'permissions': permissions,
         'allowed_modules_count': len(allowed_modules),
         'modules': modules,
+        'live_ops_allowed': live_ops_allowed,
+        'saas_access': get_subscription_access_payload(restaurant),
     }

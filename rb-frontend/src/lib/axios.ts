@@ -78,7 +78,8 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
-import { getStaffAccessToken, getStaffRefreshToken } from '@/lib/staffAuth';
+import { getStaffAccessToken } from '@/lib/staffAuth';
+import { getStoredPosDeviceSession } from '@/lib/deviceSession';
 import { getKioskToken, clearKioskSession } from '@/lib/kioskAuth';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 
@@ -123,8 +124,16 @@ api.interceptors.request.use((config) => {
     const staffToken = getStaffAccessToken();
     if (staffToken) {
       config.headers.Authorization = `Bearer ${staffToken}`;
-      return config;
     }
+    const deviceSession = getStoredPosDeviceSession();
+    if (deviceSession?.sessionId) {
+      config.headers['X-Device-Session-Id'] = deviceSession.sessionId;
+    }
+    if (!staffToken) {
+      const token = getAccessToken();
+      if (token) config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
   }
   const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -194,24 +203,14 @@ api.interceptors.response.use(
       pathname.startsWith('/pos/');
 
     if (isStaffContext && getStaffAccessToken()) {
-      const refresh = getStaffRefreshToken();
-      if (!refresh) {
-        return Promise.reject(error);
-      }
-      try {
-        const { data } = await axios.post<{ access: string; refresh?: string }>(
-          `${getApiBaseUrl()}/api/token/refresh/`,
-          { refresh },
-        );
-        localStorage.setItem('staff_access', data.access);
-        if (data.refresh) {
-          localStorage.setItem('staff_refresh', data.refresh);
-        }
-        originalRequest.headers.Authorization = `Bearer ${data.access}`;
+      // Staff sessions are click-logout only — never wipe tokens on 401.
+      const { refreshStaffAccessToken } = await import('@/lib/staffHttp');
+      const newAccess = await refreshStaffAccessToken();
+      if (newAccess) {
+        originalRequest.headers.Authorization = `Bearer ${newAccess}`;
         return api(originalRequest);
-      } catch {
-        return Promise.reject(error);
       }
+      return Promise.reject(error);
     }
 
     const role = getPreferredSessionRole();

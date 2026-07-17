@@ -1,4 +1,5 @@
 import { useNavigate, useLocation } from "react-router-dom";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { Bike, UtensilsCrossed, ShoppingBag, CarFront } from "lucide-react";
 import { useCartContext } from "@/components/cart/CartContext";
@@ -17,13 +18,18 @@ const OrderModeTabBar = () => {
 
   const activeRoute = tabs.find((t) => t.route === pathname)?.route ?? "/delivery";
 
-  const handleTabClick = (tab: (typeof tabs)[number]) => {
+  const handleTabClick = async (tab: (typeof tabs)[number]) => {
     if (tab.route === activeRoute) return;
     if (items.length > 0 && mode !== tab.mode) {
-      if (window.confirm("Switching mode will clear your cart. Continue?")) {
-        clearCart();
-        navigate(tab.route);
-      }
+      const ok = await confirmAction({
+        title: "Switch order mode?",
+        description: "Switching mode will clear your cart.",
+        confirmLabel: "Continue",
+        destructive: false,
+      });
+      if (!ok) return;
+      clearCart();
+      navigate(tab.route);
     } else {
       navigate(tab.route);
     }

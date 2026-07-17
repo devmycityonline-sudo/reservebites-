@@ -16,6 +16,7 @@ from rb.restaurant_permissions import (
     get_owner_branch_or_404,
     get_owner_restaurant_or_404,
 )
+from rb.saas_billing_guards import RequiresRestaurantSaasWrite
 from rb.restaurant_serializers import (
     OwnerBranchSerializer,
     OwnerBranchWriteSerializer,
@@ -51,7 +52,7 @@ class OwnerRestaurantListView(APIView):
 
 
 class OwnerRestaurantDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     def get(self, request, pk):
         restaurant = get_owner_restaurant_or_404(request.user, pk)
@@ -75,7 +76,7 @@ class OwnerRestaurantDetailView(APIView):
 
 
 class RestaurantSettingsView(APIView):
-    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant, RequiresRestaurantSaasWrite]
 
     def get(self, request, restaurant_id):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -99,7 +100,7 @@ class RestaurantSettingsView(APIView):
 
 
 class RestaurantSettingsImageUploadView(APIView):
-    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant, RequiresRestaurantSaasWrite]
 
     def post(self, request, restaurant_id):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -130,7 +131,7 @@ class RestaurantSettingsImageUploadView(APIView):
 class OwnerRestaurantImageUploadView(APIView):
     """POST /api/restaurants/my/<pk>/upload-image/ — kind=logo|banner"""
 
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     def post(self, request, pk):
         restaurant = get_owner_restaurant_or_404(request.user, pk)
@@ -187,7 +188,7 @@ class OwnerRestaurantStatsView(APIView):
 
 
 class OwnerBranchListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     def get(self, request, restaurant_id):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -227,7 +228,7 @@ class OwnerBranchListCreateView(APIView):
 
 
 class OwnerBranchDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     def get(self, request, restaurant_id, pk):
         branch = get_owner_branch_or_404(request.user, restaurant_id, pk)
@@ -247,14 +248,24 @@ class OwnerBranchDetailView(APIView):
         branch = serializer.save()
         if device_qty:
             from rb.device_provisioning_services import get_branch_device_quantities, sync_branch_device_allocations
+            from rb.saas_device_entitlements import sync_branch_device_addon_quantities
 
             current = get_branch_device_quantities(branch)
+            kiosk_qty = device_qty.get('kiosk_qty', current['kiosk'])
+            pos_qty = device_qty.get('pos_qty', current['pos'])
+            kds_qty = device_qty.get('kds_qty', current['kds'])
             sync_branch_device_allocations(
                 branch,
-                kiosk_qty=device_qty.get('kiosk_qty', current['kiosk']),
-                pos_qty=device_qty.get('pos_qty', current['pos']),
-                kds_qty=device_qty.get('kds_qty', current['kds']),
+                kiosk_qty=kiosk_qty,
+                pos_qty=pos_qty,
+                kds_qty=kds_qty,
                 log_adjustments=True,
+            )
+            sync_branch_device_addon_quantities(
+                branch,
+                kiosk_qty=kiosk_qty,
+                pos_qty=pos_qty,
+                kds_qty=kds_qty,
             )
         return success_response(
             OwnerBranchSerializer(branch).data,
@@ -270,7 +281,7 @@ class OwnerBranchDetailView(APIView):
 
 
 class OwnerBranchSetPrimaryView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     @transaction.atomic
     def post(self, request, restaurant_id, pk):
@@ -288,7 +299,7 @@ class OwnerBranchSetPrimaryView(APIView):
 
 
 class OwnerBranchToggleActiveView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+    permission_classes = [IsAuthenticated, IsRestaurantOwner, RequiresRestaurantSaasWrite]
 
     def post(self, request, restaurant_id, pk):
         branch = get_owner_branch_or_404(request.user, restaurant_id, pk)

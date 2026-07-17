@@ -3,6 +3,7 @@ import { Loader2, Plus, Pencil, Trash2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import GeoSelector from "@/components/ui/GeoSelector";
 import { Input } from "@/components/ui/input";
 import {
@@ -74,7 +75,12 @@ export default function AdminAreaAdmins() {
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm("Remove this area admin? They will lose access to region restaurants.")) return;
+    const ok = await confirmAction({
+      title: 'Remove this area admin?',
+      description: 'They will lose access to region restaurants.',
+      confirmLabel: 'Remove',
+    });
+    if (!ok) return;
     try {
       await deleteAreaAdmin(id);
       toast.success("Removed");

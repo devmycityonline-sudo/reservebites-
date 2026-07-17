@@ -145,10 +145,7 @@ class BranchOrderStatusConsumer(AsyncWebsocketConsumer):
 
 
 class BranchKdsConsumer(AsyncWebsocketConsumer):
-    """Subscribe to branch-level KDS / live-order board updates.
-
-    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation KDS quota before accept().
-    """
+    """Subscribe to branch-level KDS / live-order board updates."""
 
     async def connect(self):
         user = self.scope.get('user')
@@ -166,6 +163,35 @@ class BranchKdsConsumer(AsyncWebsocketConsumer):
         if not await _user_has_branch_kds_access(user.id, self.restaurant_id, self.branch_id):
             await self.close(code=4003)
             return
+
+        from asgiref.sync import sync_to_async
+
+        from rb.models import Branch
+        from rb.saas_device_entitlements import (
+            active_device_session_count,
+            device_capacity_error_message,
+            get_branch_device_total,
+            session_metadata_for_user,
+            try_acquire_device_session,
+        )
+
+        branch = await sync_to_async(Branch.objects.select_related('restaurant').get)(id=self.branch_id)
+        allowed = await sync_to_async(get_branch_device_total)(branch, 'kds')
+        metadata = await sync_to_async(session_metadata_for_user)(user, role='kds')
+        ok, err = await sync_to_async(try_acquire_device_session)(
+            self.branch_id,
+            'kds',
+            self.channel_name,
+            allowed,
+            metadata=metadata,
+        )
+        if not ok:
+            in_use = await sync_to_async(active_device_session_count)(self.branch_id, 'kds')
+            reason = err or device_capacity_error_message('kds', in_use=in_use, capacity=allowed)
+            await self.close(code=4004, reason=reason[:123])
+            return
+
+        self._kds_session_released = False
 
         self.group_name = branch_kds_group_name(
             restaurant_id=self.restaurant_id,
@@ -191,6 +217,13 @@ class BranchKdsConsumer(AsyncWebsocketConsumer):
     async def disconnect(self, close_code):
         if hasattr(self, 'group_name'):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if getattr(self, 'branch_id', None) and not getattr(self, '_kds_session_released', True):
+            from asgiref.sync import sync_to_async
+
+            from rb.saas_device_entitlements import release_device_session
+
+            await sync_to_async(release_device_session)(self.branch_id, 'kds', self.channel_name)
+            self._kds_session_released = True
 
     async def kds_branch_update(self, event):
         await self.send(text_data=json.dumps(event['payload']))

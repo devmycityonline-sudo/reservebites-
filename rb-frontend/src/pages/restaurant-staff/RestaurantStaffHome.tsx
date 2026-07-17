@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
   LayoutDashboard,
+  LockKeyhole,
   Sparkles,
 } from "lucide-react";
 
@@ -12,6 +13,7 @@ import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/App
 import { Button } from "@/components/ui/button";
 import { useStaffPermission } from "@/contexts/StaffPermissionContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { useStaffSaasAccess } from "@/hooks/useStaffSaasAccess";
 import { getStaffBranchId } from "@/lib/staffAuth";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
@@ -29,25 +31,34 @@ const MODULE_ACCENTS = {
 } as const;
 
 const RestaurantStaffHome = () => {
+  const queryClient = useQueryClient();
   const panel = useStaffPanelProps("Staff Dashboard");
   const { restaurantName, branchName, staffName, logout, refreshFromStorage } = useStaffPermission();
   const branchId = getStaffBranchId();
+  const { liveOpsAllowed, isLoading: saasLoading } = useStaffSaasAccess();
 
   const { data: dashboard, isLoading, isError, refetch } = useQuery({
     queryKey: ["staff-dashboard", branchId],
     queryFn: async () => {
       const payload = await getStaffDashboard(branchId);
       syncStaffDashboardToStorage(payload);
+      queryClient.setQueryData(["staff-saas-access"], {
+        live_ops_allowed: payload.live_ops_allowed,
+        access: payload.saas_access,
+      });
       refreshFromStorage();
       return payload;
     },
+    staleTime: 60_000,
   });
 
   const displayName = dashboard?.staff.name ?? staffName;
   const displayRestaurant = dashboard?.restaurant.name ?? restaurantName;
   const displayBranch = dashboard?.branch?.name ?? branchName;
   const allowedModules = dashboard?.modules.filter((module) => module.enabled) ?? [];
+  const blockedLiveOpsModules = dashboard?.modules.filter((module) => module.blocked_by_plan) ?? [];
   const allowedCount = dashboard?.allowed_modules_count ?? allowedModules.length;
+  const showPlanBanner = !saasLoading && !liveOpsAllowed;
 
   return (
     <RestaurantPanelLayout {...panel}>
@@ -72,6 +83,23 @@ const RestaurantStaffHome = () => {
               </Button>
             </div>
           </section>
+
+          {showPlanBanner ? (
+            <section className="rounded-3xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-950">
+              <div className="flex items-start gap-3">
+                <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-orange-600" />
+                <div>
+                  <p className="font-semibold">Pick a plan to unlock POS and KDS</p>
+                  <p className="mt-1 text-orange-900/80">
+                    Your restaurant needs an active subscription before live order tools can be used.
+                    {blockedLiveOpsModules.length > 0
+                      ? ` ${blockedLiveOpsModules.map((m) => m.label).join(" and ")} will appear here once the owner activates a plan.`
+                      : " Ask the owner to choose a plan under Plans & Billing."}
+                  </p>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           {isError ? (
             <section className="rounded-3xl border border-rose-100 bg-rose-50 p-4 text-sm text-rose-700">

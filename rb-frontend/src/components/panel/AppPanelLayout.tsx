@@ -77,7 +77,9 @@ const buildStaffNavItemsWithPos = (
 export const staffPermissionKeys = defaultStaffPermissions;
 
 export const buildStaffNavItems = (permissions: StaffPermissionMap): PanelNavItem[] => {
-  const items: PanelNavItem[] = [{ label: "Dashboard", path: "/restaurant-staff", icon: LayoutDashboard }];
+  const items: PanelNavItem[] = [
+    { label: "Dashboard", path: "/restaurant-staff", icon: LayoutDashboard, end: true },
+  ];
 
   staffModules.forEach((module) => {
     if ((permissions[module.key] ?? []).includes("view")) {

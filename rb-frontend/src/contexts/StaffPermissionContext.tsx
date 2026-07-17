@@ -20,6 +20,7 @@ import {
   type StaffPermissions,
 } from '@/lib/staffAuth';
 import { staffLogout } from '@/lib/staffHttp';
+import { useStaffSessionKeepAlive } from '@/hooks/useStaffSessionKeepAlive';
 
 interface StaffPermissionContextType {
   permissions: StaffPermissions;
@@ -58,6 +59,8 @@ export const StaffPermissionProvider = ({ children }: { children: React.ReactNod
     window.addEventListener(STAFF_BRANCH_CHANGED_EVENT, onBranchChanged);
     return () => window.removeEventListener(STAFF_BRANCH_CHANGED_EVENT, onBranchChanged);
   }, [refreshFromStorage]);
+
+  useStaffSessionKeepAlive(true);
 
   const value = useMemo<StaffPermissionContextType>(() => {
     void version;

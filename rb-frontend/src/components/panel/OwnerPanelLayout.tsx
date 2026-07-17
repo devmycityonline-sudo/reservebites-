@@ -2,6 +2,8 @@ import { ChevronDown, Store } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
+import TrialBanner from "@/components/restaurant-panel/TrialBanner";
+import SubscriptionPlanBadge from "@/components/restaurant-panel/SubscriptionPlanBadge";
 import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
@@ -45,7 +47,8 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
       profileName={profileName}
       onLogout={() => void handleLogout()}
       topbarLeft={
-        <div className="relative">
+        <div className="flex items-center gap-2">
+          <div className="relative">
           <Button
             variant="outline"
             className="flex items-center gap-2 rounded-xl border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-all duration-300 hover:scale-[1.02] hover:bg-orange-50 active:scale-[0.98]"
@@ -113,8 +116,11 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
             ) : null}
           </AnimatePresence>
         </div>
+          <SubscriptionPlanBadge />
+        </div>
       }
     >
+      <TrialBanner />
       {children}
     </PanelLayout>
   );

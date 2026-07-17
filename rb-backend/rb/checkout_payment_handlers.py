@@ -25,6 +25,17 @@ def resolve_order_type(raw: str | None) -> str:
     return value
 
 
+def _checkout_branch_from_serializer(serializer):
+    validated = getattr(serializer, 'validated_data', None) or {}
+    branch = validated.get('branch')
+    if branch is not None:
+        return branch
+    cart = validated.get('cart')
+    if cart is not None and hasattr(cart, 'branch'):
+        return cart.branch
+    return None
+
+
 def _build_paid_order_serializer(session: CustomerCheckoutPaymentSession, request):
     payload = session.checkout_payload or {}
     order_type = session.order_type or CheckoutOrderType.DELIVERY_DINE_IN
@@ -155,7 +166,7 @@ def build_initiate_context(request, order_type: str, data: dict) -> tuple[dict, 
         if bill.status in {Bill.Status.VOIDED, Bill.Status.CANCELLED}:
             raise serializers.ValidationError({'bill_id': 'This bill is no longer active.'})
         try:
-            assert_pos_branch_access(request.user, bill.order.branch)
+            assert_pos_branch_access(request.user, bill.order.branch, request=request)
         except PermissionError as exc:
             raise serializers.ValidationError({'bill_id': str(exc)}) from exc
         from rb.bill_payment_services import _bill_balance_due
@@ -198,6 +209,11 @@ def place_order_from_paid_session(
         validate_checkout_session_amount(session, request)
         serializer = _build_paid_order_serializer(session, request)
         serializer.is_valid(raise_exception=True)
+        branch = _checkout_branch_from_serializer(serializer)
+        if branch is not None:
+            from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+
+            validate_branch_live_ops_for_customer_order(branch)
         if order_type == CheckoutOrderType.DELIVERY_DINE_IN:
             return serializer.save(), OrderSerializer
         if order_type == CheckoutOrderType.TAKEAWAY:

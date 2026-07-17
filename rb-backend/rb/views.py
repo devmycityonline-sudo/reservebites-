@@ -184,11 +184,7 @@ class StaffLoginInfoView(PublicAuthAPIView):
 
 
 class StaffPortalLoginView(PublicAuthAPIView):
-    """POST /api/auth/login/staff/ — username + password for restaurant/kitchen staff only.
-
-    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation POS/KDS quotas here and on
-    # KDS websocket connect — block staff POS/KDS sessions when branch exceeds allocated quantity.
-    """
+    """POST /api/auth/login/staff/ — username + password for restaurant/kitchen staff only."""
 
     def post(self, request):
         username = request.data.get('username')
@@ -218,7 +214,8 @@ class StaffPortalLoginView(PublicAuthAPIView):
                 restaurant_slug=restaurant_slug,
                 branch_code=branch_code,
             )
-            return success_response(build_staff_login_payload(user, staff, login_branch))
+            payload = build_staff_login_payload(user, staff, login_branch)
+            return success_response(payload)
         except StaffLoginError as exc:
             return error_response(exc.message, exc.status_code)
         except Exception:
@@ -304,6 +301,15 @@ class LogoutView(APIView):
             )
         try:
             token = RefreshToken(refresh_token)
+            if request.data.get('release_pos_slot') and request.data.get('branch_id'):
+                from rb.saas_device_entitlements import release_device_session
+
+                session_id = (request.data.get('session_id') or '').strip() or str(token['jti'])
+                release_device_session(
+                    int(request.data['branch_id']),
+                    'pos',
+                    session_id,
+                )
             token.blacklist()
         except Exception:
             return Response(

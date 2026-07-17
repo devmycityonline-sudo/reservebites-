@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -129,7 +130,12 @@ export default function AdminCatalogRestaurants() {
   };
 
   const handleDelete = async (restaurant: CatalogRestaurant) => {
-    if (!window.confirm(`Delete "${restaurant.name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete "${restaurant.name}"?`,
+      description: 'This restaurant will be permanently removed from the catalog.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await catalogRestaurantApi.delete(restaurant.id);
       toast.success("Restaurant deleted");

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { dealApi } from "@/services/dealService";
@@ -74,7 +75,12 @@ const OwnerDeals = () => {
 
   const handleDelete = async (deal: RestaurantDeal) => {
     if (!restaurantId) return;
-    if (!window.confirm(`Delete deal "${deal.title}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete deal "${deal.title}"?`,
+      description: 'This deal will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await dealApi.delete(restaurantId, deal.id);
       toast.success("Deal deleted");

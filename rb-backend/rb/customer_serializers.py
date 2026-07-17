@@ -901,6 +901,10 @@ class PlaceOrderSerializer(serializers.Serializer):
 
         validate_branch_allows_orders(cart.branch, field='branch')
 
+        from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+
+        validate_branch_live_ops_for_customer_order(cart.branch)
+
         from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
 
         if is_restaurant_temporarily_closed(cart.branch.restaurant):

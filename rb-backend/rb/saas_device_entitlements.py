@@ -1,0 +1,391 @@
+"""SaaS device entitlements — BranchAddonSubscription is the source of truth.
+
+BranchDeviceAllocation is legacy (superadmin MRR display only); do not use it for billing
+or runtime enforcement.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from datetime import datetime, timezone as dt_timezone
+from typing import TYPE_CHECKING, Any
+
+from django.core.cache import cache
+from django.utils import timezone
+
+if TYPE_CHECKING:
+    from rb.models import Branch, Restaurant
+
+DEVICE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
+
+PLAN_INCLUDED_FIELD = {
+    'kiosk': 'included_kiosk',
+    'pos': 'included_pos',
+    'kds': 'included_kds',
+}
+
+SESSION_TTL_SECONDS = 90 * 60
+
+DEVICE_LABELS = {
+    'pos': 'POS',
+    'kds': 'KDS',
+    'kiosk': 'Kiosk',
+}
+
+
+def _session_cache_key(branch_id: int, device_code: str) -> str:
+    return f'saas_device_sessions:{branch_id}:{device_code}'
+
+
+def is_device_addon_code(code: str) -> bool:
+    return code in DEVICE_ADDON_CODES
+
+
+def get_plan_included_units(plan, device_code: str) -> int:
+    if plan is None or not is_device_addon_code(device_code):
+        return 0
+    field = PLAN_INCLUDED_FIELD[device_code]
+    return max(0, int(getattr(plan, field, 0) or 0))
+
+
+def get_restaurant_plan(branch: Branch):
+    try:
+        sub = branch.restaurant.saas_subscription
+    except Exception:
+        return None
+    return sub.plan if sub else None
+
+
+def get_branch_device_total(branch: Branch, device_code: str) -> int:
+    """Total entitled devices from BranchAddonSubscription."""
+    if not is_device_addon_code(device_code):
+        return 0
+    from rb.saas_billing_models import AddonModule, BranchAddonSubscription
+
+    addon = AddonModule.objects.filter(code=device_code, is_active=True).first()
+    if addon is None:
+        return 0
+    row = BranchAddonSubscription.objects.filter(
+        branch=branch,
+        addon=addon,
+        is_active=True,
+    ).first()
+    return int(row.quantity) if row else 0
+
+
+def get_billable_device_units(total: int, included: int) -> int:
+    return max(0, int(total) - int(included))
+
+
+def billable_units_for_branch_addon(branch: Branch, device_code: str, total_qty: int, plan=None) -> int:
+    plan = plan if plan is not None else get_restaurant_plan(branch)
+    included = get_plan_included_units(plan, device_code)
+    return get_billable_device_units(total_qty, included)
+
+
+def get_minimum_device_quantity(branch: Branch, device_code: str) -> int:
+    """Floor for total device quantity: plan includes + in-use registrations."""
+    plan = get_restaurant_plan(branch)
+    floor = get_plan_included_units(plan, device_code)
+    if device_code == 'kiosk':
+        from rb.models import Kiosk
+
+        active = Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
+        floor = max(floor, active)
+    return floor
+
+
+def provision_branch_device_addons(
+    branch: Branch,
+    *,
+    kiosk_qty: int = 1,
+    pos_qty: int = 1,
+    kds_qty: int = 1,
+) -> None:
+    """Ensure BranchAddonSubscription rows exist for kiosk/pos/kds (total device counts)."""
+    from rb.saas_billing_models import AddonModule, BranchAddonSubscription
+
+    quantities = {
+        'kiosk': max(1, int(kiosk_qty)),
+        'pos': max(1, int(pos_qty)),
+        'kds': max(1, int(kds_qty)),
+    }
+    addons = {
+        a.code: a
+        for a in AddonModule.objects.filter(code__in=DEVICE_ADDON_CODES, is_active=True)
+    }
+    for code, qty in quantities.items():
+        addon = addons.get(code)
+        if addon is None:
+            continue
+        row, created = BranchAddonSubscription.objects.get_or_create(
+            branch=branch,
+            addon=addon,
+            defaults={'quantity': qty, 'is_active': True},
+        )
+        if not created and (not row.is_active or row.quantity != qty):
+            if row.quantity < qty:
+                row.quantity = qty
+            row.is_active = True
+            row.deactivated_at = None
+            row.save(update_fields=['quantity', 'is_active', 'deactivated_at', 'updated_at'])
+
+
+def sync_branch_device_addon_quantities(
+    branch: Branch,
+    *,
+    kiosk_qty: int | None = None,
+    pos_qty: int | None = None,
+    kds_qty: int | None = None,
+) -> dict[str, int]:
+    """Upsert SaaS device addon totals (used when owner branch form sets device counts)."""
+    from rb.saas_billing_models import AddonModule, BranchAddonSubscription
+
+    incoming = {}
+    if kiosk_qty is not None:
+        incoming['kiosk'] = max(1, int(kiosk_qty))
+    if pos_qty is not None:
+        incoming['pos'] = max(1, int(pos_qty))
+    if kds_qty is not None:
+        incoming['kds'] = max(1, int(kds_qty))
+
+    addons = {
+        a.code: a
+        for a in AddonModule.objects.filter(code__in=DEVICE_ADDON_CODES, is_active=True)
+    }
+    for code, qty in incoming.items():
+        addon = addons.get(code)
+        if addon is None:
+            continue
+        minimum = get_minimum_device_quantity(branch, code)
+        qty = max(qty, minimum)
+        row, _ = BranchAddonSubscription.objects.get_or_create(
+            branch=branch,
+            addon=addon,
+            defaults={'quantity': qty, 'is_active': True},
+        )
+        row.quantity = qty
+        row.is_active = True
+        row.deactivated_at = None
+        row.save(update_fields=['quantity', 'is_active', 'deactivated_at', 'updated_at'])
+
+    return {code: get_branch_device_total(branch, code) for code in DEVICE_ADDON_CODES}
+
+
+def _normalize_session_entry(raw: Any) -> dict[str, Any] | None:
+    now = time.time()
+    if isinstance(raw, (int, float)):
+        expires_at = float(raw)
+        if expires_at <= now:
+            return None
+        return {
+            'expires_at': expires_at,
+            'user_id': None,
+            'display_name': 'Unknown user',
+            'role': 'unknown',
+            'login_at': datetime.fromtimestamp(expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc).isoformat(),
+        }
+    if not isinstance(raw, dict):
+        return None
+    expires_at = float(raw.get('expires_at') or 0)
+    if expires_at <= now:
+        return None
+    return {
+        'expires_at': expires_at,
+        'user_id': raw.get('user_id'),
+        'display_name': raw.get('display_name') or 'Unknown user',
+        'role': raw.get('role') or 'unknown',
+        'login_at': raw.get('login_at') or datetime.fromtimestamp(
+            expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc
+        ).isoformat(),
+    }
+
+
+def _load_sessions(branch_id: int, device_code: str) -> dict[str, dict[str, Any]]:
+    key = _session_cache_key(branch_id, device_code)
+    raw = cache.get(key) or {}
+    sessions: dict[str, dict[str, Any]] = {}
+    for session_id, entry in raw.items():
+        normalized = _normalize_session_entry(entry)
+        if normalized is not None:
+            sessions[str(session_id)] = normalized
+    return sessions
+
+
+def _save_sessions(branch_id: int, device_code: str, sessions: dict[str, dict[str, Any]]) -> None:
+    key = _session_cache_key(branch_id, device_code)
+    if sessions:
+        cache.set(key, sessions, SESSION_TTL_SECONDS)
+    else:
+        cache.delete(key)
+
+
+def device_capacity_error_message(
+    device_code: str,
+    *,
+    in_use: int,
+    capacity: int,
+) -> str:
+    label = DEVICE_LABELS.get(device_code, device_code.upper())
+    if device_code == 'pos':
+        return (
+            f'{label} is at capacity for this branch ({in_use}/{capacity} in use). '
+            'Ask a colleague to log out, or contact your manager to add more POS capacity.'
+        )
+    if device_code == 'kds':
+        return (
+            f'{label} is at capacity for this branch ({in_use}/{capacity} in use). '
+            'Ask a colleague to disconnect, or add more KDS capacity in Billing.'
+        )
+    return f'{label} is at capacity for this branch ({in_use}/{capacity} in use).'
+
+
+def try_acquire_device_session(
+    branch_id: int,
+    device_code: str,
+    session_id: str,
+    allowed: int,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> tuple[bool, str | None]:
+    """Reserve a concurrent device slot (POS login / KDS websocket).
+
+    Returns (True, None) on success, (False, error_message) when at capacity.
+    Re-acquiring an existing session_id only refreshes TTL — existing sessions are untouched.
+    """
+    if allowed <= 0:
+        in_use = active_device_session_count(branch_id, device_code)
+        return False, device_capacity_error_message(device_code, in_use=in_use, capacity=allowed)
+
+    session_id = str(session_id)
+    sessions = _load_sessions(branch_id, device_code)
+    in_use = len(sessions)
+
+    if session_id not in sessions and in_use >= allowed:
+        return False, device_capacity_error_message(device_code, in_use=in_use, capacity=allowed)
+
+    now = time.time()
+    entry = dict(metadata or {})
+    if session_id in sessions:
+        entry = {**sessions[session_id], **entry}
+    entry.setdefault('user_id', None)
+    entry.setdefault('display_name', 'Unknown user')
+    entry.setdefault('role', 'unknown')
+    entry.setdefault('login_at', timezone.now().isoformat())
+    entry['expires_at'] = now + SESSION_TTL_SECONDS
+    sessions[session_id] = entry
+    _save_sessions(branch_id, device_code, sessions)
+    return True, None
+
+
+def release_device_session(branch_id: int, device_code: str, session_id: str) -> None:
+    sessions = _load_sessions(branch_id, device_code)
+    sessions.pop(str(session_id), None)
+    _save_sessions(branch_id, device_code, sessions)
+
+
+def active_device_session_count(branch_id: int, device_code: str) -> int:
+    return len(_load_sessions(branch_id, device_code))
+
+
+def list_device_sessions(branch_id: int, device_code: str) -> list[dict[str, Any]]:
+    sessions = _load_sessions(branch_id, device_code)
+    rows = []
+    for session_id, entry in sorted(sessions.items(), key=lambda item: item[1].get('login_at') or ''):
+        rows.append(
+            {
+                'session_id': session_id,
+                'user_id': entry.get('user_id'),
+                'display_name': entry.get('display_name') or 'Unknown user',
+                'role': entry.get('role') or 'unknown',
+                'login_at': entry.get('login_at'),
+                'expires_at': datetime.fromtimestamp(entry['expires_at'], tz=dt_timezone.utc).isoformat(),
+            }
+        )
+    for index, row in enumerate(rows, start=1):
+        row['slot_number'] = index
+    return rows
+
+
+def build_branch_device_usage(branch: Branch) -> dict[str, Any]:
+    from rb.models import Kiosk
+
+    pos_capacity = get_branch_device_total(branch, 'pos')
+    kds_capacity = get_branch_device_total(branch, 'kds')
+    kiosk_capacity = get_branch_device_total(branch, 'kiosk')
+    pos_sessions = list_device_sessions(branch.id, 'pos')
+    kds_sessions = list_device_sessions(branch.id, 'kds')
+    kiosks = list(
+        Kiosk.objects.filter(branch=branch)
+        .order_by('name')
+        .values('id', 'name', 'status', 'last_sync', 'created_at')
+    )
+    for kiosk in kiosks:
+        kiosk['id'] = str(kiosk['id'])
+        if kiosk.get('last_sync'):
+            kiosk['last_sync'] = kiosk['last_sync'].isoformat()
+        if kiosk.get('created_at'):
+            kiosk['created_at'] = kiosk['created_at'].isoformat()
+
+    return {
+        'branch_id': branch.id,
+        'branch_name': branch.name,
+        'branch_code': branch.branch_code,
+        'pos': {
+            'capacity': pos_capacity,
+            'in_use': len(pos_sessions),
+            'sessions': pos_sessions,
+        },
+        'kds': {
+            'capacity': kds_capacity,
+            'in_use': len(kds_sessions),
+            'sessions': kds_sessions,
+        },
+        'kiosk': {
+            'capacity': kiosk_capacity,
+            'in_use': sum(1 for k in kiosks if k['status'] == 'active'),
+            'devices': kiosks,
+        },
+    }
+
+
+def build_restaurant_device_usage(restaurant: Restaurant) -> list[dict[str, Any]]:
+    branches = restaurant.branches.filter(is_active=True).order_by('name')
+    return [build_branch_device_usage(branch) for branch in branches]
+
+
+def session_metadata_for_user(user, *, role: str | None = None) -> dict[str, Any]:
+    resolved_role = role
+    if resolved_role is None:
+        from rb.models import User
+
+        if user.role == User.Role.RESTAURANT_OWNER:
+            resolved_role = 'owner'
+        elif user.role in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+            resolved_role = 'staff'
+        else:
+            resolved_role = 'user'
+    return {
+        'user_id': user.id,
+        'display_name': user.full_name or user.username or f'User {user.id}',
+        'role': resolved_role,
+        'login_at': timezone.now().isoformat(),
+    }
+
+
+def check_can_add_active_kiosk(branch: Branch) -> tuple[bool, str]:
+    allowed = get_branch_device_total(branch, 'kiosk')
+    from rb.models import Kiosk
+
+    active = Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
+    if active >= allowed:
+        return (
+            False,
+            f'Kiosk limit reached ({active}/{allowed} active). Increase kiosks in Billing → Branch extras.',
+        )
+    return True, ''
+
+
+def new_device_session_id() -> str:
+    return uuid.uuid4().hex

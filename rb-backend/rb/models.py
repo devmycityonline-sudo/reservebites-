@@ -963,6 +963,7 @@ class Notification(models.Model):
         LOYALTY_POINTS_REDEEMED = 'loyalty_points_redeemed', 'Loyalty Points Redeemed'
         LOYALTY_ADMIN_ADJUSTMENT = 'loyalty_admin_adjustment', 'Loyalty Admin Adjustment'
         LOYALTY_BIRTHDAY_BONUS = 'loyalty_birthday_bonus', 'Loyalty Birthday Bonus'
+        SAAS_TRIAL_REMINDER = 'saas_trial_reminder', 'SaaS Trial Reminder'
 
     user = models.ForeignKey(
         User,
@@ -1090,4 +1091,17 @@ from rb.device_provisioning_models import (  # noqa: E402, F401
     BillingAdjustmentLog,
     BranchDeviceAllocation,
     SuperadminPricingConfig,
+)
+from rb.saas_billing_models import (  # noqa: E402, F401
+    AddonModule,
+    BranchAddonSubscription,
+    Invoice,
+    InvoiceLineItem,
+    PendingAddonProration,
+    PendingBillingAdjustment,
+    PricingOffer,
+    RedeemedOffer,
+    RestaurantSubscription,
+    SaaSBillingConfig,
+    SubscriptionPlan,
 )

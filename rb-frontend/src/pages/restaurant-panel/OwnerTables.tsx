@@ -25,6 +25,7 @@ import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
 import { WalkInEntranceQR } from "@/components/walkin/WalkInEntranceQR";
 import { normalizePublicUrl } from "@/lib/publicUrl";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import {
   Dialog,
   DialogContent,
@@ -502,6 +503,12 @@ const OwnerTables = () => {
 
   const handleDeleteTable = async (table: Table) => {
     if (!restaurantId || !branchId) return;
+    const ok = await confirmAction({
+      title: `Delete table ${table.table_number}?`,
+      description: "This table will be removed from the floor plan.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await deleteTable(restaurantId, branchId, table.id);

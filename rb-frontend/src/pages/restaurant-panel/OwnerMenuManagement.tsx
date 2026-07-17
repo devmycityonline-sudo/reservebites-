@@ -49,6 +49,7 @@ import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -963,7 +964,12 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
 
   const handleDeleteItem = async (item: MenuItem) => {
     if (!branchId) return;
-    if (!window.confirm(`Delete "${item.name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete "${item.name}"?`,
+      description: 'This menu item will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteMenuItem(branchId, item.id);
       toast.success("Item deleted");
@@ -1085,7 +1091,12 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       return;
     }
     const variantId = Number(variantKey);
-    if (!window.confirm("Delete this variant?")) return;
+    const ok = await confirmAction({
+      title: 'Delete this variant?',
+      description: 'This variant will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteMenuItemVariant(editingItem.id, variantId);
       await loadItemExtras(editingItem.id);
@@ -1219,7 +1230,12 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       });
       return;
     }
-    if (!window.confirm("Delete this add-on group and its options?")) return;
+    const ok = await confirmAction({
+      title: 'Delete this add-on group?',
+      description: 'This group and its options will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteAddOnGroup(editingItem.id, Number(groupKey));
       await loadItemExtras(editingItem.id);
@@ -1278,7 +1294,12 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       );
       return;
     }
-    if (!window.confirm("Delete this option?")) return;
+    const ok = await confirmAction({
+      title: 'Delete this option?',
+      description: 'This add-on option will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteAddOnOption(Number(groupKey), Number(optionKey));
       await loadItemExtras(editingItem.id);

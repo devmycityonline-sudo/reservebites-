@@ -49,6 +49,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import PanelPageSkeleton from "@/components/panel/PanelPageSkeleton";
 import StaffHeader from "@/components/staff/StaffHeader";
 import { cn } from "@/lib/utils";
@@ -144,25 +145,27 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Loyalty", path: "/admin/loyalty", icon: Gift },
     { label: "Settings", path: "/admin/settings", icon: Settings },
     { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor },
+    { label: "Plans & Billing", path: "/admin/saas-billing", icon: BadgeCheck, superadminOnly: true },
   ],
   restaurant_owner: [
-    { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard },
+    { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard, end: true },
     { label: "Branches", path: "/restaurant-panel/branches", icon: Building2 },
     { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
     { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true },
-    { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
-    { label: "Inventory", path: "/restaurant-panel/inventory", icon: Package,
+    { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu,
+      isNavActive: (pathname) => pathname.startsWith("/restaurant-panel/menu"),
       children: [
-        { label: "Dashboard", path: "/restaurant-panel/inventory" },
-        { label: "Items", path: "/restaurant-panel/inventory/items" },
-        { label: "Transactions", path: "/restaurant-panel/inventory/transactions" },
-        { label: "Purchase requests", path: "/restaurant-panel/inventory/purchase-requests" },
-        { label: "Vendors", path: "/restaurant-panel/inventory/vendors" },
-        { label: "Purchase orders", path: "/restaurant-panel/inventory/purchase-orders" },
-        { label: "PO vs GRN report", path: "/restaurant-panel/inventory/po-variance" },
+        { label: "Menu", path: "/restaurant-panel/menu" },
+        { label: "Ingredients (BOM)", path: "/restaurant-panel/menu/ingredients" },
+      ],
+    },
+    { label: "Inventory", path: "/restaurant-panel/inventory", icon: Package,
+      isNavActive: (pathname) => pathname.startsWith("/restaurant-panel/inventory"),
+      children: [
+        { label: "Stock", path: "/restaurant-panel/inventory" },
+        { label: "Purchasing", path: "/restaurant-panel/inventory/purchasing" },
         { label: "Stock transfers", path: "/restaurant-panel/inventory/transfers" },
         { label: "Stock audit", path: "/restaurant-panel/inventory/audits" },
-        { label: "Ingredients (BOM)", path: "/restaurant-panel/inventory/ingredients" },
       ],
     },
     { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
@@ -177,6 +180,18 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     },
     { label: "Analytics", path: "/restaurant-panel/analytics", icon: BarChart3 },
     { label: "Settlements", path: "/restaurant-panel/settlements", icon: IndianRupee },
+    {
+      label: "Plans & Billing",
+      path: "/restaurant-panel/billing/plans",
+      icon: BadgeCheck,
+      isNavActive: (pathname) => pathname.startsWith('/restaurant-panel/billing'),
+      children: [
+        { label: "Plans", path: "/restaurant-panel/billing/plans" },
+        { label: "Branch add-ons", path: "/restaurant-panel/billing/addons" },
+        { label: "Active devices", path: "/restaurant-panel/billing/devices" },
+        { label: "Billing history", path: "/restaurant-panel/billing/history" },
+      ],
+    },
     { label: "Reviews", path: "/restaurant-panel/reviews", icon: Star },
     { label: "Offers", path: "/restaurant-panel/offers", icon: Percent },
     { label: "Staff Management", path: "/restaurant-panel/staff", icon: ChefHat },
@@ -209,11 +224,42 @@ const getActiveLabel = (items: PanelNavItem[], pathname: string) => {
   for (const item of items) {
     if (item.isNavActive?.(pathname)) return item.label;
     if (pathname === item.path) return item.label;
-    if (item.children?.some((child) => pathname === child.path)) return item.label;
+    if (item.children?.some((child) => pathname === child.path || pathname.startsWith(`${child.path}/`))) {
+      return item.label;
+    }
   }
 
   return items[0]?.label ?? "Dashboard";
 };
+
+const isNavItemActive = (item: PanelNavItem, pathname: string, navLinkActive = false) => {
+  if (item.isNavActive) return item.isNavActive(pathname);
+  if (item.children?.some((child) => pathname === child.path || pathname.startsWith(`${child.path}/`))) {
+    return true;
+  }
+  return navLinkActive;
+};
+
+const navItemClass = (active: boolean, collapsed: boolean, withJustify = false) =>
+  cn(
+    "group flex items-center rounded-xl border-l-2 px-4 py-3 text-sm font-medium transition-all duration-300 ease-in-out",
+    active
+      ? "border-orange-500 bg-orange-50 text-orange-600 shadow-sm"
+      : "border-transparent text-gray-600 hover:translate-x-1 hover:bg-orange-50/70 hover:text-orange-500 hover:shadow-sm",
+    withJustify
+      ? collapsed
+        ? "w-full justify-center gap-0"
+        : "w-full justify-between"
+      : collapsed
+        ? "justify-center gap-0"
+        : "gap-3",
+  );
+
+const navIconClass = (active: boolean) =>
+  cn(
+    "h-5 w-5 transition-all duration-300",
+    active ? "text-orange-600" : "group-hover:scale-110 group-hover:text-orange-500",
+  );
 
 const PanelLayout = ({
   role,
@@ -235,6 +281,7 @@ const PanelLayout = ({
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [isPageLoading, setIsPageLoading] = useState(true);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   // Owner notifications
   const [ownerNotifications, setOwnerNotifications] = useState<any[]>([]);
@@ -313,6 +360,17 @@ const PanelLayout = ({
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const closeProfileMenu = () => setProfileMenuOpen(false);
+    window.addEventListener("scroll", closeProfileMenu, true);
+    window.addEventListener("resize", closeProfileMenu);
+    return () => {
+      window.removeEventListener("scroll", closeProfileMenu, true);
+      window.removeEventListener("resize", closeProfileMenu);
+    };
+  }, [profileMenuOpen]);
+
   const sidebarWidthClass = collapsed ? "lg:pl-20" : "lg:pl-72";
   const activeLabel = useMemo(() => pageTitle ?? getActiveLabel(navItems, pathname), [navItems, pageTitle, pathname]);
   const notificationCount = role === "restaurant_owner" ? unreadCount : (notificationItems?.length ?? 0);
@@ -345,6 +403,7 @@ const PanelLayout = ({
             const Icon = item.icon;
             const isSubmenu = Array.isArray(item.children) && item.children.length > 0;
             const isOpen = openMenu === item.label.toLowerCase();
+            const parentActive = isNavItemActive(item, pathname);
 
             return (
               <div key={item.path} className="space-y-1">
@@ -352,14 +411,10 @@ const PanelLayout = ({
                   <button
                     type="button"
                     onClick={() => toggleMenu(item.label.toLowerCase())}
-                    className={cn(
-                      "group flex w-full items-center rounded-xl border-l-2 px-4 py-3 text-left text-sm font-medium transition-all duration-300 ease-in-out",
-                      "border-transparent text-gray-600 hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
-                      collapsed ? "justify-center gap-0" : "justify-between",
-                    )}
+                    className={navItemClass(parentActive, collapsed, true)}
                   >
                     <span className={cn("inline-flex items-center", collapsed ? "justify-center gap-0" : "gap-3")}>
-                      <Icon className="h-5 w-5 transition-all duration-300 group-hover:scale-110 group-hover:text-orange-500" />
+                      <Icon className={navIconClass(parentActive)} />
                       {!collapsed ? item.label : null}
                     </span>
                     {!collapsed ? <ChevronDown className={cn("h-4 w-4 transition-transform duration-300", isOpen && "rotate-180")} /> : null}
@@ -371,12 +426,9 @@ const PanelLayout = ({
                       setOpen(false);
                       setOpenMenu(null);
                     }}
-                    className={cn(
-                      "group flex items-center rounded-xl border-l-2 border-transparent px-4 py-3 text-sm font-medium text-gray-600 transition-all duration-300 ease-in-out hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
-                      collapsed ? "justify-center gap-0" : "gap-3",
-                    )}
+                    className={navItemClass(pathname === item.path, collapsed)}
                   >
-                    <Icon className="h-5 w-5 transition-all duration-300 group-hover:scale-110 group-hover:text-orange-500" />
+                    <Icon className={navIconClass(pathname === item.path)} />
                     {!collapsed ? <span className="truncate">{item.label}</span> : null}
                   </a>
                 ) : (
@@ -387,19 +439,17 @@ const PanelLayout = ({
                       setOpen(false);
                       setOpenMenu(null);
                     }}
-                    className={({ isActive }) => {
-                      const active = item.isNavActive ? item.isNavActive(pathname) : isActive;
-                      return cn(
-                        "group flex items-center rounded-xl border-l-2 px-4 py-3 text-sm font-medium transition-all duration-300 ease-in-out",
-                        active
-                          ? "border-orange-500 bg-orange-50 text-orange-500 shadow-sm"
-                          : "border-transparent text-gray-600 hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
-                        collapsed ? "justify-center gap-0" : "gap-3",
+                    className={({ isActive }) => navItemClass(isNavItemActive(item, pathname, isActive), collapsed)}
+                  >
+                    {({ isActive }) => {
+                      const active = isNavItemActive(item, pathname, isActive);
+                      return (
+                        <>
+                          <Icon className={navIconClass(active)} />
+                          {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                        </>
                       );
                     }}
-                  >
-                    <Icon className="h-5 w-5 transition-all duration-300 group-hover:scale-110 group-hover:text-orange-500" />
-                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
                   </NavLink>
                 )}
 
@@ -419,17 +469,20 @@ const PanelLayout = ({
                           <NavLink
                             key={child.path}
                             to={child.path}
+                            end
                             onClick={() => {
                               setOpen(false);
                             }}
                             className={cn(
                               "group flex items-center rounded-lg border-l-2 px-3 py-2 text-sm transition-all duration-300 ease-in-out",
                               isChildActive
-                                ? "border-orange-500 bg-orange-50 text-orange-500 shadow-sm"
-                                : "border-transparent text-gray-500 hover:translate-x-1 hover:bg-orange-50 hover:text-orange-500 hover:shadow-sm",
+                                ? "border-orange-500 bg-orange-50 font-medium text-orange-600 shadow-sm"
+                                : "border-transparent text-gray-500 hover:translate-x-1 hover:bg-orange-50/70 hover:text-orange-500 hover:shadow-sm",
                             )}
                           >
-                            <span className="transition-all duration-300 group-hover:scale-[1.01]">{child.label}</span>
+                            <span className={cn("transition-all duration-300", !isChildActive && "group-hover:scale-[1.01]")}>
+                              {child.label}
+                            </span>
                           </NavLink>
                           );
                         })}
@@ -449,26 +502,32 @@ const PanelLayout = ({
         {role === "restaurant_staff" ? (
           <StaffHeader onMenuClick={() => setOpen(true)} />
         ) : (
-        <header className="sticky top-0 z-20 border-b bg-white/95 backdrop-blur-md">
-          <div className="flex h-16 items-center gap-3 px-4 lg:px-6">
+        <header
+          className={cn(
+            "fixed top-0 right-0 z-50 border-b bg-white/95 backdrop-blur-md isolate",
+            collapsed ? "left-0 lg:left-20" : "left-0 lg:left-72",
+          )}
+        >
+          <div className="flex h-16 items-center gap-3 overflow-visible px-4 lg:px-6">
             <Button variant="ghost" size="icon" className="shrink-0 lg:hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]" onClick={() => setOpen(true)}>
               <Menu className="h-5 w-5" />
             </Button>
 
             {topbarLeft ? <div className="min-w-0 shrink-0">{topbarLeft}</div> : null}
 
-            <div className="relative max-w-md flex-1">
+            <div className="relative min-w-0 max-w-md flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input className="rounded-xl border-gray-200 bg-gray-50 pl-9 transition-all duration-300 focus:bg-white focus:ring-2 focus:ring-orange-200" placeholder="Search orders, restaurants, users..." />
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-            <DropdownMenu>
+            <div className="relative z-[60] ml-auto flex shrink-0 items-center gap-2">
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   className="relative rounded-xl border border-gray-200 bg-white p-2 transition-all duration-300 hover:scale-[1.02] hover:shadow-sm active:scale-[0.98]"
                   aria-label="Notifications"
+                  onClick={() => setProfileMenuOpen(false)}
                 >
                   <Bell className="h-5 w-5 text-gray-600" />
                   {notificationCount > 0 ? (
@@ -478,7 +537,7 @@ const PanelLayout = ({
                   ) : null}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-80 rounded-xl p-0">
+              <DropdownMenuContent align="end" side="bottom" sideOffset={8} collisionPadding={12} className="z-[200] w-80 rounded-xl p-0">
                 <div className="border-b px-4 py-3 flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold text-gray-900">Notifications</p>
@@ -567,9 +626,12 @@ const PanelLayout = ({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button className="flex items-center gap-2 rounded-xl border border-gray-200 px-2 py-1.5 transition-all duration-300 hover:scale-[1.02] hover:shadow-sm active:scale-[0.98]" type="button">
+            <Popover open={profileMenuOpen} onOpenChange={setProfileMenuOpen} modal={false}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="relative z-[70] flex shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-2 py-1.5 transition-all duration-300 hover:shadow-sm"
+                >
                   <Avatar className="h-8 w-8">
                     <AvatarFallback className="bg-orange-100 text-sm font-bold text-orange-700">{profileName.slice(0, 1)}</AvatarFallback>
                   </Avatar>
@@ -580,36 +642,86 @@ const PanelLayout = ({
                     ) : null}
                   </div>
                 </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                side="bottom"
+                sideOffset={8}
+                collisionPadding={12}
+                className="z-[200] w-44 p-1"
+              >
                 {role === "admin" ? (
-                  <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link to="/admin/profile">Profile</Link>
-                  </DropdownMenuItem>
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      navigate("/admin/profile");
+                    }}
+                  >
+                    Profile
+                  </button>
+                ) : role === "restaurant_owner" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        navigate("/restaurant-panel/account");
+                      }}
+                    >
+                      Account settings
+                    </button>
+                    <button
+                      type="button"
+                      className="flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        navigate("/restaurant-panel/account?tab=subscription");
+                      }}
+                    >
+                      Subscription
+                    </button>
+                  </>
                 ) : (
-                  <DropdownMenuItem disabled>Profile</DropdownMenuItem>
+                  <button type="button" className="flex w-full cursor-not-allowed items-center rounded-sm px-2 py-1.5 text-sm opacity-50" disabled>
+                    Profile
+                  </button>
                 )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-red-600 focus:text-red-600"
-                  onClick={() => onLogout?.()}
+                <div className="my-1 h-px bg-muted" />
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-sm text-red-600 hover:bg-accent"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onLogout?.();
+                  }}
                 >
                   Logout
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                </button>
+              </PopoverContent>
+            </Popover>
             </div>
           </div>
         </header>
         )}
 
-        <main className="panel-page p-4 lg:p-6">
+        <main
+          className={cn(
+            "panel-page relative z-0",
+            role === "restaurant_staff"
+              ? "p-4 lg:p-6"
+              : "px-4 pb-4 pt-20 lg:px-6 lg:pb-6 lg:pt-[5.5rem]",
+          )}
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={pathname}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
+              className="relative z-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               transition={{ duration: 0.25, ease: "easeOut" }}
             >
               {isPageLoading ? <PanelPageSkeleton /> : children}

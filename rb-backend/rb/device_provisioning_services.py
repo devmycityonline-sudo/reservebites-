@@ -62,6 +62,14 @@ def provision_new_branch(
             kds_qty=kds_qty,
             log_adjustments=log_adjustments,
         )
+    from rb.saas_device_entitlements import provision_branch_device_addons
+
+    provision_branch_device_addons(
+        branch,
+        kiosk_qty=kiosk_qty,
+        pos_qty=pos_qty,
+        kds_qty=kds_qty,
+    )
 
 
 def get_branch_device_quantities(branch) -> dict[str, int]:

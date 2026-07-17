@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { addressService } from '@/services/addressService';
@@ -88,7 +89,12 @@ const AddressList = () => {
   };
 
   const handleDelete = async (address: CustomerAddress) => {
-    if (!window.confirm('Delete this address?')) return;
+    const ok = await confirmAction({
+      title: 'Delete this address?',
+      description: 'This address will be removed from your account.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     setBusyId(address.id);
     try {
       await addressService.remove(address.id);
