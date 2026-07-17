@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -151,7 +152,12 @@ export default function AdminCategories() {
   };
 
   const handleDelete = async (category: FoodCategory) => {
-    if (!window.confirm(`Delete category "${category.name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete category "${category.name}"?`,
+      description: 'This category will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await categoryApi.delete(category.id);
       toast.success("Category deleted");

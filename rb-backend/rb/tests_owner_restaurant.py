@@ -86,3 +86,40 @@ class OwnerRestaurantApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('text/csv', response['Content-Type'])
         self.assertIn(b'Week start', response.content)
+
+
+class OwnerMeApiTests(APITestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='owner-me',
+            email='owner-me@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+            full_name='Owner Me',
+            phone='9000000001',
+        )
+        token = RefreshToken.for_user(self.owner)
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+
+    def test_get_owner_me(self):
+        response = self.client.get('/api/owner/me/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()['data']
+        self.assertEqual(data['email'], 'owner-me@example.com')
+        self.assertEqual(data['full_name'], 'Owner Me')
+
+    def test_patch_owner_me_rejects_email(self):
+        response = self.client.patch('/api/owner/me/', {'email': 'new@example.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_patch_owner_me_updates_name_and_phone(self):
+        response = self.client.patch(
+            '/api/owner/me/',
+            {'full_name': 'Updated Owner', 'phone': '9111111111'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.full_name, 'Updated Owner')
+        self.assertEqual(self.owner.phone, '9111111111')

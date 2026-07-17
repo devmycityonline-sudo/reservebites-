@@ -13,6 +13,7 @@ import { Outlet, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 
 import { pickOrderEligibleBranch } from '@/lib/branchUtils';
+import { PanelPageSearchProvider } from '@/context/PanelPageSearchContext';
 import {
   getActiveBranchId,
   getActiveRestaurantId,
@@ -37,10 +38,15 @@ type OwnerPanelContextValue = {
 
 const OwnerPanelContext = createContext<OwnerPanelContextValue | null>(null);
 
-const pickBranch = (restaurant: RestaurantWithBranches, preferredBranchId?: number | null) => {
+const pickBranch = (
+  restaurant: RestaurantWithBranches,
+  preferredBranchId?: number | null,
+  requirePreferred = false,
+) => {
   if (preferredBranchId) {
     const match = restaurant.branches.find((b) => b.id === preferredBranchId);
     if (match) return match;
+    if (requirePreferred) return null;
   }
   return (
     pickOrderEligibleBranch(restaurant.branches) ??
@@ -53,8 +59,19 @@ const pickRestaurant = (
   list: RestaurantWithBranches[],
   preferredRestaurantId?: number | null,
   preferredBranchId?: number | null,
+  options?: { requirePreferredRestaurant?: boolean; requirePreferredBranch?: boolean },
 ) => {
   if (!list.length) return { restaurant: null as RestaurantWithBranches | null, branch: null as Branch | null };
+
+  const requirePreferredRestaurant = Boolean(options?.requirePreferredRestaurant);
+  const requirePreferredBranch = Boolean(options?.requirePreferredBranch);
+
+  if (requirePreferredRestaurant && preferredRestaurantId) {
+    const restaurant = list.find((r) => r.id === preferredRestaurantId) ?? null;
+    if (!restaurant) return { restaurant: null, branch: null };
+    const branch = pickBranch(restaurant, preferredBranchId, requirePreferredBranch);
+    return { restaurant, branch };
+  }
 
   let restaurant =
     (preferredRestaurantId
@@ -63,9 +80,11 @@ const pickRestaurant = (
     list.find((r) => r.id === getActiveRestaurantId()) ??
     list[0];
 
-  let branch = restaurant ? pickBranch(restaurant, preferredBranchId ?? getActiveBranchId()) : null;
+  let branch = restaurant
+    ? pickBranch(restaurant, preferredBranchId ?? getActiveBranchId(), requirePreferredBranch)
+    : null;
 
-  if (!branch) {
+  if (!branch && !requirePreferredBranch) {
     for (const candidate of list) {
       const nextBranch = pickBranch(candidate, preferredBranchId);
       if (nextBranch) {
@@ -100,11 +119,28 @@ export function OwnerPanelProvider({ children }: { children?: ReactNode }) {
   const [activeBranch, setActiveBranch] = useState<Branch | null>(null);
 
   const restaurantParam = searchParams.get('restaurant');
+  const branchParam = searchParams.get('branch');
   const preferredRestaurantId = restaurantParam ? Number(restaurantParam) : null;
+  const preferredBranchId = branchParam ? Number(branchParam) : null;
+  const hasExplicitRestaurant =
+    restaurantParam != null &&
+    restaurantParam.trim() !== '' &&
+    Number.isFinite(preferredRestaurantId) &&
+    (preferredRestaurantId as number) > 0;
+  const hasExplicitBranch =
+    branchParam != null &&
+    branchParam.trim() !== '' &&
+    Number.isFinite(preferredBranchId) &&
+    (preferredBranchId as number) > 0;
 
   const applySelection = useCallback(
-    (list: RestaurantWithBranches[], restId?: number | null, branchId?: number | null) => {
-      const { restaurant, branch } = pickRestaurant(list, restId, branchId);
+    (
+      list: RestaurantWithBranches[],
+      restId?: number | null,
+      branchId?: number | null,
+      options?: { requirePreferredRestaurant?: boolean; requirePreferredBranch?: boolean },
+    ) => {
+      const { restaurant, branch } = pickRestaurant(list, restId, branchId, options);
       if (restaurant && branch) {
         setActiveRestaurantAndBranch(restaurant.id, branch.id);
         setActiveRestaurant(restaurant);
@@ -136,17 +172,31 @@ export function OwnerPanelProvider({ children }: { children?: ReactNode }) {
       setRestaurants(withBranches);
 
       const restId =
-        preferUrlRestaurant && Number.isFinite(preferredRestaurantId)
+        preferUrlRestaurant && hasExplicitRestaurant
           ? preferredRestaurantId
           : getActiveRestaurantId();
+      const branchId =
+        preferUrlRestaurant && hasExplicitBranch
+          ? preferredBranchId
+          : getActiveBranchId();
 
-      const hasBranch = applySelection(withBranches, restId, getActiveBranchId());
+      const hasBranch = applySelection(withBranches, restId, branchId, {
+        requirePreferredRestaurant: preferUrlRestaurant && hasExplicitRestaurant,
+        requirePreferredBranch: preferUrlRestaurant && hasExplicitBranch,
+      });
 
       if (!hasBranch) {
         navigate('/restaurant-panel/branches');
       }
     },
-    [applySelection, navigate, preferredRestaurantId],
+    [
+      applySelection,
+      navigate,
+      preferredRestaurantId,
+      preferredBranchId,
+      hasExplicitRestaurant,
+      hasExplicitBranch,
+    ],
   );
 
   const syncFromStorage = useCallback(() => {
@@ -239,12 +289,18 @@ export function OwnerPanelProvider({ children }: { children?: ReactNode }) {
   }
 
   if (children) {
-    return <OwnerPanelContext.Provider value={value}>{children}</OwnerPanelContext.Provider>;
+    return (
+      <OwnerPanelContext.Provider value={value}>
+        <PanelPageSearchProvider>{children}</PanelPageSearchProvider>
+      </OwnerPanelContext.Provider>
+    );
   }
 
   return (
     <OwnerPanelContext.Provider value={value}>
-      <Outlet />
+      <PanelPageSearchProvider>
+        <Outlet />
+      </PanelPageSearchProvider>
     </OwnerPanelContext.Provider>
   );
 }

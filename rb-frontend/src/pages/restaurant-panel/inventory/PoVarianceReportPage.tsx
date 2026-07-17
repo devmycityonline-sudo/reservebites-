@@ -3,8 +3,6 @@ import { Download, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
-import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
 import { Button } from '@/components/ui/button';
 import { useBranchContext } from '@/hooks/useBranchContext';
@@ -19,7 +17,8 @@ const poTone = (status: POStatus) => {
   return 'gray';
 };
 
-const PoVarianceReportPage = () => {
+/** Received tab content for Purchasing page. */
+export const PurchasingReceivedPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [rows, setRows] = useState<POVarianceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,17 +60,15 @@ const PoVarianceReportPage = () => {
   };
 
   return (
-    <InventoryBranchGate moduleLabel="PO variance report">
-      <OwnerPanelLayout>
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold text-slate-900">PO vs GRN variance</h1>
+              <h2 className="text-lg font-semibold text-slate-900">PO vs GRN variance</h2>
               <p className="text-sm text-slate-500">Ordered, received, rejected, and pending quantities per PO</p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" asChild>
-                <Link to="/restaurant-panel/inventory/purchase-orders">Back to POs</Link>
+                <Link to="/restaurant-panel/inventory/purchasing?tab=orders">Back to Orders</Link>
               </Button>
               <Button variant="outline" onClick={() => void handleExport()} disabled={exporting}>
                 <Download className="mr-2 h-4 w-4" />
@@ -128,9 +125,7 @@ const PoVarianceReportPage = () => {
             </div>
           )}
         </div>
-      </OwnerPanelLayout>
-    </InventoryBranchGate>
   );
 };
 
-export default PoVarianceReportPage;
+export default PurchasingReceivedPanel;

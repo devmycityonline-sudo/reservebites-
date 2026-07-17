@@ -35,7 +35,8 @@ from rb.serializers import (
     verify_and_consume_owner_otp,
 )
 
-from rb.utils import error_response
+from rb.restaurant_permissions import IsRestaurantOwner
+from rb.utils import error_response, success_response, validation_error_response
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -751,3 +752,47 @@ class MediaProxyView(APIView):
             return response
         except (FileNotFoundError, OSError):
             raise Http404
+
+
+def serialize_owner_me(user):
+    return {
+        'id': user.id,
+        'username': user.username,
+        'full_name': user.full_name,
+        'email': user.email,
+        'phone': user.phone or '',
+    }
+
+
+class OwnerMeView(APIView):
+    """Restaurant owner identity — no CustomerProfile side effects."""
+
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def get(self, request):
+        return success_response(serialize_owner_me(request.user))
+
+    def patch(self, request):
+        user = request.user
+        updates = {}
+
+        if 'full_name' in request.data:
+            full_name = str(request.data['full_name']).strip()
+            if not full_name:
+                return validation_error_response({'full_name': ['This field may not be blank.']})
+            updates['full_name'] = full_name
+
+        if 'phone' in request.data:
+            phone = str(request.data['phone']).strip()
+            updates['phone'] = phone
+
+        if 'email' in request.data:
+            return validation_error_response({'email': ['Email cannot be changed here.']})
+
+        if not updates:
+            return error_response('No valid fields to update.', status.HTTP_400_BAD_REQUEST)
+
+        for field, value in updates.items():
+            setattr(user, field, value)
+        user.save(update_fields=list(updates.keys()))
+        return success_response(serialize_owner_me(user), message='Profile updated.')

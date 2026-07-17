@@ -10,19 +10,35 @@ vi.mock("@/services/customerApi", () => ({
 
 import { publicApi } from "@/services/customerApi";
 
-/** Mirrors RestaurantReserve restaurant load effect (lines 76–86). */
-async function loadReservationRestaurant(slug: string, branchFromUrl: number) {
+/** Mirrors RestaurantReserve restaurant load effect. */
+async function loadReservationRestaurant(
+  slug: string,
+  branchFromUrl: number,
+  hasExplicitBranch = Number.isFinite(branchFromUrl),
+) {
   const res = await publicApi.getPublicRestaurantDetail(slug);
   const restaurantName = res.data.name;
   const active = res.data.branches.filter((b) => b.is_active);
-  const selected =
-    (Number.isFinite(branchFromUrl) && active.find((b) => b.id === branchFromUrl)) ||
-    active.find((b) => b.is_primary) ||
-    active[0];
+
+  if (hasExplicitBranch) {
+    const matched =
+      Number.isFinite(branchFromUrl) && branchFromUrl > 0
+        ? active.find((b) => b.id === branchFromUrl)
+        : undefined;
+    return {
+      restaurantName,
+      branches: active,
+      branchId: matched?.id ?? null,
+      branchMissing: !matched,
+    };
+  }
+
+  const selected = active.find((b) => b.is_primary) || active[0];
   return {
     restaurantName,
     branches: active,
     branchId: selected?.id ?? null,
+    branchMissing: false,
   };
 }
 
@@ -114,6 +130,16 @@ describe("RestaurantReserve public_api load path", () => {
     const result = await loadReservationRestaurant("reserve-bistro", 10);
 
     expect(result.branchId).toBe(10);
+    expect(result.branchMissing).toBe(false);
+  });
+
+  it("does not fall back when branch query param is unknown", async () => {
+    vi.mocked(publicApi.getPublicRestaurantDetail).mockResolvedValue(axiosResponse(mockRestaurant));
+
+    const result = await loadReservationRestaurant("reserve-bistro", 99999);
+
+    expect(result.branchId).toBeNull();
+    expect(result.branchMissing).toBe(true);
   });
 
   it("filters inactive branches from selection", async () => {

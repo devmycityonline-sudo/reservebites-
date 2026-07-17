@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,7 +94,12 @@ const VehicleList = () => {
   };
 
   const handleDelete = async (vehicle: CustomerVehicle) => {
-    if (!window.confirm("Delete this vehicle?")) return;
+    const ok = await confirmAction({
+      title: "Delete this vehicle?",
+      description: "This vehicle will be removed from your account.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await profileApi.deleteVehicle(vehicle.id);
       toast.success("Vehicle deleted");

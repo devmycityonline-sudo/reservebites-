@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Clock, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -30,7 +31,15 @@ type OwnerTimeSlotsPanelProps = {
   branchId: number;
 };
 
-const defaultForm = {
+type SlotForm = {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  slot_duration_minutes: number;
+  max_capacity: number;
+};
+
+const defaultForm: SlotForm = {
   day_of_week: 0,
   start_time: '12:00',
   end_time: '15:00',
@@ -38,10 +47,21 @@ const defaultForm = {
   max_capacity: 20,
 };
 
+function toForm(slot: TimeSlot): SlotForm {
+  return {
+    day_of_week: slot.day_of_week,
+    start_time: slot.start_time.slice(0, 5),
+    end_time: slot.end_time.slice(0, 5),
+    slot_duration_minutes: slot.slot_duration_minutes,
+    max_capacity: slot.max_capacity,
+  };
+}
+
 export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTimeSlotsPanelProps) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState(defaultForm);
+  const [form, setForm] = useState<SlotForm>(defaultForm);
   const [showForm, setShowForm] = useState(false);
+  const [editingSlotId, setEditingSlotId] = useState<number | null>(null);
 
   const { data: slots = [], isLoading } = useQuery({
     queryKey: ['owner-time-slots', restaurantId, branchId],
@@ -52,15 +72,42 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ['owner-time-slots', restaurantId, branchId] });
 
+  const resetForm = () => {
+    setForm(defaultForm);
+    setEditingSlotId(null);
+    setShowForm(false);
+  };
+
+  const openCreate = () => {
+    setEditingSlotId(null);
+    setForm(defaultForm);
+    setShowForm(true);
+  };
+
+  const openEdit = (slot: TimeSlot) => {
+    setEditingSlotId(slot.id);
+    setForm(toForm(slot));
+    setShowForm(true);
+  };
+
   const createMutation = useMutation({
     mutationFn: () => createTimeSlot(restaurantId, branchId, form),
     onSuccess: () => {
       toast.success('Time slot created');
-      setForm(defaultForm);
-      setShowForm(false);
+      resetForm();
       void invalidate();
     },
     onError: (error: Error) => toast.error(error.message || 'Failed to create slot'),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (slotId: number) => updateTimeSlot(restaurantId, branchId, slotId, form),
+    onSuccess: () => {
+      toast.success('Time slot updated');
+      resetForm();
+      void invalidate();
+    },
+    onError: (error: Error) => toast.error(error.message || 'Failed to update slot'),
   });
 
   const toggleMutation = useMutation({
@@ -74,10 +121,31 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
     mutationFn: (slotId: number) => deleteTimeSlot(restaurantId, branchId, slotId),
     onSuccess: () => {
       toast.success('Time slot removed');
+      if (editingSlotId != null) resetForm();
       void invalidate();
     },
     onError: () => toast.error('Failed to delete slot'),
   });
+
+  const handleSave = () => {
+    if (editingSlotId != null) {
+      updateMutation.mutate(editingSlotId);
+      return;
+    }
+    createMutation.mutate();
+  };
+
+  const handleDelete = async (slot: TimeSlot) => {
+    const ok = await confirmAction({
+      title: 'Delete this time slot?',
+      description: `${slot.day_name} ${slot.start_time.slice(0, 5)} – ${slot.end_time.slice(0, 5)} will be removed.`,
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
+    deleteMutation.mutate(slot.id);
+  };
+
+  const saving = createMutation.isPending || updateMutation.isPending;
 
   if (!branchId) {
     return (
@@ -96,7 +164,18 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
             Define bookable windows for online reservations. When empty, operating hours are used.
           </p>
         </div>
-        <Button type="button" variant="outline" className="rounded-xl" onClick={() => setShowForm((v) => !v)}>
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-xl"
+          onClick={() => {
+            if (showForm && editingSlotId == null) {
+              resetForm();
+              return;
+            }
+            openCreate();
+          }}
+        >
           <Plus className="mr-2 h-4 w-4" />
           Add slot
         </Button>
@@ -104,6 +183,9 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
 
       {showForm ? (
         <div className="rounded-2xl border bg-white p-4 shadow-sm">
+          <p className="mb-3 text-sm font-medium text-slate-700">
+            {editingSlotId != null ? 'Edit time slot' : 'Add time slot'}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <Label>Day</Label>
@@ -157,16 +239,11 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
             </div>
           </div>
           <div className="mt-4 flex gap-2">
-            <Button
-              type="button"
-              className="rounded-xl"
-              disabled={createMutation.isPending}
-              onClick={() => createMutation.mutate()}
-            >
-              {createMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save slot
+            <Button type="button" className="rounded-xl" disabled={saving} onClick={handleSave}>
+              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {editingSlotId != null ? 'Update slot' : 'Save slot'}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
+            <Button type="button" variant="ghost" onClick={resetForm}>
               Cancel
             </Button>
           </div>
@@ -213,15 +290,27 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
                     />
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="text-red-600"
-                      onClick={() => deleteMutation.mutate(slot.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="inline-flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Edit time slot"
+                        onClick={() => openEdit(slot)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="text-red-600"
+                        aria-label="Delete time slot"
+                        onClick={() => void handleDelete(slot)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

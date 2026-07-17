@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   Dialog,
   DialogContent,
@@ -50,20 +51,33 @@ const AddressPickerModal = ({
     });
   }, [addresses, deliveryZone]);
 
-  const trySelect = (address: CustomerAddress) => {
+  const trySelect = async (address: CustomerAddress) => {
     if (!addressInDeliveryZone(address, deliveryZone)) {
-      toast.error('This address is outside the delivery area for this restaurant.');
-      return;
+      const ok = await confirmAction({
+        title: 'Outside delivery area?',
+        description:
+          'This address looks outside the delivery area for this restaurant. Select it anyway?',
+        confirmLabel: 'Select anyway',
+        destructive: false,
+      });
+      if (!ok) return;
+      toast.warning('Outside delivery area — order may be rejected at checkout');
     }
     onSelect(address.id);
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!selectedId) return;
     const selected = addresses.find((a) => a.id === selectedId);
     if (selected && !addressInDeliveryZone(selected, deliveryZone)) {
-      toast.error('Selected address is outside this restaurant’s delivery area.');
-      return;
+      const ok = await confirmAction({
+        title: 'Continue with this address?',
+        description:
+          "Selected address may be outside this restaurant's delivery area.",
+        confirmLabel: 'Continue',
+        destructive: false,
+      });
+      if (!ok) return;
     }
     onSelect(selectedId);
     onOpenChange(false);

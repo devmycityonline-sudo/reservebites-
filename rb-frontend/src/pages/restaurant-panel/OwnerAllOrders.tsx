@@ -12,6 +12,7 @@ import {
   serviceTypeLabel,
 } from "@/components/live-orders/liveOrderKdsUtils";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,6 +89,12 @@ const OwnerAllOrders = () => {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<TakeawayOrder | null>(null);
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search order #, customer…",
+    value: search,
+    onChange: setSearch,
+  });
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ["owner-all-orders", restaurantId, branchId, page, search],

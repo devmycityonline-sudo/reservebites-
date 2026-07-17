@@ -21,7 +21,7 @@ class BillPaymentsView(APIView):
             pk=pk,
         )
         try:
-            assert_pos_branch_access(request.user, bill.order.branch)
+            assert_pos_branch_access(request.user, bill.order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
         return bill
@@ -83,7 +83,7 @@ class BillPaymentDetailView(APIView):
             pk=pk,
         )
         try:
-            assert_pos_branch_access(request.user, bill.order.branch)
+            assert_pos_branch_access(request.user, bill.order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
 

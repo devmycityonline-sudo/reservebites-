@@ -5,6 +5,7 @@ import {
   type StaffPermissions,
   type StaffRoleType,
 } from '@/lib/staffAuth';
+import { saveStaffSaasAccessSnapshot, type StaffSaasAccess } from '@/lib/staffSaasAccess';
 import { staffHttp } from '@/lib/staffHttp';
 
 type ApiEnvelope<T> = {
@@ -22,6 +23,8 @@ export type StaffDashboardModule = {
   permission: keyof StaffPermissions;
   icon: string;
   enabled: boolean;
+  requires_live_ops?: boolean;
+  blocked_by_plan?: boolean;
 };
 
 export type StaffDashboardData = {
@@ -47,6 +50,15 @@ export type StaffDashboardData = {
   permissions: StaffPermissions;
   allowed_modules_count: number;
   modules: StaffDashboardModule[];
+  live_ops_allowed: boolean;
+  features?: Partial<Record<'pos' | 'kds' | 'kiosk' | 'captain_app' | 'delivery', boolean>>;
+  saas_access: StaffSaasAccess;
+};
+
+export type StaffSaasAccessResponse = {
+  live_ops_allowed: boolean;
+  access: StaffSaasAccess;
+  features?: StaffSaasAccess['features'];
 };
 
 function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>): T {
@@ -73,6 +85,13 @@ export function syncStaffDashboardToStorage(data: StaffDashboardData) {
     localStorage.setItem(STAFF_KEYS.branchName, data.branch.name);
     localStorage.setItem(STAFF_KEYS.branchCode, data.branch.branch_code);
   }
+  if (data.saas_access) {
+    saveStaffSaasAccessSnapshot({
+      live_ops_allowed: Boolean(data.live_ops_allowed),
+      access: data.saas_access,
+      features: data.features ?? data.saas_access.features,
+    });
+  }
 }
 
 export async function getStaffDashboard(branchId?: number | null): Promise<StaffDashboardData> {
@@ -80,5 +99,10 @@ export async function getStaffDashboard(branchId?: number | null): Promise<Staff
   const response = await staffHttp.get<ApiEnvelope<StaffDashboardData>>('/api/staff/dashboard/', {
     params,
   });
+  return unwrap(response);
+}
+
+export async function getStaffSaasAccess(): Promise<StaffSaasAccessResponse> {
+  const response = await staffHttp.get<ApiEnvelope<StaffSaasAccessResponse>>('/api/staff/saas-access/');
   return unwrap(response);
 }

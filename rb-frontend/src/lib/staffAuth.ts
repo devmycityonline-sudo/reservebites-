@@ -1,4 +1,6 @@
 import { resolveMediaUrl } from '@/lib/mediaUrl';
+import { clearPosDeviceSession, savePosDeviceSession } from '@/lib/deviceSession';
+import { saveStaffSaasAccessSnapshot, type StaffSaasAccess } from '@/lib/staffSaasAccess';
  
 export const STAFF_KEYS = {
   access: 'staff_access',
@@ -18,6 +20,8 @@ export const STAFF_KEYS = {
   hasAllBranches: 'staff_has_all_branches',
   staffName: 'staff_name',
   username: 'staff_username',
+  posSessionId: 'staff_pos_session_id',
+  saasAccess: 'staff_saas_access',
 } as const;
  
 export const STAFF_BRANCH_CHANGED_EVENT = 'staff-branch-changed';
@@ -65,6 +69,8 @@ export interface StaffLoginData {
   has_all_branches?: boolean;
   staff_role?: StaffRoleType;
   permissions: StaffPermissions;
+  pos_session_id?: string | null;
+  saas_access?: StaffSaasAccess;
 }
  
 export interface StaffLoginBranding {
@@ -210,9 +216,25 @@ export function saveStaffSession(data: StaffLoginData) {
   localStorage.setItem(STAFF_KEYS.staffRole, data.staff_role ?? 'staff');
   localStorage.setItem(STAFF_KEYS.staffName, data.name);
   localStorage.setItem(STAFF_KEYS.username, data.username);
+  localStorage.setItem(STAFF_KEYS.posSessionId, data.pos_session_id ?? '');
+  if (data.pos_session_id && data.branch_id != null) {
+    savePosDeviceSession({ sessionId: data.pos_session_id, branchId: data.branch_id });
+  }
+  if (data.saas_access) {
+    saveStaffSaasAccessSnapshot({
+      live_ops_allowed: Boolean(data.saas_access.live_ops_allowed),
+      access: data.saas_access,
+    });
+  }
 }
  
+export function getStaffPosSessionId(): string | null {
+  const id = localStorage.getItem(STAFF_KEYS.posSessionId);
+  return id && id.length > 0 ? id : null;
+}
+
 export function clearStaffSession() {
+  clearPosDeviceSession();
   Object.values(STAFF_KEYS).forEach((key) => localStorage.removeItem(key));
 }
  

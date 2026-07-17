@@ -9,6 +9,8 @@ import { AudioLines, ClipboardList, LayoutDashboard, LockKeyhole, Monitor, Packa
 import PanelLayout, { type PanelNavItem, type PanelRole } from "@/components/panel/PanelLayout";
 import StaffBranchSwitcher from '@/components/staff/StaffBranchSwitcher';
 import { useStaffPermission } from "@/contexts/StaffPermissionContext";
+import { useStaffSaasAccess } from "@/hooks/useStaffSaasAccess";
+import { featureEnabled } from "@/lib/saasBillingUtils";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +79,9 @@ const buildStaffNavItemsWithPos = (
 export const staffPermissionKeys = defaultStaffPermissions;
 
 export const buildStaffNavItems = (permissions: StaffPermissionMap): PanelNavItem[] => {
-  const items: PanelNavItem[] = [{ label: "Dashboard", path: "/restaurant-staff", icon: LayoutDashboard }];
+  const items: PanelNavItem[] = [
+    { label: "Dashboard", path: "/restaurant-staff", icon: LayoutDashboard, end: true },
+  ];
 
   staffModules.forEach((module) => {
     if ((permissions[module.key] ?? []).includes("view")) {
@@ -170,7 +174,13 @@ const StaffEmptyState = ({ fallbackPath }: { fallbackPath: string }) => {
 export const AppPanelLayout = ({ role, permissions = defaultStaffPermissions, restaurantName = "Spice Garden", branchName = "MG Road Branch", profileName, pageTitle, children }: AppPanelLayoutProps) => {
   const { pathname } = useLocation();
   const { canAccess, logout } = useStaffPermission();
-  const includePos = role === "restaurant_staff" && canAccess("pos");
+  const { features, access } = useStaffSaasAccess();
+  const posEntitled = featureEnabled(
+    { status: access?.status ?? undefined, access: { features: features ?? access?.features } },
+    "pos",
+  );
+  // Permission alone is not enough — hide POS when the branch has no POS plan/add-on.
+  const includePos = role === "restaurant_staff" && canAccess("pos") && posEntitled;
   const navItems = useMemo(
     () => (role === "restaurant_staff" ? buildStaffNavItemsWithPos(permissions, includePos) : []),
     [permissions, role, includePos],

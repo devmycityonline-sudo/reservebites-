@@ -12,6 +12,7 @@ from rb.restaurant_permissions import (
     get_branch_for_user,
     get_owner_restaurant_or_404,
 )
+from rb.saas_billing_guards import RequiresRestaurantSaasWrite
 from rb.restaurant_serializers import OwnerBranchSerializer
 from rb.staff_dashboard import build_staff_dashboard_payload
 from rb.staff_permissions import IsStaffMember
@@ -23,7 +24,7 @@ from rb.utils import error_response, success_list_response, success_response, va
 class RestaurantStaffListCreateView(APIView):
     """GET/POST /api/restaurants/my/<restaurant_id>/staff/"""
 
-    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant, RequiresRestaurantSaasWrite]
 
     def get(self, request, restaurant_id):
         get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -53,7 +54,7 @@ class RestaurantStaffListCreateView(APIView):
 class RestaurantStaffDetailView(APIView):
     """GET/PATCH/DELETE /api/restaurants/my/<restaurant_id>/staff/<pk>/"""
 
-    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant, RequiresRestaurantSaasWrite]
 
     def _get_staff(self, request, restaurant_id, pk):
         get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -100,7 +101,7 @@ class RestaurantStaffDetailView(APIView):
 class RestaurantStaffResetPasswordView(APIView):
     """POST /api/restaurants/my/<restaurant_id>/staff/<pk>/reset-password/"""
 
-    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant]
+    permission_classes = [IsAuthenticated, IsOwnerOfRestaurant, RequiresRestaurantSaasWrite]
 
     def post(self, request, restaurant_id, pk):
         get_owner_restaurant_or_404(request.user, restaurant_id)
@@ -166,6 +167,43 @@ class StaffDashboardView(APIView):
             return error_response('You do not have access to this branch.', status.HTTP_403_FORBIDDEN)
 
         return success_response(payload)
+
+
+class StaffSaasAccessView(APIView):
+    """GET /api/staff/saas-access/ — lightweight live-ops / plan status for staff guards."""
+
+    permission_classes = [IsAuthenticated, IsStaffMember]
+
+    def get(self, request):
+        staff = (
+            RestaurantStaff.objects.filter(user=request.user, is_active=True)
+            .select_related('restaurant')
+            .first()
+        )
+        if staff is None or not staff.restaurant.is_active:
+            return error_response('Staff access required.', status=status.HTTP_403_FORBIDDEN)
+
+        from rb.saas_billing_services import get_subscription_access_payload
+
+        branch = staff.branch if staff.branch_id else None
+        branch_id = request.query_params.get('branch_id')
+        if branch_id:
+            from rb.models import Branch
+            from rb.restaurant_permissions import user_has_branch_access
+
+            if user_has_branch_access(request.user, staff.restaurant_id, int(branch_id)):
+                branch = Branch.objects.filter(
+                    id=branch_id, restaurant_id=staff.restaurant_id, is_active=True
+                ).first()
+
+        access = get_subscription_access_payload(staff.restaurant, branch=branch)
+        return success_response(
+            {
+                'live_ops_allowed': access.get('live_ops_allowed', False),
+                'access': access,
+                'features': access.get('features') or {},
+            }
+        )
 
 
 class BranchStaffOrdersListView(APIView):

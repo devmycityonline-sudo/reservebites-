@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Plus, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 
-import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
-import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,7 +23,8 @@ import { useBranchContext } from '@/hooks/useBranchContext';
 import { createVendor, getItems, listVendors, saveVendorItem, updateVendor } from '@/services/inventoryApi';
 import type { InventoryItem, Vendor } from '@/types/inventory';
 
-const VendorsPage = () => {
+/** Vendors tab content for Purchasing page. */
+export const PurchasingVendorsPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -128,12 +127,11 @@ const VendorsPage = () => {
   };
 
   return (
-    <InventoryBranchGate moduleLabel="vendor management">
-      <OwnerPanelLayout>
+    <>
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold text-slate-900">Vendors</h1>
+              <h2 className="text-lg font-semibold text-slate-900">Vendors</h2>
               <p className="text-sm text-slate-500">Suppliers and item rate mappings</p>
             </div>
             <Button onClick={openCreate}>
@@ -287,9 +285,8 @@ const VendorsPage = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </OwnerPanelLayout>
-    </InventoryBranchGate>
+    </>
   );
 };
 
-export default VendorsPage;
+export default PurchasingVendorsPanel;

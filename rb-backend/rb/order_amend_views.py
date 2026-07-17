@@ -37,7 +37,7 @@ class PosOrderDetailView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
 
@@ -64,7 +64,7 @@ class PosOrderAmendView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
 
@@ -103,7 +103,7 @@ class OrderSplitBillsView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
         return order
@@ -156,7 +156,7 @@ class SplitBillPaymentsView(APIView):
             pk=pk,
         )
         try:
-            assert_pos_branch_access(request.user, split_bill.parent_order.branch)
+            assert_pos_branch_access(request.user, split_bill.parent_order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
         return split_bill
@@ -221,7 +221,7 @@ class SplitBillPaymentDetailView(APIView):
             pk=pk,
         )
         try:
-            assert_pos_branch_access(request.user, split_bill.parent_order.branch)
+            assert_pos_branch_access(request.user, split_bill.parent_order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=403)
 

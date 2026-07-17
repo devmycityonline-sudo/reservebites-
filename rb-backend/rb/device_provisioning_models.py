@@ -36,6 +36,10 @@ class SuperadminPricingConfig(models.Model):
 
 
 class BranchDeviceAllocation(models.Model):
+    """DEPRECATED for billing/entitlement — use BranchAddonSubscription.quantity instead.
+
+    Retained for superadmin MRR display and historical BillingAdjustmentLog only.
+    """
     class DeviceType(models.TextChoices):
         KIOSK = 'kiosk', 'Kiosk'
         POS = 'pos', 'POS'

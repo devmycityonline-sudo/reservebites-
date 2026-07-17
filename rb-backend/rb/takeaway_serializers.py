@@ -84,6 +84,10 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         validate_branch_allows_orders(branch)
 
+        from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+
+        validate_branch_live_ops_for_customer_order(branch)
+
         settings_obj = get_takeaway_settings(branch)
         if not settings_obj.is_enabled:
             raise serializers.ValidationError(

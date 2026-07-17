@@ -18,9 +18,51 @@ from rb.takeaway_services import (
 )
 
 
-def assert_pos_branch_access(user, branch: Branch):
+def _pos_session_id_from_request(request) -> str:
+    header_id = (request.headers.get('X-Device-Session-Id') or '').strip()
+    if header_id:
+        return header_id
+    token = getattr(request, 'auth', None)
+    if token is None:
+        return ''
+    jti = token.get('jti') if hasattr(token, 'get') else getattr(token, 'jti', None)
+    return str(jti) if jti else ''
+
+
+def _ensure_pos_device_slot(branch: Branch, session_id: str, user) -> None:
+    if not session_id:
+        return
+    from rb.saas_device_entitlements import (
+        get_branch_device_total,
+        session_metadata_for_user,
+        try_acquire_device_session,
+    )
+
+    allowed = get_branch_device_total(branch, 'pos')
+    ok, err = try_acquire_device_session(
+        branch.id,
+        'pos',
+        session_id,
+        allowed,
+        metadata=session_metadata_for_user(
+            user,
+            role='owner' if user.role == User.Role.RESTAURANT_OWNER else 'staff',
+        ),
+    )
+    if not ok:
+        raise PermissionError(err or 'POS is at capacity for this branch.')
+
+
+def assert_pos_branch_access(user, branch: Branch, request=None):
     restaurant = branch.restaurant
+    from rb.saas_billing_guards import LIVE_OPS_DENIED_MESSAGE
+    from rb.saas_billing_services import restaurant_saas_live_ops_allowed
+
+    if not restaurant_saas_live_ops_allowed(restaurant):
+        raise PermissionError(LIVE_OPS_DENIED_MESSAGE)
     if user.role == User.Role.RESTAURANT_OWNER and restaurant.owner_id == user.id:
+        if request is not None:
+            _ensure_pos_device_slot(branch, _pos_session_id_from_request(request), user)
         return
     if user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
         raise PermissionError('POS access requires staff or owner role.')

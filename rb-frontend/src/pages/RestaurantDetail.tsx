@@ -95,6 +95,7 @@ const RestaurantDetail = () => {
   const [restaurant, setRestaurant] = useState<RestaurantDetailType | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
+  const [branchMissing, setBranchMissing] = useState(false);
   const [menuLoading, setMenuLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
   const [pageOffers, setPageOffers] = useState<Offer[]>([]);
@@ -133,23 +134,40 @@ const RestaurantDetail = () => {
       return;
     }
     setPageLoading(true);
+    setBranchMissing(false);
     const branchParam = new URLSearchParams(routerLocation.search).get("branch");
-    const branchIdFromUrl = branchParam ? Number(branchParam) : NaN;
+    const hasExplicitBranch = branchParam != null && branchParam.trim() !== "";
+    const branchIdFromUrl = hasExplicitBranch ? Number(branchParam) : NaN;
 
     publicApi
       .getPublicRestaurantDetail(slug)
       .then((res) => {
         setRestaurant(res.data);
         const activeBranches = res.data.branches.filter((branch) => isOrderEligibleBranch(branch));
+
+        if (hasExplicitBranch) {
+          const matched =
+            Number.isFinite(branchIdFromUrl) && branchIdFromUrl > 0
+              ? activeBranches.find((branch) => branch.id === branchIdFromUrl)
+              : undefined;
+          if (!matched) {
+            setBranchMissing(true);
+            setSelectedBranchId(null);
+            setMenuCategories([]);
+            return null;
+          }
+          setSelectedBranchId(matched.id);
+          return publicApi.getPublicBranchMenu(matched.id);
+        }
+
         const selectedBranch =
-          (Number.isFinite(branchIdFromUrl) && activeBranches.find((branch) => branch.id === branchIdFromUrl)) ||
-          activeBranches.find((branch) => branch.is_primary) ||
-          activeBranches[0];
+          activeBranches.find((branch) => branch.is_primary) || activeBranches[0];
 
         if (selectedBranch) {
           setSelectedBranchId(selectedBranch.id);
           return publicApi.getPublicBranchMenu(selectedBranch.id);
         }
+        setSelectedBranchId(null);
         return null;
       })
       .then((menuRes) => {
@@ -158,6 +176,8 @@ const RestaurantDetail = () => {
       .catch(() => {
         setRestaurant(null);
         setMenuCategories([]);
+        setSelectedBranchId(null);
+        setBranchMissing(false);
       })
       .finally(() => setPageLoading(false));
   }, [slug, routerLocation.search]);
@@ -386,7 +406,7 @@ const RestaurantDetail = () => {
   );
 
   const selectedBranch = useMemo(
-    () => activeBranches.find((branch) => branch.id === selectedBranchId) ?? activeBranches[0] ?? null,
+    () => activeBranches.find((branch) => branch.id === selectedBranchId) ?? null,
     [activeBranches, selectedBranchId],
   );
 
@@ -636,6 +656,37 @@ const RestaurantDetail = () => {
       <AppLayout>
         <PageContainer className="py-20 text-center">
           <p className="text-muted-foreground mb-4">Restaurant not found</p>
+          <Link to="/restaurants">
+            <Button variant="outline">Browse restaurants</Button>
+          </Link>
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
+  if (branchMissing) {
+    return (
+      <AppLayout>
+        <PageContainer className="py-20 text-center">
+          <p className="mb-2 text-lg font-semibold text-slate-900">Branch not found</p>
+          <p className="text-muted-foreground mb-4">
+            This branch is not available for {restaurant.name}.
+          </p>
+          <Link to="/restaurants">
+            <Button variant="outline">Browse restaurants</Button>
+          </Link>
+        </PageContainer>
+      </AppLayout>
+    );
+  }
+
+  if (!selectedBranchId) {
+    return (
+      <AppLayout>
+        <PageContainer className="py-20 text-center">
+          <p className="text-muted-foreground mb-4">
+            No active branch is available for {restaurant.name}.
+          </p>
           <Link to="/restaurants">
             <Button variant="outline">Browse restaurants</Button>
           </Link>
@@ -1354,23 +1405,34 @@ const RestaurantDetail = () => {
               </div>
             </motion.div>
           ) : restaurantItemCount > 0 ? (
-            <motion.button
+            <motion.div
               initial={{ y: 120, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
-              onClick={handleProceedFromMenu}
-              disabled={orderingDisabled}
-              className={cn(
-                "fixed bottom-16 left-3 right-3 z-50 rounded-2xl px-4 py-3.5 text-left shadow-2xl shadow-orange-900/20 lg:hidden sm:left-auto sm:right-6 sm:w-[380px] md:bottom-6",
-                orderingDisabled ? "cursor-not-allowed bg-gray-500 opacity-80" : "bg-[#f05a28]",
-              )}
+              className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 z-[70] rounded-2xl border border-orange-100 bg-white p-3 shadow-2xl shadow-orange-900/20 lg:hidden sm:left-auto sm:right-6 sm:w-[420px] md:bottom-6"
             >
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-white">{restaurantItemCount} items · {formatInrPrice(totalPrice)}</p>
-                <p className="shrink-0 text-sm font-bold text-white">Checkout →</p>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    {restaurantItemCount} item{restaurantItemCount === 1 ? "" : "s"}
+                  </p>
+                  <p className="text-lg font-bold text-gray-900">
+                    {formatInrPrice(restaurantCartTotal || totalPrice)}
+                  </p>
+                </div>
+                <Button
+                  className={cn(
+                    "h-11 flex-1 rounded-xl text-white shadow-sm shadow-orange-500/20",
+                    orderingDisabled ? "bg-gray-500" : "bg-[#f05a28] hover:bg-[#d94f21]",
+                  )}
+                  onClick={handleProceedFromMenu}
+                  disabled={orderingDisabled}
+                >
+                  {currentMode === "drive-through" ? "Continue" : "Proceed to Checkout"}
+                </Button>
               </div>
-            </motion.button>
+            </motion.div>
           ) : null}
         </AnimatePresence>
 

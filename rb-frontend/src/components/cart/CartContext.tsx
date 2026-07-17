@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { cartApi } from '@/services/customerApi';
-import { isAdminPath } from '@/lib/auth';
+import { getAccessToken, isAdminPath } from '@/lib/auth';
 import { isKioskRoute } from '@/lib/kioskAuth';
 import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
 import { toApiServiceType } from '@/types/offer';
@@ -89,6 +89,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [appliedOffer, setAppliedOffer] = useState<AppliedOfferState | null>(() => loadStoredOffer());
 
+  // Path-scoped token must exist — e.g. owner session on /table/... has `user` but no customer JWT.
+  const canUseServerCart = Boolean(user && getAccessToken());
+
   const loadGuestIntoState = useCallback(() => {
     const guest = loadGuestCart();
     setCart(guest ? guestCartToApi(guest) : null);
@@ -101,7 +104,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setMode(null);
       return;
     }
-    if (!user) {
+    if (!canUseServerCart) {
       loadGuestIntoState();
       return;
     }
@@ -124,7 +127,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [user, loadGuestIntoState, onKioskRoute, onAdminRoute]);
+  }, [canUseServerCart, loadGuestIntoState, onKioskRoute, onAdminRoute]);
 
   useEffect(() => {
     void fetchCart();
@@ -213,7 +216,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const addItem = async (payload: AddToCartPayload, meta: AddToCartDisplayMeta) => {
     setLoading(true);
     try {
-      if (!user) {
+      if (!canUseServerCart) {
         const store = addGuestCartItem(payload, meta);
         setCart(guestCartToApi(store));
         setMode(payload.service_type as OrderMode);
@@ -228,7 +231,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const removeItem = async (itemId: number) => {
-    if (!user) {
+    if (!canUseServerCart) {
       const store = removeGuestCartItem(itemId);
       setCart(store ? guestCartToApi(store) : null);
       if (!store) {
@@ -245,7 +248,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const updateQuantity = async (itemId: number, quantity: number) => {
-    if (!user) {
+    if (!canUseServerCart) {
       const store = updateGuestCartQuantity(itemId, quantity);
       setCart(store ? guestCartToApi(store) : null);
       if (!store) {
@@ -263,7 +266,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const clearCart = async () => {
-    if (user) {
+    if (canUseServerCart) {
       await cartApi.clear();
     } else {
       clearGuestCart();

@@ -38,6 +38,7 @@ import OrderAcceptPrepSelector, {
   type OrderAcceptPrepState,
 } from "@/components/orders/OrderAcceptPrepSelector";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { getOrderStatusDisplay } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -121,6 +122,13 @@ const OwnerLiveOrders = () => {
   const [tableStatusFilter, setTableStatusFilter] = useState<TableStatusFilter>("all");
   const [search, setSearch] = useState("");
   const [soundOn, setSoundOn] = useState(true);
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search order #, customer, phone…",
+    value: search,
+    onChange: setSearch,
+  });
+
   const [selected, setSelected] = useState<TakeawayOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [prepByOrder, setPrepByOrder] = useState<Record<number, number>>({});
@@ -290,8 +298,12 @@ const OwnerLiveOrders = () => {
 
   const filteredTabData = useMemo(() => {
     const map = {} as Record<TabKey, TakeawayOrder[]>;
+    const newestFirst = (a: TakeawayOrder, b: TakeawayOrder) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     tabs.forEach((tab) => {
-      map[tab.key] = (tabData[tab.key] ?? []).filter((order) => orderMatchesSearch(order, search));
+      map[tab.key] = (tabData[tab.key] ?? [])
+        .filter((order) => orderMatchesSearch(order, search))
+        .sort(newestFirst);
     });
     return map;
   }, [tabData, search]);
@@ -800,7 +812,7 @@ const OwnerLiveOrders = () => {
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
             {orders.map((order) => {
               const status = getOrderStatusDisplay(order.status);
               const action = resolveCardAction(order);
@@ -813,8 +825,17 @@ const OwnerLiveOrders = () => {
               return (
                 <article
                   key={order.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleCardExpanded(order.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      toggleCardExpanded(order.id);
+                    }
+                  }}
                   className={cn(
-                    "group overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md",
+                    "cursor-pointer overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:border-orange-200 hover:shadow-md",
                     order.status === "pending" && "border-l-4 border-l-[#f05a28]",
                   )}
                 >
@@ -822,14 +843,20 @@ const OwnerLiveOrders = () => {
                     <div className="mb-3 flex items-start justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setSelected(order)}
-                        className="min-w-0 text-left"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelected(order);
+                        }}
+                        className="min-w-0 text-left hover:text-orange-600"
                       >
                         <p className="font-bold text-slate-900">#{order.order_number}</p>
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleCardExpanded(order.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleCardExpanded(order.id);
+                        }}
                         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50"
                         aria-label={expanded ? "Collapse details" : "Expand details"}
                       >
@@ -860,7 +887,6 @@ const OwnerLiveOrders = () => {
                       className={cn(
                         "mt-0 max-h-0 overflow-hidden opacity-0 transition-all duration-200",
                         expanded && "mt-3 max-h-[480px] opacity-100",
-                        !expanded && "group-hover:mt-3 group-hover:max-h-[480px] group-hover:opacity-100",
                       )}
                     >
                       <div className="space-y-2.5 border-t border-slate-100 pt-3">
@@ -927,8 +953,8 @@ const OwnerLiveOrders = () => {
                     className={cn(
                       "max-h-0 overflow-hidden border-t bg-slate-50/50 opacity-0 transition-all duration-200",
                       expanded && "max-h-64 opacity-100",
-                      !expanded && "group-hover:max-h-64 group-hover:opacity-100",
                     )}
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <div className="px-4 py-3">
                       {order.status === "pending" && serviceChannel !== "drive_through" ? (

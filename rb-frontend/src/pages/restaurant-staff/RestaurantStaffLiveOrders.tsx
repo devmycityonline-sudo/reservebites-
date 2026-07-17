@@ -90,6 +90,7 @@ import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import type { KdsAggregateTile, KdsMenuItemAvailability } from "@/lib/branchKdsWebSocket";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 
 import { cn } from "@/lib/utils";
 
@@ -333,17 +334,17 @@ const StaffKdsWorkspace = ({
   <div
     className={cn(
       "flex min-h-0 flex-col gap-2",
-      expoMode ? "fixed inset-0 z-50 h-screen bg-slate-100 p-2" : "h-[calc(100vh-4.25rem)]",
+      expoMode ? "fixed inset-0 z-50 h-screen bg-slate-50 p-2" : "h-[calc(100vh-4.25rem)]",
     )}
   >
-    <section className="shrink-0 rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-sm">
+    <section className="shrink-0 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 shrink-0 items-center gap-2">
-          <p className="hidden items-center gap-1.5 rounded-md bg-[#fff4ef] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f05a28] lg:inline-flex">
+          <p className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 lg:inline-flex">
             <Sparkles className="h-3 w-3" /> Live
           </p>
           <p className="text-xs font-medium text-slate-500">
-            <span className="font-bold text-slate-900">{activeOrders.length}</span> active
+            <span className="font-semibold text-slate-900">{activeOrders.length}</span> active
           </p>
         </div>
 
@@ -354,10 +355,10 @@ const StaffKdsWorkspace = ({
               type="button"
               onClick={() => onChannelFilterChange(chip.key)}
               className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
+                "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
                 channelFilter === chip.key
-                  ? "bg-[#f05a28] text-white shadow-sm"
-                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-200 hover:bg-white",
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
               )}
             >
               {chip.label}
@@ -368,25 +369,25 @@ const StaffKdsWorkspace = ({
         <div className="relative min-w-0 flex-1 basis-[140px] sm:max-w-[260px]">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
-            placeholder="Search table, token, order #…"
+            placeholder="Search dish, table, token, order #…"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-8 rounded-lg border-slate-200 bg-slate-50 pl-8 text-xs focus-visible:bg-white"
+            className="h-8 rounded-lg border-slate-200 bg-white pl-8 text-xs"
           />
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             {(["rail", "table"] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => onViewModeChange(mode)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
+                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   viewMode === mode
-                    ? "bg-white text-[#f05a28] shadow-sm"
-                    : "text-slate-600 hover:text-slate-900",
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-800",
                 )}
               >
                 {mode === "rail" ? "Board" : "Table"}
@@ -477,7 +478,7 @@ const StaffKdsWorkspace = ({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {showInitialLoader ? (
         <div className="flex h-full items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
+          <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
         </div>
       ) : viewMode === "rail" ? (
         <StaffKdsTicketRail
@@ -521,6 +522,8 @@ const StaffKdsWorkspace = ({
           onItemStatusAdvance={onItemStatusAdvance}
 
           onSelectOrder={onOpenOrderChange}
+
+          search={search}
 
         />
 
@@ -629,6 +632,12 @@ const RestaurantStaffLiveOrders = () => {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search dish, table, token, order #…",
+    value: search,
+    onChange: setSearch,
+  });
 
   const [channelFilter, setChannelFilter] = useState<KdsChannelFilter>("all");
 
@@ -958,6 +967,12 @@ const RestaurantStaffLiveOrders = () => {
 
       if (!term) return true;
 
+      const itemHit = order.items.some(
+        (item) =>
+          item.menu_item_name.toLowerCase().includes(term) ||
+          (item.variant_name ?? "").toLowerCase().includes(term),
+      );
+
       return (
 
         order.order_number.toLowerCase().includes(term) ||
@@ -968,7 +983,9 @@ const RestaurantStaffLiveOrders = () => {
 
         (order.kiosk_name ?? "").toLowerCase().includes(term) ||
 
-        order.service_type.toLowerCase().includes(term)
+        order.service_type.toLowerCase().includes(term) ||
+
+        itemHit
 
       );
 

@@ -250,6 +250,36 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
     else:
         branch = login_branch
 
+    permissions = staff.get_permissions()
+    saas_access = _staff_saas_access_payload(restaurant, branch=branch)
+    features = saas_access.get('features') or {}
+    # Hide POS in staff UI when the branch has no POS entitlement (qty 0).
+    # Never block login for POS capacity — other modules must stay reachable.
+    if permissions.get('pos') and features.get('pos') is False:
+        permissions = {**permissions, 'pos': False}
+
+    pos_session_id = None
+    if branch is not None and permissions.get('pos'):
+        from rb.saas_device_entitlements import (
+            get_branch_device_total,
+            session_metadata_for_user,
+            try_acquire_device_session,
+        )
+
+        allowed = get_branch_device_total(branch, 'pos')
+        if allowed > 0:
+            session_id = str(refresh['jti'])
+            ok, _err = try_acquire_device_session(
+                branch.id,
+                'pos',
+                session_id,
+                allowed,
+                metadata=session_metadata_for_user(user, role='staff'),
+            )
+            # Capacity full: still allow login without a POS slot.
+            if ok:
+                pos_session_id = session_id
+
     return {
         'access': str(refresh.access_token),
         'refresh': str(refresh),
@@ -268,8 +298,16 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
         'branch_address': _format_branch_address(branch),
         'has_all_branches': staff.branch_id is None,
         'staff_role': staff.role,
-        'permissions': staff.get_permissions(),
+        'permissions': permissions,
+        'pos_session_id': pos_session_id,
+        'saas_access': saas_access,
     }
+
+
+def _staff_saas_access_payload(restaurant, branch=None):
+    from rb.saas_billing_services import get_subscription_access_payload
+
+    return get_subscription_access_payload(restaurant, branch=branch)
 
 
 def user_can_access_restaurant(user, restaurant):

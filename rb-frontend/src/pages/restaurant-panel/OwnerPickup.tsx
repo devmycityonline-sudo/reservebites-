@@ -21,6 +21,7 @@ import OrderAcceptPrepSelector, {
 } from "@/components/orders/OrderAcceptPrepSelector";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
+import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -87,6 +88,13 @@ const OwnerPickup = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
   const [cancelTarget, setCancelTarget] = useState<TakeawayOrder | null>(null);
+
+  useRegisterPanelPageSearch({
+    placeholder: "Search order # or customer…",
+    value: search,
+    onChange: setSearch,
+  });
+
   const [cancelReason, setCancelReason] = useState("");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Partial<TakeawaySettings>>({});

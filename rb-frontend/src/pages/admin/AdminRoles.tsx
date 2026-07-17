@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -177,7 +178,12 @@ const AdminRoles = () => {
   };
 
   const handleDelete = async (id: number, name: string) => {
-    if (!window.confirm(`Delete role "${name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete role "${name}"?`,
+      description: 'This role will be permanently removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
 
     try {
       await rolesApi.delete(id);

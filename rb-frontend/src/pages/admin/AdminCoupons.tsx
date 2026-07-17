@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -204,6 +205,12 @@ export default function AdminCoupons() {
   };
 
   const handleDelete = async (id: number) => {
+    const ok = await confirmAction({
+      title: "Delete this coupon?",
+      description: "This coupon will be permanently removed.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await adminPlatformApi.deleteCoupon(id);
       setCoupons((prev) => prev.filter((c) => c.id !== id));

@@ -73,6 +73,7 @@ const RestaurantReserve = () => {
   const { isAuthenticated, user } = useAuth();
 
   const [loadingRestaurant, setLoadingRestaurant] = useState(true);
+  const [branchMissing, setBranchMissing] = useState(false);
   const [restaurantName, setRestaurantName] = useState('');
   const [branches, setBranches] = useState<PublicBranch[]>([]);
   const [branchId, setBranchId] = useState<number | null>(null);
@@ -98,14 +99,9 @@ const RestaurantReserve = () => {
 
   const restaurantDetailBackPath = useMemo(() => {
     if (!slug) return '/dine-in';
-
-    const branchParam = searchParams.get('branch');
-    const branchFromUrl = branchParam ? Number(branchParam) : NaN;
-    const resolvedBranchId =
-      Number.isFinite(branchFromUrl) && branchFromUrl > 0 ? branchFromUrl : branchId;
+    if (!branchId) return '/dine-in';
     const mode = searchParams.get('mode') ?? 'dine-in';
-
-    return buildRestaurantDetailPath(slug, resolvedBranchId, mode);
+    return buildRestaurantDetailPath(slug, branchId, mode);
   }, [slug, searchParams, branchId]);
 
   useEffect(() => {
@@ -114,8 +110,10 @@ const RestaurantReserve = () => {
       return;
     }
     setLoadingRestaurant(true);
+    setBranchMissing(false);
     const branchParam = searchParams.get('branch');
-    const branchFromUrl = branchParam ? Number(branchParam) : NaN;
+    const hasExplicitBranch = branchParam != null && branchParam.trim() !== "";
+    const branchFromUrl = hasExplicitBranch ? Number(branchParam) : NaN;
 
     publicApi
       .getPublicRestaurantDetail(slug)
@@ -123,15 +121,30 @@ const RestaurantReserve = () => {
         setRestaurantName(res.data.name);
         const active = res.data.branches.filter((b) => b.is_active);
         setBranches(active);
+
+        if (hasExplicitBranch) {
+          const matched =
+            Number.isFinite(branchFromUrl) && branchFromUrl > 0
+              ? active.find((b) => b.id === branchFromUrl)
+              : undefined;
+          if (!matched) {
+            setBranchMissing(true);
+            setBranchId(null);
+            return;
+          }
+          setBranchId(matched.id);
+          return;
+        }
+
         const selected =
-          (Number.isFinite(branchFromUrl) && active.find((b) => b.id === branchFromUrl)) ||
-          active.find((b) => b.is_primary) ||
-          active[0];
+          active.find((b) => b.is_primary) || active[0];
         if (selected) setBranchId(selected.id);
+        else setBranchId(null);
       })
       .catch(() => {
         setBranches([]);
         setBranchId(null);
+        setBranchMissing(false);
       })
       .finally(() => setLoadingRestaurant(false));
   }, [slug, searchParams]);
@@ -246,7 +259,16 @@ const RestaurantReserve = () => {
       <AppLayout>
         <div className="mx-auto max-w-lg px-4 py-16 text-center">
           <Utensils className="mx-auto mb-4 h-12 w-12 text-gray-300" />
-          <p className="text-gray-600">This restaurant has no active branches for reservations.</p>
+          <p className="mb-1 text-lg font-semibold text-gray-900">
+            {branchMissing ? "Branch not found" : "No branches available"}
+          </p>
+          <p className="text-gray-600">
+            {branchMissing
+              ? restaurantName
+                ? `This branch is not available for ${restaurantName}.`
+                : "This branch link is invalid or no longer available."
+              : "This restaurant has no active branches for reservations."}
+          </p>
           <Button asChild variant="outline" className="mt-4">
             <ModeNavLink to={ORDER_MODE_HUB_PATHS.dine_in}>Browse restaurants</ModeNavLink>
           </Button>
