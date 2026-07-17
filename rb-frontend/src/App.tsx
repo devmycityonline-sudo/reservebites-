@@ -11,6 +11,7 @@ import { LocationProvider } from "@/components/location/LocationContext";
 import { CartProvider } from "@/components/cart/CartContext";
 import { ActiveOrderProvider } from "@/context/ActiveOrderContext";
 import AdminRequireAuth from "@/components/auth/AdminRequireAuth";
+import AdminRequireAreaAdmin from "@/components/auth/AdminRequireAreaAdmin";
 import AdminRequirePermission from "@/components/auth/AdminRequirePermission";
 import AdminRequireSuperAdmin from "@/components/auth/AdminRequireSuperAdmin";
 import DeliveryRequireAuth from "@/components/auth/DeliveryRequireAuth";
@@ -372,7 +373,6 @@ const App = () => {
               <Route element={<AdminRequireAuth />}>
                 <Route element={<AdminRequireSuperAdmin />}>
                   <Route path="/admin" element={<AdminDashboard />} />
-                  <Route path="/admin/area" element={<AreaAdminDashboard />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
                   <Route path="/admin/device-allocations" element={<AdminDeviceAllocations />} />
                   <Route path="/admin/loyalty" element={<AdminLoyalty />} />
@@ -383,6 +383,9 @@ const App = () => {
                   <Route path="/admin/catalog/food-items" element={<AdminFoodItems />} />
                   <Route path="/admin/roles" element={<AdminRoles />} />
                   <Route path="/admin/permissions" element={<AdminPermissions />} />
+                </Route>
+                <Route element={<AdminRequireAreaAdmin />}>
+                  <Route path="/admin/area" element={<AreaAdminDashboard />} />
                 </Route>
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/profile" element={<AdminProfile />} />

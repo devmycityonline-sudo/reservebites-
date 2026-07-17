@@ -13,7 +13,12 @@ const AdminAnalytics = () => {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
-  const queryParams = useCustomRange && fromDate && toDate ? { from: fromDate, to: toDate } : { days };
+  const invalidCustomRange =
+    useCustomRange && Boolean(fromDate) && Boolean(toDate) && fromDate > toDate;
+  const queryParams =
+    useCustomRange && fromDate && toDate && !invalidCustomRange
+      ? { from: fromDate, to: toDate }
+      : { days };
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin-analytics", queryParams],
@@ -21,6 +26,7 @@ const AdminAnalytics = () => {
       const { data: res } = await adminPlatformApi.analytics(queryParams);
       return res;
     },
+    enabled: !invalidCustomRange,
   });
 
   const categoryChart = useMemo(
@@ -71,12 +77,14 @@ const AdminAnalytics = () => {
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
                   className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
+                  aria-invalid={invalidCustomRange}
                 />
                 <input
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
                   className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
+                  aria-invalid={invalidCustomRange}
                 />
               </>
             ) : (
@@ -93,7 +101,13 @@ const AdminAnalytics = () => {
           </div>
         </div>
 
-        {isLoading ? (
+        {invalidCustomRange ? (
+          <p className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+            Start date must be on or before end date. Charts will not refresh until the range is fixed.
+          </p>
+        ) : null}
+
+        {isLoading && !invalidCustomRange ? (
           <div className="flex min-h-[40vh] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
           </div>

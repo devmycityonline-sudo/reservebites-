@@ -64,6 +64,18 @@ const priceRangeLabels: Record<string, string> = {
   "": "₹₹",
 };
 
+/** Page-local visual tokens — candidate for shared restaurant-detail theme later */
+const rdCard =
+  "rounded-2xl border border-gray-100/90 bg-white shadow-sm shadow-gray-200/40 transition-all duration-200";
+const rdPill =
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 sm:text-sm";
+const rdPillActive =
+  "border-[#f05a28] bg-[#f05a28] text-white shadow-md shadow-orange-500/25";
+const rdPillInactive =
+  "border-gray-200 bg-gray-50 text-gray-600 hover:border-orange-200 hover:bg-orange-50/80 hover:text-gray-900";
+const rdHeroBtn =
+  "h-11 w-11 rounded-full border border-white/20 bg-black/30 text-white backdrop-blur-md transition-all duration-200 hover:scale-105 hover:bg-black/50 hover:text-white active:scale-95";
+
 const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
@@ -633,64 +645,128 @@ const RestaurantDetail = () => {
 
   return (
     <AppLayout>
-      <PageContainer className="bg-white py-4">
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-          <div className="mb-4 flex items-center gap-4">
-            <Link to={backPath}>
-              <Button variant="ghost" size="icon"><ArrowLeft className="h-5 w-5" /></Button>
-            </Link>
-            <div className="flex-1" />
-            <Button variant="ghost" size="icon"><Share2 className="h-5 w-5" /></Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => void handleFavoriteToggle()}
-              disabled={favoriteLoading}
-            >
-              <Heart className={cn("h-5 w-5", liked ? "fill-[#f05a28] text-[#f05a28]" : "")} />
-            </Button>
-          </div>
+      <PageContainer className="bg-gradient-to-b from-orange-50/30 via-white to-white py-4 sm:py-6">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+          <div className="relative -mx-4 mb-5 overflow-hidden sm:mx-0 sm:mb-6 sm:rounded-3xl">
+            <div className="relative h-[min(58vw,300px)] sm:h-80 lg:h-[22rem]">
+              <img src={restaurantImage} alt={restaurant.name} className="h-full w-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/15" />
+              <div className="absolute inset-0 bg-gradient-to-r from-black/25 via-transparent to-transparent" />
 
-          <div className="relative mb-6 h-72 overflow-hidden rounded-2xl sm:h-80 lg:h-96">
-            <img src={restaurantImage} alt={restaurant.name} className="h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
-            <div className="absolute bottom-5 left-5">
-              <p className="text-xs font-semibold text-[#ffd8ca]">ReserveBites</p>
-              <h1 className="text-4xl font-extrabold tracking-tight text-white">{restaurant.name}</h1>
-            </div>
-            {isTemporarilyClosed ? (
-              <Badge className="absolute left-4 top-4 border-0 bg-amber-600 text-white">Temporarily closed</Badge>
-            ) : isOpenNow === false ? (
-              <Badge className="absolute left-4 top-4 bg-gray-800 text-white">Closed</Badge>
-            ) : null}
-          </div>
-
-          <div className="sticky top-16 z-20 mb-6 rounded-2xl border border-gray-100 bg-white/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90">
-            <div className="flex items-center justify-between gap-2 overflow-x-auto text-sm text-gray-700 md:gap-3">
-              <div className="flex min-w-max items-center gap-1.5 font-semibold text-gray-900">
-                {ratingSummary.hasReviews ? (
-                  <>
-                    <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                    {ratingSummary.avgText}
-                    <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
-                  </>
-                ) : (
-                  <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
-                )}
+              <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4">
+                <Link to={backPath}>
+                  <Button variant="ghost" size="icon" className={rdHeroBtn}>
+                    <ArrowLeft className="h-5 w-5" />
+                  </Button>
+                </Link>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="icon" className={rdHeroBtn}>
+                    <Share2 className="h-5 w-5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={cn(rdHeroBtn, liked && "border-orange-300/60 bg-orange-500/35")}
+                    onClick={() => void handleFavoriteToggle()}
+                    disabled={favoriteLoading}
+                  >
+                    <Heart className={cn("h-5 w-5", liked ? "fill-white text-white" : "")} />
+                  </Button>
+                </div>
               </div>
-              <span className="h-5 w-px bg-gray-200" />
-              <span className="min-w-max font-medium text-gray-600">{restaurantCuisine.join(", ")}</span>
-              <span className="h-5 w-px bg-gray-200" />
-              <span className="flex min-w-max items-center gap-1 text-gray-600"><MapPin className="h-4 w-4" />{locationLabel}</span>
-              <span className="h-5 w-px bg-gray-200" />
-              <span className="flex min-w-max items-center gap-1 text-gray-600"><Clock className="h-4 w-4" />{deliveryTimeLabel}</span>
-              <span className="h-5 w-px bg-gray-200" />
-              <span className="min-w-max font-semibold text-gray-800">{priceRangeLabel}</span>
+
+              {isTemporarilyClosed ? (
+                <Badge className="absolute left-3 top-14 border-0 bg-amber-600 text-white shadow-lg sm:left-4 sm:top-16">
+                  Temporarily closed
+                </Badge>
+              ) : isOpenNow === false ? (
+                <Badge className="absolute left-3 top-14 border-0 bg-gray-900/85 text-white shadow-lg sm:left-4 sm:top-16">
+                  Closed
+                </Badge>
+              ) : null}
+
+              <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-orange-200/90 sm:text-xs">
+                  ReserveBites
+                </p>
+                <h1 className="font-heading mt-1 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">
+                  {restaurant.name}
+                </h1>
+                {restaurantCuisine.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {restaurantCuisine.slice(0, 5).map((cuisine) => (
+                      <span
+                        key={cuisine}
+                        className="rounded-full border border-white/20 bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm sm:text-xs"
+                      >
+                        {cuisine}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium text-white/90 sm:text-sm">
+                  {ratingSummary.hasReviews ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 backdrop-blur-sm">
+                      <Star className="h-3.5 w-3.5 fill-[#f05a28] text-[#f05a28]" />
+                      <span className="font-bold text-white">{ratingSummary.avgText}</span>
+                      <span className="text-white/75">{ratingSummary.countText}</span>
+                    </span>
+                  ) : (
+                    <span className="text-white/75">{ratingSummary.countText}</span>
+                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    {deliveryTimeLabel}
+                  </span>
+                  <span className="font-semibold text-white">{priceRangeLabel}</span>
+                </div>
+              </div>
             </div>
           </div>
+
+          <div className="mb-6 space-y-4">
+            <div className={cn(rdCard, "grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 sm:gap-3 sm:p-4")}>
+              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50/60 px-3 py-2">
+                <Star className="h-4 w-4 shrink-0 fill-[#f05a28] text-[#f05a28]" />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Rating</p>
+                  <p className="truncate text-sm font-bold text-gray-900">
+                    {ratingSummary.hasReviews ? ratingSummary.avgText : "New"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2">
+                <UtensilsCrossed className="h-4 w-4 shrink-0 text-[#f05a28]" />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Cuisine</p>
+                  <p className="truncate text-sm font-semibold text-gray-800" title={restaurantCuisine.join(", ")}>
+                    {restaurantCuisine[0] ?? "Multi-cuisine"}
+                    {restaurantCuisine.length > 1 ? ` +${restaurantCuisine.length - 1}` : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="col-span-2 flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 sm:col-span-1">
+                <MapPin className="h-4 w-4 shrink-0 text-[#f05a28]" />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Location</p>
+                  <p className="truncate text-sm font-semibold text-gray-800" title={locationLabel}>
+                    {locationLabel || "Nearby"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2">
+                <Clock className="h-4 w-4 shrink-0 text-[#f05a28]" />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Delivery</p>
+                  <p className="truncate text-sm font-semibold text-gray-800">
+                    {deliveryTimeLabel} · {priceRangeLabel}
+                  </p>
+                </div>
+              </div>
+            </div>
 
           {closureMessage ? (
-            <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-white px-4 py-3 text-sm text-amber-950 shadow-sm">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
               <div>
                 <p className="font-semibold">Temporarily closed for orders</p>
@@ -701,21 +777,23 @@ const RestaurantDetail = () => {
           ) : null}
 
           {pageDeals.length > 0 ? (
-            <div className="mb-4 space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Deals</p>
+            <div className={cn(rdCard, "overflow-hidden border-emerald-100/80 bg-gradient-to-br from-emerald-50/70 via-white to-white p-3 sm:p-4")}>
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Deals for you</p>
               {dealApplyError ? (
-                <p className="text-sm font-medium text-red-600" role="alert">
+                <p className="mt-2 text-sm font-medium text-red-600" role="alert">
                   {dealApplyError}
                 </p>
               ) : null}
-              <div className="flex flex-wrap gap-2">
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 {pageDeals.map((deal) => (
                   <div
                     key={deal.id}
-                    className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm"
+                    className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-emerald-200/80 bg-white/90 px-3 py-2 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md"
                   >
-                    <span className="font-bold text-emerald-800">{deal.badge_text}</span>
-                    <span className="text-emerald-700">
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+                      {deal.badge_text}
+                    </span>
+                    <span className="text-sm font-semibold text-emerald-800">
                       {deal.discount_type === "PERCENTAGE"
                         ? `${Number(deal.discount_value)}% off`
                         : `₹${Number(deal.discount_value)} off`}
@@ -725,7 +803,7 @@ const RestaurantDetail = () => {
                         type="button"
                         disabled={dealApplyLoadingCode === deal.linked_offer_code}
                         onClick={() => void handleApplyDealOffer(deal.linked_offer_code!)}
-                        className="rounded-full bg-[#f05a28] px-2.5 py-0.5 text-xs font-bold text-white disabled:opacity-60"
+                        className="ml-auto min-h-9 rounded-full bg-[#f05a28] px-3 py-1.5 text-xs font-bold text-white shadow-sm shadow-orange-500/20 transition-all duration-200 hover:bg-[#d94f21] active:scale-95 disabled:opacity-60"
                       >
                         {dealApplyLoadingCode === deal.linked_offer_code
                           ? "Checking…"
@@ -739,12 +817,28 @@ const RestaurantDetail = () => {
           ) : null}
 
           {pageOffers.length > 0 ? (
-            <div className={cn("mb-4 flex flex-wrap gap-2", orderingDisabled && "opacity-60 grayscale")}>
-              {pageOffers.map((offer) => (
-                <CustomerOfferCard key={offer.id} offer={offer} compact />
-              ))}
+            <div
+              className={cn(
+                rdCard,
+                "border-orange-100/80 bg-gradient-to-br from-orange-50/50 via-white to-white p-3 sm:p-4",
+                orderingDisabled && "opacity-60 grayscale",
+              )}
+            >
+              <p className="text-xs font-bold uppercase tracking-wider text-[#f05a28]">Promo codes</p>
+              <p className="mt-0.5 text-xs text-gray-500">Tap a code to copy · applies at checkout</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {pageOffers.map((offer) => (
+                  <CustomerOfferCard
+                    key={offer.id}
+                    offer={offer}
+                    compact
+                    className="min-h-11 border-orange-200/70 bg-white px-3 py-2 text-xs shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md"
+                  />
+                ))}
+              </div>
             </div>
           ) : null}
+          </div>
 
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-8 xl:gap-10">
             <div className="min-w-0">
@@ -849,11 +943,11 @@ const RestaurantDetail = () => {
                   orderingDisabled && "rounded-2xl border border-gray-300 bg-gray-100 p-4 md:p-5",
                 )}
               >
-              <div ref={menuTopRef} className="mb-3 px-1 scroll-mt-36">
-                <h2 className={cn("text-lg font-bold tracking-tight", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+              <div ref={menuTopRef} className="mb-4 scroll-mt-36 px-1">
+                <h2 className={cn("font-heading text-xl font-bold tracking-tight sm:text-2xl", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
                   Menu
                 </h2>
-                <p className={cn("text-sm", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
+                <p className={cn("mt-1 text-sm", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
                   {orderingDisabled
                     ? "Browse only — ordering is paused until the restaurant reopens"
                     : selectedBranch
@@ -862,8 +956,10 @@ const RestaurantDetail = () => {
                 </p>
               </div>
 
-              <div className="mb-4 flex flex-wrap items-center gap-2 px-1">
-                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Diet</span>
+              <div className="mb-5 flex flex-wrap items-center gap-2 px-1">
+                <span className="w-full text-[10px] font-bold uppercase tracking-wider text-gray-400 sm:w-auto sm:pr-1">
+                  Diet
+                </span>
                 {(
                   [
                     { id: "all" as const, label: "All", dot: null },
@@ -876,10 +972,9 @@ const RestaurantDetail = () => {
                     type="button"
                     onClick={() => handleFoodFilterChange(option.id)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                      foodFilter === option.id
-                        ? "border-[#f05a28] bg-orange-50 text-[#f05a28]"
-                        : "border-gray-200 bg-white text-gray-600 hover:border-orange-200 hover:text-gray-900",
+                      rdPill,
+                      "border",
+                      foodFilter === option.id ? rdPillActive : rdPillInactive,
                     )}
                   >
                     {option.dot ? <span className={cn("h-2 w-2 rounded-full", option.dot)} /> : null}
@@ -897,8 +992,10 @@ const RestaurantDetail = () => {
 
               <div
                 className={cn(
-                  "sticky top-[7.25rem] z-10 mb-6 flex gap-5 overflow-x-auto border-b px-1 py-2 scrollbar-hide",
-                  orderingDisabled ? "border-gray-300 bg-gray-100" : "border-gray-200 bg-white",
+                  "sticky top-[7.25rem] z-10 -mx-1 mb-6 flex gap-2 overflow-x-auto rounded-2xl border px-2 py-2 scrollbar-hide md:top-[4.5rem]",
+                  orderingDisabled
+                    ? "border-gray-300 bg-gray-100"
+                    : "border-gray-100 bg-white/95 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90",
                 )}
               >
                 {menuTabs.map((tab) => (
@@ -906,14 +1003,14 @@ const RestaurantDetail = () => {
                     key={tab.id}
                     onClick={() => scrollToCategory(tab.id)}
                     className={cn(
-                      "whitespace-nowrap border-b-2 px-1 pb-2 text-sm font-semibold transition-colors",
+                      "shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200",
                       orderingDisabled
                         ? activeCategory === tab.id
-                          ? "border-gray-600 text-gray-700"
-                          : "border-transparent text-gray-500 hover:text-gray-600"
+                          ? "bg-gray-700 text-white shadow-sm"
+                          : "bg-gray-200/80 text-gray-600 hover:bg-gray-300"
                         : activeCategory === tab.id
-                          ? "border-[#f05a28] text-[#f05a28]"
-                          : "border-transparent text-gray-500 hover:text-gray-800",
+                          ? "bg-[#f05a28] text-white shadow-md shadow-orange-500/25"
+                          : "bg-gray-100 text-gray-600 hover:bg-orange-50 hover:text-gray-900",
                     )}
                   >
                     {tab.name}
@@ -948,14 +1045,14 @@ const RestaurantDetail = () => {
                     className="scroll-mt-40 space-y-4"
                   >
                     <div className="px-1">
-                      <h3 className={cn("text-xl font-bold tracking-tight", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                      <h3 className={cn("font-heading text-lg font-bold tracking-tight sm:text-xl", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
                         {group.name}
                       </h3>
-                      <p className={cn("text-xs", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
+                      <p className={cn("mt-0.5 text-xs font-medium", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
                         {group.items.length} items
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
                       {group.items.map((item) => {
                         const qty = quantityByItem[item.id] || 0;
                         return (
@@ -965,10 +1062,10 @@ const RestaurantDetail = () => {
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
                             className={cn(
-                              "flex items-start gap-4 rounded-2xl border p-5 shadow-sm",
+                              "group flex items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
                               orderingDisabled
                                 ? "border-gray-300 bg-gray-200/80"
-                                : "border-gray-100 bg-white",
+                                : "border-gray-100/90 bg-white hover:border-orange-100 hover:shadow-md hover:shadow-orange-500/5",
                             )}
                           >
                             <div className="min-w-0 flex-1">
@@ -1005,7 +1102,7 @@ const RestaurantDetail = () => {
                               >
                                 {item.description}
                               </p>
-                              <p className={cn("mt-3 text-base font-bold", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")}>
+                              <p className={cn("mt-2 text-base font-bold tracking-tight sm:mt-3 sm:text-lg", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")}>
                                 {getDisplayPrice(item)}
                               </p>
                               {item.item_type === "combo" && item.combo_components?.length ? (
@@ -1018,28 +1115,32 @@ const RestaurantDetail = () => {
                               ) : null}
                             </div>
 
-                            <div className="relative w-28 shrink-0">
+                            <div className="relative w-24 shrink-0 sm:w-28">
                               <img
                                 src={getMenuItemImage(item.image)}
                                 alt={item.name}
                                 className={cn(
-                                  "h-24 w-28 rounded-xl object-cover",
+                                  "h-24 w-24 rounded-xl object-cover ring-1 ring-black/5 transition-transform duration-200 group-hover:scale-[1.02] sm:h-28 sm:w-28",
                                   orderingDisabled && "opacity-55 grayscale",
                                 )}
                               />
                               {qty > 0 ? (
                                 <div
                                   className={cn(
-                                    "absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-2 py-1 shadow",
-                                    orderingDisabled ? "bg-gray-300/95" : "bg-white/95",
+                                    "absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border px-1 py-0.5 shadow-md",
+                                    orderingDisabled ? "border-gray-300 bg-gray-300/95" : "border-orange-100 bg-white/95",
                                   )}
                                 >
-                                  <button type="button" onClick={() => void handleDecreaseItem(item.id)}>
-                                    <Minus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")} />
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-11 w-9 items-center justify-center"
+                                    onClick={() => void handleDecreaseItem(item.id)}
+                                  >
+                                    <Minus className={cn("h-4 w-4", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")} />
                                   </button>
                                   <span
                                     className={cn(
-                                      "w-4 text-center text-xs font-bold",
+                                      "min-w-[1.25rem] text-center text-sm font-bold",
                                       orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
                                     )}
                                   >
@@ -1049,9 +1150,12 @@ const RestaurantDetail = () => {
                                     type="button"
                                     disabled={orderingDisabled}
                                     onClick={() => void openCustomizeOrAdd(item)}
-                                    className={cn(orderingDisabled && "cursor-not-allowed opacity-50")}
+                                    className={cn(
+                                      "inline-flex h-11 w-9 items-center justify-center",
+                                      orderingDisabled && "cursor-not-allowed opacity-50",
+                                    )}
                                   >
-                                    <Plus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-500" : "text-[#f05a28]")} />
+                                    <Plus className={cn("h-4 w-4", orderingDisabled ? "text-gray-500" : "text-[#f05a28]")} />
                                   </button>
                                 </div>
                               ) : (
@@ -1060,14 +1164,14 @@ const RestaurantDetail = () => {
                                   disabled={orderingDisabled}
                                   onClick={() => void openCustomizeOrAdd(item)}
                                   className={cn(
-                                    "absolute -bottom-2 -right-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-white shadow-md",
+                                    "absolute -bottom-2 -right-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transition-all duration-200",
                                     orderingDisabled
                                       ? "cursor-not-allowed bg-gray-500"
-                                      : "bg-[#f05a28]",
+                                      : "bg-[#f05a28] hover:bg-[#d94f21] hover:shadow-orange-500/40 active:scale-95",
                                   )}
                                   aria-label={`Add ${item.name}`}
                                 >
-                                  <Plus className="h-4 w-4" />
+                                  <Plus className="h-5 w-5" />
                                 </button>
                               )}
                               <div className="mt-3 text-center">
@@ -1098,20 +1202,21 @@ const RestaurantDetail = () => {
           )}
             </div>
 
-            <aside className="hidden lg:block">
-              <div className="sticky top-24 space-y-4">
-                <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <aside className="hidden lg:sticky lg:top-24 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:block">
+              <div className="space-y-4">
+                <div className="overflow-hidden rounded-2xl border border-gray-100/80 bg-white shadow-lg shadow-gray-200/50 ring-1 ring-black/[0.03]">
+                  <div className="h-1 bg-gradient-to-r from-[#f05a28] via-orange-400 to-orange-200" />
                   <img
                     src={restaurantImage}
                     alt=""
-                    className="h-32 w-full object-cover"
+                    className="h-36 w-full object-cover"
                     aria-hidden
                   />
-                  <div className="p-4">
-                    <h3 className="text-lg font-bold text-gray-900">{restaurant.name}</h3>
+                  <div className="p-5">
+                    <h3 className="font-heading text-lg font-bold text-gray-900">{restaurant.name}</h3>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
                       {ratingSummary.hasReviews ? (
-                        <span className="inline-flex items-center gap-1 font-semibold text-gray-900">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 font-semibold text-gray-900">
                           <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
                           {ratingSummary.avgText}
                           <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
@@ -1119,36 +1224,38 @@ const RestaurantDetail = () => {
                       ) : (
                         <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
                       )}
-                      <span>·</span>
+                      <span className="text-gray-300">·</span>
                       <span>{deliveryTimeLabel}</span>
-                      <span>·</span>
-                      <span>{priceRangeLabel}</span>
+                      <span className="text-gray-300">·</span>
+                      <span className="font-semibold">{priceRangeLabel}</span>
                     </div>
                     <p className="mt-2 text-sm text-gray-500">{restaurantCuisine.join(", ")}</p>
-                    <p className="mt-1 flex items-center gap-1 text-sm text-gray-500">
-                      <MapPin className="h-3.5 w-3.5" />
-                      {locationLabel}
+                    <p className="mt-2 flex items-start gap-1.5 text-sm text-gray-600">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f05a28]" />
+                      <span>{locationLabel}</span>
                     </p>
                     {selectedBranch ? (
-                      <p className="mt-1 text-xs font-medium text-[#f05a28]">{selectedBranch.name}</p>
+                      <p className="mt-2 inline-flex rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-[#f05a28]">
+                        {selectedBranch.name}
+                      </p>
                     ) : null}
                   </div>
                 </div>
 
                 {currentMode === "dine-in" ? (
-                  <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <h4 className="text-sm font-bold text-gray-900">Dine-in</h4>
+                  <div className={cn(rdCard, "p-5 shadow-md")}>
+                    <h4 className="font-heading text-sm font-bold text-gray-900">Dine-in</h4>
                     <p className="mt-1 text-sm text-gray-500">Book a table in advance.</p>
                     <div className="mt-4 space-y-2">
                       <Button
-                        className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                        className="h-11 w-full rounded-xl bg-[#f05a28] text-white shadow-sm shadow-orange-500/20 hover:bg-[#d94f21] disabled:opacity-60"
                         disabled={bookingDisabled}
                         onClick={() => openReservationPage()}
                       >
                         <CalendarDays className="mr-2 h-4 w-4" />
                         {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                       </Button>
-                      <Button variant="outline" className="w-full" onClick={() => setIsMobileAppModalOpen(true)}>
+                      <Button variant="outline" className="h-11 w-full rounded-xl" onClick={() => setIsMobileAppModalOpen(true)}>
                         <Users className="mr-2 h-4 w-4" />
                         Join Queue
                       </Button>
@@ -1157,40 +1264,50 @@ const RestaurantDetail = () => {
                 ) : (
                   <div
                     className={cn(
-                      "rounded-2xl border p-4 shadow-sm",
-                      orderingDisabled ? "border-gray-300 bg-gray-200/80" : "border-gray-100 bg-white",
+                      "overflow-hidden rounded-2xl border shadow-lg shadow-gray-200/50 ring-1 ring-black/[0.03]",
+                      orderingDisabled ? "border-gray-300 bg-gray-200/80" : "border-gray-100/80 bg-white",
                     )}
                   >
-                    <h4 className={cn("text-sm font-bold", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
-                      Your order
-                    </h4>
+                    <div
+                      className={cn(
+                        "border-b px-5 py-3",
+                        orderingDisabled
+                          ? "border-gray-300 bg-gray-100"
+                          : "border-orange-100 bg-gradient-to-r from-orange-50 to-white",
+                      )}
+                    >
+                      <h4 className={cn("font-heading text-sm font-bold", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
+                        Your order
+                      </h4>
+                    </div>
+                    <div className="p-5">
                     {orderingDisabled ? (
-                      <p className="mt-2 text-sm text-gray-500">Ordering is paused while this restaurant is temporarily closed.</p>
+                      <p className="text-sm text-gray-500">Ordering is paused while this restaurant is temporarily closed.</p>
                     ) : null}
                     {restaurantCartItems.length === 0 ? (
-                      <p className="mt-2 text-sm text-gray-500">Add items from the menu to get started.</p>
+                      <p className="text-sm text-gray-500">Add items from the menu to get started.</p>
                     ) : (
                       <>
-                        <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
+                        <ul className="max-h-56 space-y-3 overflow-y-auto">
                           {restaurantCartItems.map((ci) => (
                             <li key={ci.id} className="flex items-start justify-between gap-2 text-sm">
                               <span className="text-gray-700">
-                                {ci.quantity}× {ci.menu_item_name}
+                                <span className="font-semibold text-gray-900">{ci.quantity}×</span> {ci.menu_item_name}
                               </span>
-                              <span className="shrink-0 font-semibold text-gray-900">
+                              <span className="shrink-0 font-bold text-gray-900">
                                 {formatInrPrice(ci.item_total)}
                               </span>
                             </li>
                           ))}
                         </ul>
-                        <div className="mt-4 border-t pt-3">
+                        <div className="mt-4 border-t border-gray-100 pt-4">
                           <div className="flex items-center justify-between text-sm font-semibold text-gray-900">
                             <span>{restaurantItemCount} items</span>
-                            <span>{formatInrPrice(restaurantCartTotal)}</span>
+                            <span className="text-base font-bold text-[#f05a28]">{formatInrPrice(restaurantCartTotal)}</span>
                           </div>
                           <Button
                             className={cn(
-                              "mt-3 w-full text-white",
+                              "mt-3 h-11 w-full rounded-xl text-white shadow-sm shadow-orange-500/20",
                               orderingDisabled ? "bg-gray-500" : "bg-[#f05a28] hover:bg-[#d94f21]",
                             )}
                             onClick={handleProceedFromMenu}
@@ -1201,6 +1318,7 @@ const RestaurantDetail = () => {
                         </div>
                       </>
                     )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1243,13 +1361,13 @@ const RestaurantDetail = () => {
               onClick={handleProceedFromMenu}
               disabled={orderingDisabled}
               className={cn(
-                "fixed bottom-16 left-4 right-4 z-50 rounded-2xl px-5 py-4 text-left shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[380px]",
+                "fixed bottom-16 left-3 right-3 z-50 rounded-2xl px-4 py-3.5 text-left shadow-2xl shadow-orange-900/20 lg:hidden sm:left-auto sm:right-6 sm:w-[380px] md:bottom-6",
                 orderingDisabled ? "cursor-not-allowed bg-gray-500 opacity-80" : "bg-[#f05a28]",
               )}
             >
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-white">{restaurantItemCount} items | {formatInrPrice(totalPrice)}</p>
-                <p className="text-sm font-bold text-white">Proceed to Checkout</p>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-white">{restaurantItemCount} items · {formatInrPrice(totalPrice)}</p>
+                <p className="shrink-0 text-sm font-bold text-white">Checkout →</p>
               </div>
             </motion.button>
           ) : null}
@@ -1263,9 +1381,9 @@ const RestaurantDetail = () => {
     restaurantItemCount > 0 ? "bottom-36 lg:bottom-8" : "bottom-24 lg:bottom-8",
   )}>
     {menuNavigatorOpen && (
-      <div className="mb-4 w-56 max-w-[calc(100vw-1.5rem)] rounded-2xl border-0 bg-[#070b12] p-0 text-white shadow-2xl">
-        <div className="max-h-[50vh] overflow-y-auto px-3 py-3">
-          <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Menu</p>
+      <div className="mb-3 w-[min(100vw-1.5rem,16rem)] rounded-2xl border border-white/10 bg-[#070b12]/95 p-1 text-white shadow-2xl backdrop-blur-md sm:mb-4">
+        <div className="max-h-[50vh] overflow-y-auto px-2 py-2">
+          <p className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-white/50">Jump to category</p>
           <div className="space-y-0.5">
             {groupedMenu.map((group) => (
               <button
@@ -1273,8 +1391,10 @@ const RestaurantDetail = () => {
                 type="button"
                 onClick={() => scrollToCategory(group.id)}
                 className={cn(
-                  "flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm transition-colors",
-                  activeCategory === group.id ? "bg-white/10 text-white" : "text-white/90 hover:bg-white/5",
+                  "flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-all duration-200",
+                  activeCategory === group.id
+                    ? "bg-[#f05a28] text-white shadow-sm"
+                    : "text-white/90 hover:bg-white/10 active:scale-[0.98]",
                 )}
               >
                 <span className="font-medium">{group.name}</span>
@@ -1288,7 +1408,7 @@ const RestaurantDetail = () => {
     <button
       type="button"
       onClick={() => setMenuNavigatorOpen(!menuNavigatorOpen)}
-      className="flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gray-900 text-white shadow-xl transition hover:bg-gray-800"
+      className="flex h-14 w-14 flex-col items-center justify-center rounded-full bg-gray-900 text-white shadow-xl shadow-gray-900/30 transition-all duration-200 hover:scale-105 hover:bg-gray-800 active:scale-95 sm:h-16 sm:w-16"
       aria-label="Open menu categories"
     >
       <UtensilsCrossed className="h-5 w-5" />

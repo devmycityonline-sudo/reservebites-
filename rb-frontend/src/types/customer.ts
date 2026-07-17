@@ -180,6 +180,10 @@ export interface CartAPI {
     logo: string | null;
     city?: string;
     branch_city?: string;
+    branch_latitude?: number | null;
+    branch_longitude?: number | null;
+    branch_delivery_radius_km?: number | null;
+    delivery_radius_km?: number | null;
   } | null;
   items: CartItemAPI[];
   item_count: number;

@@ -38,7 +38,11 @@ const LiveOrderBar = () => {
 
   if (!activeOrder) return null;
 
-  if (pathname.startsWith('/order-tracking/') || pathname.startsWith('/pickup-tracking/')) {
+  if (
+    pathname.startsWith('/order-tracking/') ||
+    pathname.startsWith('/pickup-tracking/') ||
+    /^\/orders\/[^/]+/.test(pathname)
+  ) {
     return null;
   }
 

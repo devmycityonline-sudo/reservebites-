@@ -201,45 +201,6 @@ class OfferGenerateCodeView(APIView):
         return Response({'code': code})
 
 
-class OfferDuplicateView(APIView):
-    permission_classes = [IsAuthenticated, IsRestaurantOwner]
-
-    def post(self, request, pk):
-        offer = get_object_or_404(Offer, pk=pk)
-        get_owner_restaurant(request.user, offer.restaurant_id)
-        stem = f'{offer.code}-COPY'
-        prefix = stem[: max(1, 50 - 6)]
-        try:
-            code = generate_unique_offer_code(prefix=prefix, suffix_length=6)
-        except ValueError as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        duplicate = Offer.objects.create(
-            restaurant=offer.restaurant,
-            title=f'{offer.title} (Copy)',
-            code=code,
-            description=offer.description,
-            type=offer.type,
-            discount_type=offer.discount_type,
-            discount_value=offer.discount_value,
-            min_order_value=offer.min_order_value,
-            max_discount_cap=offer.max_discount_cap,
-            applicable_to=list(offer.applicable_to or []),
-            buy_quantity=offer.buy_quantity,
-            get_quantity=offer.get_quantity,
-            start_date=offer.start_date,
-            end_date=offer.end_date,
-            all_day=offer.all_day,
-            max_total_uses=offer.max_total_uses,
-            max_uses_per_user=offer.max_uses_per_user,
-            is_active=False,
-            show_on_page=offer.show_on_page,
-            service_types=list(offer.service_types or []),
-            branch_ids=list(offer.branch_ids or []),
-            disabled_branch_ids=list(offer.disabled_branch_ids or []),
-        )
-        return Response(OfferSerializer(duplicate).data, status=status.HTTP_201_CREATED)
-
-
 class OfferToggleActiveView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 

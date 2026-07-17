@@ -101,6 +101,7 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       profileRole={profileRole}
       notificationItems={notifications}
       isSuperAdmin={isSuperAdmin}
+      isAreaAdmin={isAreaAdmin}
       onLogout={handleLogout}
     >
       {children}

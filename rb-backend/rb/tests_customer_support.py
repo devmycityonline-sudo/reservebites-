@@ -260,6 +260,52 @@ class CustomerSupportTicketTests(APITestCase):
         self.assertIsNotNone(notice)
         self.assertIn('Support ticket assigned', notice.title)
 
+    def test_area_admin_support_admins_directory_is_geo_scoped(self):
+        peer_same = UserModel.objects.create_user(
+            username='support_area_peer_pune',
+            email='support_area_peer_pune@test.com',
+            password='pass12345',
+            role=User.Role.AREA_ADMIN,
+            full_name='Peer Pune',
+        )
+        AreaAdmin.objects.create(user=peer_same, cities=['Pune'], states=[])
+        peer_other = UserModel.objects.create_user(
+            username='support_area_peer_mumbai',
+            email='support_area_peer_mumbai@test.com',
+            password='pass12345',
+            role=User.Role.AREA_ADMIN,
+            full_name='Peer Mumbai',
+        )
+        AreaAdmin.objects.create(user=peer_other, cities=['Mumbai'], states=[])
+        super_admin = UserModel.objects.create_user(
+            username='support_super_directory',
+            email='support_super_directory@test.com',
+            password='pass12345',
+            role=User.Role.SUPER_ADMIN,
+        )
+
+        area_client = APIClient()
+        area_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.area_admin_user).access_token}',
+        )
+        response = area_client.get('/api/admin/support/tickets/admins/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        emails = {row['email'] for row in response.data['results']}
+        self.assertIn(self.area_admin_user.email, emails)
+        self.assertIn(peer_same.email, emails)
+        self.assertNotIn(peer_other.email, emails)
+        self.assertNotIn(super_admin.email, emails)
+
+        super_client = APIClient()
+        super_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(super_admin).access_token}',
+        )
+        super_response = super_client.get('/api/admin/support/tickets/admins/')
+        self.assertEqual(super_response.status_code, status.HTTP_200_OK)
+        super_emails = {row['email'] for row in super_response.data['results']}
+        self.assertIn(peer_other.email, super_emails)
+        self.assertIn(super_admin.email, super_emails)
+
     def test_duplicate_open_ticket_blocked(self):
         self.client.post(
             '/api/customer/support/tickets/',

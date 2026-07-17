@@ -85,6 +85,42 @@ class OwnerOfferApiTests(APITestCase):
         self.assertFalse(offer.is_active)
 
 
+class OwnerOfferDuplicateRouteRemovedTests(APITestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='offer-dup-removed-owner',
+            email='offer-dup-removed-owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='Duplicate Removed Bistro',
+            slug='duplicate-removed-bistro',
+            owner=self.owner,
+            is_active=True,
+            approval_status='approved',
+        )
+        token = RefreshToken.for_user(self.owner)
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+        self.now = timezone.now()
+        self.offer = Offer.objects.create(
+            restaurant=self.restaurant,
+            title='Lunch',
+            code='LUNCH10',
+            type=Offer.OfferType.FLAT,
+            discount_type=Offer.DiscountType.PERCENTAGE,
+            discount_value=Decimal('10'),
+            start_date=self.now,
+            end_date=self.now + timedelta(days=3),
+            is_active=True,
+        )
+
+    def test_duplicate_route_is_removed(self):
+        response = self.client.post(f'/api/offers/{self.offer.id}/duplicate/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
 class OwnerOfferShowingNowTests(APITestCase):
     IST = zoneinfo.ZoneInfo('Asia/Kolkata')
 

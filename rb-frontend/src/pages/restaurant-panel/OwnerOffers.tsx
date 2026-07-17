@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, Loader2, Pencil, Plus, Search, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -80,16 +80,6 @@ const OwnerOffers = () => {
       toast.error("Failed to delete offer");
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleDuplicate = async (offer: Offer) => {
-    try {
-      await offerApi.duplicate(offer.id);
-      toast.success("Offer duplicated");
-      await loadOffers();
-    } catch {
-      toast.error("Failed to duplicate offer");
     }
   };
 
@@ -255,9 +245,6 @@ const OwnerOffers = () => {
                           onClick={() => navigate(`/restaurant-panel/offers/${offer.id}/edit`)}
                         >
                           <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button size="icon" variant="ghost" onClick={() => void handleDuplicate(offer)}>
-                          <Copy className="h-4 w-4" />
                         </Button>
                         <Button size="icon" variant="ghost" onClick={() => void handleToggle(offer)}>
                           {isOfferEnabledForView(offer) ? (

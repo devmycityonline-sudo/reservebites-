@@ -4,6 +4,8 @@ from django.db import migrations, models
 
 
 def rename_loyalty_indexes_if_needed(apps, schema_editor):
+    # MySQL 8 supports `RENAME INDEX`; MariaDB 10.4 (our local/test) does not.
+    # Use DROP + ADD so fresh migrate (e.g. test DB) works on both.
     if schema_editor.connection.vendor != 'mysql':
         return
 
@@ -11,14 +13,25 @@ def rename_loyalty_indexes_if_needed(apps, schema_editor):
         cursor.execute('SHOW INDEX FROM loyalty_transactions')
         index_names = {row[2] for row in cursor.fetchall()}
 
+    # Column lists match 0060_loyalty_program Index definitions (FK column is user_id).
     renames = [
-        ('loyalty_txn_user_type_idx', 'loyalty_tra_user_id_3de796_idx'),
-        ('loyalty_txn_user_idem_idx', 'loyalty_tra_user_id_d4eb59_idx'),
+        (
+            'loyalty_txn_user_type_idx',
+            'loyalty_tra_user_id_3de796_idx',
+            ['user_id', 'transaction_type', 'created_at'],
+        ),
+        (
+            'loyalty_txn_user_idem_idx',
+            'loyalty_tra_user_id_d4eb59_idx',
+            ['user_id', 'idempotency_key'],
+        ),
     ]
-    for old_name, new_name in renames:
+    for old_name, new_name, columns in renames:
         if old_name in index_names and new_name not in index_names:
+            cols_sql = ', '.join(f'`{col}`' for col in columns)
             schema_editor.execute(
-                f'ALTER TABLE loyalty_transactions RENAME INDEX `{old_name}` TO `{new_name}`'
+                f'ALTER TABLE loyalty_transactions DROP INDEX `{old_name}`, '
+                f'ADD INDEX `{new_name}` ({cols_sql})'
             )
 
 

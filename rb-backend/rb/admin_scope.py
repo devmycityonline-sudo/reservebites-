@@ -83,6 +83,39 @@ def support_tickets_queryset_for_admin(user):
     return qs.filter(assigned_to_id=user.id)
 
 
+def support_admins_queryset_for_admin(user):
+    """Assignable/listable support admins: full platform for super; same-coverage peers for area admin."""
+    qs = User.objects.filter(
+        role__in=[User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN],
+        is_active=True,
+    ).order_by('full_name')
+    if user.role == User.Role.SUPER_ADMIN:
+        return qs
+
+    try:
+        area_admin = user.area_admin_profile
+    except AreaAdmin.DoesNotExist:
+        return User.objects.none()
+
+    caller_cities = _normalized_set(area_admin.cities)
+    caller_states = _normalized_set(area_admin.states)
+    if not caller_cities and not caller_states:
+        return User.objects.none()
+
+    # Peer area admins whose cities/states overlap caller coverage (same _normalized_set used elsewhere).
+    peer_user_ids = []
+    for peer in AreaAdmin.objects.select_related('user').filter(
+        user__role=User.Role.AREA_ADMIN,
+        user__is_active=True,
+    ):
+        peer_cities = _normalized_set(peer.cities)
+        peer_states = _normalized_set(peer.states)
+        if (caller_cities & peer_cities) or (caller_states & peer_states):
+            peer_user_ids.append(peer.user_id)
+
+    return User.objects.filter(id__in=peer_user_ids).order_by('full_name')
+
+
 def coupons_queryset_for_admin(user):
     qs = PlatformCoupon.objects.select_related('restaurant').all()
     if user.role == User.Role.SUPER_ADMIN:
@@ -145,6 +178,7 @@ __all__ = [
     'reservations_queryset_for_admin',
     'restaurant_ids_for_admin',
     'settlements_queryset_for_admin',
+    'support_admins_queryset_for_admin',
     'support_tickets_queryset_for_admin',
     'users_queryset_for_admin',
 ]
