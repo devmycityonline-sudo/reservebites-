@@ -1353,23 +1353,34 @@ const RestaurantDetail = () => {
               </div>
             </motion.div>
           ) : restaurantItemCount > 0 ? (
-            <motion.button
+            <motion.div
               initial={{ y: 120, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
-              onClick={handleProceedFromMenu}
-              disabled={orderingDisabled}
-              className={cn(
-                "fixed bottom-16 left-3 right-3 z-50 rounded-2xl px-4 py-3.5 text-left shadow-2xl shadow-orange-900/20 lg:hidden sm:left-auto sm:right-6 sm:w-[380px] md:bottom-6",
-                orderingDisabled ? "cursor-not-allowed bg-gray-500 opacity-80" : "bg-[#f05a28]",
-              )}
+              className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 z-[70] rounded-2xl border border-orange-100 bg-white p-3 shadow-2xl shadow-orange-900/20 lg:hidden sm:left-auto sm:right-6 sm:w-[420px] md:bottom-6"
             >
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-white">{restaurantItemCount} items · {formatInrPrice(totalPrice)}</p>
-                <p className="shrink-0 text-sm font-bold text-white">Checkout →</p>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    {restaurantItemCount} item{restaurantItemCount === 1 ? "" : "s"}
+                  </p>
+                  <p className="text-lg font-bold text-gray-900">
+                    {formatInrPrice(restaurantCartTotal || totalPrice)}
+                  </p>
+                </div>
+                <Button
+                  className={cn(
+                    "h-11 flex-1 rounded-xl text-white shadow-sm shadow-orange-500/20",
+                    orderingDisabled ? "bg-gray-500" : "bg-[#f05a28] hover:bg-[#d94f21]",
+                  )}
+                  onClick={handleProceedFromMenu}
+                  disabled={orderingDisabled}
+                >
+                  {currentMode === "drive-through" ? "Continue" : "Proceed to Checkout"}
+                </Button>
               </div>
-            </motion.button>
+            </motion.div>
           ) : null}
         </AnimatePresence>
 

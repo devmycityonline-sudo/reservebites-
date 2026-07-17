@@ -4,8 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
-import { resumeCheckoutPath } from '@/lib/saasBillingUrls';
-import { isPendingActivationWithPlan, needsPlanSelection } from '@/lib/saasBillingUtils';
+import { needsPlanSelection } from '@/lib/saasBillingUtils';
 import { saasBillingApi } from '@/services/saasBillingApi';
 
 const TrialBanner = () => {
@@ -13,7 +12,6 @@ const TrialBanner = () => {
   const restaurantId = owner?.restaurantId ?? null;
   const location = useLocation();
   const onBilling = location.pathname.startsWith('/restaurant-panel/billing');
-  const onCheckout = location.pathname.startsWith('/restaurant-panel/billing/checkout');
   const onAccountSubscription =
     location.pathname.startsWith('/restaurant-panel/account') &&
     new URLSearchParams(location.search).get('tab') === 'subscription';
@@ -54,36 +52,19 @@ const TrialBanner = () => {
         <div className="flex items-start gap-2">
           <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p>
-            <span className="font-semibold">Pick a plan to start taking orders.</span> Live Orders,
-            POS, and KDS unlock once you choose a subscription plan.
+            <span className="font-semibold">Choose a plan or add-ons to unlock modules.</span> You
+            can buy only POS, KDS, Kiosk, Captain App, or Delivery — no base plan required.
           </p>
         </div>
         {!onBilling ? (
-          <Button asChild size="sm" className="rounded-xl bg-orange-500 hover:bg-orange-600">
-            <Link to="/restaurant-panel/billing/plans">View plans</Link>
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  if (isPendingActivationWithPlan(data) && data.plan_detail) {
-    if (onCheckout) return null;
-    const checkoutPath = resumeCheckoutPath(data);
-    const planName = data.plan_detail.name;
-    return (
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <div className="flex items-start gap-2">
-          <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <p>
-            <span className="font-semibold">Finish activating your {planName} plan.</span> Complete
-            the ₹1 payment authorization to start billing.
-          </p>
-        </div>
-        {checkoutPath && !onCheckout ? (
-          <Button asChild size="sm" className="rounded-xl bg-orange-500 hover:bg-orange-600">
-            <Link to={checkoutPath}>Resume checkout</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" className="rounded-xl bg-orange-500 hover:bg-orange-600">
+              <Link to="/restaurant-panel/billing/plans">View plans</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline" className="rounded-xl">
+              <Link to="/restaurant-panel/billing/addons">Branch add-ons</Link>
+            </Button>
+          </div>
         ) : null}
       </div>
     );

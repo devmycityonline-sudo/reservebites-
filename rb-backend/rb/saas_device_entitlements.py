@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from rb.models import Branch, Restaurant
 
 DEVICE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
+FEATURE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds', 'captain_app', 'delivery'})
+TRIAL_DEVICE_CAPACITY = 1
 
 PLAN_INCLUDED_FIELD = {
     'kiosk': 'included_kiosk',
@@ -57,13 +59,18 @@ def get_restaurant_plan(branch: Branch):
     return sub.plan if sub else None
 
 
-def get_branch_device_total(branch: Branch, device_code: str) -> int:
-    """Total entitled devices from BranchAddonSubscription."""
-    if not is_device_addon_code(device_code):
-        return 0
+def _restaurant_subscription(branch: Branch):
+    try:
+        return branch.restaurant.saas_subscription
+    except Exception:
+        return None
+
+
+def get_branch_addon_quantity(branch: Branch, addon_code: str) -> int:
+    """Active BranchAddonSubscription quantity for any addon code (0 if none)."""
     from rb.saas_billing_models import AddonModule, BranchAddonSubscription
 
-    addon = AddonModule.objects.filter(code=device_code, is_active=True).first()
+    addon = AddonModule.objects.filter(code=addon_code, is_active=True).first()
     if addon is None:
         return 0
     row = BranchAddonSubscription.objects.filter(
@@ -72,6 +79,78 @@ def get_branch_device_total(branch: Branch, device_code: str) -> int:
         is_active=True,
     ).first()
     return int(row.quantity) if row else 0
+
+
+def get_branch_device_total(branch: Branch, device_code: str) -> int:
+    """Total entitled devices from BranchAddonSubscription (trial default if never configured)."""
+    if not is_device_addon_code(device_code):
+        return 0
+    from rb.saas_billing_models import AddonModule, BranchAddonSubscription, RestaurantSubscription
+
+    addon = AddonModule.objects.filter(code=device_code, is_active=True).first()
+    if addon is None:
+        return 0
+    row = BranchAddonSubscription.objects.filter(branch=branch, addon=addon).first()
+    if row is not None:
+        return int(row.quantity) if row.is_active else 0
+
+    sub = _restaurant_subscription(branch)
+    if sub is None or sub.status == RestaurantSubscription.Status.TRIAL:
+        return TRIAL_DEVICE_CAPACITY
+    return 0
+
+
+def branch_feature_enabled(branch: Branch, feature_code: str) -> bool:
+    """Feature is on only when this branch has quantity > 0 (0 = hidden / blocked).
+
+    Before purchase (trial / pending_activation): all modules stay available so owners
+    and staff can explore. After purchase (active / past_due): enforce qty.
+    """
+    if feature_code not in FEATURE_ADDON_CODES:
+        return True
+    sub = _restaurant_subscription(branch)
+    if sub is None:
+        return True
+    from rb.saas_billing_models import AddonModule, BranchAddonSubscription, RestaurantSubscription
+
+    if sub.status == RestaurantSubscription.Status.CANCELLED:
+        return False
+
+    # Pre-purchase: show every module regardless of draft add-on quantities.
+    if sub.status in (
+        RestaurantSubscription.Status.TRIAL,
+        RestaurantSubscription.Status.PENDING_ACTIVATION,
+    ):
+        return True
+
+    addon = AddonModule.objects.filter(code=feature_code, is_active=True).first()
+    if addon is None:
+        return False
+    row = BranchAddonSubscription.objects.filter(branch=branch, addon=addon).first()
+    if row is not None:
+        return bool(row.is_active and int(row.quantity) > 0)
+
+    # Purchased plan/addons but this module was never enabled → locked.
+    return False
+
+
+def get_branch_features(branch: Branch) -> dict[str, bool]:
+    return {code: branch_feature_enabled(branch, code) for code in sorted(FEATURE_ADDON_CODES)}
+
+
+def restaurant_has_any_addon_entitlement(restaurant: Restaurant) -> bool:
+    from rb.saas_billing_models import BranchAddonSubscription
+
+    return BranchAddonSubscription.objects.filter(
+        branch__restaurant=restaurant,
+        is_active=True,
+        quantity__gt=0,
+    ).exists()
+
+
+def ensure_plan_included_device_floors(restaurant: Restaurant) -> None:
+    """No-op: plan includes are billing discounts only — owners may set device qty to 0."""
+    return
 
 
 def get_billable_device_units(total: int, included: int) -> int:
@@ -85,31 +164,28 @@ def billable_units_for_branch_addon(branch: Branch, device_code: str, total_qty:
 
 
 def get_minimum_device_quantity(branch: Branch, device_code: str) -> int:
-    """Floor for total device quantity: plan includes + in-use registrations."""
-    plan = get_restaurant_plan(branch)
-    floor = get_plan_included_units(plan, device_code)
+    """Floor is only in-use hardware (active kiosks). Plan includes do not force a minimum."""
     if device_code == 'kiosk':
         from rb.models import Kiosk
 
-        active = Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
-        floor = max(floor, active)
-    return floor
+        return Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
+    return 0
 
 
 def provision_branch_device_addons(
     branch: Branch,
     *,
-    kiosk_qty: int = 1,
-    pos_qty: int = 1,
-    kds_qty: int = 1,
+    kiosk_qty: int = 0,
+    pos_qty: int = 0,
+    kds_qty: int = 0,
 ) -> None:
-    """Ensure BranchAddonSubscription rows exist for kiosk/pos/kds (total device counts)."""
+    """Ensure BranchAddonSubscription rows exist for kiosk/pos/kds (0 = not purchased)."""
     from rb.saas_billing_models import AddonModule, BranchAddonSubscription
 
     quantities = {
-        'kiosk': max(1, int(kiosk_qty)),
-        'pos': max(1, int(pos_qty)),
-        'kds': max(1, int(kds_qty)),
+        'kiosk': max(0, int(kiosk_qty)),
+        'pos': max(0, int(pos_qty)),
+        'kds': max(0, int(kds_qty)),
     }
     addons = {
         a.code: a
@@ -122,11 +198,13 @@ def provision_branch_device_addons(
         row, created = BranchAddonSubscription.objects.get_or_create(
             branch=branch,
             addon=addon,
-            defaults={'quantity': qty, 'is_active': True},
+            defaults={'quantity': qty, 'is_active': qty > 0},
         )
-        if not created and (not row.is_active or row.quantity != qty):
-            if row.quantity < qty:
-                row.quantity = qty
+        if created:
+            continue
+        # Never reduce an existing entitlement on provision; only raise or activate.
+        if qty > 0 and (not row.is_active or row.quantity < qty):
+            row.quantity = max(int(row.quantity or 0), qty)
             row.is_active = True
             row.deactivated_at = None
             row.save(update_fields=['quantity', 'is_active', 'deactivated_at', 'updated_at'])
@@ -144,11 +222,11 @@ def sync_branch_device_addon_quantities(
 
     incoming = {}
     if kiosk_qty is not None:
-        incoming['kiosk'] = max(1, int(kiosk_qty))
+        incoming['kiosk'] = max(0, int(kiosk_qty))
     if pos_qty is not None:
-        incoming['pos'] = max(1, int(pos_qty))
+        incoming['pos'] = max(0, int(pos_qty))
     if kds_qty is not None:
-        incoming['kds'] = max(1, int(kds_qty))
+        incoming['kds'] = max(0, int(kds_qty))
 
     addons = {
         a.code: a
@@ -163,11 +241,11 @@ def sync_branch_device_addon_quantities(
         row, _ = BranchAddonSubscription.objects.get_or_create(
             branch=branch,
             addon=addon,
-            defaults={'quantity': qty, 'is_active': True},
+            defaults={'quantity': qty, 'is_active': qty > 0},
         )
         row.quantity = qty
-        row.is_active = True
-        row.deactivated_at = None
+        row.is_active = qty > 0
+        row.deactivated_at = None if qty > 0 else timezone.now()
         row.save(update_fields=['quantity', 'is_active', 'deactivated_at', 'updated_at'])
 
     return {code: get_branch_device_total(branch, code) for code in DEVICE_ADDON_CODES}

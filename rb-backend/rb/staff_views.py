@@ -185,11 +185,23 @@ class StaffSaasAccessView(APIView):
 
         from rb.saas_billing_services import get_subscription_access_payload
 
-        access = get_subscription_access_payload(staff.restaurant)
+        branch = staff.branch if staff.branch_id else None
+        branch_id = request.query_params.get('branch_id')
+        if branch_id:
+            from rb.models import Branch
+            from rb.restaurant_permissions import user_has_branch_access
+
+            if user_has_branch_access(request.user, staff.restaurant_id, int(branch_id)):
+                branch = Branch.objects.filter(
+                    id=branch_id, restaurant_id=staff.restaurant_id, is_active=True
+                ).first()
+
+        access = get_subscription_access_payload(staff.restaurant, branch=branch)
         return success_response(
             {
                 'live_ops_allowed': access.get('live_ops_allowed', False),
                 'access': access,
+                'features': access.get('features') or {},
             }
         )
 

@@ -36,11 +36,16 @@ const SaasLiveOpsDenied = ({
         ) : null}
         <div className="mt-6 flex flex-col gap-2">
           {!isStaff ? (
-            <Button asChild className="w-full rounded-xl bg-orange-500 hover:bg-orange-600">
-              <Link to="/restaurant-panel/billing/plans">View plans</Link>
-            </Button>
+            <>
+              <Button asChild className="w-full rounded-xl bg-orange-500 hover:bg-orange-600">
+                <Link to="/restaurant-panel/billing/plans">Purchase a plan</Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full rounded-xl">
+                <Link to="/restaurant-panel/billing/addons">Use add-ons only</Link>
+              </Button>
+            </>
           ) : null}
-          <Button asChild variant={isStaff ? 'default' : 'outline'} className="w-full rounded-xl">
+          <Button asChild variant={isStaff ? 'default' : 'ghost'} className="w-full rounded-xl">
             <Link to={backPath}>{backLabel}</Link>
           </Button>
         </div>

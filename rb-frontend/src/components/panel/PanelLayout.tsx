@@ -65,6 +65,8 @@ export type PanelNavItem = {
   superadminOnly?: boolean;
   /** Hide from area-admin sidebar (API denies or default seed lacks access). */
   hideForAreaAdmin?: boolean;
+  /** SaaS addon feature required to show this nav item (owner panel). */
+  requireFeature?: "pos" | "kds" | "kiosk" | "captain_app" | "delivery";
   isNavActive?: (pathname: string) => boolean;
   /** Use a plain anchor instead of NavLink (e.g. external app routes like /pos). */
   plainLink?: boolean;
@@ -154,7 +156,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard, end: true },
     { label: "Branches", path: "/restaurant-panel/branches", icon: Building2 },
     { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
-    { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true },
+    { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true, requireFeature: "pos" },
     { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu,
       isNavActive: (pathname) => pathname.startsWith("/restaurant-panel/menu"),
       children: [
@@ -171,10 +173,10 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
         { label: "Stock audit", path: "/restaurant-panel/inventory/audits" },
       ],
     },
-    { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
-    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users },
+    { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties, requireFeature: "captain_app" },
+    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users, requireFeature: "captain_app" },
     { label: "Reservations", path: "/restaurant-panel/reservations", icon: ClipboardList },
-    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store,
+    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store, requireFeature: "delivery",
       children: [
         { label: "Orders", path: "/restaurant-panel/pickup" },
         { label: "Drive-Through Queue", path: "/restaurant-panel/drive-through/queue" },
@@ -216,6 +218,8 @@ type PanelLayoutProps = {
   profileName: string;
   profileRole?: string;
   navItems?: PanelNavItem[];
+  /** When set, hide owner nav items whose requireFeature is not enabled. */
+  enabledFeatures?: Partial<Record<"pos" | "kds" | "kiosk" | "captain_app" | "delivery", boolean>> | null;
   pageTitle?: string;
   topbarLeft?: React.ReactNode;
   notificationItems?: PanelNotification[];
@@ -272,6 +276,7 @@ const PanelLayout = ({
   profileName,
   profileRole,
   navItems: navItemsOverride,
+  enabledFeatures,
   pageTitle,
   topbarLeft,
   notificationItems,
@@ -288,6 +293,9 @@ const PanelLayout = ({
       .filter((item) => {
         if (item.superadminOnly && !isSuperAdmin) return false;
         if (item.hideForAreaAdmin && isAreaAdmin) return false;
+        if (item.requireFeature && enabledFeatures) {
+          if (!enabledFeatures[item.requireFeature]) return false;
+        }
         return true;
       })
       .map((item) =>
@@ -295,7 +303,7 @@ const PanelLayout = ({
           ? { ...item, path: "/admin/area", end: true }
           : item,
       );
-  }, [navItemsOverride, role, isSuperAdmin, isAreaAdmin]);
+  }, [navItemsOverride, role, isSuperAdmin, isAreaAdmin, enabledFeatures]);
   const [open, setOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);

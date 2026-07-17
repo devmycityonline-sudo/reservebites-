@@ -14,11 +14,14 @@ export type StaffSaasAccess = {
   plan_id?: number | null;
   billing_cycle?: string | null;
   next_billing_date?: string | null;
+  features?: Partial<Record<'pos' | 'kds' | 'kiosk' | 'captain_app' | 'delivery', boolean>>;
+  branch_id?: number | null;
 };
 
 export type StaffSaasAccessSnapshot = {
   live_ops_allowed: boolean;
   access: StaffSaasAccess;
+  features?: StaffSaasAccess['features'];
 };
 
 export function readStaffSaasAccessSnapshot(): StaffSaasAccessSnapshot | null {

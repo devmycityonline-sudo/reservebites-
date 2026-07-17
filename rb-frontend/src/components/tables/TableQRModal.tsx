@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Download, Printer } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import QRCode from "qrcode";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,33 +31,68 @@ function getTitle(table: Table) {
   return `Table ${table.table_number} — QR Code`;
 }
 
+function escapeHtml(value: string | number | null | undefined) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildSingleQrPrintHtml(table: Table, qrUrl: string, qrDataUrl: string) {
+  const location = [table.floor_name, table.zone].filter(Boolean).join(" · ");
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(getTitle(table))}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: Arial, sans-serif; color: #0f172a; background: #fff; }
+    .card { width: 360px; border: 1px solid #cbd5e1; border-radius: 20px; padding: 22px; text-align: center; }
+    h1 { margin: 0; font-size: 24px; }
+    .meta, .capacity { margin-top: 6px; color: #475569; font-size: 13px; }
+    img { display: block; width: 260px; height: 260px; margin: 18px auto; }
+    .url { overflow-wrap: anywhere; color: #64748b; font-size: 10px; line-height: 1.35; }
+    @page { size: A4; margin: 12mm; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Table ${escapeHtml(table.table_number)}</h1>
+    ${location ? `<div class="meta">${escapeHtml(location)}</div>` : ""}
+    <img src="${qrDataUrl}" alt="QR for table ${escapeHtml(table.table_number)}" />
+    <div class="capacity">Capacity ${escapeHtml(table.min_capacity)}-${escapeHtml(table.capacity)}</div>
+    <div class="url">${escapeHtml(qrUrl)}</div>
+  </main>
+</body>
+</html>`;
+}
+
 export function TableQRModal({ table, open, onClose }: TableQRModalProps) {
   const qrUrl = useMemo(() => getQrUrl(table), [table]);
 
-  const handleDownload = () => {
-    const svg = document.getElementById("table-qr-svg");
-    if (!svg) return;
-
-    const svgData = new XMLSerializer().serializeToString(svg);
-    const canvas = document.createElement("canvas");
-    canvas.width = 260;
-    canvas.height = 260;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0);
-      const a = document.createElement("a");
-      a.download = `table-${table.table_number}-qr.png`;
-      a.href = canvas.toDataURL("image/png");
-      a.click();
-    };
-    img.src = `data:image/svg+xml;base64,${btoa(svgData)}`;
+  const handleDownload = async () => {
+    const dataUrl = await QRCode.toDataURL(qrUrl, { width: 360, margin: 2, errorCorrectionLevel: "H" });
+    const a = document.createElement("a");
+    a.download = `table-${table.table_number}-qr.png`;
+    a.href = dataUrl;
+    a.click();
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    const printWindow = window.open("", "_blank", "width=700,height=700");
+    if (!printWindow) return;
+    printWindow.document.write("<p style=\"font-family: Arial, sans-serif; padding: 24px;\">Preparing QR code...</p>");
+    const dataUrl = await QRCode.toDataURL(qrUrl, { width: 360, margin: 2, errorCorrectionLevel: "H" });
+    printWindow.document.open();
+    printWindow.document.write(buildSingleQrPrintHtml(table, qrUrl, dataUrl));
+    printWindow.document.close();
+    printWindow.addEventListener("load", () => {
+      printWindow.focus();
+      printWindow.print();
+    });
   };
 
   return (

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Minus, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -50,6 +50,7 @@ const OwnerBranchAddons = () => {
   const owner = useOwnerPanelContext();
   const restaurantId = owner?.restaurantId ?? null;
   const branch = owner?.activeBranch ?? null;
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Record<string, number>>({});
   const [pendingConfirm, setPendingConfirm] = useState<{
     branch_id: number;
@@ -77,6 +78,14 @@ const OwnerBranchAddons = () => {
   const cycle = subQuery.data?.billing_cycle ?? 'monthly';
   const plan = subQuery.data?.plan_detail ?? null;
   const addons = addonsQuery.data ?? [];
+  const status = subQuery.data?.status;
+  const allBranches = owner?.activeRestaurant?.branches ?? [];
+
+  // Never carry draft qty from one navbar branch into another.
+  useEffect(() => {
+    setDraft({});
+    setPendingConfirm(null);
+  }, [branch?.id]);
 
   const qtyMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -86,14 +95,33 @@ const OwnerBranchAddons = () => {
     return m;
   }, [rowsQuery.data]);
 
+  /** Snapshot of device add-ons on other branches — proves edits are not copied restaurant-wide. */
+  const otherBranchDeviceSummary = useMemo(() => {
+    if (!branch || allBranches.length <= 1) return [];
+    const deviceAddons = addons.filter((a) => DEVICE_CODES.has(a.code));
+    return allBranches
+      .filter((b) => b.id !== branch.id)
+      .map((b) => {
+        const parts = deviceAddons
+          .map((addon) => {
+            const qty = qtyMap.get(`${b.id}:${addon.id}`) ?? 0;
+            if (qty <= 0) return null;
+            return `${DEVICE_LABELS[addon.code] ?? addon.name} × ${qty}`;
+          })
+          .filter(Boolean);
+        return {
+          id: b.id,
+          name: b.name,
+          label: parts.length ? parts.join(', ') : 'No POS / KDS / Kiosk yet',
+        };
+      });
+  }, [addons, allBranches, branch, qtyMap]);
+
   const getQty = (branchId: number, addonId: number, addon: AddonModule) => {
     const key = `${branchId}:${addonId}`;
     if (draft[key] != null) return draft[key];
     const stored = qtyMap.get(key);
     if (stored != null) return stored;
-    if (DEVICE_CODES.has(addon.code)) {
-      return Math.max(1, planIncludedFor(plan, addon.code));
-    }
     return 0;
   };
 
@@ -108,16 +136,24 @@ const OwnerBranchAddons = () => {
     return unit * billQty;
   };
 
-  const minQty = (addon: AddonModule) => {
-    if (!DEVICE_CODES.has(addon.code)) return 0;
-    return Math.max(1, planIncludedFor(plan, addon.code));
-  };
+  /** Devices may be 0 (disabled). Only active kiosks can force a floor — enforced by API. */
+  const minQty = (_addon: AddonModule) => 0;
 
   const runningTotal = useMemo(() => {
     if (!branch) return 0;
     return addons.reduce((sum, addon) => sum + lineTotal(addon, getQty(branch.id, addon.id, addon)), 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addons, branch, draft, qtyMap, cycle, plan]);
+
+  const hasAnyEnabled = useMemo(() => {
+    if (!branch) return false;
+    return addons.some((addon) => getQty(branch.id, addon.id, addon) > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addons, branch, draft, qtyMap]);
+
+  const canCheckoutAddons =
+    !!branch && hasAnyEnabled && status !== 'active' && status !== 'past_due';
+  const checkoutPath = `/restaurant-panel/billing/checkout?addonsOnly=1&cycle=${cycle}`;
 
   const applyChange = async (branchId: number, addonId: number, quantity: number, confirm = false) => {
     if (!restaurantId) return;
@@ -146,6 +182,7 @@ const OwnerBranchAddons = () => {
       toast.success('Updated');
       setPendingConfirm(null);
       rowsQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ['saas-subscription', restaurantId] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to update');
     } finally {
@@ -158,10 +195,11 @@ const OwnerBranchAddons = () => {
       <div className="space-y-6 pb-28">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Billing</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">Branch devices</h1>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">Use add-ons only</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Set the total number of each device type at this branch. Your plan includes some units —
-            you are only billed for devices above that included amount.
+            Counts apply only to the branch selected in the top bar — never to every outlet at once.
+            Switch the navbar branch, then set POS / KDS / Kiosk for that outlet. After you pay,
+            modules set to 0 are hidden for that branch only.
           </p>
         </div>
 
@@ -206,9 +244,14 @@ const OwnerBranchAddons = () => {
         ) : (
           <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-lg font-bold text-slate-900">{branch.name}</h2>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">
+                  Editing this branch only
+                </p>
+                <h2 className="text-lg font-bold text-slate-900">{branch.name}</h2>
+              </div>
               <p className="text-sm text-slate-500">
-                Extra devices{' '}
+                Add-ons total{' '}
                 <span className="font-semibold text-slate-800">{money(runningTotal)}</span>
                 <span className="text-slate-400">
                   {' '}
@@ -216,6 +259,24 @@ const OwnerBranchAddons = () => {
                 </span>
               </p>
             </div>
+            {otherBranchDeviceSummary.length > 0 ? (
+              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-xs text-slate-600">
+                <p className="font-semibold text-slate-700">Other branches (not changed by edits above)</p>
+                <ul className="mt-1 space-y-0.5">
+                  {otherBranchDeviceSummary.map((row) => (
+                    <li key={row.id}>
+                      <span className="font-medium text-slate-800">{row.name}</span>
+                      {' · '}
+                      {row.label}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-slate-500">
+                  To change another outlet, switch it in the top bar first. Set qty to 0 there if you
+                  do not want that module billed.
+                </p>
+              </div>
+            ) : null}
             <div className="mt-4 divide-y divide-slate-100">
               {addons.map((addon) => {
                 const isFlat = addon.billing_unit === 'flat_per_branch';
@@ -241,8 +302,18 @@ const OwnerBranchAddons = () => {
                       <p className="mt-0.5 text-sm text-slate-500">{desc}</p>
                       {isDevice && plan ? (
                         <p className="mt-1 text-xs text-slate-500">
-                          {included} included in your {plan.name} plan
-                          {extra > 0 ? ` · ${extra} extra billed` : ' · no extra charge at this count'}
+                          {included} included free in {plan.name} (billing only)
+                          {qty === 0
+                            ? ' · set above 0 to enable in sidebar'
+                            : extra > 0
+                              ? ` · ${extra} extra billed`
+                              : ' · enabled at this count'}
+                        </p>
+                      ) : isDevice && !plan ? (
+                        <p className="mt-1 text-xs text-slate-500">
+                          {qty === 0
+                            ? 'Set to 0 = hidden from sidebar · raise to enable'
+                            : `${extra} billed as add-on only`}
                         </p>
                       ) : null}
                       <p className="mt-1 text-xs text-slate-400">
@@ -258,11 +329,7 @@ const OwnerBranchAddons = () => {
                           variant="outline"
                           className="h-9 w-9 rounded-lg"
                           disabled={qty <= floor || busy}
-                          title={
-                            qty <= floor
-                              ? `Your plan includes at least ${floor} — cannot go lower`
-                              : undefined
-                          }
+                          title={qty <= floor ? 'Already at 0' : undefined}
                           onClick={() => void applyChange(branch.id, addon.id, nextDown)}
                         >
                           <Minus className="h-4 w-4" />
@@ -297,7 +364,7 @@ const OwnerBranchAddons = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">
-              {branch ? `${branch.name} · extra devices` : 'Extra devices'}
+              {branch ? `${branch.name} · add-ons only` : 'Add-ons only'}
             </p>
             <p className="text-2xl font-bold text-slate-900">
               {money(runningTotal)}
@@ -306,9 +373,17 @@ const OwnerBranchAddons = () => {
               </span>
             </p>
           </div>
-          <Button asChild variant="outline" className="rounded-xl border-orange-200 bg-white">
-            <Link to="/restaurant-panel/billing/plans">Back to plans</Link>
-          </Button>
+          {canCheckoutAddons ? (
+            <Button asChild className="rounded-xl bg-orange-500 hover:bg-orange-600">
+              <Link to={checkoutPath}>Proceed to pay</Link>
+            </Button>
+          ) : status === 'active' ? (
+            <p className="text-sm font-medium text-emerald-700">Add-ons billing is active</p>
+          ) : (
+            <p className="text-sm font-medium text-orange-700">
+              Enable at least one add-on to checkout
+            </p>
+          )}
         </div>
       </div>
     </OwnerPanelLayout>

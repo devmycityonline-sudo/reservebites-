@@ -51,12 +51,14 @@ export type StaffDashboardData = {
   allowed_modules_count: number;
   modules: StaffDashboardModule[];
   live_ops_allowed: boolean;
+  features?: Partial<Record<'pos' | 'kds' | 'kiosk' | 'captain_app' | 'delivery', boolean>>;
   saas_access: StaffSaasAccess;
 };
 
 export type StaffSaasAccessResponse = {
   live_ops_allowed: boolean;
   access: StaffSaasAccess;
+  features?: StaffSaasAccess['features'];
 };
 
 function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>): T {
@@ -87,6 +89,7 @@ export function syncStaffDashboardToStorage(data: StaffDashboardData) {
     saveStaffSaasAccessSnapshot({
       live_ops_allowed: Boolean(data.live_ops_allowed),
       access: data.saas_access,
+      features: data.features ?? data.saas_access.features,
     });
   }
 }

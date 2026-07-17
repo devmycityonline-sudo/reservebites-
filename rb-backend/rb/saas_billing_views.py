@@ -21,6 +21,7 @@ from rb.saas_billing_models import (
     get_trial_period_days,
 )
 from rb.saas_billing_serializers import (
+    ActivateAddonsOnlySerializer,
     ActivateSubscriptionSerializer,
     AddonModuleSerializer,
     BranchAddonSubscriptionSerializer,
@@ -93,7 +94,11 @@ class OwnerSubscriptionView(APIView):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
         sub = create_trial_subscription(restaurant)
         data = RestaurantSubscriptionSerializer(sub).data
-        data['access'] = get_subscription_access_payload(restaurant)
+        branch = None
+        branch_id = request.query_params.get('branch_id')
+        if branch_id:
+            branch = restaurant.branches.filter(pk=branch_id).first()
+        data['access'] = get_subscription_access_payload(restaurant, branch=branch)
         return success_response(data)
 
 
@@ -108,7 +113,12 @@ class OwnerInvoicePreviewView(APIView):
         period_end = now + timedelta(days=365 if cycle == 'annual' else 30)
         plan_override = None
         plan_id = request.query_params.get('plan_id')
-        if plan_id:
+        addons_only = str(request.query_params.get('addons_only') or '').lower() in (
+            '1',
+            'true',
+            'yes',
+        )
+        if plan_id and not addons_only:
             plan_override = get_object_or_404(SubscriptionPlan, pk=plan_id, is_active=True)
         calc = calculate_invoice_for_restaurant(
             restaurant,
@@ -116,6 +126,7 @@ class OwnerInvoicePreviewView(APIView):
             period_end,
             billing_cycle=cycle,
             plan_override=plan_override,
+            omit_plan=addons_only,
         )
         return success_response(
             {
@@ -243,7 +254,8 @@ class OwnerBranchAddonsView(APIView):
             minimum = get_minimum_device_quantity(branch, addon.code)
             if qty < minimum:
                 return error_response(
-                    f'Minimum {addon.name} count is {minimum} for your plan and current usage.',
+                    f'Cannot go below {minimum}: {minimum} active kiosk(s) are still registered. '
+                    f'Deactivate them first, then set quantity to 0.',
                     status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -294,7 +306,7 @@ class OwnerBranchAddonsView(APIView):
                     message='Confirm prorated cost before applying add-on change.',
                 )
 
-        if qty <= 0 and not is_device_addon_code(addon.code):
+        if qty <= 0:
             if existing:
                 existing.is_active = False
                 existing.quantity = 0
@@ -549,14 +561,164 @@ class OwnerActivateSubscriptionView(APIView):
         )
 
 
+class OwnerActivateAddonsOnlyView(APIView):
+    """Pay for selected branch add-ons without a base plan."""
+
+    permission_classes = [IsAuthenticated, IsRestaurantOwner]
+
+    def post(self, request, restaurant_id):
+        restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
+        serializer = ActivateAddonsOnlySerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        from rb.saas_device_entitlements import restaurant_has_any_addon_entitlement
+
+        if not restaurant_has_any_addon_entitlement(restaurant):
+            return error_response(
+                'Enable at least one add-on (POS, KDS, Kiosk, Captain App, or Delivery) before checkout.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        cycle = serializer.validated_data['billing_cycle']
+        coupon = serializer.validated_data.get('coupon_code') or ''
+        if coupon:
+            try:
+                redeem_coupon(restaurant, coupon)
+            except ValueError as exc:
+                return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+
+        sub = create_trial_subscription(restaurant)
+        was_active = sub.status == RestaurantSubscription.Status.ACTIVE
+
+        # Add-ons only: clear base plan so invoicing charges devices/modules alone.
+        sub.plan = None
+        sub.billing_cycle = cycle
+        if was_active:
+            pass
+        elif sub.status in (
+            RestaurantSubscription.Status.TRIAL,
+            RestaurantSubscription.Status.PAST_DUE,
+            RestaurantSubscription.Status.CANCELLED,
+            RestaurantSubscription.Status.PENDING_ACTIVATION,
+        ):
+            sub.status = RestaurantSubscription.Status.PENDING_ACTIVATION
+        sub.save(update_fields=['plan', 'billing_cycle', 'status', 'updated_at'])
+
+        if not saas_online_billing_required():
+            return error_response(
+                'Online billing is not configured. Contact support to activate billing.',
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        manual_offline = get_manual_offline_billing()
+        owner = restaurant.owner
+        customer_id = sub.razorpay_customer_id
+        mandate_order = None
+        free_activation = False
+
+        now = timezone.now()
+        preview = calculate_invoice_for_restaurant(
+            restaurant,
+            now if not was_active else (sub.current_period_start or now),
+            (now + timedelta(days=365 if cycle == 'annual' else 30))
+            if not was_active
+            else (sub.current_period_end or now),
+            billing_cycle=cycle,
+            omit_plan=True,
+        )
+        activation_charge = preview.grand_total
+
+        if activation_charge <= 0 and not restaurant_has_any_addon_entitlement(restaurant):
+            return error_response(
+                'Nothing to bill. Enable at least one paid add-on.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not manual_offline:
+            if not saas_razorpay_payments_enabled():
+                return error_response(
+                    'Razorpay is not configured. Billing cannot be activated.',
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if not customer_id:
+                customer_id = create_saas_customer(
+                    name=owner.full_name or owner.username or restaurant.name,
+                    email=owner.email or '',
+                    contact=getattr(restaurant, 'phone', '') or '',
+                    restaurant_id=restaurant.id,
+                ) or ''
+                if customer_id:
+                    sub.razorpay_customer_id = customer_id
+                    sub.save(update_fields=['razorpay_customer_id', 'updated_at'])
+            if not customer_id:
+                return error_response(
+                    'Could not create Razorpay customer.',
+                    status.HTTP_502_BAD_GATEWAY,
+                )
+
+            if activation_charge <= 0:
+                free_activation = True
+            else:
+                mandate_order = create_mandate_order(
+                    amount=activation_charge,
+                    restaurant_id=restaurant.id,
+                )
+                if not mandate_order or not mandate_order.get('id'):
+                    return error_response(
+                        'Could not start checkout payment. Try again later.',
+                        status.HTTP_502_BAD_GATEWAY,
+                    )
+
+        return success_response(
+            {
+                'subscription': RestaurantSubscriptionSerializer(sub).data,
+                'razorpay_key_id': get_razorpay_key_id() if not manual_offline else None,
+                'mandate_order': mandate_order,
+                'addons_only': True,
+                'manual_offline_billing': manual_offline,
+                'free_activation': free_activation,
+                'activation_charge': str(activation_charge),
+                'checkout_preview': {
+                    'subtotal': str(preview.subtotal),
+                    'discount_total': str(preview.discount_total),
+                    'gst_amount': str(preview.gst_amount),
+                    'grand_total': str(preview.grand_total),
+                    'plan_portion': str(preview.plan_portion),
+                    'addon_portion': str(preview.addon_portion),
+                    'line_items': [
+                        {
+                            'description': li.description,
+                            'quantity': li.quantity,
+                            'unit_price': str(li.unit_price),
+                            'line_total': str(li.line_total),
+                            'item_type': li.item_type,
+                        }
+                        for li in preview.line_items
+                    ],
+                },
+            },
+            message=(
+                'Complete payment to activate your add-ons.'
+                if not manual_offline and not free_activation
+                else 'Confirm activation to start add-on billing.'
+            ),
+        )
+
+
 class OwnerConfirmActivationView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
     def post(self, request, restaurant_id):
         restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
         sub = create_trial_subscription(restaurant)
-        if not sub.plan_id:
-            return error_response('Select a plan before activating.', status.HTTP_400_BAD_REQUEST)
+        from rb.saas_device_entitlements import restaurant_has_any_addon_entitlement
+
+        if not sub.plan_id and not restaurant_has_any_addon_entitlement(restaurant):
+            return error_response(
+                'Select a plan or enable at least one add-on before activating.',
+                status.HTTP_400_BAD_REQUEST,
+            )
 
         manual_offline = get_manual_offline_billing()
         mandate_id = ''
@@ -584,6 +746,7 @@ class OwnerConfirmActivationView(APIView):
                     else 30
                 ),
                 billing_cycle=sub.billing_cycle,
+                omit_plan=not sub.plan_id,
             )
             order_id = (request.data.get('razorpay_order_id') or '').strip()
             payment_id = (
@@ -608,7 +771,8 @@ class OwnerConfirmActivationView(APIView):
                 if not ok:
                     return error_response(err or 'Payment verification failed.', status.HTTP_400_BAD_REQUEST)
                 mandate_id = payment_id
-            if needs_payment and not sub.razorpay_subscription_id:
+            # Base-plan checkout requires a Razorpay subscription; add-ons-only uses order payment only.
+            if needs_payment and sub.plan_id and not sub.razorpay_subscription_id:
                 return error_response(
                     'Recurring subscription was not created. Restart checkout.',
                     status.HTTP_400_BAD_REQUEST,
@@ -628,7 +792,7 @@ class OwnerConfirmActivationView(APIView):
             payload['first_invoice'] = InvoiceSerializer(invoice).data
         return success_response(
             payload,
-            message='Subscription activated.' if invoice else 'Plan change saved.',
+            message='Subscription activated.' if invoice else 'Billing saved.',
         )
 
 

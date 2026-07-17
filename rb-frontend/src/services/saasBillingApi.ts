@@ -55,6 +55,8 @@ export type RestaurantSubscription = {
     needs_plan_selection?: boolean;
     live_ops_allowed?: boolean;
     cancel_at_period_end?: boolean;
+    features?: Partial<Record<'pos' | 'kds' | 'kiosk' | 'captain_app' | 'delivery', boolean>>;
+    branch_id?: number | null;
   };
 };
 
@@ -201,16 +203,22 @@ export const saasBillingApi = {
       .then(unwrap),
   listPlans: () => api.get<ApiEnvelope<SubscriptionPlan[]>>('/api/saas/plans/').then(unwrap),
   listAddons: () => api.get<ApiEnvelope<AddonModule[]>>('/api/saas/addons/').then(unwrap),
-  getSubscription: (restaurantId: number) =>
+  getSubscription: (restaurantId: number, branchId?: number) =>
     api
-      .get<ApiEnvelope<RestaurantSubscription>>(`/api/restaurants/my/${restaurantId}/saas/subscription/`)
+      .get<ApiEnvelope<RestaurantSubscription>>(`/api/restaurants/my/${restaurantId}/saas/subscription/`, {
+        params: branchId ? { branch_id: branchId } : undefined,
+      })
       .then(unwrap),
-  preview: (restaurantId: number, params?: { billing_cycle?: string; plan_id?: number }) =>
+  preview: (
+    restaurantId: number,
+    params?: { billing_cycle?: string; plan_id?: number; addons_only?: boolean },
+  ) =>
     api
       .get<ApiEnvelope<InvoicePreview>>(`/api/restaurants/my/${restaurantId}/saas/preview/`, {
         params: {
           ...(params?.billing_cycle ? { billing_cycle: params.billing_cycle } : {}),
           ...(params?.plan_id ? { plan_id: params.plan_id } : {}),
+          ...(params?.addons_only ? { addons_only: 1 } : {}),
         },
       })
       .then(unwrap),
@@ -254,6 +262,16 @@ export const saasBillingApi = {
     api
       .post<ApiEnvelope<ActivateSubscriptionResult>>(
         `/api/restaurants/my/${restaurantId}/saas/activate/`,
+        payload,
+      )
+      .then(unwrap),
+  activateAddonsOnly: (
+    restaurantId: number,
+    payload: { billing_cycle: string; coupon_code?: string },
+  ) =>
+    api
+      .post<ApiEnvelope<ActivateSubscriptionResult & { addons_only?: boolean }>>(
+        `/api/restaurants/my/${restaurantId}/saas/activate-addons/`,
         payload,
       )
       .then(unwrap),

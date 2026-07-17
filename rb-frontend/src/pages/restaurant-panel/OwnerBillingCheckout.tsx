@@ -21,6 +21,7 @@ const OwnerBillingCheckout = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [params] = useSearchParams();
+  const addonsOnly = params.get('addonsOnly') === '1';
   const planId = Number(params.get('planId') || 0);
   const cycle = (params.get('cycle') === 'annual' ? 'annual' : 'monthly') as
     | 'monthly'
@@ -34,12 +35,16 @@ const OwnerBillingCheckout = () => {
   const plansQuery = useQuery({
     queryKey: ['saas-plans'],
     queryFn: () => saasBillingApi.listPlans(),
+    enabled: !addonsOnly,
   });
   const previewQuery = useQuery({
-    queryKey: ['saas-preview', restaurantId, planId, cycle, couponApplied],
+    queryKey: ['saas-preview', restaurantId, planId, cycle, couponApplied, addonsOnly],
     queryFn: () =>
-      saasBillingApi.preview(restaurantId!, { billing_cycle: cycle, plan_id: planId }),
-    enabled: !!restaurantId && planId > 0,
+      saasBillingApi.preview(restaurantId!, {
+        billing_cycle: cycle,
+        ...(addonsOnly ? { addons_only: true } : { plan_id: planId }),
+      }),
+    enabled: !!restaurantId && (addonsOnly || planId > 0),
   });
   const quotesQuery = useQuery({
     queryKey: ['saas-plan-quotes', restaurantId, cycle],
@@ -107,12 +112,19 @@ const OwnerBillingCheckout = () => {
 
   const activateMutation = useMutation({
     mutationFn: async () => {
-      if (!restaurantId || !planId) throw new Error('Missing plan');
-      const activation = await saasBillingApi.activate(restaurantId, {
-        plan_id: planId,
-        billing_cycle: cycle,
-        coupon_code: coupon.trim() || undefined,
-      });
+      if (!restaurantId) throw new Error('Missing restaurant');
+      if (!addonsOnly && !planId) throw new Error('Missing plan');
+
+      const activation = addonsOnly
+        ? await saasBillingApi.activateAddonsOnly(restaurantId, {
+            billing_cycle: cycle,
+            coupon_code: coupon.trim() || undefined,
+          })
+        : await saasBillingApi.activate(restaurantId, {
+            plan_id: planId,
+            billing_cycle: cycle,
+            coupon_code: coupon.trim() || undefined,
+          });
 
       const mandate = activation.mandate_order;
       const key = activation.razorpay_key_id;
@@ -139,7 +151,9 @@ const OwnerBillingCheckout = () => {
             amount: mandate.amount ?? 100,
             currency: mandate.currency || 'INR',
             name: 'ReserveBites',
-            description: `First billing cycle — ${chargeLabel} (plan, add-ons & GST)`,
+            description: addonsOnly
+              ? `Add-ons first cycle — ${chargeLabel}`
+              : `First billing cycle — ${chargeLabel} (plan, add-ons & GST)`,
             order_id: mandate.id,
             theme: { color: '#ea580c' },
             handler: (response: RazorpaySuccessResponse) => {
@@ -173,7 +187,13 @@ const OwnerBillingCheckout = () => {
       return activation;
     },
     onSuccess: () => {
-      toast.success(isReactivate ? 'Subscription reactivated' : 'Subscription activated');
+      toast.success(
+        addonsOnly
+          ? 'Add-ons activated'
+          : isReactivate
+            ? 'Subscription reactivated'
+            : 'Subscription activated',
+      );
       qc.invalidateQueries({ queryKey: ['saas-subscription', restaurantId] });
       navigate('/restaurant-panel/account?tab=subscription');
     },
@@ -186,14 +206,19 @@ const OwnerBillingCheckout = () => {
     },
   });
 
-  if (!planId) {
+  if (!addonsOnly && !planId) {
     return (
       <OwnerPanelLayout>
         <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center">
-          <p className="text-sm text-slate-600">Pick a plan first.</p>
-          <Button asChild className="mt-4 rounded-xl bg-orange-500 hover:bg-orange-600">
-            <Link to="/restaurant-panel/billing/plans">View plans</Link>
-          </Button>
+          <p className="text-sm text-slate-600">Pick a plan first, or checkout with add-ons only.</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button asChild className="rounded-xl bg-orange-500 hover:bg-orange-600">
+              <Link to="/restaurant-panel/billing/plans">View plans</Link>
+            </Button>
+            <Button asChild variant="outline" className="rounded-xl">
+              <Link to="/restaurant-panel/billing/addons">Add-ons only</Link>
+            </Button>
+          </div>
         </div>
       </OwnerPanelLayout>
     );
@@ -206,10 +231,18 @@ const OwnerBillingCheckout = () => {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Checkout</p>
             <h1 className="mt-1 text-2xl font-bold text-slate-900">
-              {isReactivate ? 'Reactivate your subscription' : 'Confirm what you&apos;ll pay'}
+              {addonsOnly
+                ? 'Pay for add-ons'
+                : isReactivate
+                  ? 'Reactivate your subscription'
+                  : 'Confirm what you\'ll pay'}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              {plan ? (
+              {addonsOnly ? (
+                <>
+                  No base plan · {cycle === 'annual' ? 'yearly' : 'monthly'} add-on billing
+                </>
+              ) : plan ? (
                 <>
                   <strong>{plan.name}</strong> · {cycle === 'annual' ? 'yearly' : 'monthly'} billing
                   {isReactivate ? ' — same plan as before' : ''}
@@ -220,11 +253,13 @@ const OwnerBillingCheckout = () => {
             </p>
           </div>
           <Button asChild variant="outline" className="rounded-xl">
-            <Link to="/restaurant-panel/billing/plans">Back to plans</Link>
+            <Link to={addonsOnly ? '/restaurant-panel/billing/addons' : '/restaurant-panel/billing/plans'}>
+              {addonsOnly ? 'Back to add-ons' : 'Back to plans'}
+            </Link>
           </Button>
         </div>
 
-        {onTrial && periodDays != null ? (
+        {onTrial && periodDays != null && !addonsOnly ? (
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-950">
             You&apos;re on a <strong>{periodDays}-day free trial</strong>
             {daysLeft != null ? ` (${daysLeft} day${daysLeft === 1 ? '' : 's'} left)` : ''}. Activating
@@ -242,9 +277,11 @@ const OwnerBillingCheckout = () => {
               <div className="space-y-5 text-sm">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Base plan
+                    {addonsOnly ? 'Base plan' : 'Base plan'}
                   </p>
-                  {planSummary ? (
+                  {addonsOnly ? (
+                    <p className="mt-2 text-slate-500">None — add-ons only checkout</p>
+                  ) : planSummary ? (
                     <div className="mt-2 flex justify-between gap-3">
                       <div>
                         <p className="text-slate-800">{planSummary.label}</p>
@@ -263,7 +300,7 @@ const OwnerBillingCheckout = () => {
 
                 <div className="border-t border-slate-100 pt-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Branch extras
+                    {addonsOnly ? 'Selected add-ons' : 'Branch extras'}
                   </p>
                   {addonLines.length ? (
                     <ul className="mt-2 space-y-2">
@@ -278,12 +315,12 @@ const OwnerBillingCheckout = () => {
                     </ul>
                   ) : (
                     <p className="mt-2 text-slate-500">
-                      No extras yet.{' '}
+                      No add-ons selected yet.{' '}
                       <Link
                         to="/restaurant-panel/billing/addons"
                         className="text-orange-600 hover:underline"
                       >
-                        Add some
+                        Choose add-ons
                       </Link>
                     </p>
                   )}
@@ -309,8 +346,9 @@ const OwnerBillingCheckout = () => {
                     </span>
                   </div>
                   <p className="pt-1 text-xs text-slate-400">
-                    Full first-cycle total charged at activation. The same amount recurs each billing
-                    cycle unless you change plan or add-ons.
+                    {addonsOnly
+                      ? 'Full first-cycle add-on total charged at activation. Change quantities anytime from Add-ons.'
+                      : 'Full first-cycle total charged at activation. The same amount recurs each billing cycle unless you change plan or add-ons.'}
                   </p>
                 </div>
               </div>
@@ -320,14 +358,22 @@ const OwnerBillingCheckout = () => {
           <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
             <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
               <p className="text-sm font-semibold text-slate-900">
-                {isReactivate ? 'Ready to reactivate?' : 'Ready to activate?'}
+                {addonsOnly
+                  ? 'Ready to pay for add-ons?'
+                  : isReactivate
+                    ? 'Ready to reactivate?'
+                    : 'Ready to activate?'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {isReactivate
-                  ? 'Authorize payment again to resume billing on your current plan.'
-                  : Number(preview?.grand_total ?? 0) <= 0
-                    ? 'No payment due today — your offers cover this billing cycle.'
-                    : `You will pay ${money(preview?.grand_total ?? 0)} today for your first billing cycle (plan, add-ons & GST). Renewals are charged automatically each cycle.`}
+                {addonsOnly
+                  ? Number(preview?.grand_total ?? 0) <= 0
+                    ? 'No payment due today — enable paid add-ons or confirm free activation.'
+                    : `You will pay ${money(preview?.grand_total ?? 0)} today for your selected add-ons (incl. GST).`
+                  : isReactivate
+                    ? 'Authorize payment again to resume billing on your current plan.'
+                    : Number(preview?.grand_total ?? 0) <= 0
+                      ? 'No payment due today — your offers cover this billing cycle.'
+                      : `You will pay ${money(preview?.grand_total ?? 0)} today for your first billing cycle (plan, add-ons & GST). Renewals are charged automatically each cycle.`}
               </p>
 
               <button
@@ -371,13 +417,22 @@ const OwnerBillingCheckout = () => {
 
               <Button
                 className="mt-4 w-full rounded-xl bg-orange-500 py-6 text-base hover:bg-orange-600"
-                disabled={!restaurantId || activateMutation.isPending || previewQuery.isLoading}
+                disabled={
+                  !restaurantId ||
+                  activateMutation.isPending ||
+                  previewQuery.isLoading ||
+                  (addonsOnly && addonLines.length === 0)
+                }
                 onClick={() => activateMutation.mutate()}
               >
                 {activateMutation.isPending ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : null}
-                {isReactivate ? 'Reactivate subscription' : 'Activate subscription'}
+                {addonsOnly
+                  ? 'Pay & activate add-ons'
+                  : isReactivate
+                    ? 'Reactivate subscription'
+                    : 'Activate subscription'}
               </Button>
               <p className="mt-3 text-center text-xs text-slate-500">
                 {Number(preview?.grand_total ?? 0) > 0

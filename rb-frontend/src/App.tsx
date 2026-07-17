@@ -21,6 +21,7 @@ import OwnerRequireAuth from "@/components/auth/OwnerRequireAuth";
 import { OwnerPanelProvider } from "@/context/OwnerPanelContext";
 import PosAccessGuard from "@/components/auth/PosAccessGuard";
 import SaasLiveOpsGuard from "@/components/auth/SaasLiveOpsGuard";
+import SaasFeatureGuard from "@/components/auth/SaasFeatureGuard";
 import SiteAccessGate from "@/components/auth/SiteAccessGate";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
@@ -298,12 +299,12 @@ const App = () => {
 
                 <Route element={<StaffModuleRouteGuard />}>
                   <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
-                  <Route path="/restaurant-staff/live-orders" element={<SaasLiveOpsGuard><RestaurantStaffLiveOrders /></SaasLiveOpsGuard>} />
+                  <Route path="/restaurant-staff/live-orders" element={<SaasLiveOpsGuard><SaasFeatureGuard feature="kds"><RestaurantStaffLiveOrders /></SaasFeatureGuard></SaasLiveOpsGuard>} />
                   <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
-                  <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
-                  <Route path="/restaurant-staff/walkin" element={<StaffWalkInQueue />} />
+                  <Route path="/restaurant-staff/tables" element={<SaasFeatureGuard feature="captain_app"><RestaurantStaffTables /></SaasFeatureGuard>} />
+                  <Route path="/restaurant-staff/walkin" element={<SaasFeatureGuard feature="captain_app"><StaffWalkInQueue /></SaasFeatureGuard>} />
                   <Route path="/restaurant-staff/reservations" element={<RestaurantStaffReservations />} />
-                  <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
+                  <Route path="/restaurant-staff/takeaway" element={<SaasFeatureGuard feature="delivery"><RestaurantStaffTakeaway /></SaasFeatureGuard>} />
                   <Route path="/restaurant-staff/orders" element={<RestaurantStaffOrders />} />
                   <Route path="/restaurant-staff/inventory" element={<StaffInventoryPage />} />
                 </Route>
@@ -341,12 +342,12 @@ const App = () => {
                 <Route path="/restaurant-panel/inventory/purchase-orders" element={<Navigate to="/restaurant-panel/inventory/purchasing?tab=orders" replace />} />
                 <Route path="/restaurant-panel/inventory/po-variance" element={<Navigate to="/restaurant-panel/inventory/purchasing?tab=received" replace />} />
                 <Route path="/restaurant-panel/inventory/ingredients" element={<Navigate to="/restaurant-panel/menu/ingredients" replace />} />
-                <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
-                <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
+                <Route path="/restaurant-panel/tables" element={<SaasFeatureGuard feature="captain_app"><OwnerTables /></SaasFeatureGuard>} />
+                <Route path="/restaurant-panel/walkin" element={<SaasFeatureGuard feature="captain_app"><OwnerWalkInQueue /></SaasFeatureGuard>} />
                 <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />
-                <Route path="/restaurant-panel/pickup" element={<OwnerPickup />} />
-                <Route path="/restaurant-panel/drive-through/settings" element={<OwnerDriveThroughSettings />} />
-                <Route path="/restaurant-panel/drive-through/queue" element={<OwnerDriveThroughQueue />} />
+                <Route path="/restaurant-panel/pickup" element={<SaasFeatureGuard feature="delivery"><OwnerPickup /></SaasFeatureGuard>} />
+                <Route path="/restaurant-panel/drive-through/settings" element={<SaasFeatureGuard feature="delivery"><OwnerDriveThroughSettings /></SaasFeatureGuard>} />
+                <Route path="/restaurant-panel/drive-through/queue" element={<SaasFeatureGuard feature="delivery"><OwnerDriveThroughQueue /></SaasFeatureGuard>} />
                 <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
                 <Route path="/restaurant-panel/settlements" element={<OwnerSettlements />} />
                 <Route path="/restaurant-panel/account" element={<OwnerAccount />} />
@@ -369,7 +370,7 @@ const App = () => {
                 <Route path="/restaurant-panel/menu/add-item" element={<OwnerAddMenuItem />} />
                 <Route path="/restaurant-panel/menu/add-category" element={<Navigate to="/restaurant-panel/menu" replace />} />
                 <Route path="/restaurant-panel/offers/add" element={<Navigate to="/restaurant-panel/offers" replace />} />
-                <Route path="/restaurant-panel/tables/add" element={<OwnerAddTable />} />
+                <Route path="/restaurant-panel/tables/add" element={<SaasFeatureGuard feature="captain_app"><OwnerAddTable /></SaasFeatureGuard>} />
                 <Route path="/restaurant-panel/staff/add" element={<OwnerAddStaff />} />
                 <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
               </Route>
@@ -453,7 +454,7 @@ const App = () => {
                 </Route>
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>
-              <Route path="/pos" element={<PosAccessGuard><POS /></PosAccessGuard>} />
+              <Route path="/pos" element={<PosAccessGuard><SaasFeatureGuard feature="pos"><POS /></SaasFeatureGuard></PosAccessGuard>} />
               <Route path="/kiosk/setup" element={<KioskSetup />} />
               <Route path="/kiosk" element={<KioskApp />} />
 

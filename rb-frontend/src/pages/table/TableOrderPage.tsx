@@ -13,12 +13,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useAuth } from "@/context/AuthContext";
+import { useAuthModal } from "@/context/AuthModalContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { TableProvider, useTableContext } from "@/context/TableContext";
 import { Badge } from "@/components/ui/badge";
@@ -98,6 +98,7 @@ const TableOrderPage = () => {
 function TableOrderContent() {
   const tableCtx = useTableContext();
   const { isAuthenticated } = useAuth();
+  const { openLogin } = useAuthModal();
   const { refreshActiveOrder } = useActiveOrder();
   const {
     items,
@@ -117,7 +118,6 @@ function TableOrderContent() {
   const [menuError, setMenuError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("");
   const [cartOpen, setCartOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
@@ -323,7 +323,7 @@ function TableOrderContent() {
       return;
     }
     if (!isAuthenticated) {
-      setLoginOpen(true);
+      openLogin(() => void handleAuthenticated());
       return;
     }
     void placeOrder();
@@ -695,12 +695,6 @@ function TableOrderContent() {
           await addToCart(payload, customizeItem, customizeItem.name);
           setCustomizeItem(null);
         }}
-      />
-
-      <ProceedToPayLoginSheet
-        open={loginOpen}
-        onOpenChange={setLoginOpen}
-        onAuthenticated={() => void handleAuthenticated()}
       />
     </div>
   );

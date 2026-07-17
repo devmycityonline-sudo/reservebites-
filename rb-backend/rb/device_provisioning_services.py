@@ -64,12 +64,8 @@ def provision_new_branch(
         )
     from rb.saas_device_entitlements import provision_branch_device_addons
 
-    provision_branch_device_addons(
-        branch,
-        kiosk_qty=kiosk_qty,
-        pos_qty=pos_qty,
-        kds_qty=kds_qty,
-    )
+    # SaaS entitlements start at 0 — owner enables POS/KDS/kiosk via plan includes or add-ons.
+    provision_branch_device_addons(branch, kiosk_qty=0, pos_qty=0, kds_qty=0)
 
 
 def get_branch_device_quantities(branch) -> dict[str, int]:

@@ -8,6 +8,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  Printer,
   QrCode,
   Trash2,
   Unlink,
@@ -154,6 +155,65 @@ function getMergeGroupLabel(table: Table) {
     : [];
   const allNumbers = [table.table_number, ...partnerNumbers].sort();
   return allNumbers.join(" + ");
+}
+
+function escapeHtml(value: string | number | null | undefined) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function buildQrPrintHtml(tables: Table[], branchName?: string | null) {
+  const cards = await Promise.all(
+    tables.map(async (table) => {
+      const url = normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
+      const qr = await QRCode.toDataURL(url, { width: 360, margin: 2, errorCorrectionLevel: "H" });
+      const location = [table.floor_name, table.zone].filter(Boolean).join(" · ");
+      return `
+        <article class="qr-card">
+          <div class="qr-title">Table ${escapeHtml(table.table_number)}</div>
+          ${location ? `<div class="qr-meta">${escapeHtml(location)}</div>` : ""}
+          <img class="qr-image" src="${qr}" alt="QR for table ${escapeHtml(table.table_number)}" />
+          <div class="qr-capacity">Capacity ${escapeHtml(table.min_capacity)}-${escapeHtml(table.capacity)}</div>
+          <div class="qr-url">${escapeHtml(url)}</div>
+        </article>
+      `;
+    }),
+  );
+
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(branchName || "ReserveBites")} Table QR Codes</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font-family: Arial, sans-serif; color: #0f172a; background: #fff; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .subtitle { margin: 0 0 20px; color: #64748b; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .qr-card { break-inside: avoid; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; text-align: center; }
+    .qr-title { font-size: 20px; font-weight: 700; }
+    .qr-meta, .qr-capacity { margin-top: 4px; color: #475569; font-size: 12px; }
+    .qr-image { display: block; width: 220px; height: 220px; margin: 14px auto; }
+    .qr-url { overflow-wrap: anywhere; color: #64748b; font-size: 9px; line-height: 1.35; }
+    @page { size: A4; margin: 12mm; }
+    @media print {
+      body { padding: 0; }
+      .grid { gap: 10mm; }
+      .qr-card { border-color: #cbd5e1; }
+    }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(branchName || "ReserveBites")} Table QR Codes</h1>
+  <p class="subtitle">${tables.length} table QR code${tables.length === 1 ? "" : "s"}</p>
+  <main class="grid">${cards.join("")}</main>
+</body>
+</html>`;
 }
 
 const OwnerTables = () => {
@@ -676,20 +736,44 @@ const OwnerTables = () => {
     if (tables.length === 0) return;
     setDownloadingAllQrs(true);
     try {
-      for (const table of tables) {
-        const url = normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
-        const dataUrl = await QRCode.toDataURL(url, { width: 260, margin: 2 });
-        const a = document.createElement("a");
-        a.download = `table-${table.table_number}-qr.png`;
-        a.href = dataUrl;
-        a.click();
-        await new Promise((r) => setTimeout(r, 120));
-      }
-      toast.success(`Downloaded ${tables.length} QR codes`);
+      const html = await buildQrPrintHtml(tables, activeBranch?.name);
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.download = `table-qr-codes-${activeBranch?.name?.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "branch"}.html`;
+      a.href = href;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+      toast.success(`Downloaded printable QR sheet for ${tables.length} tables`);
     } catch {
       toast.error("Failed to download QR codes");
     } finally {
       setDownloadingAllQrs(false);
+    }
+  };
+
+  const handlePrintAll = async () => {
+    if (tables.length === 0) return;
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+    if (!printWindow) {
+      toast.error("Allow pop-ups to print QR codes");
+      return;
+    }
+    printWindow.document.write("<p style=\"font-family: Arial, sans-serif; padding: 24px;\">Preparing QR codes...</p>");
+    try {
+      const html = await buildQrPrintHtml(tables, activeBranch?.name);
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      printWindow.addEventListener("load", () => {
+        printWindow.focus();
+        printWindow.print();
+      });
+    } catch {
+      printWindow.close();
+      toast.error("Failed to print QR codes");
     }
   };
 
@@ -758,6 +842,15 @@ const OwnerTables = () => {
             >
               <QrCode className="mr-1 h-4 w-4" />
               {downloadingAllQrs ? "Downloading…" : "Download all QRs"}
+            </Button>
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={tables.length === 0}
+              onClick={() => void handlePrintAll()}
+            >
+              <Printer className="mr-1 h-4 w-4" />
+              Print all QRs
             </Button>
             <Button variant="outline" className="rounded-xl" onClick={() => setFloorDialogOpen(true)}>
               <Plus className="mr-1 h-4 w-4" />

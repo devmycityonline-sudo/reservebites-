@@ -97,10 +97,10 @@ function minimalDishLine(item: KdsQueueOrder["items"][number]): string {
 
 function actionButtonClass(action: KdsBoardCardAction): string {
   if (action === "accept") return "bg-slate-900 hover:bg-slate-800 text-white";
-  if (action === "start_prep") return "bg-blue-600 hover:bg-blue-700 text-white";
-  if (action === "mark_ready") return "bg-[#f05a28] hover:bg-[#d94f21] text-white";
+  if (action === "start_prep") return "bg-sky-600 hover:bg-sky-700 text-white";
+  if (action === "mark_ready") return "bg-orange-600 hover:bg-orange-700 text-white";
   if (action === "serve") return "bg-emerald-600 hover:bg-emerald-700 text-white";
-  return "bg-slate-200 text-slate-600";
+  return "bg-slate-100 text-slate-600";
 }
 
 type KdsTicketCardProps = {
@@ -274,7 +274,8 @@ const StaffKdsTicketRail = (props: StaffKdsTicketRailProps) => {
     const sortFn = (a: KdsQueueOrder, b: KdsQueueOrder) => {
       if (a.is_overdue && !b.is_overdue) return -1;
       if (!a.is_overdue && b.is_overdue) return 1;
-      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      // Newest orders first
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     };
 
     for (const key of Object.keys(grouped) as StaffKdsBoardColumnKey[]) {
@@ -299,23 +300,23 @@ const StaffKdsTicketRail = (props: StaffKdsTicketRailProps) => {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-2 gap-2 lg:grid-cols-4">
+    <div className="grid h-full min-h-0 grid-cols-2 gap-3 lg:grid-cols-4">
       {staffKdsBoardColumns.map((column) => {
         const columnOrders = ordersByColumn[column.key];
 
         return (
           <section
             key={column.key}
-            className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100/50 shadow-sm"
+            className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           >
-            <header className={cn("flex items-center justify-between gap-2 px-2.5 py-2", column.headerClass)}>
+            <header className={cn("flex items-center justify-between gap-2 px-3 py-2.5", column.headerClass)}>
               <div className="min-w-0">
-                <p className="text-xs font-bold leading-tight">{column.title}</p>
-                <p className="text-[9px] opacity-85">{column.hint}</p>
+                <p className="text-sm font-semibold leading-tight tracking-tight">{column.title}</p>
+                <p className="mt-0.5 text-[11px] font-medium text-slate-500">{column.hint}</p>
               </div>
               <span
                 className={cn(
-                  "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums",
+                  "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-xs font-semibold tabular-nums",
                   column.badgeClass,
                 )}
               >
@@ -323,11 +324,11 @@ const StaffKdsTicketRail = (props: StaffKdsTicketRailProps) => {
               </span>
             </header>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-slate-50/70 p-2">
               {columnOrders.length === 0 ? (
-                <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200/80 bg-white/40 py-6 text-slate-400">
-                  <Inbox className="mb-1 h-4 w-4 opacity-60" />
-                  <p className="text-[10px] font-medium">Empty</p>
+                <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white py-8 text-slate-400">
+                  <Inbox className="mb-1.5 h-4 w-4 opacity-50" />
+                  <p className="text-[11px] font-medium">No tickets</p>
                 </div>
               ) : (
                 columnOrders.map((order) => (

@@ -333,17 +333,17 @@ const StaffKdsWorkspace = ({
   <div
     className={cn(
       "flex min-h-0 flex-col gap-2",
-      expoMode ? "fixed inset-0 z-50 h-screen bg-slate-100 p-2" : "h-[calc(100vh-4.25rem)]",
+      expoMode ? "fixed inset-0 z-50 h-screen bg-slate-50 p-2" : "h-[calc(100vh-4.25rem)]",
     )}
   >
-    <section className="shrink-0 rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-sm">
+    <section className="shrink-0 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 shrink-0 items-center gap-2">
-          <p className="hidden items-center gap-1.5 rounded-md bg-[#fff4ef] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f05a28] lg:inline-flex">
+          <p className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 lg:inline-flex">
             <Sparkles className="h-3 w-3" /> Live
           </p>
           <p className="text-xs font-medium text-slate-500">
-            <span className="font-bold text-slate-900">{activeOrders.length}</span> active
+            <span className="font-semibold text-slate-900">{activeOrders.length}</span> active
           </p>
         </div>
 
@@ -354,10 +354,10 @@ const StaffKdsWorkspace = ({
               type="button"
               onClick={() => onChannelFilterChange(chip.key)}
               className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
+                "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
                 channelFilter === chip.key
-                  ? "bg-[#f05a28] text-white shadow-sm"
-                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-orange-200 hover:bg-white",
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
               )}
             >
               {chip.label}
@@ -371,22 +371,22 @@ const StaffKdsWorkspace = ({
             placeholder="Search table, token, order #…"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-8 rounded-lg border-slate-200 bg-slate-50 pl-8 text-xs focus-visible:bg-white"
+            className="h-8 rounded-lg border-slate-200 bg-white pl-8 text-xs"
           />
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             {(["rail", "table"] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => onViewModeChange(mode)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-semibold transition-all",
+                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   viewMode === mode
-                    ? "bg-white text-[#f05a28] shadow-sm"
-                    : "text-slate-600 hover:text-slate-900",
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-800",
                 )}
               >
                 {mode === "rail" ? "Board" : "Table"}
@@ -477,7 +477,7 @@ const StaffKdsWorkspace = ({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {showInitialLoader ? (
         <div className="flex h-full items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
+          <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
         </div>
       ) : viewMode === "rail" ? (
         <StaffKdsTicketRail

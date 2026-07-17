@@ -118,12 +118,24 @@ def restaurant_saas_write_allowed(restaurant) -> bool:
     return sub.is_write_allowed
 
 
-def get_subscription_access_payload(restaurant) -> dict[str, Any]:
+def get_subscription_access_payload(restaurant, branch=None) -> dict[str, Any]:
     from rb.saas_billing_models import get_trial_period_days
+    from rb.saas_device_entitlements import get_branch_features
 
     try:
         sub = restaurant.saas_subscription
     except RestaurantSubscription.DoesNotExist:
+        features = (
+            get_branch_features(branch)
+            if branch is not None
+            else {
+                'pos': True,
+                'kds': True,
+                'kiosk': True,
+                'captain_app': True,
+                'delivery': True,
+            }
+        )
         return {
             'status': None,
             'write_allowed': True,
@@ -137,7 +149,26 @@ def get_subscription_access_payload(restaurant) -> dict[str, Any]:
             'payment_failed_at': None,
             'plan_id': None,
             'billing_cycle': None,
+            'features': features,
+            'branch_id': getattr(branch, 'id', None),
         }
+    features = None
+    if branch is not None:
+        features = get_branch_features(branch)
+    else:
+        primary = restaurant.branches.filter(is_active=True).order_by('id').first()
+        if primary is not None:
+            features = get_branch_features(primary)
+        else:
+            features = {
+                'pos': False,
+                'kds': False,
+                'kiosk': False,
+                'captain_app': False,
+                'delivery': False,
+            }
+            if sub.status == RestaurantSubscription.Status.TRIAL:
+                features = {k: True for k in features}
     return {
         'status': sub.status,
         'write_allowed': sub.is_write_allowed,
@@ -152,6 +183,10 @@ def get_subscription_access_payload(restaurant) -> dict[str, Any]:
         'billing_cycle': sub.billing_cycle,
         'cancel_at_period_end': sub.cancel_at_period_end,
         'next_billing_date': sub.next_billing_date.isoformat() if sub.next_billing_date else None,
+        'features': features,
+        'branch_id': getattr(branch, 'id', None) if branch is not None else (
+            restaurant.branches.filter(is_active=True).order_by('id').values_list('id', flat=True).first()
+        ),
     }
 
 
@@ -472,10 +507,12 @@ def calculate_invoice_for_restaurant(
     *,
     billing_cycle: str | None = None,
     plan_override=None,
+    omit_plan: bool = False,
 ) -> InvoiceCalculation:
     """
     Pure calculation (does not save). GST from PlatformSettings.gst_percent.
     Optional plan_override lets checkout preview a plan before it is activated.
+    Set omit_plan=True for add-ons-only checkout (ignore any trial/base plan).
     """
     try:
         subscription = restaurant.saas_subscription
@@ -485,7 +522,12 @@ def calculate_invoice_for_restaurant(
     cycle = billing_cycle or (
         subscription.billing_cycle if subscription else RestaurantSubscription.BillingCycle.MONTHLY
     )
-    plan = plan_override if plan_override is not None else (subscription.plan if subscription else None)
+    if omit_plan:
+        plan = None
+    elif plan_override is not None:
+        plan = plan_override
+    else:
+        plan = subscription.plan if subscription else None
     gst_percent = get_platform_gst_percent()
     offers = _active_offers_for_restaurant(restaurant, at=period_start)
 
@@ -921,10 +963,13 @@ def finalize_subscription_activation(
 ) -> tuple[RestaurantSubscription, Invoice | None]:
     """
     Activate subscription for the current period and create the first invoice.
+    Supports base-plan activation or add-ons-only (plan_id may be None).
     Only marks the invoice PAID when mark_first_invoice_paid=True (after verified payment).
     """
-    if not subscription.plan_id:
-        raise ValueError('Select a plan before activating.')
+    from rb.saas_device_entitlements import restaurant_has_any_addon_entitlement
+
+    if not subscription.plan_id and not restaurant_has_any_addon_entitlement(subscription.restaurant):
+        raise ValueError('Select a plan or enable at least one add-on before activating.')
 
     now = timezone.now()
     was_active = subscription.status == RestaurantSubscription.Status.ACTIVE
@@ -943,6 +988,9 @@ def finalize_subscription_activation(
 
     if mid_cycle:
         subscription.save(update_fields=update_fields)
+        from rb.saas_device_entitlements import ensure_plan_included_device_floors
+
+        ensure_plan_included_device_floors(subscription.restaurant)
         return subscription, None
 
     delta = timedelta(
@@ -955,6 +1003,10 @@ def finalize_subscription_activation(
         ['current_period_start', 'current_period_end', 'next_billing_date']
     )
     subscription.save(update_fields=update_fields)
+
+    from rb.saas_device_entitlements import ensure_plan_included_device_floors
+
+    ensure_plan_included_device_floors(subscription.restaurant)
 
     calc = calculate_invoice_for_restaurant(
         subscription.restaurant,

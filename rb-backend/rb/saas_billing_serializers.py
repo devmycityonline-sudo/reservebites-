@@ -196,6 +196,11 @@ class InvoiceSerializer(serializers.ModelSerializer):
         )
 
 
+class ActivateAddonsOnlySerializer(serializers.Serializer):
+    billing_cycle = serializers.ChoiceField(choices=['monthly', 'annual'])
+    coupon_code = serializers.CharField(required=False, allow_blank=True, default='')
+
+
 class ActivateSubscriptionSerializer(serializers.Serializer):
     plan_id = serializers.IntegerField()
     billing_cycle = serializers.ChoiceField(choices=['monthly', 'annual'])

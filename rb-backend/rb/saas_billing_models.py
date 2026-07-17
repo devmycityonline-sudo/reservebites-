@@ -170,19 +170,24 @@ class RestaurantSubscription(models.Model):
 
     @property
     def needs_plan_selection(self) -> bool:
-        return self.status == self.Status.PENDING_ACTIVATION and self.plan_id is None
+        if self.status != self.Status.PENDING_ACTIVATION or self.plan_id is not None:
+            return False
+        from rb.saas_device_entitlements import restaurant_has_any_addon_entitlement
+
+        # Add-ons-only checkout in progress — not waiting on a plan pick.
+        return not restaurant_has_any_addon_entitlement(self.restaurant)
 
     @property
     def live_ops_allowed(self) -> bool:
-        if self.needs_plan_selection:
-            return False
         if self.status in (
             self.Status.CANCELLED,
-            self.Status.PENDING_ACTIVATION,
             self.Status.PAST_DUE,
         ):
             return False
-        return self.status in (self.Status.TRIAL, self.Status.ACTIVE)
+        if self.status in (self.Status.TRIAL, self.Status.ACTIVE):
+            return True
+        # PENDING_ACTIVATION stays locked until payment is confirmed.
+        return False
 
     @property
     def is_scheduled_for_cancellation(self) -> bool:

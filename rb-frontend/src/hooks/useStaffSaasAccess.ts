@@ -24,7 +24,11 @@ export function useStaffSaasAccess() {
 
   useEffect(() => {
     if (query.data) {
-      saveStaffSaasAccessSnapshot(query.data);
+      saveStaffSaasAccessSnapshot({
+        live_ops_allowed: query.data.live_ops_allowed,
+        access: query.data.access,
+        features: query.data.features ?? query.data.access?.features,
+      });
     }
   }, [query.data]);
 
@@ -35,6 +39,7 @@ export function useStaffSaasAccess() {
   return {
     snapshot,
     access: snapshot?.access ?? null,
+    features: snapshot?.features ?? snapshot?.access?.features,
     liveOpsAllowed,
     isLoading,
     isError: query.isError,

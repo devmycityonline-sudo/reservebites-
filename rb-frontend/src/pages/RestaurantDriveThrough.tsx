@@ -740,16 +740,16 @@ const RestaurantDriveThrough = () => {
           </section>
         </div>
 
-        <div className="fixed bottom-0 left-0 right-0 z-40 border-t bg-white/95 px-4 py-3 backdrop-blur">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
-            <div>
+        <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-[70] border-t bg-white/95 px-4 py-3 backdrop-blur md:bottom-0">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+            <div className="min-w-0">
               <p className="text-xs text-gray-500">
                 Requested pickup: {selectedPickup?.label ?? "—"} · {selectedVehicleSummary}
               </p>
               <p className="text-lg font-bold text-gray-900">INR {bill.total.toFixed(2)}</p>
             </div>
             <Button
-              className="h-11 min-w-[180px] bg-[#f05a28] text-white hover:bg-[#d94f21]"
+              className="h-11 min-w-0 flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21] sm:max-w-[220px]"
               onClick={handleProceedToPay}
               disabled={placingOrder || !isAvailable}
             >
