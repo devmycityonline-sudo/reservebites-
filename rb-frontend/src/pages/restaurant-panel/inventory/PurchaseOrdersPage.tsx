@@ -5,8 +5,6 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import GrnReceiveModal from '@/components/inventory/GrnReceiveModal';
-import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
-import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,7 +42,8 @@ const poTone = (status: POStatus) => {
   return 'gray';
 };
 
-const PurchaseOrdersPage = () => {
+/** Orders tab content for Purchasing page. */
+export const PurchasingOrdersPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -162,17 +161,16 @@ const PurchaseOrdersPage = () => {
   };
 
   return (
-    <InventoryBranchGate moduleLabel="purchase orders">
-      <OwnerPanelLayout>
+    <>
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold text-slate-900">Purchase orders</h1>
+              <h2 className="text-lg font-semibold text-slate-900">Purchase orders</h2>
               <p className="text-sm text-slate-500">Create POs and record goods receipt (GRN)</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" asChild>
-                <Link to="/restaurant-panel/inventory/po-variance">PO vs GRN report</Link>
+                <Link to="/restaurant-panel/inventory/purchasing?tab=received">Received report</Link>
               </Button>
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
@@ -328,9 +326,8 @@ const PurchaseOrdersPage = () => {
           purchaseOrder={activePo}
           onSaved={() => void load()}
         />
-      </OwnerPanelLayout>
-    </InventoryBranchGate>
+    </>
   );
 };
 
-export default PurchaseOrdersPage;
+export default PurchasingOrdersPanel;

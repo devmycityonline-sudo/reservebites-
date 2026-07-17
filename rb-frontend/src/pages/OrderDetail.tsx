@@ -21,6 +21,7 @@ import {
 } from "@/components/orders/orderStatusUtils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { canShowOrderReviewTrigger, canShowReviewedBadge } from "@/lib/orderReview";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { ordersApi } from "@/services/ordersApi";
@@ -151,34 +152,108 @@ const OrderDetail = () => {
     ["confirmed", "accepted", "preparing", "ready", "ready_for_pickup", "out_for_delivery", "picked_up"].includes(
       order.status,
     );
-  const showCancelReorderActions = canCustomerCancel(order.status) || order.items.length > 0;
+  const showSupport =
+    [
+      "delivered",
+      "completed",
+      "cancelled",
+      "rejected",
+      "out_for_delivery",
+      "picked_up",
+      "ready",
+      "ready_for_pickup",
+      "preparing",
+      "confirmed",
+      "accepted",
+    ].includes(order.status);
+  const showStickyActions =
+    canCustomerCancel(order.status) ||
+    order.items.length > 0 ||
+    canShowOrderReviewTrigger(order) ||
+    canShowReviewedBadge(order) ||
+    showSupport;
 
-  const cancelReorderActions = (
-    <>
-      {canCustomerCancel(order.status) ? (
+  const stickyOrderActions = (fullWidth: boolean) => {
+    const mobileCell = "h-10 w-full min-w-0 truncate px-2 text-sm";
+    const actions: React.ReactNode[] = [];
+
+    if (order.items.length > 0) {
+      actions.push(
+        <ReorderButton
+          key="reorder"
+          order={order}
+          size="default"
+          className={cn("h-10 rounded-lg", fullWidth ? "w-full" : mobileCell)}
+        />,
+      );
+    }
+    if (canCustomerCancel(order.status)) {
+      actions.push(
         <Button
+          key="cancel"
           variant="outline"
-          className="h-10 w-full rounded-lg border-red-200 text-red-500 hover:bg-red-50"
+          className={cn(
+            "h-10 rounded-lg border-red-200 text-red-500 hover:bg-red-50",
+            fullWidth ? "w-full" : mobileCell,
+          )}
           disabled={cancelMutation.isPending}
           onClick={() => void cancelMutation.mutateAsync()}
         >
           {cancelMutation.isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
           ) : (
-            <X className="mr-2 h-4 w-4" />
+            <X className="mr-2 h-4 w-4 shrink-0" />
           )}
           Cancel order
-        </Button>
-      ) : null}
-      {order.items.length > 0 ? (
-        <ReorderButton order={order} size="default" className="h-10 w-full rounded-lg" />
-      ) : null}
-    </>
-  );
+        </Button>,
+      );
+    }
+    if (canShowOrderReviewTrigger(order) || canShowReviewedBadge(order)) {
+      actions.push(
+        <OrderReviewActions
+          key="review"
+          order={order}
+          onReviewed={handleReviewed}
+          buttonSize="default"
+          buttonClassName={fullWidth ? undefined : mobileCell}
+        />,
+      );
+    }
+    if (showSupport) {
+      actions.push(
+        <Button
+          key="support"
+          variant="outline"
+          className={cn("h-10 rounded-lg", fullWidth ? "w-full" : mobileCell)}
+          onClick={() => setSupportOpen(true)}
+        >
+          <Headset className="mr-2 h-4 w-4 shrink-0" />
+          Need help?
+        </Button>,
+      );
+    }
+
+    if (fullWidth) return <>{actions}</>;
+
+    const odd = actions.length % 2 === 1;
+    return (
+      <>
+        {actions.map((action, index) => (
+          <div
+            key={index}
+            className={cn(odd && index === actions.length - 1 && "col-span-2")}
+          >
+            {action}
+          </div>
+        ))}
+      </>
+    );
+  };
 
   return (
     <AppLayout>
-      <PageContainer className="py-4 pb-28 lg:pb-6">
+      {/* AppLayout already clears BottomNav (pb-20); only add room for the sticky action bar. */}
+      <PageContainer className={cn("py-4 lg:pb-6", showStickyActions ? "pb-28" : undefined)}>
         {/* Header */}
         <div className="mb-4 flex items-center gap-2.5">
           <Button
@@ -645,9 +720,9 @@ const OrderDetail = () => {
             </section>
 
             {/* Desktop: sticky action bar at bottom of right column */}
-            {showCancelReorderActions ? (
+            {showStickyActions ? (
               <div className="hidden shrink-0 space-y-2 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm lg:block">
-                {cancelReorderActions}
+                {stickyOrderActions(true)}
               </div>
             ) : null}
 
@@ -660,11 +735,11 @@ const OrderDetail = () => {
           </aside>
         </div>
 
-        {/* Mobile: fixed footer for Cancel + Reorder */}
-        {showCancelReorderActions ? (
-          <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-200 bg-white p-3 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
-            <div className="mx-auto flex max-w-7xl flex-col gap-2">
-              {cancelReorderActions}
+        {/* Mobile: fixed footer above BottomNav — 2-col grid for narrow widths */}
+        {showStickyActions ? (
+          <div className="fixed inset-x-0 bottom-16 z-40 border-t border-gray-200 bg-white/95 px-3 py-2.5 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur pb-[max(0.625rem,env(safe-area-inset-bottom))] lg:hidden">
+            <div className="mx-auto grid max-w-7xl grid-cols-2 gap-2">
+              {stickyOrderActions(false)}
             </div>
           </div>
         ) : null}

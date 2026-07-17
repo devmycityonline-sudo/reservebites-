@@ -8,8 +8,11 @@ import {
   clearStaffSession,
   getRestaurantInitials,
   getStaffBranchCode,
+  getStaffBranchId,
   getStaffBranchName,
   getStaffName,
+  getStaffPermissions,
+  getStaffPosSessionId,
   getStaffRefreshToken,
   getStaffRestaurantLogo,
   getStaffRestaurantName,
@@ -72,7 +75,16 @@ const StaffHeader = ({ onMenuClick }: StaffHeaderProps) => {
     const refresh = getStaffRefreshToken();
     try {
       if (refresh) {
-        await staffHttp.post('/api/auth/logout/', { refresh });
+        const branchId = getStaffBranchId();
+        const sessionId = getStaffPosSessionId();
+        await staffHttp.post('/api/auth/logout/', {
+          refresh,
+          ...(branchId && getStaffPermissions().pos && sessionId
+            ? { release_pos_slot: true, branch_id: branchId, session_id: sessionId }
+            : branchId && getStaffPermissions().pos
+              ? { release_pos_slot: true, branch_id: branchId }
+              : {}),
+        });
       }
     } catch {
       // Always clear session even if blacklist fails

@@ -266,6 +266,10 @@ class AdminRestaurantCreateSerializer(serializers.Serializer):
 
         provision_new_branch(branch, log_adjustments=True)
 
+        from rb.saas_billing_services import create_trial_subscription
+
+        create_trial_subscription(restaurant)
+
         area_admin = get_area_admin_for_restaurant(restaurant)
         if area_admin:
             restaurant.assigned_area_admin = area_admin

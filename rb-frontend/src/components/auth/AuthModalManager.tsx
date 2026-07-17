@@ -38,7 +38,7 @@ export const AuthModalManager = ({
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-md rounded-2xl border-primary/10 bg-card p-6 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)]"
+        className="mx-4 w-[calc(100%-2rem)] max-w-md rounded-2xl border-primary/10 bg-card p-6 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)] data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:slide-out-to-bottom-0 sm:mx-0 sm:w-full"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           window.setTimeout(() => focusFirstField(event.currentTarget), 0);

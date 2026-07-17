@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { addressMatchesDeliveryCity } from '@/lib/deliveryZone';
+import { addressInDeliveryZone, type DeliveryZoneContext } from '@/lib/deliveryZone';
 import { cn } from '@/lib/utils';
 import type { CustomerAddress } from '@/types/profile';
 
@@ -24,8 +25,7 @@ type Props = {
   onAddressAdded: (address: CustomerAddress) => void;
   loading?: boolean;
   onConfirm?: (addressId: number) => void;
-  branchCity?: string | null;
-  restaurantCity?: string | null;
+  deliveryZone: DeliveryZoneContext;
 };
 
 const AddressPickerModal = ({
@@ -37,43 +37,46 @@ const AddressPickerModal = ({
   onAddressAdded,
   loading,
   onConfirm,
-  branchCity,
-  restaurantCity,
+  deliveryZone,
 }: Props) => {
   const [showAddForm, setShowAddForm] = useState(false);
 
   const sortedAddresses = useMemo(() => {
     return [...addresses].sort((a, b) => {
-      const aOk = addressMatchesDeliveryCity(a, branchCity, restaurantCity) ? 0 : 1;
-      const bOk = addressMatchesDeliveryCity(b, branchCity, restaurantCity) ? 0 : 1;
+      const aOk = addressInDeliveryZone(a, deliveryZone) ? 0 : 1;
+      const bOk = addressInDeliveryZone(b, deliveryZone) ? 0 : 1;
       if (aOk !== bOk) return aOk - bOk;
       if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
       return 0;
     });
-  }, [addresses, branchCity, restaurantCity]);
+  }, [addresses, deliveryZone]);
 
-  const trySelect = (address: CustomerAddress) => {
-    const inZone = addressMatchesDeliveryCity(address, branchCity, restaurantCity);
-    if (!inZone) {
-      const ok = window.confirm(
-        'This address looks outside the delivery area for this restaurant. Select it anyway?',
-      );
+  const trySelect = async (address: CustomerAddress) => {
+    if (!addressInDeliveryZone(address, deliveryZone)) {
+      const ok = await confirmAction({
+        title: 'Outside delivery area?',
+        description:
+          'This address looks outside the delivery area for this restaurant. Select it anyway?',
+        confirmLabel: 'Select anyway',
+        destructive: false,
+      });
       if (!ok) return;
       toast.warning('Outside delivery area — order may be rejected at checkout');
     }
     onSelect(address.id);
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!selectedId) return;
     const selected = addresses.find((a) => a.id === selectedId);
-    if (
-      selected &&
-      !addressMatchesDeliveryCity(selected, branchCity, restaurantCity)
-    ) {
-      const ok = window.confirm(
-        'Selected address may be outside this restaurant’s delivery area. Continue?',
-      );
+    if (selected && !addressInDeliveryZone(selected, deliveryZone)) {
+      const ok = await confirmAction({
+        title: 'Continue with this address?',
+        description:
+          "Selected address may be outside this restaurant's delivery area.",
+        confirmLabel: 'Continue',
+        destructive: false,
+      });
       if (!ok) return;
     }
     onSelect(selectedId);
@@ -97,7 +100,11 @@ const AddressPickerModal = ({
           <AddressForm
             onSuccess={(address) => {
               onAddressAdded(address);
-              onSelect(address.id);
+              if (addressInDeliveryZone(address, deliveryZone)) {
+                onSelect(address.id);
+              } else {
+                toast.error('Saved, but this address is outside the delivery area for this restaurant.');
+              }
               setShowAddForm(false);
             }}
             onCancel={() => setShowAddForm(false)}
@@ -105,7 +112,7 @@ const AddressPickerModal = ({
         ) : (
           <div className="space-y-3">
             {sortedAddresses.map((address) => {
-              const inZone = addressMatchesDeliveryCity(address, branchCity, restaurantCity);
+              const inZone = addressInDeliveryZone(address, deliveryZone);
               return (
                 <button
                   key={address.id}

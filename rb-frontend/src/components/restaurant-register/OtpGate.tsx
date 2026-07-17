@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, ChefHat, FileText, Loader2, LogOut, Mail, ShieldCheck, Sparkles, Store, Timer, UtensilsCrossed } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -8,17 +9,27 @@ import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { sendOwnerOtp, verifyOwnerOtp } from '@/services/ownerRegisterService';
+import { saasBillingApi } from '@/services/saasBillingApi';
 import type { OwnerVerifyResponse } from '@/types/restaurantRegister';
 
 type OtpGateProps = {
   onVerified: (data: OwnerVerifyResponse, email: string) => void;
 };
 
-const TRUST = ['Free to register', 'Go live in 48 hrs', 'Weekly payouts'];
-
 const OtpGate = ({ onVerified }: OtpGateProps) => {
   const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuth();
+  const trialConfigQuery = useQuery({
+    queryKey: ['saas-trial-config'],
+    queryFn: () => saasBillingApi.getTrialConfig(),
+    staleTime: 5 * 60_000,
+  });
+  const trialDays = trialConfigQuery.data?.trial_period_days;
+  const TRUST = [
+    trialDays != null ? `${trialDays}-day free trial` : 'Free trial on signup',
+    'Go live in 48 hrs',
+    'Weekly payouts',
+  ];
   const [email, setEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [sending, setSending] = useState(false);

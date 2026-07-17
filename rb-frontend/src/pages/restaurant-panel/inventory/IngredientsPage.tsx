@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -115,6 +116,12 @@ const IngredientsPage = () => {
 
   const handleDelete = async (id: number) => {
     if (!restaurantId) return;
+    const ok = await confirmAction({
+      title: 'Remove this ingredient link?',
+      description: 'This ingredient will be unlinked from the menu item.',
+      confirmLabel: 'Remove',
+    });
+    if (!ok) return;
     try {
       await deleteIngredient(restaurantId, id);
       toast.success('Ingredient removed');

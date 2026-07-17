@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { HandCoins, IndianRupee, Loader2, Monitor, Percent, Settings2, Sparkles, AlertTriangle } from "lucide-react";
+import { HandCoins, IndianRupee, Loader2, Percent, Settings2, Sparkles, CalendarDays } from "lucide-react";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { adminPlatformApi, type PlatformSettings } from "@/services/adminPlatformService";
-import {
-  deviceProvisioningApi,
-  type DevicePricingConfig,
-} from "@/services/deviceProvisioningApi";
+import { saasBillingApi } from "@/services/saasBillingApi";
 
 const SettingRow = ({
   label,
@@ -63,7 +59,8 @@ const SectionCard = ({
 const AdminSettings = () => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Partial<PlatformSettings>>({});
-  const [devicePricing, setDevicePricing] = useState<Partial<DevicePricingConfig>>({});
+  const [trialDays, setTrialDays] = useState<number>(14);
+  const [trialEnabled, setTrialEnabled] = useState<boolean>(true);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["admin-settings"],
@@ -77,14 +74,19 @@ const AdminSettings = () => {
     if (data) setForm(data);
   }, [data]);
 
-  const devicePricingQuery = useQuery({
-    queryKey: ["admin-device-pricing"],
-    queryFn: () => deviceProvisioningApi.getAdminPricing(),
+  const saasConfigQuery = useQuery({
+    queryKey: ["admin-saas-billing-config"],
+    queryFn: () => saasBillingApi.adminGetBillingConfig(),
   });
 
   useEffect(() => {
-    if (devicePricingQuery.data) setDevicePricing(devicePricingQuery.data);
-  }, [devicePricingQuery.data]);
+    if (saasConfigQuery.data?.trial_period_days != null) {
+      setTrialDays(saasConfigQuery.data.trial_period_days);
+    }
+    if (saasConfigQuery.data?.trial_enabled != null) {
+      setTrialEnabled(saasConfigQuery.data.trial_enabled);
+    }
+  }, [saasConfigQuery.data]);
 
   const isDirty = useMemo(() => {
     if (!data) return false;
@@ -103,27 +105,6 @@ const AdminSettings = () => {
     return keys.some((key) => form[key] !== data[key]);
   }, [data, form]);
 
-  const isDevicePricingDirty = useMemo(() => {
-    if (!devicePricingQuery.data) return false;
-    const keys: (keyof DevicePricingConfig)[] = [
-      "per_outlet_price",
-      "kiosk_addon_price",
-      "pos_addon_price",
-      "kds_addon_price",
-    ];
-    return keys.some((key) => devicePricing[key] !== devicePricingQuery.data?.[key]);
-  }, [devicePricing, devicePricingQuery.data]);
-
-  const devicePricingPayload = useMemo(
-    () => ({
-      per_outlet_price: devicePricing.per_outlet_price,
-      kiosk_addon_price: devicePricing.kiosk_addon_price,
-      pos_addon_price: devicePricing.pos_addon_price,
-      kds_addon_price: devicePricing.kds_addon_price,
-    }),
-    [devicePricing],
-  );
-
   const saveMutation = useMutation({
     mutationFn: (payload: Partial<PlatformSettings>) => adminPlatformApi.updateSettings(payload),
     onSuccess: (res) => {
@@ -134,25 +115,28 @@ const AdminSettings = () => {
     onError: () => toast.error("Failed to save settings"),
   });
 
-  const saveDevicePricingMutation = useMutation({
-    mutationFn: (payload: Partial<DevicePricingConfig>) =>
-      deviceProvisioningApi.saveAdminPricing(payload),
+  const saveSaasConfigMutation = useMutation({
+    mutationFn: () =>
+      saasBillingApi.adminSaveBillingConfig({
+        trial_period_days: trialDays,
+        trial_enabled: trialEnabled,
+      }),
     onSuccess: (res) => {
-      setDevicePricing(res);
-      queryClient.setQueryData(["admin-device-pricing"], res);
-      queryClient.invalidateQueries({ queryKey: ["admin-device-allocations"] });
-      queryClient.invalidateQueries({ queryKey: ["device-pricing"] });
-      toast.success("Device pricing saved");
+      setTrialDays(res.trial_period_days);
+      setTrialEnabled(res.trial_enabled);
+      queryClient.setQueryData(["admin-saas-billing-config"], res);
+      toast.success("SaaS trial settings saved");
     },
-    onError: () => toast.error("Failed to save device pricing"),
+    onError: () => toast.error("Failed to save SaaS trial settings"),
   });
+
+  const isSaasConfigDirty =
+    Boolean(saasConfigQuery.data) &&
+    (trialDays !== saasConfigQuery.data?.trial_period_days ||
+      trialEnabled !== (saasConfigQuery.data?.trial_enabled ?? true));
 
   const update = (key: keyof PlatformSettings, value: string | boolean) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const updateDevicePricing = (key: keyof DevicePricingConfig, value: string) => {
-    setDevicePricing((prev) => ({ ...prev, [key]: value }));
   };
 
   const lastUpdated = data?.updated_at
@@ -343,94 +327,53 @@ const AdminSettings = () => {
         </SectionCard>
 
         <SectionCard
-          title="Outlet device pricing (SaaS)"
-          description="Every branch pays a flat per-outlet fee (includes 1 kiosk + 1 POS + 1 KDS). Extra units beyond the first of each type use add-on prices."
-          icon={Monitor}
+          title="SaaS trial"
+          description="Free trial for new restaurant registrations (Plans & Billing). Changes apply only to new signups."
+          icon={CalendarDays}
         >
-          {!devicePricingQuery.data?.is_configured ? (
-            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <p>
-                <span className="font-semibold">Pricing not configured</span> — all costs showing ₹0 until
-                you set prices and save.
-              </p>
-            </div>
-          ) : null}
-
-          <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
-            <Label htmlFor="per_outlet_price" className="text-sm font-bold text-slate-900">
-              Per-outlet price
-            </Label>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Flat monthly fee per branch/outlet — covers 1 kiosk, 1 POS, and 1 KDS.
-            </p>
-            <div className="relative mt-3 max-w-xs">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">
-                ₹
-              </span>
+          <SettingRow
+            label="Enable free trial for new signups"
+            description="When off, new restaurants must pick a plan before Live Orders, POS, and KDS are available."
+          >
+            <Switch checked={trialEnabled} onCheckedChange={setTrialEnabled} />
+          </SettingRow>
+          <SettingRow
+            label="Trial period"
+            description={
+              trialEnabled
+                ? "Applies to newly registered restaurants. Existing trials keep their original end date."
+                : "Not used while free trial is disabled."
+            }
+          >
+            <div className={`relative ${trialEnabled ? "" : "opacity-50"}`}>
               <Input
-                id="per_outlet_price"
                 type="number"
-                min={0}
+                min={1}
+                max={365}
                 step={1}
-                className="rounded-xl border-orange-200 bg-white pl-8 text-lg font-semibold"
-                value={devicePricing.per_outlet_price ?? ""}
-                onChange={(e) => updateDevicePricing("per_outlet_price", e.target.value)}
+                className="rounded-xl pr-14"
+                value={trialDays}
+                onChange={(e) => setTrialDays(Number(e.target.value) || 1)}
+                disabled={!trialEnabled}
               />
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
-                / month
+                days
               </span>
             </div>
-          </div>
-
-          <div className="space-y-3 border-t border-slate-100 pt-4">
-            <div>
-              <p className="text-sm font-bold text-slate-900">Extra device pricing</p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Charged per additional unit beyond the first kiosk, POS, or KDS at each branch.
-              </p>
-            </div>
-            {(
-              [
-                ["kiosk_addon_price", "Extra kiosk", "cost per unit beyond the first kiosk per branch"],
-                ["pos_addon_price", "Extra POS", "cost per unit beyond the first POS per branch"],
-                ["kds_addon_price", "Extra KDS", "cost per unit beyond the first KDS per branch"],
-              ] as const
-            ).map(([key, label, description]) => (
-              <SettingRow key={key} label={label} description={description}>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
-                    ₹
-                  </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1}
-                    className="rounded-xl pl-7 pr-14"
-                    value={devicePricing[key] ?? ""}
-                    onChange={(e) => updateDevicePricing(key, e.target.value)}
-                  />
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
-                    / mo
-                  </span>
-                </div>
-              </SettingRow>
-            ))}
-          </div>
-
-          <div className="flex justify-end pt-2">
+          </SettingRow>
+          <div className="flex justify-end pt-1">
             <Button
               className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
-              disabled={!isDevicePricingDirty || saveDevicePricingMutation.isPending}
-              onClick={() => saveDevicePricingMutation.mutate(devicePricingPayload)}
+              disabled={!isSaasConfigDirty || saveSaasConfigMutation.isPending}
+              onClick={() => saveSaasConfigMutation.mutate()}
             >
-              {saveDevicePricingMutation.isPending ? (
+              {saveSaasConfigMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Saving…
                 </>
               ) : (
-                "Save device pricing"
+                "Save trial settings"
               )}
             </Button>
           </div>

@@ -2,6 +2,17 @@
 
 from rb.models import Branch, RestaurantStaff
 from rb.restaurant_permissions import user_has_branch_access
+from rb.saas_billing_services import get_subscription_access_payload, restaurant_saas_live_ops_allowed
+
+LIVE_OPS_MODULE_KEYS = frozenset({'pos', 'kds'})
+
+# Staff module key → SaaS addon/feature code (None = not feature-gated)
+MODULE_FEATURE_KEYS = {
+    'pos': 'pos',
+    'kds': 'kds',
+    'tables': 'captain_app',
+    'takeaway': 'delivery',
+}
 
 STAFF_DASHBOARD_MODULES = (
     {
@@ -96,10 +107,30 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
     if staff is None or not staff.restaurant.is_active:
         return None
 
+    restaurant = staff.restaurant
     permissions = staff.get_permissions()
+    live_ops_allowed = restaurant_saas_live_ops_allowed(restaurant)
+    branch = _resolve_active_branch(staff, branch_id)
+    saas_access = get_subscription_access_payload(restaurant, branch=branch)
+    features = saas_access.get('features') or {}
+    # Only hide modules after purchase — before that staff see everything they have permission for.
+    enforce_features = saas_access.get('status') in ('active', 'past_due')
+
     modules = []
     for module in STAFF_DASHBOARD_MODULES:
-        enabled = bool(permissions.get(module['permission']))
+        has_permission = bool(permissions.get(module['permission']))
+        needs_live_ops = module['key'] in LIVE_OPS_MODULE_KEYS
+        feature_code = MODULE_FEATURE_KEYS.get(module['key'])
+        feature_ok = (
+            True
+            if (not enforce_features or feature_code is None)
+            else bool(features.get(feature_code, False))
+        )
+        enabled = has_permission and feature_ok and (live_ops_allowed if needs_live_ops else True)
+        blocked_by_plan = has_permission and (
+            (needs_live_ops and not live_ops_allowed)
+            or (enforce_features and feature_code is not None and not feature_ok)
+        )
         modules.append(
             {
                 'key': module['key'],
@@ -109,12 +140,13 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
                 'permission': module['permission'],
                 'icon': module['icon'],
                 'enabled': enabled,
+                'requires_live_ops': needs_live_ops,
+                'blocked_by_plan': blocked_by_plan,
+                'requires_feature': feature_code,
             }
         )
 
     allowed_modules = [m for m in modules if m['enabled']]
-    branch = _resolve_active_branch(staff, branch_id)
-    restaurant = staff.restaurant
 
     return {
         'staff': {
@@ -143,4 +175,7 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
         'permissions': permissions,
         'allowed_modules_count': len(allowed_modules),
         'modules': modules,
+        'live_ops_allowed': live_ops_allowed,
+        'features': features,
+        'saas_access': saas_access,
     }

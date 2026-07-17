@@ -1,0 +1,76 @@
+{
+  "summary": {
+    "generated_at": "2026-07-15T04:45:28.324081+00:00",
+    "total_offers_scanned": 5,
+    "offers_considered": 5,
+    "fingerprint_groups_with_duplicates": 1,
+    "duplicates_identified": 3,
+    "manual_review_count": 0,
+    "delete_candidates": 3,
+    "would_delete_count": 3,
+    "mode": "dry_run",
+    "deleted_count": 0
+  },
+  "rows": [
+    {
+      "action": "keep",
+      "offer_id": 9,
+      "code": "OFFERGP1P1J-COPYGX63XG",
+      "title": "BOGO (Copy)",
+      "restaurant_id": 14,
+      "restaurant_name": "what is this",
+      "fingerprint": "BOGO|PERCENTAGE|0.00|||1|1|100|9||9|delivery|__chain__|2026-07-09T13:19:28.434000+00:00|2026-08-08T13:19:28.434000+00:00",
+      "canonical_offer_id": 9,
+      "canonical_code": "OFFERGP1P1J-COPYGX63XG",
+      "total_used_count": 0,
+      "is_active": true,
+      "is_copy_variant": true,
+      "reason": "canonical record for fingerprint group"
+    },
+    {
+      "action": "delete",
+      "offer_id": 10,
+      "code": "OFFERGP1P1J-COPYGX63XG-COPYY53VZV",
+      "title": "BOGO (Copy) (Copy)",
+      "restaurant_id": 14,
+      "restaurant_name": "what is this",
+      "fingerprint": "BOGO|PERCENTAGE|0.00|||1|1|100|9||9|delivery|__chain__|2026-07-09T13:19:28.434000+00:00|2026-08-08T13:19:28.434000+00:00",
+      "canonical_offer_id": 9,
+      "canonical_code": "OFFERGP1P1J-COPYGX63XG",
+      "total_used_count": 0,
+      "is_active": true,
+      "is_copy_variant": true,
+      "reason": "duplicate of canonical offer"
+    },
+    {
+      "action": "delete",
+      "offer_id": 11,
+      "code": "OFFERGP1P1J-COPYGX63XG-COPYY53VZV-COPYGMU6IB",
+      "title": "BOGO (Copy) (Copy) (Copy)",
+      "restaurant_id": 14,
+      "restaurant_name": "what is this",
+      "fingerprint": "BOGO|PERCENTAGE|0.00|||1|1|100|9||9|delivery|__chain__|2026-07-09T13:19:28.434000+00:00|2026-08-08T13:19:28.434000+00:00",
+      "canonical_offer_id": 9,
+      "canonical_code": "OFFERGP1P1J-COPYGX63XG",
+      "total_used_count": 0,
+      "is_active": true,
+      "is_copy_variant": true,
+      "reason": "duplicate of canonical offer"
+    },
+    {
+      "action": "delete",
+      "offer_id": 12,
+      "code": "OFFERGP1P1J-COPYGX63XG-COPYY53VZV-COPYGMU6IB5B3VDL",
+      "title": "BOGO (Copy) (Copy) (Copy) (Copy)",
+      "restaurant_id": 14,
+      "restaurant_name": "what is this",
+      "fingerprint": "BOGO|PERCENTAGE|0.00|||1|1|100|9||9|delivery|__chain__|2026-07-09T13:19:28.434000+00:00|2026-08-08T13:19:28.434000+00:00",
+      "canonical_offer_id": 9,
+      "canonical_code": "OFFERGP1P1J-COPYGX63XG",
+      "total_used_count": 0,
+      "is_active": true,
+      "is_copy_variant": true,
+      "reason": "duplicate of canonical offer"
+    }
+  ]
+}

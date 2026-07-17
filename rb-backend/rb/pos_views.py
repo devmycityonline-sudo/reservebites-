@@ -131,7 +131,7 @@ class PosOrderCreateView(APIView):
         except serializers.ValidationError as exc:
             return validation_error_response(exc.detail)
         try:
-            assert_pos_branch_access(request.user, branch)
+            assert_pos_branch_access(request.user, branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -264,7 +264,7 @@ class PosOrderPayView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -316,7 +316,7 @@ class OrderGenerateBillView(APIView):
         if order.order_source != Order.OrderSource.POS:
             return error_response('Bill generation is only supported for POS orders.', status=status.HTTP_400_BAD_REQUEST)
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -350,7 +350,7 @@ class PosOrderUpdateView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -373,7 +373,7 @@ class PosOrderUpdateView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -425,7 +425,7 @@ class PosOrderCancelView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -465,7 +465,7 @@ class PosOrderStatusView(APIView):
             pk=pk,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -496,7 +496,7 @@ class PosDriveThroughQueueView(APIView):
             restaurant_id=restaurant_id,
         )
         try:
-            assert_pos_branch_access(request.user, branch)
+            assert_pos_branch_access(request.user, branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -516,7 +516,7 @@ class PosDriveThroughSearchView(APIView):
             restaurant_id=restaurant_id,
         )
         try:
-            assert_pos_branch_access(request.user, branch)
+            assert_pos_branch_access(request.user, branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -537,7 +537,7 @@ class PosHeldOrdersListView(APIView):
 
         branch = get_object_or_404(Branch.objects.select_related('restaurant'), pk=branch_id)
         try:
-            assert_pos_branch_access(request.user, branch)
+            assert_pos_branch_access(request.user, branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -590,7 +590,7 @@ class PosOrderHoldView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -619,7 +619,7 @@ class PosOrderRecallView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -664,7 +664,7 @@ class PosOrderTransferTableView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 
@@ -716,7 +716,7 @@ class PosOrderDiscountView(APIView):
             order_source=Order.OrderSource.POS,
         )
         try:
-            assert_pos_branch_access(request.user, order.branch)
+            assert_pos_branch_access(request.user, order.branch, request=request)
         except PermissionError as exc:
             return error_response(str(exc), status=status.HTTP_403_FORBIDDEN)
 

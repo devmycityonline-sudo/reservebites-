@@ -72,6 +72,7 @@ class PublicRestaurantDealListView(APIView):
         deals = RestaurantDeal.objects.filter(
             restaurant=restaurant,
             is_active=True,
+            valid_from__lte=today,
             valid_till__gte=today,
         ).order_by('-is_featured', 'valid_till')
         serializer = PublicRestaurantDealSerializer(deals, many=True)

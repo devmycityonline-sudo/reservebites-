@@ -104,10 +104,10 @@ const LiveOrdersKanbanView = ({
                   const expanded = Boolean(expandedByOrder[order.id]);
 
                   return (
-                    <article
+                      <article
                       key={order.id}
                       className={cn(
-                        "group overflow-hidden rounded-[10px] border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.07)]",
+                        "overflow-hidden rounded-[10px] border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.07)]",
                         queueBorderMap[column.key],
                         "border-l-[3px]",
                         cancelled && "bg-red-50/40",
@@ -155,8 +155,7 @@ const LiveOrdersKanbanView = ({
                         <div
                           className={cn(
                             "mt-0 max-h-0 overflow-hidden opacity-0 transition-all duration-200",
-                            (expanded || false) && "mt-3 max-h-[420px] opacity-100",
-                            !expanded && "group-hover:mt-3 group-hover:max-h-[420px] group-hover:opacity-100",
+                            expanded && "mt-3 max-h-[420px] opacity-100",
                           )}
                         >
                           <div className="space-y-2 border-t border-slate-100 pt-2.5">
@@ -212,7 +211,6 @@ const LiveOrdersKanbanView = ({
                         className={cn(
                           "max-h-0 overflow-hidden border-t border-slate-100 bg-slate-50/60 opacity-0 transition-all duration-200",
                           expanded && "max-h-56 opacity-100",
-                          !expanded && "group-hover:max-h-56 group-hover:opacity-100",
                         )}
                       >
                         <div className="px-3 py-2">

@@ -44,8 +44,6 @@ export const offerApi = {
 
   delete: (id: number) => api.delete(`/api/offers/${id}/`),
 
-  duplicate: (id: number) => api.post<Offer>(`/api/offers/${id}/duplicate/`),
-
   toggleActive: (id: number, branchId: number) =>
     api.post<Offer>(`/api/offers/${id}/toggle/`, { branchId }, { params: { branchId } }),
 

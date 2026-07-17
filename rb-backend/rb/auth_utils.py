@@ -250,6 +250,29 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
     else:
         branch = login_branch
 
+    pos_session_id = None
+    if branch is not None:
+        permissions = staff.get_permissions()
+        if permissions.get('pos'):
+            from rb.saas_device_entitlements import (
+                get_branch_device_total,
+                session_metadata_for_user,
+                try_acquire_device_session,
+            )
+
+            allowed = get_branch_device_total(branch, 'pos')
+            session_id = str(refresh['jti'])
+            ok, err = try_acquire_device_session(
+                branch.id,
+                'pos',
+                session_id,
+                allowed,
+                metadata=session_metadata_for_user(user, role='staff'),
+            )
+            if not ok:
+                raise StaffLoginError(err or 'POS is at capacity for this branch.', 403)
+            pos_session_id = session_id
+
     return {
         'access': str(refresh.access_token),
         'refresh': str(refresh),
@@ -269,7 +292,15 @@ def build_staff_login_payload(user, staff=None, login_branch=None):
         'has_all_branches': staff.branch_id is None,
         'staff_role': staff.role,
         'permissions': staff.get_permissions(),
+        'pos_session_id': pos_session_id,
+        'saas_access': _staff_saas_access_payload(restaurant),
     }
+
+
+def _staff_saas_access_payload(restaurant):
+    from rb.saas_billing_services import get_subscription_access_payload
+
+    return get_subscription_access_payload(restaurant)
 
 
 def user_can_access_restaurant(user, restaurant):

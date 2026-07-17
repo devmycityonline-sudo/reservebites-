@@ -4,9 +4,7 @@ import { Loader2, Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import PurchaseRequestModal from '@/components/inventory/PurchaseRequestModal';
-import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,7 +35,8 @@ const statusTone = (s: string) => {
   return 'amber';
 };
 
-const PurchaseRequestsPage = () => {
+/** Requests tab content for Purchasing page. */
+export const PurchasingRequestsPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [searchParams] = useSearchParams();
   const [requests, setRequests] = useState<PurchaseRequest[]>([]);
@@ -89,12 +88,11 @@ const PurchaseRequestsPage = () => {
   };
 
   return (
-    <InventoryBranchGate moduleLabel="purchase requests">
-      <OwnerPanelLayout>
+    <>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Purchase requests</h1>
+            <h2 className="text-lg font-semibold text-slate-900">Purchase requests</h2>
             <p className="text-sm text-slate-500">Raise and approve restock requests</p>
           </div>
           <Button
@@ -212,9 +210,8 @@ const PurchaseRequestsPage = () => {
         preselectedItemId={preselectedItem}
         onSaved={() => void load()}
       />
-    </OwnerPanelLayout>
-    </InventoryBranchGate>
+    </>
   );
 };
 
-export default PurchaseRequestsPage;
+export default PurchasingRequestsPanel;

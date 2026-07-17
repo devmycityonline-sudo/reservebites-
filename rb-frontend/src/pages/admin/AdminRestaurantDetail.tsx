@@ -1,11 +1,19 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { format } from "date-fns";
-import { ArrowLeft, Building2, Loader2, MapPin } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, Loader2, MapPin, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { adminRestaurantApi, type AdminRestaurantDetail } from "@/services/adminRestaurantService";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
@@ -20,10 +28,13 @@ const AdminRestaurantDetail = () => {
   const { restaurantId } = useParams();
   const [detail, setDetail] = useState<AdminRestaurantDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [confirmAction, setConfirmAction] = useState<"suspend" | "activate" | null>(null);
+  const [actionSaving, setActionSaving] = useState(false);
 
-  useEffect(() => {
+  const loadDetail = useCallback(() => {
     const id = Number(restaurantId);
     if (!id) {
+      setDetail(null);
       setLoading(false);
       return;
     }
@@ -31,9 +42,39 @@ const AdminRestaurantDetail = () => {
     adminRestaurantApi
       .detail(id)
       .then(({ data }) => setDetail(data))
-      .catch(() => toast.error("Failed to load restaurant."))
+      .catch(() => {
+        setDetail(null);
+        toast.error("Failed to load restaurant.");
+      })
       .finally(() => setLoading(false));
   }, [restaurantId]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
+
+  const handleConfirmAction = async () => {
+    if (!detail || !confirmAction) return;
+    setActionSaving(true);
+    try {
+      if (confirmAction === "suspend") {
+        await adminRestaurantApi.suspend(detail.id);
+        toast.success("Restaurant suspended.");
+      } else {
+        await adminRestaurantApi.activate(detail.id);
+        toast.success("Restaurant activated.");
+      }
+      setConfirmAction(null);
+      const { data } = await adminRestaurantApi.detail(detail.id);
+      setDetail(data);
+    } catch {
+      toast.error(
+        confirmAction === "suspend" ? "Failed to suspend restaurant." : "Failed to activate restaurant.",
+      );
+    } finally {
+      setActionSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -60,6 +101,9 @@ const AdminRestaurantDetail = () => {
     );
   }
 
+  const canSuspend = detail.status === "active";
+  const canActivate = detail.status === "suspended";
+
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
@@ -75,11 +119,35 @@ const AdminRestaurantDetail = () => {
               <p className="text-sm text-gray-500">#{detail.id} • {detail.city || "—"}</p>
             </div>
           </div>
-          <span
-            className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusBadgeClass(detail.status)}`}
-          >
-            {detail.status}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusBadgeClass(detail.status)}`}
+            >
+              {detail.status}
+            </span>
+            {canSuspend ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-xl border-red-200 text-red-700 hover:bg-red-50"
+                onClick={() => setConfirmAction("suspend")}
+              >
+                <XCircle className="mr-1.5 h-4 w-4" />
+                Suspend
+              </Button>
+            ) : null}
+            {canActivate ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-xl border-green-200 text-green-700 hover:bg-green-50"
+                onClick={() => setConfirmAction("activate")}
+              >
+                <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                Activate
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <section className="rounded-2xl bg-white p-5 shadow-sm">
@@ -206,6 +274,48 @@ const AdminRestaurantDetail = () => {
           )}
         </section>
       </div>
+
+      <Dialog open={Boolean(confirmAction)} onOpenChange={(open) => !open && !actionSaving && setConfirmAction(null)}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {confirmAction === "activate" ? "Activate restaurant" : "Suspend restaurant"}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmAction === "activate"
+                ? "This restaurant and its branches will be visible to customers again."
+                : "Suspending will hide the restaurant and block new orders."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={actionSaving} onClick={() => setConfirmAction(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={actionSaving}
+              className={
+                confirmAction === "activate"
+                  ? "bg-green-600 text-white hover:bg-green-700"
+                  : "bg-red-600 text-white hover:bg-red-700"
+              }
+              onClick={() => void handleConfirmAction()}
+            >
+              {actionSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {confirmAction === "activate" ? (
+                <>
+                  {!actionSaving ? <CheckCircle2 className="mr-2 h-4 w-4" /> : null}
+                  Confirm
+                </>
+              ) : (
+                <>
+                  {!actionSaving ? <XCircle className="mr-2 h-4 w-4" /> : null}
+                  Confirm
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AdminPanelLayout>
   );
 };

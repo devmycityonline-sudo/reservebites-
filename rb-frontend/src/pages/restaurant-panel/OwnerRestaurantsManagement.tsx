@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Switch } from '@/components/ui/switch';
 import {
   deleteBranch,
@@ -105,7 +106,12 @@ const OwnerRestaurantsManagement = () => {
 
   const handleDeleteBranch = async (branch: Branch) => {
     if (!restaurantId || branch.is_primary) return;
-    if (!window.confirm(`Delete branch "${branch.name}"?`)) return;
+    const ok = await confirmAction({
+      title: `Delete branch "${branch.name}"?`,
+      description: 'This branch and its linked data will be removed.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteBranch(restaurantId, branch.id);
       setBranches((prev) => prev.filter((b) => b.id !== branch.id));

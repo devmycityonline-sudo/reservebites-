@@ -120,8 +120,28 @@ class IsBranchStaffOrOwnerForTakeaway(IsBranchStaffOrOwnerWithModule):
     module = 'takeaway'
 
 
+def _live_ops_allowed_for_restaurant_id(restaurant_id) -> bool:
+    from rb.models import Restaurant
+    from rb.saas_billing_services import restaurant_saas_live_ops_allowed
+
+    restaurant = Restaurant.objects.filter(pk=restaurant_id).first()
+    return restaurant is not None and restaurant_saas_live_ops_allowed(restaurant)
+
+
 class IsBranchStaffOrOwnerForKds(IsBranchStaffOrOwnerWithModule):
     module = 'kds'
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        restaurant_id = view.kwargs.get('restaurant_id')
+        if not _live_ops_allowed_for_restaurant_id(restaurant_id):
+            self.message = (
+                'Live Orders, POS, and KDS require an active subscription. '
+                'Choose and activate a plan under Plans & Billing.'
+            )
+            return False
+        return True
 
 
 class IsBranchStaffOrOwnerForReservations(IsBranchStaffOrOwnerWithModule):
@@ -130,6 +150,18 @@ class IsBranchStaffOrOwnerForReservations(IsBranchStaffOrOwnerWithModule):
 
 class IsBranchStaffOrOwnerForOrders(IsBranchStaffOrOwnerWithModule):
     module = 'orders'
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        restaurant_id = view.kwargs.get('restaurant_id')
+        if not _live_ops_allowed_for_restaurant_id(restaurant_id):
+            self.message = (
+                'Live Orders, POS, and KDS require an active subscription. '
+                'Choose and activate a plan under Plans & Billing.'
+            )
+            return False
+        return True
 
 
 class IsOwnerOfRestaurant(BasePermission):

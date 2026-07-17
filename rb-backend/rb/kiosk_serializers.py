@@ -108,6 +108,16 @@ class OwnerKioskUpdateSerializer(serializers.ModelSerializer):
         allowed = {choice for choice, _ in Kiosk.Status.choices}
         if value not in allowed:
             raise serializers.ValidationError('Invalid kiosk status.')
+        if (
+            value == Kiosk.Status.ACTIVE
+            and self.instance
+            and self.instance.status != Kiosk.Status.ACTIVE
+        ):
+            from rb.saas_device_entitlements import check_can_add_active_kiosk
+
+            ok, message = check_can_add_active_kiosk(self.instance.branch)
+            if not ok:
+                raise serializers.ValidationError(message)
         return value
 
 
@@ -131,11 +141,6 @@ class KioskActivateSerializer(serializers.Serializer):
         pin = self.validated_data.get('pin')
         qr_secret = self.validated_data.get('qr_secret')
         branch_id = self.validated_data.get('branch_id')
-
-        # TODO(enforcement-phase2): BranchDeviceAllocation now tracks kiosk quota per branch
-        # but is not enforced here yet. Add a check: active Kiosk count for this branch
-        # must not exceed BranchDeviceAllocation(device_type='kiosk').quantity before allowing
-        # new kiosk creation/activation.
 
         qs = Kiosk.objects.select_related('branch', 'branch__restaurant').filter(
             status=Kiosk.Status.ACTIVE,
@@ -281,6 +286,10 @@ class KioskOrderCreateSerializer(serializers.Serializer):
         from rb.branch_querysets import validate_branch_allows_orders
 
         validate_branch_allows_orders(branch, field='branch')
+
+        from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+
+        validate_branch_live_ops_for_customer_order(branch)
         service_type = attrs['service_type']
 
         if service_type == Order.ServiceType.TAKEAWAY and not branch.accepts_takeaway:

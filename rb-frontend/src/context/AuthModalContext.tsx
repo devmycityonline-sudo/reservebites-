@@ -4,8 +4,8 @@ import { AuthModalManager } from "@/components/auth/AuthModalManager";
 export type AuthModalView = "closed" | "login" | "signup";
 
 interface AuthModalContextValue {
-  openLogin: (onSuccess?: () => void) => void;
-  openSignup: (onSuccess?: () => void) => void;
+  openLogin: (onSuccess?: () => void, onDismiss?: () => void) => void;
+  openSignup: (onSuccess?: () => void, onDismiss?: () => void) => void;
   close: () => void;
 }
 
@@ -15,20 +15,26 @@ export const AuthModalProvider = ({ children }: { children: React.ReactNode }) =
   const [activeView, setActiveView] = useState<AuthModalView>("closed");
   const [sessionKey, setSessionKey] = useState(0);
   const onSuccessRef = useRef<(() => void) | null>(null);
+  const onDismissRef = useRef<(() => void) | null>(null);
 
   const close = useCallback(() => {
-    setActiveView("closed");
+    const dismiss = onDismissRef.current;
     onSuccessRef.current = null;
+    onDismissRef.current = null;
+    setActiveView("closed");
+    dismiss?.();
   }, []);
 
-  const openLogin = useCallback((onSuccess?: () => void) => {
+  const openLogin = useCallback((onSuccess?: () => void, onDismiss?: () => void) => {
     onSuccessRef.current = onSuccess ?? null;
+    onDismissRef.current = onDismiss ?? null;
     setSessionKey((key) => key + 1);
     setActiveView("login");
   }, []);
 
-  const openSignup = useCallback((onSuccess?: () => void) => {
+  const openSignup = useCallback((onSuccess?: () => void, onDismiss?: () => void) => {
     onSuccessRef.current = onSuccess ?? null;
+    onDismissRef.current = onDismiss ?? null;
     setSessionKey((key) => key + 1);
     setActiveView("signup");
   }, []);
@@ -36,6 +42,7 @@ export const AuthModalProvider = ({ children }: { children: React.ReactNode }) =
   const handleAuthSuccess = useCallback(() => {
     const callback = onSuccessRef.current;
     onSuccessRef.current = null;
+    onDismissRef.current = null;
     setActiveView("closed");
     callback?.();
   }, []);

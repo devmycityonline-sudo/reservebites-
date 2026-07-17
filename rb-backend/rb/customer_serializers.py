@@ -622,6 +622,14 @@ class CartReadSerializer(serializers.ModelSerializer):
                 'logo': _absolute_media_url(request, r.logo),
                 'city': r.city or '',
                 'branch_city': obj.branch.city or '',
+                'branch_latitude': (
+                    float(obj.branch.latitude) if obj.branch.latitude is not None else None
+                ),
+                'branch_longitude': (
+                    float(obj.branch.longitude) if obj.branch.longitude is not None else None
+                ),
+                'branch_delivery_radius_km': obj.branch.delivery_radius_km,
+                'delivery_radius_km': r.delivery_radius_km,
             }
         return None
 
@@ -900,6 +908,10 @@ class PlaceOrderSerializer(serializers.Serializer):
             raise serializers.ValidationError('No branch selected in cart.')
 
         validate_branch_allows_orders(cart.branch, field='branch')
+
+        from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+
+        validate_branch_live_ops_for_customer_order(cart.branch)
 
         from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
 

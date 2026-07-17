@@ -8,6 +8,7 @@ import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import UploadDropzone from "@/components/panel/UploadDropzone";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -364,7 +365,16 @@ const AdminMarketing = () => {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => deleteOffer.mutate(row.id)}
+                      onClick={() => {
+                        void (async () => {
+                          const ok = await confirmAction({
+                            title: `Delete offer "${row.title}"?`,
+                            description: "This offer will be permanently removed.",
+                            confirmLabel: "Delete",
+                          });
+                          if (ok) deleteOffer.mutate(row.id);
+                        })();
+                      }}
                     >
                       <Trash2 className="h-4 w-4 text-red-500" />
                     </Button>
@@ -396,7 +406,16 @@ const AdminMarketing = () => {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => deleteBanner.mutate(row.id)}
+                      onClick={() => {
+                        void (async () => {
+                          const ok = await confirmAction({
+                            title: "Delete this banner?",
+                            description: "This homepage banner will be permanently removed.",
+                            confirmLabel: "Delete",
+                          });
+                          if (ok) deleteBanner.mutate(row.id);
+                        })();
+                      }}
                     >
                       <Trash2 className="h-4 w-4 text-red-500" />
                     </Button>

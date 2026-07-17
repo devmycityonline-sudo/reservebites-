@@ -480,6 +480,15 @@ class KioskPaymentSession(models.Model):
         return f'{self.reference} ({self.status})'
 
 
+class PaidUnfulfilledKioskPaymentSession(KioskPaymentSession):
+    """Proxy for Django admin: status=paid and no linked order."""
+
+    class Meta:
+        proxy = True
+        verbose_name = 'Paid kiosk session (no order)'
+        verbose_name_plural = 'Paid kiosk sessions (no order)'
+
+
 class Floor(models.Model):
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='floors')
     name = models.CharField(max_length=100)
@@ -963,6 +972,7 @@ class Notification(models.Model):
         LOYALTY_POINTS_REDEEMED = 'loyalty_points_redeemed', 'Loyalty Points Redeemed'
         LOYALTY_ADMIN_ADJUSTMENT = 'loyalty_admin_adjustment', 'Loyalty Admin Adjustment'
         LOYALTY_BIRTHDAY_BONUS = 'loyalty_birthday_bonus', 'Loyalty Birthday Bonus'
+        SAAS_TRIAL_REMINDER = 'saas_trial_reminder', 'SaaS Trial Reminder'
 
     user = models.ForeignKey(
         User,
@@ -1053,6 +1063,9 @@ from rb.order_models import (  # noqa: E402, F401
     RestaurantFavorite,
     DriveThroughQueue,
     KitchenPrepBatch,
+    CustomerCheckoutPaymentSession,
+    PaidUnfulfilledCheckoutSession,
+    PaidCancelledOrRejectedOrder,
 )
 
 from rb.delivery_earnings_models import (  # noqa: E402, F401
@@ -1090,4 +1103,17 @@ from rb.device_provisioning_models import (  # noqa: E402, F401
     BillingAdjustmentLog,
     BranchDeviceAllocation,
     SuperadminPricingConfig,
+)
+from rb.saas_billing_models import (  # noqa: E402, F401
+    AddonModule,
+    BranchAddonSubscription,
+    Invoice,
+    InvoiceLineItem,
+    PendingAddonProration,
+    PendingBillingAdjustment,
+    PricingOffer,
+    RedeemedOffer,
+    RestaurantSubscription,
+    SaaSBillingConfig,
+    SubscriptionPlan,
 )

@@ -14,7 +14,9 @@ const AppLayout = ({ children }: { children: React.ReactNode }) => {
 
   const onTrackingPage =
     pathname.startsWith('/order-tracking/') || pathname.startsWith('/pickup-tracking/');
-  const showLiveBar = Boolean(activeOrder) && !onTrackingPage;
+  const onOrderDetail = /^\/orders\/[^/]+/.test(pathname);
+  // Match LiveOrderBar visibility so we don't reserve empty space when it's hidden.
+  const showLiveBar = Boolean(activeOrder) && !onTrackingPage && !onOrderDetail;
 
   return (
     <div className="min-h-screen flex flex-col">

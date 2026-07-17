@@ -1,3 +1,10 @@
+"""KDS REST views.
+
+Note: concurrent KDS device slots are enforced on the WebSocket consumer path only.
+These REST endpoints are a secondary/fallback poll path when WS is unavailable; they
+do not acquire KDS slots. Primary KDS usage should connect via WebSocket.
+"""
+
 from datetime import timedelta
 
 from django.db import transaction
@@ -187,11 +194,7 @@ def _validate_kds_status_transition(order, current_status, new_status):
 
 
 class KdsQueueView(APIView):
-    """GET /api/restaurants/my/<rid>/branches/<bid>/kds/queue/
-
-    # TODO(enforcement-phase2): Enforce BranchDeviceAllocation KDS quota on KDS sessions
-    # (this view and ws/restaurants/<rid>/branches/<bid>/kds/ websocket consumer).
-    """
+    """GET /api/restaurants/my/<rid>/branches/<bid>/kds/queue/"""
 
     permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForKds]
 

@@ -3,13 +3,12 @@ import { Loader2, Pencil, Plus, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import InventoryBranchGate from '@/components/inventory/InventoryBranchGate';
 import InventoryItemModal from '@/components/inventory/InventoryItemModal';
 import StockInModal from '@/components/inventory/StockInModal';
 import WastageModal from '@/components/inventory/WastageModal';
-import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -29,7 +28,8 @@ import {
 } from '@/services/inventoryApi';
 import type { InventoryCategory, InventoryItem } from '@/types/inventory';
 
-const InventoryItemsPage = () => {
+/** Items tab content for Stock page. */
+export const StockItemsPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [searchParams] = useSearchParams();
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -44,6 +44,10 @@ const InventoryItemsPage = () => {
   const [wastageOpen, setWastageOpen] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [actionItemId, setActionItemId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setLowStockOnly(searchParams.get('low_stock') === 'true');
+  }, [searchParams]);
 
   const load = useCallback(async () => {
     if (!restaurantId || !branchId) return;
@@ -91,7 +95,13 @@ const InventoryItemsPage = () => {
   };
 
   const handleDeactivate = async (item: InventoryItem) => {
-    if (!restaurantId || !branchId || !window.confirm(`Deactivate "${item.name}"?`)) return;
+    if (!restaurantId || !branchId) return;
+    const ok = await confirmAction({
+      title: `Deactivate "${item.name}"?`,
+      description: 'This inventory item will be deactivated.',
+      confirmLabel: 'Deactivate',
+    });
+    if (!ok) return;
     try {
       await deleteItem(restaurantId, branchId, item.id);
       toast.success('Item deactivated');
@@ -102,168 +112,165 @@ const InventoryItemsPage = () => {
   };
 
   return (
-    <InventoryBranchGate moduleLabel="inventory items">
-      <OwnerPanelLayout>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Inventory items</h1>
-            <p className="text-sm text-slate-500">Manage ingredients and supplies</p>
-          </div>
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setItemModalOpen(true);
-            }}
-          >
-            <Plus className="mr-1 h-4 w-4" /> Add item
-          </Button>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Inventory items</h2>
+          <p className="text-sm text-slate-500">Manage ingredients and supplies</p>
         </div>
+        <Button
+          onClick={() => {
+            setEditing(null);
+            setItemModalOpen(true);
+          }}
+        >
+          <Plus className="mr-1 h-4 w-4" /> Add item
+        </Button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              className="pl-9"
-              placeholder="Search by name…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All categories</SelectItem>
-              {categories.map((c) => (
-                <SelectItem key={c.id} value={String(c.id)}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex items-center gap-2">
-            <Switch id="active-only" checked={activeOnly} onCheckedChange={setActiveOnly} />
-            <Label htmlFor="active-only" className="text-sm">
-              Active only
-            </Label>
-          </div>
-          <Button
-            variant={lowStockOnly ? 'default' : 'outline'}
-            onClick={() => setLowStockOnly((v) => !v)}
-          >
-            Low stock
-          </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[200px] flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input
+            className="pl-9"
+            placeholder="Search by name…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
+        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Category" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {categories.map((c) => (
+              <SelectItem key={c.id} value={String(c.id)}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex items-center gap-2">
+          <Switch id="active-only" checked={activeOnly} onCheckedChange={setActiveOnly} />
+          <Label htmlFor="active-only" className="text-sm">
+            Active only
+          </Label>
+        </div>
+        <Button
+          variant={lowStockOnly ? 'default' : 'outline'}
+          onClick={() => setLowStockOnly((v) => !v)}
+        >
+          Low stock
+        </Button>
+      </div>
 
-        {loading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-white shadow-sm">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-slate-50 text-left text-slate-600">
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Unit</th>
-                  <th className="px-4 py-3">Current qty</th>
-                  <th className="px-4 py-3">Reorder qty</th>
-                  <th className="px-4 py-3">Cost/unit</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Actions</th>
+      {loading ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-white shadow-sm">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-slate-50 text-left text-slate-600">
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Unit</th>
+                <th className="px-4 py-3">Current qty</th>
+                <th className="px-4 py-3">Reorder qty</th>
+                <th className="px-4 py-3">Cost/unit</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                    No items found.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                      No items found.
+              ) : (
+                filtered.map((item) => (
+                  <tr key={item.id} className="border-b border-slate-50">
+                    <td className="px-4 py-3 font-medium">{item.name}</td>
+                    <td className="px-4 py-3">{item.category_name ?? '—'}</td>
+                    <td className="px-4 py-3">{item.unit}</td>
+                    <td className="px-4 py-3">
+                      <StatusPill
+                        label={item.is_low_stock ? 'Low' : 'OK'}
+                        tone={item.is_low_stock ? 'red' : 'green'}
+                      />
+                      <span className="ml-2 text-slate-600">
+                        {item.current_qty} {item.unit}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {item.reorder_qty} {item.unit}
+                    </td>
+                    <td className="px-4 py-3">₹{item.cost_per_unit}</td>
+                    <td className="px-4 py-3">
+                      <StatusPill
+                        label={item.is_active ? 'Active' : 'Inactive'}
+                        tone={item.is_active ? 'green' : 'gray'}
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Edit"
+                          onClick={() => {
+                            setEditing(item);
+                            setItemModalOpen(true);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => void toggleActive(item)}>
+                          {item.is_active ? 'Deactivate' : 'Activate'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setActionItemId(item.id);
+                            setStockInOpen(true);
+                          }}
+                        >
+                          Stock in
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setActionItemId(item.id);
+                            setWastageOpen(true);
+                          }}
+                        >
+                          Wastage
+                        </Button>
+                        {item.is_active ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-red-600"
+                            onClick={() => void handleDeactivate(item)}
+                          >
+                            Remove
+                          </Button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
-                ) : (
-                  filtered.map((item) => (
-                    <tr key={item.id} className="border-b border-slate-50">
-                      <td className="px-4 py-3 font-medium">{item.name}</td>
-                      <td className="px-4 py-3">{item.category_name ?? '—'}</td>
-                      <td className="px-4 py-3">{item.unit}</td>
-                      <td className="px-4 py-3">
-                        <StatusPill
-                          label={item.is_low_stock ? 'Low' : 'OK'}
-                          tone={item.is_low_stock ? 'red' : 'green'}
-                        />
-                        <span className="ml-2 text-slate-600">
-                          {item.current_qty} {item.unit}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {item.reorder_qty} {item.unit}
-                      </td>
-                      <td className="px-4 py-3">₹{item.cost_per_unit}</td>
-                      <td className="px-4 py-3">
-                        <StatusPill
-                          label={item.is_active ? 'Active' : 'Inactive'}
-                          tone={item.is_active ? 'green' : 'gray'}
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Edit"
-                            onClick={() => {
-                              setEditing(item);
-                              setItemModalOpen(true);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => void toggleActive(item)}>
-                            {item.is_active ? 'Deactivate' : 'Activate'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setActionItemId(item.id);
-                              setStockInOpen(true);
-                            }}
-                          >
-                            Stock in
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setActionItemId(item.id);
-                              setWastageOpen(true);
-                            }}
-                          >
-                            Wastage
-                          </Button>
-                          {item.is_active ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="text-red-600"
-                              onClick={() => void handleDeactivate(item)}
-                            >
-                              Remove
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <InventoryItemModal
         open={itemModalOpen}
@@ -290,9 +297,8 @@ const InventoryItemsPage = () => {
         preselectedItemId={actionItemId}
         onSaved={() => void load()}
       />
-    </OwnerPanelLayout>
-    </InventoryBranchGate>
+    </div>
   );
 };
 
-export default InventoryItemsPage;
+export default StockItemsPanel;

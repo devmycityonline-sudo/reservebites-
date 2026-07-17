@@ -105,6 +105,14 @@ export const patchStoredAdminUser = (patch: Partial<AuthUser>): AuthUser | null 
   return next;
 };
 
+export const patchStoredOwnerUser = (patch: Partial<AuthUser>): AuthUser | null => {
+  const current = getOwnerUser();
+  if (!current) return null;
+  const next = { ...current, ...patch };
+  localStorage.setItem(OW.user, JSON.stringify(next));
+  return next;
+};
+
 export const getCustomerAccessToken = (): string | null => {
   const direct = localStorage.getItem(CU.access);
   if (direct) return direct;

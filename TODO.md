@@ -1,0 +1,180 @@
+# Standalone TODOs (do not lose before 19-Jul-2026 deadline)
+
+## Offer.disabled_branch_ids schema drift
+- **Status:** Open — logged 14-Jul-2026; do not fix mid-sprint unless blocking a must-ship flow.
+- **Symptom:** DB column `offers.disabled_branch_ids` exists (NOT NULL, no default). Model field was later added in some trees — re-verify whether migrations + model still diverge before treating as done.
+- **Impact:** `Offer.objects.create()` can raise `IntegrityError` when the column lacks a default and the ORM omits it.
+- **Fix later:** Ensure `disabled_branch_ids = models.JSONField(default=list, blank=True)` + migration **or** drop the orphan column after confirming nothing reads it.
+- **Also noted:** comment / field on `rb/offer_models.py`.
+
+## Area-admin: unscoped marketing APIs if marketing.manage granted
+- **Status:** Open — logged 14-Jul-2026; default seed does **not** grant `marketing.manage` to area admins.
+- **Symptom:** Platform banners / offers / experiments admin list+mutate views are **not** geo-scoped (`PlatformBanner` / `PlatformOffer` / `MarketingExperiment` — full table access).
+- **Impact:** If Roles UI grants `marketing.manage` to an area admin, they can read/change **platform-wide** marketing via API (UI already behind that permission).
+- **Fix later:** Geo-scope where meaningful, or keep marketing endpoints `IsSuperAdmin`-only.
+
+## Area-admin: support-admins directory not geo-scoped
+- **Status:** Fixed — 14-Jul-2026. `support_admins_queryset_for_admin` in `admin_scope.py`; area admins only see peer area admins with overlapping cities/states; super still sees everyone.
+- **Symptom (was):** `AdminSupportAdminsListView` returned all `super_admin` + `area_admin` users (emails/names), not limited to region.
+- **Test:** `test_area_admin_support_admins_directory_is_geo_scoped` in `tests_customer_support.py`.
+
+## Area-admin: coupon create missing restaurant-scope validation
+- **Status:** Open — logged 14-Jul-2026; default seed does **not** grant `marketing.manage`.
+- **Symptom:** Coupon **list** is scoped via `coupons_queryset_for_admin`; **create** (`POST`) does not validate `restaurant` against area coverage (can create global/`null` or out-of-area coupons).
+- **Impact:** Only if `marketing.manage` is granted to an area admin.
+- **Fix later:** On create/update, require `restaurant_id` ∈ `restaurant_ids_for_admin(user)` (reject platform-wide coupons for area admins).
+
+## AreaAdmin.areas JSON unused in list scoping
+- **Status:** Open — logged 14-Jul-2026; not blocking.
+- **Symptom:** `AreaAdmin.areas` (localities) is editable in CRUD/UI but `build_area_admin_location_filter` / list helpers only use **cities** and **states**.
+- **Impact:** Finer locality scope is not enforced — admins with only `areas` filled and empty cities/states get empty coverage (or city/state alone is coarser than intended).
+- **Fix later:** Include locality/`areas` match against restaurant locality (or documented “display only”).
+
+## Area-admin: Financials nav hidden even if financials.view is later granted
+- **Status:** Open — logged 14-Jul-2026; intentional UX hide for default seed (area admins lack `financials.view`).
+- **Symptom:** Admin sidebar marks **Financials** (and Settlements / Partner Pay / Access Control / Loyalty / Settings / Device allocations) with `hideForAreaAdmin` in `PanelLayout.tsx`, independent of RBAC.
+- **Impact:** If Roles later grants `financials.view` to an area admin, the BE financials API is geo-scoped and usable, but the **Financials** nav link stays hidden until someone removes/adjusts `hideForAreaAdmin` (or gates nav on `hasPermission('financials.view')` instead).
+- **Fix later:** Drive those nav items from permissions (and super-only flags) instead of a hard `hideForAreaAdmin`, or document that granting `financials.view` also requires a nav change.
+
+## Admin Users: support ticket history in user drill-down
+- **Status:** Open — logged 14-Jul-2026; deferred from User Management polish (c); skip this sprint.
+- **Symptom:** User detail drawer has no support tickets. Admin Support list API/UI has **no `user_id` (or email) filter**, so history cannot be loaded scoped to one customer without a new query param + FE section.
+- **Impact:** Admins must hunt tickets manually on `/admin/support` by name/email; incomplete “deeper drill-down” for Users.
+- **Fix later:** Add `user_id` (and/or email) filter on support ticket list API; show tickets section in `AdminUsers` drawer with optional link to Support.
+
+## Admin Users: account status change audit trail
+- **Status:** Open — logged 14-Jul-2026; deferred from User Management polish (d); greenfield — not a 2h polish item.
+- **Symptom:** Suspend/activate (single + bulk) only flips `User.is_active`. No audit model/table or status-history UI in the user drawer.
+- **Impact:** No who/when/why for account status changes; compliance/support investigations need a trail.
+- **Fix later:** New model (e.g. `UserStatusChangeLog`) + write on PATCH/bulk deactivate/activate + expose on user detail API + render in Users drawer.
+
+## Admin Support: time since last response
+- **Status:** Open — logged 14-Jul-2026; deferred from Support SLA polish; skip this sprint.
+- **Symptom:** Queue has Created + Due/Overdue, but no “last response” age. `SupportTicket` has no `first_response_at` / `last_reply_at`; only `TicketMessage.created_at` exists.
+- **Impact:** Agents can’t see reply lag at a glance; SLA is create→due only (does not reset on admin reply).
+- **Fix later:** Add denormalized `last_reply_at` (and optionally `first_response_at`) updated on message create; expose on list serializer; show “Last reply” column / relative time.
+
+## Admin Support: area-admin ticket scope is assignee-only (product decision)
+- **Status:** Open — logged 14-Jul-2026; **not a code bug** — product discussion for later.
+- **Symptom:** Area admins only see tickets `assigned_to` them (`support_tickets_queryset_for_admin`). Not geo-scoped by restaurant city/state. Only super admin can assign.
+- **Impact:** Regional SLA/overdue view is incomplete unless someone assigns tickets into the area admin’s queue; unassigned tickets stay on the super-admin queue.
+- **Fix later (product):** Decide assignee-vs-geo (or hybrid) scoping; if geo, filter via ticket.order.restaurant / user location and revisit who can assign.
+
+## Admin Support: cross-region ticket assignment has no geo-guard
+- **Status:** Open — logged 14-Jul-2026; deferred from assignment verify; product decision needed.
+- **Symptom:** Super-admin `PATCH assigned_to` accepts any active `super_admin` / `area_admin` id — no check that assignee coverage matches ticket/order restaurant city/state.
+- **Impact:** A Mumbai-region ticket can be assigned to a Delhi-region area admin (and they then see that ticket’s customer thread via assignee scope).
+- **Fix later (product):** Decide whether assignment should be restricted to same-region admins, or cross-region assignment is intentional; if restricted, validate assignee against ticket geo (or coverage overlap).
+
+## Admin Support: no assignment audit trail
+- **Status:** Open — logged 14-Jul-2026; deferred from assignment verify.
+- **Symptom:** `SupportTicket.assigned_to` is a single FK overwrite; no log of who assigned, when, or previous assignee.
+- **Impact:** Cannot reconstruct assignment history for disputes/compliance; only `updated_at` + in-app notification on assign.
+- **Fix later:** Assignment history model (or events) written on assign/unassign/reassign; expose on ticket detail.
+
+## Admin Support: deactivated assignee not checked on assign PATCH
+- **Status:** Open — logged 14-Jul-2026; deferred from assignment verify.
+- **Symptom:** Assign target filter is role ∈ {super, area} only — does not require `is_active=True`. Deactivating an assignee leaves the FK set (`SET_NULL` only on user delete).
+- **Impact:** Ticket can look orphaned (assigned to inactive admin who cannot log in) until a super reassigns; API can also assign to an already-inactive admin.
+- **Fix later:** Require `is_active=True` on assign; optionally auto-unassign or flag tickets when assignee is deactivated.
+
+## Admin Support: assignment notification is in-app only
+- **Status:** Open — logged 14-Jul-2026; deferred from assignment verify.
+- **Symptom:** On assign, creates `Notification` only (title “Support ticket assigned”). No email/push. Reuses `Notification` type `RESERVATION_UPDATE`.
+- **Impact:** Assignees may miss new tickets if they don’t watch in-app bell; wrong type enum pollutes notification filtering.
+- **Fix later:** Dedicated notification type + optional email/push when product wants it.
+
+## Owner Settlements: automation BLOCKED on RazorpayX
+- **Status:** Blocked — logged 14-Jul-2026 after Analytics/Reviews/Settlements STEP 0; **no owner STEP 1** until RazorpayX lands (Financials & Settlements / Payouts & Settlement Automation).
+- **Symptom:** Owner settlement ledger + bank details work read-only today; payouts are super-admin manual mark-paid (UTR). RazorpayX is fully greenfield — no `RAZORPAYX_*` env vars, no Contacts/Fund Accounts/Payouts API code.
+- **Impact:** Building owner automation UI now would guess at an interface that does not exist yet.
+- **Hook-in when RazorpayX lands:** Keep using `OwnerSettlements.tsx` status display + `OwnerPayoutBankView` / owner payout-bank APIs (already work read-only). Backend should trigger real payouts and update settlement status automatically instead of manual mark-paid — owner UI should then reflect paid/failed without new invent-from-scratch screens.
+
+## Admin Restaurants: branch-settings deep links need a destination page first
+- **Status:** Open — logged 14-Jul-2026; deferred from Restaurant & Application Management STEP 1 (item 2 skipped).
+- **Symptom:** Approved detail (`AdminRestaurantDetail`) lists branches display-only. Global Branches “View” links to restaurant detail. There is **no** admin branch-settings route — branch settings live under owner panel (`/restaurant-panel/branches/:id/edit`, `branchSettingsApi`).
+- **Impact:** Cannot “just fix the link target” for admin; deep links have nowhere useful to go.
+- **Fix later:** Build admin branch-settings (or read-only branch ops) page scoped via `get_restaurant_queryset_for_admin` / branch helpers, then wire links from detail + global list. **Rough estimate: 1–2+ days** (new page + APIs/permissions), not polish.
+
+## Admin Restaurants: tabbed approved-restaurant detail hub
+- **Status:** Open — logged 14-Jul-2026; deferred from STEP 1 (bigger than polish).
+- **Symptom:** `AdminRestaurantDetail` is a single scroll snapshot (overview / branches / menu names / orders / staff) — no Overview/Branches/Menu/Docs tabs.
+- **Impact:** Ops feel fragmented vs pending application drawer; admins jump to Branch Menus / Catalog / list for related work.
+- **Fix later:** Tabbed shell on same detail route; keep area-admin scoping on all tab data loaders. **Rough estimate: ~1 day**.
+
+## Admin Restaurants: docs/bank on approved detail
+- **Status:** Open — logged 14-Jul-2026; deferred from STEP 1.
+- **Symptom:** Documents & bank appear on pending review (`ApplicationReadOnlyPanel`) but not on approved `AdminRestaurantDetail`.
+- **Impact:** Admins must hunt application/pending UX or other screens to re-check KYC/bank after approval.
+- **Fix later:** Reuse read-only application sections on approved detail (or dedicated Docs tab). **Rough estimate: ~0.5–1 day**.
+
+## Admin Restaurants: suspended restaurants richer view
+- **Status:** Open — logged 14-Jul-2026; deferred from STEP 1.
+- **Symptom:** Suspended is a status filter on All list only; detail has no suspended-specific context (why suspended, reactivation cues beyond Activate button shipped on detail).
+- **Impact:** Weak ops UX for investigating / reactivating suspended partners.
+- **Fix later:** Dedicated filter tab or suspended detail extras (reason/audit if available). **Rough estimate: ~0.5–1 day** (more if audit trail must be built first).
+
+## Delivery Ordering: Live agent GPS map (greenfield module)
+- **Status:** Open — logged 14-Jul-2026; **do not polish** — full feature build, deferred from Delivery Ordering STEP 1.
+- **Symptom:** `OrderTracking.tsx` / `OrderDetail.tsx` show “Live map tracking coming soon” placeholder only. No agent lat/lng model, no location POST API, no `/ws/...` agent-location channel (order WS is status-only).
+- **Scope when prioritized:** (1) agent app location capture + persist, (2) new WebSocket (or poll) fan-out for assignee tracking, (3) customer map + agent marker on tracking screen. Leave placeholder as-is until then.
+- **Rough estimate: 1.5–2 full days** (not a hours-scale polish item). Depends on map SDK choice + agent app FE work.
+
+## Delivery zone geofencing: coords-missing fallback = city-only (Option A)
+- **Status:** Decided — logged 14-Jul-2026; intentionally leave as-is for launch.
+- **Decision:** When branch or address lat/lng is missing, keep **city-only** matching (Option A). Do **not** hard-fail until coords are set (Option B deferred).
+- **Revisit:** Post-launch Option B once more branches have pinned locations on the map / owner branch form.
+- **Note:** FE radius check still applies whenever both sides have coordinates (mirrors BE).
+- **Local DB snapshot (14-Jul-2026):** active branches on approved+active restaurants = **9**; missing lat **and** lng = **9 (100%)**; with both coords = **0**. Radius geofence is effectively inactive until owners pin locations.
+
+## Delivery zone geofencing: radius data is empty for all live branches
+- **Status:** Open — logged 14-Jul-2026; **not urgent for launch** (Option A city-only fallback covers it), but should be addressed post-launch.
+- **Symptom:** Branch lat/lng fields were added in migration `0071` (~Jul 7), after all 9 currently active branches were created. The fields are optional and not required on branch create/edit, and the partner registration form’s map picker (`Step1RestaurantInfo` / `LocationMap`) collects coordinates but never copies them onto the Branch record on approval. Result: **0 of 9** live branches have coordinates, so radius-based geofencing never actually runs — only city-name matching is active.
+- **Impact:** Delivery zone enforcement is currently weaker than intended platform-wide, not a bug in the zone-check code itself.
+- **Fix later (two options, pick one post-launch; ideally both):**
+  1. Copy lat/lng from the registration application’s LocationMap step onto the Branch record automatically when a restaurant is approved (fixes future onboarding).
+  2. Prompt/require existing owners to pin their branch location via Branches → Edit → Location & delivery area (fixes existing 9 branches).
+
+## Analytics & Platform Settings: which additional PlatformSettings fields (if any)?
+- **Status:** Open product question — logged 14-Jul-2026; do **not** invent fields without a defined list.
+- **Symptom:** Tracker historically said “more platform config fields,” but `AdminSettings` already exposes all `PlatformSettings` model fields. Some (`default_delivery_fee`, `min_order_amount`, `gst_percent`, service feature flags) appear unused by order/checkout runtime today.
+- **Impact:** Speculative new fields risk unused UI and wasted sprint time; dead existing fields may still confuse ops.
+- **Decide later:** Product to list concrete fields needed (or mark unused ones as deprecate/wire-up). No engineering until that list exists.
+- **Done this STEP 1:** Analytics custom-range `from > to` FE guard; `PlatformSettingsSerializer` + `SuperadminPricingConfigSerializer` basic numeric range validation.
+
+## Checkout payments: wire reconcile_checkout_payments to cron
+- **Status:** Open — logged 14-Jul-2026; deferred from Cart/Checkout STEP 1.
+- **Symptom:** `manage.py reconcile_checkout_payments` exists and can fulfill stuck PENDING / PAID-without-order sessions, but nothing in-repo schedules it (no Celery; not in deploy scripts).
+- **Impact:** Mid-payment abandonment / delayed webhook recovery depends on client return **or** someone running the command by hand.
+- **Fix later:** Host crontab (or Hostinger cron / systemd timer), e.g. `*/5 * * * * cd /path/to/rb-backend && venv/bin/python manage.py reconcile_checkout_payments`. Do **not** add Celery just for this.
+
+## Checkout payments: Razorpay refund API for paid-but-cancelled orders
+- **Status:** Open — logged 14-Jul-2026; deferred — bigger than visibility work.
+- **Symptom:** Cancel/reject flips order status only; `payment_status` can stay `paid`; no Razorpay `/refunds` call; `PaymentStatus.REFUNDED` unused for money movement. Applies to **customer checkout, kiosk-placed orders, and POS/bill collections** — none have automated Razorpay refund today.
+- **Impact:** Captured money not returned automatically when order/bill is cancelled/rejected after pay; ops must refund in Razorpay dashboard until API exists.
+- **Fix later:** Integrate Razorpay refund (full + optional partial) across cancel/reject (+ POS void if needed) + admin action; flip `payment_status` / bill state to refunded. **Rough estimate: ~1–1.5 days**.
+- **Visibility now:** Django admin proxies — “Paid sessions (no order)”, “Paid kiosk sessions (no order)”, and “Paid orders cancelled/rejected” (read-only).
+
+## Checkout payments: razorpay_payment_id uniqueness hardening
+- **Status:** Open — logged 14-Jul-2026; not urgent (session lock + order idempotency_key already prevent double fulfill).
+- **Symptom:** `CustomerCheckoutPaymentSession.razorpay_payment_id` (and order_id) are blankable CharFields with **no** unique constraint; no webhook event-id ledger.
+- **Impact:** Defense-in-depth gap only under unusual retries; practical double-order risk already low.
+- **Fix later:** Unique constraint on non-blank `razorpay_payment_id` (partial unique / careful backfill) and/or processed webhook event table.
+
+## Settlement commission vs Financials GMV commission (intentional divergence)
+- **Status:** Noted — product review 14-Jul-2026; not a bug.
+- **Symptom:** Settlement commission and Financials GMV commission use different rate concepts (flat restaurant rate vs per-service PlatformSettings rate) — intentional per product review on 14-Jul-2026, not a bug, but worth revisiting if these need to reconcile in the future.
+- **Impact:** Settlements can disagree with Financials commission totals for the same GMV window; expected until product asks them to align.
+- **Fix later:** Revisit only if ops/finance need one reconciled number (Option C).
+
+## Admin Settlements: Hold + Unhold UI wiring
+- **Status:** Open — logged 14-Jul-2026; deferred from Financials & Settlements STEP 1.
+- **Symptom:** Hold API exists (`POST /api/admin/restaurant-settlements/<id>/hold/`) and unused client helpers live in `adminSettlementsApi.ts`, but live `AdminSettlements.tsx` has no Hold/Unhold actions (only generate + mark-paid). No unhold endpoint either.
+- **Impact:** Ops cannot put settlements on hold from the product UI; on-hold rows (if set via API) cannot be released or marked paid from UI.
+- **Fix later:** Wire Hold (+ Unhold or release-to-pending) into AdminSettlements; prefer `/api/admin/settlements/` consistent paths. Rough estimate: ~2–4h.
+
+## Admin Settlements: dead adminSettlementsApi cleanup
+- **Status:** Open — logged 14-Jul-2026; deferred (cleanup only).
+- **Symptom:** `rb-frontend/src/services/adminSettlementsApi.ts` (approve/hold against `/api/admin/restaurant-settlements/`) is unused — live UI uses `settlementApi.ts`.
+- **Impact:** Dead code + dual API surfaces confuse future work.
+- **Fix later:** Delete unused client (and optionally retire duplicate approve/hold endpoints once Hold UI uses one path).

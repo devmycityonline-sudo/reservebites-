@@ -138,6 +138,9 @@ def create_razorpay_payment_link(*, amount: Decimal, reference: str, description
             'reference_id': reference[:40],
             'description': (description or 'ReserveBites payment')[:255],
             'notify': {'sms': False, 'email': False},
+            # Copied onto payment.entity.notes so webhooks can match POS sessions
+            # when Razorpay omits order_id at payment-link create time.
+            'notes': {'checkout_reference': reference[:40]},
         },
         timeout=15,
     )
@@ -241,9 +244,14 @@ def handle_razorpay_webhook_event(event: dict) -> bool:
     payment = event.get('payload', {}).get('payment', {}).get('entity', {})
     order_id = payment.get('order_id')
     payment_id = payment.get('id')
-    if not order_id:
-        return False
-    session = KioskPaymentSession.objects.filter(razorpay_order_id=order_id).first()
+    notes = payment.get('notes') or {}
+    checkout_reference = ''
+    if isinstance(notes, dict):
+        checkout_reference = (notes.get('checkout_reference') or '').strip()
+
+    session = None
+    if order_id:
+        session = KioskPaymentSession.objects.filter(razorpay_order_id=order_id).first()
     if session is not None:
         mark_kiosk_session_paid(session, payment_id=payment_id or '')
         return True
@@ -254,13 +262,27 @@ def handle_razorpay_webhook_event(event: dict) -> bool:
     )
     from rb.order_models import CustomerCheckoutPaymentSession
 
-    checkout_session = (
-        CustomerCheckoutPaymentSession.objects.filter(razorpay_order_id=order_id)
-        .select_related('user')
-        .first()
-    )
+    checkout_session = None
+    if order_id:
+        checkout_session = (
+            CustomerCheckoutPaymentSession.objects.filter(razorpay_order_id=order_id)
+            .select_related('user')
+            .first()
+        )
+    # POS payment links often omit order_id at create; match via notes from the link.
+    if checkout_session is None and checkout_reference:
+        checkout_session = (
+            CustomerCheckoutPaymentSession.objects.filter(reference=checkout_reference)
+            .select_related('user')
+            .first()
+        )
+        if checkout_session is not None and order_id and not checkout_session.razorpay_order_id:
+            checkout_session.razorpay_order_id = order_id
+            checkout_session.save(update_fields=['razorpay_order_id'])
+
     if checkout_session is None:
         return False
+
     request = build_checkout_request_for_user(checkout_session.user)
     fulfilled, _ = fulfill_customer_checkout_payment_session(
         checkout_session,

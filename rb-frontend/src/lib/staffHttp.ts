@@ -3,7 +3,6 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import {
-  clearStaffSession,
   getStaffAccessToken,
   getStaffRefreshToken,
   saveStaffSession,
@@ -19,6 +18,34 @@ type ApiEnvelope<T> = {
   message?: string;
   error?: string;
 };
+
+let refreshPromise: Promise<string | null> | null = null;
+
+/** Silently renew staff access token. Never clears session — logout is click-only. */
+export async function refreshStaffAccessToken(): Promise<string | null> {
+  const refresh = getStaffRefreshToken();
+  if (!refresh) return null;
+
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = axios
+    .post<{ access: string; refresh?: string }>(`${getApiBaseUrl()}/api/token/refresh/`, {
+      refresh,
+    })
+    .then(({ data }) => {
+      localStorage.setItem('staff_access', data.access);
+      if (data.refresh) {
+        localStorage.setItem('staff_refresh', data.refresh);
+      }
+      return data.access;
+    })
+    .catch(() => null)
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
 
 export const staffHttp = axios.create({
   headers: { 'Content-Type': 'application/json' },
@@ -44,27 +71,14 @@ staffHttp.interceptors.response.use(
     }
 
     originalRequest._retry = true;
-    const refresh = getStaffRefreshToken();
-    if (!refresh) {
-      clearStaffSession();
+    const newAccess = await refreshStaffAccessToken();
+    if (!newAccess) {
+      // Do not auto-logout — staff must click Logout explicitly.
       return Promise.reject(error);
     }
 
-    try {
-      const { data } = await axios.post<{ access: string; refresh?: string }>(
-        `${getApiBaseUrl()}/api/token/refresh/`,
-        { refresh },
-      );
-      localStorage.setItem('staff_access', data.access);
-      if (data.refresh) {
-        localStorage.setItem('staff_refresh', data.refresh);
-      }
-      originalRequest.headers.Authorization = `Bearer ${data.access}`;
-      return staffHttp(originalRequest);
-    } catch {
-      clearStaffSession();
-      return Promise.reject(error);
-    }
+    originalRequest.headers.Authorization = `Bearer ${newAccess}`;
+    return staffHttp(originalRequest);
   },
 );
 

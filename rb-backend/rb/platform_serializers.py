@@ -9,6 +9,18 @@ def absolute_media_url(request, file_field):
 
 
 class PlatformSettingsSerializer(serializers.ModelSerializer):
+    PERCENT_FIELDS = (
+        'commission_delivery',
+        'commission_dine_in',
+        'commission_takeaway',
+        'commission_drive_through',
+        'gst_percent',
+    )
+    NON_NEGATIVE_FIELDS = (
+        'default_delivery_fee',
+        'min_order_amount',
+    )
+
     class Meta:
         model = PlatformSettings
         fields = [
@@ -24,6 +36,29 @@ class PlatformSettingsSerializer(serializers.ModelSerializer):
             'feature_flag_takeaway',
             'updated_at',
         ]
+        read_only_fields = ['updated_at']
+
+    def validate(self, attrs):
+        errors = {}
+        for field in self.PERCENT_FIELDS:
+            if field not in attrs:
+                continue
+            value = attrs[field]
+            if value is None:
+                continue
+            if value < 0 or value > 100:
+                errors[field] = 'Must be between 0 and 100.'
+        for field in self.NON_NEGATIVE_FIELDS:
+            if field not in attrs:
+                continue
+            value = attrs[field]
+            if value is None:
+                continue
+            if value < 0:
+                errors[field] = 'Must be zero or greater.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 class PlatformBannerSerializer(serializers.ModelSerializer):

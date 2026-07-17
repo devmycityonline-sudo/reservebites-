@@ -37,6 +37,7 @@ from rb.delivery_earnings_services import (
     evaluate_surge_conditions,
     get_active_pricing_config,
     get_surge_multiplier,
+    mark_agent_payout_as_paid,
     week_bounds,
 )
 from rb.order_models import DeliveryAgent, Order
@@ -238,15 +239,10 @@ class AdminPayoutApproveView(APIView):
         payout = AgentPayout.objects.filter(pk=pk).first()
         if not payout:
             return error_response('Payout not found.', status=status.HTTP_404_NOT_FOUND)
-        payout.status = AgentPayout.Status.PAID
-        payout.paid_at = timezone.now()
-        payout.payment_reference = request.data.get('payment_reference', '')
-        payout.save(update_fields=['status', 'paid_at', 'payment_reference'])
-        DeliveryAgentEarning.objects.filter(
-            agent=payout.agent,
-            created_at__date__gte=payout.week_start,
-            created_at__date__lte=payout.week_end,
-        ).update(status=DeliveryAgentEarning.Status.PAID)
+        mark_agent_payout_as_paid(
+            payout,
+            payment_reference=request.data.get('payment_reference', ''),
+        )
         return success_response(AgentPayoutSerializer(payout).data, message='Payout approved')
 
 
@@ -273,9 +269,7 @@ class AdminBulkApprovePayoutsView(APIView):
         ids = request.data.get('payout_ids', [])
         updated = 0
         for payout in AgentPayout.objects.filter(pk__in=ids, status=AgentPayout.Status.PENDING):
-            payout.status = AgentPayout.Status.PAID
-            payout.paid_at = timezone.now()
-            payout.save(update_fields=['status', 'paid_at'])
+            mark_agent_payout_as_paid(payout)
             updated += 1
         return success_response({'updated': updated}, message=f'{updated} payouts approved')
 

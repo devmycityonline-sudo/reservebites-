@@ -848,3 +848,21 @@ class CustomerCheckoutPaymentSession(models.Model):
 
     def __str__(self):
         return f'{self.reference} ({self.status})'
+
+
+class PaidUnfulfilledCheckoutSession(CustomerCheckoutPaymentSession):
+    """Proxy for Django admin: status=paid and no linked order."""
+
+    class Meta:
+        proxy = True
+        verbose_name = 'Paid session (no order)'
+        verbose_name_plural = 'Paid sessions (no order)'
+
+
+class PaidCancelledOrRejectedOrder(Order):
+    """Proxy for Django admin: payment captured but order cancelled/rejected."""
+
+    class Meta:
+        proxy = True
+        verbose_name = 'Paid order cancelled/rejected'
+        verbose_name_plural = 'Paid orders cancelled/rejected'

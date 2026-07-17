@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useSupportTicketLiveUpdates } from "@/hooks/useSupportTicketLiveUpdates";
 import { useAdminPermissions } from "@/hooks/useAdminPermissions";
 import type { SupportTicketWsPayload } from "@/lib/supportTicketWebSocket";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -148,7 +149,17 @@ const AdminSupport = () => {
   });
 
   const ticket: SupportTicketDetail | undefined = detailQuery.data;
-  const tickets: SupportTicket[] = ticketsQuery.data ?? [];
+  const tickets: SupportTicket[] = useMemo(() => {
+    const rows = [...(ticketsQuery.data ?? [])];
+    rows.sort((a, b) => {
+      if (a.is_overdue !== b.is_overdue) return a.is_overdue ? -1 : 1;
+      const aDue = a.due_at ? new Date(a.due_at).getTime() : Number.POSITIVE_INFINITY;
+      const bDue = b.due_at ? new Date(b.due_at).getTime() : Number.POSITIVE_INFINITY;
+      if (aDue !== bDue) return aDue - bDue;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    return rows;
+  }, [ticketsQuery.data]);
   const showDetailLoading = selectedId != null && detailQuery.isFetching && !ticket;
   const showDetailError = selectedId != null && detailQuery.isError;
 
@@ -208,16 +219,23 @@ const AdminSupport = () => {
                     <th className="px-3 py-2">Order</th>
                     <th className="px-3 py-2">Category</th>
                     <th className="px-3 py-2">Priority</th>
+                    <th className="px-3 py-2">Created</th>
                     <th className="px-3 py-2">Due</th>
                     <th className="px-3 py-2">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {tickets.map((row, idx) => (
+                  {tickets.map((row) => (
                     <tr
                       key={row.id}
                       onClick={() => setSelectedId(row.id)}
-                      className={`cursor-pointer border-b ${idx % 2 === 0 ? "bg-gray-50" : "bg-white"} ${selectedId === row.id ? "bg-orange-50" : "hover:bg-orange-50/40"}`}
+                      className={cn(
+                        "cursor-pointer border-b",
+                        row.is_overdue
+                          ? "bg-red-50/90 hover:bg-red-50"
+                          : "bg-white hover:bg-orange-50/40",
+                        selectedId === row.id && (row.is_overdue ? "bg-red-100/90 ring-1 ring-inset ring-red-200" : "bg-orange-50"),
+                      )}
                     >
                       <td className="px-3 py-2 font-medium">{row.ticket_number}</td>
                       <td className="px-3 py-2">{row.user_name}</td>
@@ -234,10 +252,13 @@ const AdminSupport = () => {
                       </td>
                       <td className="px-3 py-2">{row.category_label || "—"}</td>
                       <td className="px-3 py-2 capitalize">{row.priority}</td>
+                      <td className="px-3 py-2 text-xs text-gray-600" title={format(new Date(row.created_at), "MMM d, yyyy h:mm a")}>
+                        {formatDistanceToNow(new Date(row.created_at), { addSuffix: true })}
+                      </td>
                       <td className="px-3 py-2">
                         {row.due_at ? (
                           <div className="space-y-1">
-                            <p className="text-xs text-gray-600">
+                            <p className={cn("text-xs", row.is_overdue ? "font-medium text-red-700" : "text-gray-600")}>
                               {format(new Date(row.due_at), "MMM d, h:mm a")}
                             </p>
                             {row.is_overdue ? (

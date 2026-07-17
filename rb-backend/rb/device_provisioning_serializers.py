@@ -8,6 +8,13 @@ from rb.device_provisioning_services import (
 
 
 class SuperadminPricingConfigSerializer(serializers.ModelSerializer):
+    PRICE_FIELDS = (
+        'per_outlet_price',
+        'kiosk_addon_price',
+        'pos_addon_price',
+        'kds_addon_price',
+    )
+
     class Meta:
         model = SuperadminPricingConfig
         fields = (
@@ -19,6 +26,20 @@ class SuperadminPricingConfigSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = ('is_configured', 'updated_at')
+
+    def validate(self, attrs):
+        errors = {}
+        for field in self.PRICE_FIELDS:
+            if field not in attrs:
+                continue
+            value = attrs[field]
+            if value is None:
+                continue
+            if value < 0:
+                errors[field] = 'Must be zero or greater.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
     def update(self, instance, validated_data):
         instance = super().update(instance, validated_data)
