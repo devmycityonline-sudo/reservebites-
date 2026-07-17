@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useLocation2 } from "@/components/location/LocationContext";
 import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
@@ -34,6 +35,7 @@ const Index = () => {
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [discoverRestaurants, setDiscoverRestaurants] = useState<RestaurantCardType[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
+  const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
   const [topOffers, setTopOffers] = useState<MarketplaceOffer[]>([]);
   const [topOffersLoading, setTopOffersLoading] = useState(true);
   const [platformOffers, setPlatformOffers] = useState<PlatformOfferPublic[]>([]);
@@ -72,17 +74,26 @@ const Index = () => {
   useEffect(() => {
     let cancelled = false;
     setRestaurantsLoading(true);
+    setCityFilterUnconfirmed(false);
 
     const loadNearbyRestaurants = async () => {
       try {
         let data = await publicApi.getHomeNearbyRestaurants({ city: cityFilter, limit: 20 });
+        let usedFallback = false;
         // Same fallback logic as service listing pages: never show an empty home just due to strict city text mismatch.
         if (cityFilter && data.length === 0) {
           data = await publicApi.getHomeNearbyRestaurants({ limit: 20 });
+          usedFallback = true;
         }
-        if (!cancelled) setDiscoverRestaurants(data);
+        if (!cancelled) {
+          setDiscoverRestaurants(data);
+          setCityFilterUnconfirmed(usedFallback);
+        }
       } catch {
-        if (!cancelled) setDiscoverRestaurants([]);
+        if (!cancelled) {
+          setDiscoverRestaurants([]);
+          setCityFilterUnconfirmed(false);
+        }
       } finally {
         if (!cancelled) setRestaurantsLoading(false);
       }
@@ -255,6 +266,7 @@ const Index = () => {
 
         <section className="px-4 md:px-6 lg:px-8 xl:px-10 mt-6">
           <h2 className="text-xl font-bold text-gray-900">Nearby Restaurants</h2>
+          <CityFilterHint show={cityFilterUnconfirmed} className="mt-3" />
 
           {restaurantsLoading ? (
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">

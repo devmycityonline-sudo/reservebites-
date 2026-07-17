@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 type Mode = "Delivery" | "Takeaway" | "Dine In" | "Drive Through";
@@ -262,9 +264,19 @@ const PremiumOrderingExperience = ({
               <Link to="/">Back to Home</Link>
             </Button>
             <Button asChild className="gradient-primary rounded-xl text-primary-foreground">
-              <Link to={mode === "Delivery" ? "/takeaway" : mode === "Takeaway" ? "/dine-in" : mode === "Dine In" ? "/drive-through" : "/delivery"}>
+              <ModeNavLink
+                to={
+                  mode === "Delivery"
+                    ? ORDER_MODE_HUB_PATHS.takeaway
+                    : mode === "Takeaway"
+                      ? ORDER_MODE_HUB_PATHS.dine_in
+                      : mode === "Dine In"
+                        ? ORDER_MODE_HUB_PATHS.drive_through
+                        : ORDER_MODE_HUB_PATHS.delivery
+                }
+              >
                 Next Flow
-              </Link>
+              </ModeNavLink>
             </Button>
           </div>
         )}

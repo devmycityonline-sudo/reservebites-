@@ -178,3 +178,16 @@
 - **Symptom:** `rb-frontend/src/services/adminSettlementsApi.ts` (approve/hold against `/api/admin/restaurant-settlements/`) is unused — live UI uses `settlementApi.ts`.
 - **Impact:** Dead code + dual API surfaces confuse future work.
 - **Fix later:** Delete unused client (and optionally retire duplicate approve/hold endpoints once Hold UI uses one path).
+
+## Restaurant page ?mode= bypasses mode-switch cart guard
+- **Status:** Open — logged 17-Jul-2026; out of scope for original QA hub-switch cases.
+- **Symptom:** Restaurant page `?mode=` query param switches are not covered by the mode-switch cart guard (only hub-level navigation is) — cart can carry across via this path until the add-to-cart restaurant guard catches it.
+- **Impact:** Customer can change service mode on a restaurant URL without the clear-cart confirm shown on Delivery/Takeaway/Drive-through/Dine-in hub switches; may confuse if they expect the same prompt.
+- **Fix later:** Review whether `?mode=` changes should also go through `useModeSwitchGuard` / clear-cart confirm, or document as intentional until product decides.
+
+## Dish search: multi-word non-contiguous queries
+- **Status:** Open — logged 17-Jul-2026; not urgent pending QA retest.
+- **Symptom:** Dish search doesn't handle multi-word non-contiguous queries (e.g. `bbq pizza` fails to match `BBQ Chicken Pizza` because `menu_search.py`'s `icontains` treats the whole query as one substring, no per-word tokenization). Restaurant search already handles this correctly via FULLTEXT per-token matching (`public_api/search.py`) — dish search could use the same approach.
+- **Impact:** Multi-keyword dish queries that skip middle words return empty dish results even when a relevant item exists.
+- **Note:** Not confirmed as the original QA bug (CUS-DISC-B03), which doesn't reproduce with single-word partials like `chicken` or `bbq` — recommend QA retest with those exact terms before treating this as urgent.
+- **Fix later:** Align dish search with restaurant FULLTEXT/per-token matching (or equivalent tokenized AND/OR) if product wants multi-word dish discovery.

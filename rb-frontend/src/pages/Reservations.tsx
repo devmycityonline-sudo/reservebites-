@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Calendar, Clock, Loader2, MapPin, RefreshCw, Users, X } from 'lucide-react';
 
 import AppLayout from '@/components/layout/AppLayout';
+import { ModeNavLink } from '@/hooks/useModeSwitchGuard';
+import { ORDER_MODE_HUB_PATHS } from '@/lib/orderMode';
 import { useCancelReservation, useMyReservations } from '@/hooks/useReservations';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -104,7 +106,7 @@ const Reservations = () => {
             <Calendar className="mx-auto mb-3 h-12 w-12 text-gray-300" />
             <p className="text-gray-500">No reservations found.</p>
             <Button asChild className="mt-4 bg-orange-500 hover:bg-orange-600">
-              <Link to="/dine-in">Book a table</Link>
+              <ModeNavLink to={ORDER_MODE_HUB_PATHS.dine_in}>Book a table</ModeNavLink>
             </Button>
           </div>
         )}

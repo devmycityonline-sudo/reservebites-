@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -453,9 +455,9 @@ const Checkout = () => {
           <p className="text-5xl mb-4">🛒</p>
           <h2 className="font-heading font-semibold text-xl mb-2">Nothing to checkout</h2>
           <p className="text-muted-foreground mb-4">Add items to your cart first</p>
-          <Link to="/delivery">
+          <ModeNavLink to={ORDER_MODE_HUB_PATHS.delivery}>
             <Button className="gradient-primary text-primary-foreground">Browse Delivery</Button>
-          </Link>
+          </ModeNavLink>
         </PageContainer>
       </AppLayout>
     );

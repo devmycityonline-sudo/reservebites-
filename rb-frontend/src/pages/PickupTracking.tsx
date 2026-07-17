@@ -32,6 +32,7 @@ import {
   timelineStepsForService,
   timestampForStep,
 } from "@/components/orders/orderStatusUtils";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -317,11 +318,11 @@ const PickupTracking = () => {
       <PageContainer className="pb-10">
         {/* Header */}
         <div className="mb-6 flex items-center gap-3">
-          <Link to={isAuthenticated ? "/orders" : labels.backPath}>
+          <ModeNavLink to={isAuthenticated ? "/orders" : labels.backPath}>
             <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl hover:bg-gray-100">
               <ArrowLeft className="h-5 w-5" />
             </Button>
-          </Link>
+          </ModeNavLink>
           <div className="min-w-0 flex-1">
             <h1 className="font-heading text-2xl font-bold text-gray-900">{labels.pageTitle}</h1>
             <p className="text-sm text-gray-500">Live updates from the kitchen</p>
@@ -735,7 +736,7 @@ const PickupTracking = () => {
             <div className="space-y-3">
               {isTerminalBad ? (
                 <Button asChild className="h-11 w-full rounded-xl bg-[#f05a28] hover:bg-[#d94f21]">
-                  <Link to={labels.backPath}>Order again</Link>
+                  <ModeNavLink to={labels.backPath}>Order again</ModeNavLink>
                 </Button>
               ) : null}
 

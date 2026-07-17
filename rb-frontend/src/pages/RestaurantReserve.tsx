@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { addDays, format, parseISO } from 'date-fns';
 import {
   Armchair,
@@ -20,6 +20,8 @@ import {
 import AppLayout from '@/components/layout/AppLayout';
 import ProceedToPayLoginSheet from '@/components/flows/ProceedToPayLoginSheet';
 import BookingDatePicker from '@/components/reservations/BookingDatePicker';
+import { ModeNavLink } from '@/hooks/useModeSwitchGuard';
+import { ORDER_MODE_HUB_PATHS } from '@/lib/orderMode';
 import { useAuth } from '@/context/AuthContext';
 import {
   useAvailableTables,
@@ -246,7 +248,7 @@ const RestaurantReserve = () => {
           <Utensils className="mx-auto mb-4 h-12 w-12 text-gray-300" />
           <p className="text-gray-600">This restaurant has no active branches for reservations.</p>
           <Button asChild variant="outline" className="mt-4">
-            <Link to="/dine-in">Browse restaurants</Link>
+            <ModeNavLink to={ORDER_MODE_HUB_PATHS.dine_in}>Browse restaurants</ModeNavLink>
           </Button>
         </div>
       </AppLayout>
@@ -287,7 +289,7 @@ const RestaurantReserve = () => {
                 View my reservations
               </Button>
               <Button variant="outline" className="w-full" asChild>
-                <Link to={backToRestaurantPath}>Back to restaurant</Link>
+                <ModeNavLink to={backToRestaurantPath}>Back to restaurant</ModeNavLink>
               </Button>
             </div>
           </div>
@@ -361,9 +363,9 @@ const RestaurantReserve = () => {
         <div className="border-b bg-white">
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
             <Button variant="ghost" size="icon" asChild className="shrink-0">
-              <Link to={restaurantDetailBackPath}>
+              <ModeNavLink to={restaurantDetailBackPath}>
                 <ChevronLeft className="h-5 w-5" />
-              </Link>
+              </ModeNavLink>
             </Button>
             <div className="min-w-0">
               <p className="text-xs font-medium uppercase tracking-wide text-[#f05a28]">

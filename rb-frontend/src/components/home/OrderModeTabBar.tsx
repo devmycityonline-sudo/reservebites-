@@ -1,33 +1,26 @@
-import { useNavigate, useLocation } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { useLocation } from "react-router-dom";
 import { Bike, UtensilsCrossed, ShoppingBag, CarFront } from "lucide-react";
-import { useCartContext } from "@/components/cart/CartContext";
+
+import { useModeSwitchGuard } from "@/hooks/useModeSwitchGuard";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
+import { cn } from "@/lib/utils";
 
 const tabs = [
-  { label: "Dining Out", icon: UtensilsCrossed, route: "/dine-in", mode: "dine-in" as const },
-  { label: "Delivery", icon: Bike, route: "/delivery", mode: "delivery" as const },
-  { label: "Takeaway", icon: ShoppingBag, route: "/takeaway", mode: "takeaway" as const },
-  { label: "Drive Through", icon: CarFront, route: "/drive-through", mode: "drive-through" as const },
+  { label: "Dining Out", icon: UtensilsCrossed, route: ORDER_MODE_HUB_PATHS.dine_in },
+  { label: "Delivery", icon: Bike, route: ORDER_MODE_HUB_PATHS.delivery },
+  { label: "Takeaway", icon: ShoppingBag, route: ORDER_MODE_HUB_PATHS.takeaway },
+  { label: "Drive Through", icon: CarFront, route: ORDER_MODE_HUB_PATHS.drive_through },
 ];
 
+/**
+ * Optional hub tab bar. Uses the shared mode-switch cart guard
+ * (AlertDialog + normalized drive_through / drive-through comparison).
+ */
 const OrderModeTabBar = () => {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { items, mode, clearCart } = useCartContext();
+  const { requestNavigateToMode } = useModeSwitchGuard();
 
-  const activeRoute = tabs.find((t) => t.route === pathname)?.route ?? "/delivery";
-
-  const handleTabClick = (tab: (typeof tabs)[number]) => {
-    if (tab.route === activeRoute) return;
-    if (items.length > 0 && mode !== tab.mode) {
-      if (window.confirm("Switching mode will clear your cart. Continue?")) {
-        clearCart();
-        navigate(tab.route);
-      }
-    } else {
-      navigate(tab.route);
-    }
-  };
+  const activeRoute = tabs.find((t) => t.route === pathname)?.route ?? ORDER_MODE_HUB_PATHS.delivery;
 
   return (
     <section className="px-4 mt-4">
@@ -37,10 +30,11 @@ const OrderModeTabBar = () => {
           return (
             <button
               key={tab.route}
-              onClick={() => handleTabClick(tab)}
+              type="button"
+              onClick={() => requestNavigateToMode(tab.route)}
               className={cn(
                 "flex items-center gap-2 px-4 py-3 text-sm font-semibold whitespace-nowrap transition-colors relative shrink-0",
-                active ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                active ? "text-primary" : "text-muted-foreground hover:text-foreground",
               )}
             >
               <tab.icon className="h-4 w-4" />

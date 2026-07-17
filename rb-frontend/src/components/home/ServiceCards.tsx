@@ -1,16 +1,17 @@
 import { ArrowRight, Bike, Car, ShoppingBag, UtensilsCrossed } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { useModeSwitchGuard } from "@/hooks/useModeSwitchGuard";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 import { cn } from "@/lib/utils";
 import deliveryImg from "@/assets/delivery_scooter.png";
 import dineOutImg from "@/assets/dine_out.png";
 import driveThroughImg from "@/assets/drive_through.png";
 import pickupImg from "@/assets/pickup_bag.png";
+
 type ServiceCardItem = {
   title: string;
   description: string;
-//   meta: string;
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   image: string;
   route: string;
@@ -22,33 +23,33 @@ const cards: ServiceCardItem[] = [
     description: "Food delivered fast to your doorstep",
     Icon: Bike,
     image: deliveryImg,
-    route: "/delivery",
+    route: ORDER_MODE_HUB_PATHS.delivery,
   },
   {
     title: "Dine In",
     description: "Reserve a table & enjoy dining in",
     Icon: UtensilsCrossed,
     image: dineOutImg,
-    route: "/dine-in",
+    route: ORDER_MODE_HUB_PATHS.dine_in,
   },
   {
     title: "Drive Through",
     description: "Pick up your order without leaving your car",
     Icon: Car,
     image: driveThroughImg,
-    route: "/drive-through",
+    route: ORDER_MODE_HUB_PATHS.drive_through,
   },
   {
     title: "Takeaway",
     description: "Place order & pick up at restaurant",
     Icon: ShoppingBag,
     image: pickupImg,
-    route: "/takeaway",
+    route: ORDER_MODE_HUB_PATHS.takeaway,
   },
 ];
 
 const ServiceCards = () => {
-  const navigate = useNavigate();
+  const { requestNavigateToMode } = useModeSwitchGuard();
 
   return (
     <section className="w-full bg-[#f5f5f5] px-4 py-5 md:px-6 lg:px-8 xl:px-10">
@@ -59,11 +60,11 @@ const ServiceCards = () => {
               key={title}
               role="button"
               tabIndex={0}
-              onClick={() => navigate(route)}
+              onClick={() => requestNavigateToMode(route)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  navigate(route);
+                  requestNavigateToMode(route);
                 }
               }}
               className={cn(
@@ -89,8 +90,6 @@ const ServiceCards = () => {
                   {description}
                 </p>
 
-                {/* <p className="mt-1 text-[11px] font-medium text-[#f05a28]">{meta}</p> */}
-
                 <div className="mt-auto flex justify-end">
                   <img
                     src={image}
@@ -106,7 +105,7 @@ const ServiceCards = () => {
                   aria-label={`Explore ${title}`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    navigate(route);
+                    requestNavigateToMode(route);
                   }}
                   className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-[#f05a28] text-white"
                 >

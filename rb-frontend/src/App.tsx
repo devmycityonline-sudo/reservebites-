@@ -9,6 +9,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { AuthModalProvider } from "@/context/AuthModalContext";
 import { LocationProvider } from "@/components/location/LocationContext";
 import { CartProvider } from "@/components/cart/CartContext";
+import { ModeSwitchGuardProvider } from "@/hooks/useModeSwitchGuard";
 import { ActiveOrderProvider } from "@/context/ActiveOrderContext";
 import AdminRequireAuth from "@/components/auth/AdminRequireAuth";
 import AdminRequireAreaAdmin from "@/components/auth/AdminRequireAreaAdmin";
@@ -197,6 +198,7 @@ const App = () => {
           <AuthModalProvider>
           <LocationProvider>
           <CartProvider>
+          <ModeSwitchGuardProvider>
           <ActiveOrderProvider>
             <Routes>
               <Route path="/login" element={<Navigate to="/" replace />} />
@@ -254,6 +256,9 @@ const App = () => {
               <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
               <Route path="/saved" element={<CustomerRequireAuth><SavedRestaurants /></CustomerRequireAuth>} />
               <Route path="/onboarding" element={<CustomerRequireAuth><Onboarding /></CustomerRequireAuth>} />
+              {/* Order-mode hubs: navigating BETWEEN these with a non-empty cart must go through
+                  ModeNavLink / requestNavigateToMode (useModeSwitchGuard) — raw <Link> or
+                  navigate() bypasses the clear-cart confirm and will quietly regress QA. */}
               <Route path="/delivery" element={<Delivery />} />
               <Route path="/takeaway" element={<Takeaway />} />
               <Route path="/dine-in" element={<DineIn />} />
@@ -434,6 +439,7 @@ const App = () => {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </ActiveOrderProvider>
+          </ModeSwitchGuardProvider>
           </CartProvider>
           </LocationProvider>
           </AuthModalProvider>

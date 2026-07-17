@@ -1,34 +1,35 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Bike, CarFront, Store, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 
 const modes = [
   {
     title: "Delivery",
     desc: "Choose address, browse menu, live cart & checkout.",
     icon: Bike,
-    to: "/delivery",
+    to: ORDER_MODE_HUB_PATHS.delivery,
   },
   {
     title: "Takeaway",
     desc: "Order ahead, select pickup slot, collect faster.",
     icon: Store,
-    to: "/takeaway",
+    to: ORDER_MODE_HUB_PATHS.takeaway,
   },
   {
     title: "Dine In",
     desc: "Advance booking, join queue, or direct seating.",
     icon: UtensilsCrossed,
-    to: "/dine-in",
+    to: ORDER_MODE_HUB_PATHS.dine_in,
   },
   {
     title: "Drive Through",
     desc: "Number plate flow + ticket-style confirmation.",
     icon: CarFront,
-    to: "/drive-through",
+    to: ORDER_MODE_HUB_PATHS.drive_through,
   },
 ];
 
@@ -67,7 +68,7 @@ const OrderModeLauncher = () => {
                     className="w-full gradient-primary rounded-xl text-primary-foreground"
                     onClick={() => setOpen(false)}
                   >
-                    <Link to={mode.to}>Continue</Link>
+                    <ModeNavLink to={mode.to}>Continue</ModeNavLink>
                   </Button>
                 </CardContent>
               </Card>
@@ -80,4 +81,3 @@ const OrderModeLauncher = () => {
 };
 
 export default OrderModeLauncher;
-

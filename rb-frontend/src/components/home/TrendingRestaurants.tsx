@@ -27,6 +27,10 @@ const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps)
             <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
           ))}
         </div>
+      ) : featured.length === 0 ? (
+        <div className="rounded-2xl border bg-white p-10 text-center">
+          <p className="text-muted-foreground">No trending restaurants available yet.</p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {featured.map((r) => (

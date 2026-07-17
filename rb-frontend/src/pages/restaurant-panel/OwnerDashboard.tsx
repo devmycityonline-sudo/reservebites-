@@ -29,11 +29,72 @@ import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
 import { getRestaurantStats } from "@/services/restaurantService";
 import { getOwnerAnalytics } from "@/services/ownerAnalyticsApi";
+import type { OwnerAnalyticsDayPoint } from "@/services/ownerAnalyticsApi";
 import { getOwnerReviews } from "@/services/reviewsApi";
 import { listTables } from "@/services/tablesService";
 import { takeawayApi } from "@/services/takeawayApi";
 import type { Table, TableStatus } from "@/types/table";
 import type { TakeawayOrder } from "@/types/order";
+
+/** Pad last 7 calendar days so the week chart always has a full x-axis. */
+function buildWeekRevenueBars(points: OwnerAnalyticsDayPoint[]): OwnerAnalyticsDayPoint[] {
+  const byDate = new Map(points.map((point) => [point.date, point]));
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(today);
+    day.setDate(today.getDate() - (6 - index));
+    const date = format(day, "yyyy-MM-dd");
+    const existing = byDate.get(date);
+    return (
+      existing ?? {
+        date,
+        label: format(day, "EEE"),
+        value: 0,
+        orders: 0,
+      }
+    );
+  });
+}
+
+function RevenueWeekBars({ points }: { points: OwnerAnalyticsDayPoint[] }) {
+  const bars = useMemo(() => buildWeekRevenueBars(points), [points]);
+  const max = Math.max(...bars.map((entry) => Number(entry.value) || 0), 1);
+  const plotHeightPx = 148;
+
+  return (
+    <div className="flex h-48 gap-1.5 sm:gap-2">
+      {bars.map((row) => {
+        const value = Number(row.value) || 0;
+        const orders = Number(row.orders) || 0;
+        const barHeight = value > 0 ? Math.max(10, Math.round((value / max) * plotHeightPx)) : 4;
+        return (
+          <div key={row.date || row.label} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
+            <div className="flex w-full flex-1 flex-col items-center justify-end">
+              {value > 0 ? (
+                <span className="mb-1 max-w-full truncate text-[10px] font-semibold text-slate-600">
+                  ₹{Math.round(value).toLocaleString("en-IN")}
+                </span>
+              ) : (
+                <span className="mb-1 text-[10px] text-transparent">0</span>
+              )}
+              <div
+                className={cn(
+                  "w-full max-w-[42px] rounded-t-md transition-all",
+                  value > 0 ? "bg-orange-500" : "bg-slate-200",
+                )}
+                style={{ height: `${barHeight}px` }}
+                title={`${row.label}: ₹${value.toLocaleString("en-IN")} · ${orders} order${orders === 1 ? "" : "s"}`}
+              />
+            </div>
+            <span className="shrink-0 text-[10px] font-medium text-slate-500">{row.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 const AnimatedValue = ({ value, prefix = "" }: { value: number; prefix?: string }) => {
   const [display, setDisplay] = useState(0);
@@ -357,22 +418,7 @@ const OwnerDashboard = () => {
                   </span>{" "}
                   · {analyticsQuery.data.summary.total_orders} orders
                 </p>
-                <div className="flex h-40 items-end gap-2">
-                  {analyticsQuery.data.revenue_by_day.map((row) => {
-                    const max = Math.max(...analyticsQuery.data!.revenue_by_day.map((entry) => entry.value), 1);
-                    const height = Math.max(12, (row.value / max) * 100);
-                    return (
-                      <div key={row.date || row.label} className="flex flex-1 flex-col items-center gap-1">
-                        <div
-                          className="w-full rounded-t-lg bg-orange-500"
-                          style={{ height: `${height}%` }}
-                          title={`₹${row.value}`}
-                        />
-                        <span className="text-[10px] font-medium text-slate-500">{row.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <RevenueWeekBars points={analyticsQuery.data.revenue_by_day} />
               </div>
             )}
           </motion.div>

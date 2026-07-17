@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CarFront, Loader2, Store, UtensilsCrossed } from "lucide-react";
@@ -6,7 +5,9 @@ import { Bike, CarFront, Loader2, Store, UtensilsCrossed } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import OrderSupportDialog, { type OrderSupportContext } from "@/components/orders/OrderSupportDialog";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { cn } from "@/lib/utils";
+import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
 import { ordersApi } from "@/services/ordersApi";
 import type { TakeawayOrder, TakeawayOrderListResponse, TakeawayOrderStatus } from "@/types/order";
@@ -54,10 +55,10 @@ const EMPTY_STATE_COPY: Record<
 };
 
 const exploreModes = [
-  { label: "Delivery", to: "/delivery", icon: Bike },
-  { label: "Takeaway", to: "/takeaway", icon: Store },
-  { label: "Dine-in", to: "/dine-in", icon: UtensilsCrossed },
-  { label: "Drive-through", to: "/drive-through", icon: CarFront },
+  { label: "Delivery", to: ORDER_MODE_HUB_PATHS.delivery, icon: Bike },
+  { label: "Takeaway", to: ORDER_MODE_HUB_PATHS.takeaway, icon: Store },
+  { label: "Dine-in", to: ORDER_MODE_HUB_PATHS.dine_in, icon: UtensilsCrossed },
+  { label: "Drive-through", to: ORDER_MODE_HUB_PATHS.drive_through, icon: CarFront },
 ];
 
 const OrderHistory = () => {
@@ -198,14 +199,14 @@ const OrderHistory = () => {
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
                 {exploreModes.map((mode) => (
-                  <Link
+                  <ModeNavLink
                     key={mode.to}
                     to={mode.to}
                     className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:border-[#f05a28] hover:text-[#f05a28] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2"
                   >
                     <mode.icon className="h-4 w-4" aria-hidden />
                     {mode.label}
-                  </Link>
+                  </ModeNavLink>
                 ))}
               </div>
             </div>
@@ -216,14 +217,14 @@ const OrderHistory = () => {
               {emptyCopy.showExplore ? (
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   {exploreModes.map((mode) => (
-                    <Link
+                    <ModeNavLink
                       key={mode.to}
                       to={mode.to}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#f05a28] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#d94f21] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2"
                     >
                       <mode.icon className="h-4 w-4" aria-hidden />
                       {mode.label}
-                    </Link>
+                    </ModeNavLink>
                   ))}
                 </div>
               ) : null}

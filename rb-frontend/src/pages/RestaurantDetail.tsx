@@ -51,6 +51,7 @@ import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import { type DishFoodFilter, isVegFoodType } from "@/lib/searchDishFilters";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
+import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
 import { getMenuItemImage } from "@/lib/menuItemImage";
@@ -654,11 +655,11 @@ const RestaurantDetail = () => {
               <div className="absolute inset-0 bg-gradient-to-r from-black/25 via-transparent to-transparent" />
 
               <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4">
-                <Link to={backPath}>
+                <ModeNavLink to={backPath}>
                   <Button variant="ghost" size="icon" className={rdHeroBtn}>
                     <ArrowLeft className="h-5 w-5" />
                   </Button>
-                </Link>
+                </ModeNavLink>
                 <div className="flex items-center gap-2">
                   <Button variant="ghost" size="icon" className={rdHeroBtn}>
                     <Share2 className="h-5 w-5" />
