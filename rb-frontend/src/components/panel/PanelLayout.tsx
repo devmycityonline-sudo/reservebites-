@@ -173,10 +173,10 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
         { label: "Stock audit", path: "/restaurant-panel/inventory/audits" },
       ],
     },
-    { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties, requireFeature: "captain_app" },
-    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users, requireFeature: "captain_app" },
+    { label: "Table Management", path: "/restaurant-panel/tables", icon: TableProperties },
+    { label: "Walk-in Queue", path: "/restaurant-panel/walkin", icon: Users },
     { label: "Reservations", path: "/restaurant-panel/reservations", icon: ClipboardList },
-    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store, requireFeature: "delivery",
+    { label: "Takeaway & Drive", path: "/restaurant-panel/pickup", icon: Store,
       children: [
         { label: "Orders", path: "/restaurant-panel/pickup" },
         { label: "Drive-Through Queue", path: "/restaurant-panel/drive-through/queue" },

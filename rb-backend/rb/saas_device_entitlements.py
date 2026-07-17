@@ -18,7 +18,10 @@ if TYPE_CHECKING:
     from rb.models import Branch, Restaurant
 
 DEVICE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
-FEATURE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds', 'captain_app', 'delivery'})
+# Only device add-ons gate web pages. Captain App + Delivery stay available for everyone.
+FEATURE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
+ALWAYS_ON_FEATURE_CODES = frozenset({'delivery', 'captain_app'})
+ALL_FEATURE_CODES = FEATURE_ADDON_CODES | ALWAYS_ON_FEATURE_CODES
 TRIAL_DEVICE_CAPACITY = 1
 
 PLAN_INCLUDED_FIELD = {
@@ -101,11 +104,13 @@ def get_branch_device_total(branch: Branch, device_code: str) -> int:
 
 
 def branch_feature_enabled(branch: Branch, feature_code: str) -> bool:
-    """Feature is on only when this branch has quantity > 0 (0 = hidden / blocked).
+    """Feature entitlement for a branch.
 
-    Before purchase (trial / pending_activation): all modules stay available so owners
-    and staff can explore. After purchase (active / past_due): enforce qty.
+    Delivery + Captain App are always on (do not hide/show web pages).
+    Device modules (pos/kds/kiosk): before purchase all open; after purchase qty > 0 required.
     """
+    if feature_code in ALWAYS_ON_FEATURE_CODES:
+        return True
     if feature_code not in FEATURE_ADDON_CODES:
         return True
     sub = _restaurant_subscription(branch)
@@ -135,7 +140,7 @@ def branch_feature_enabled(branch: Branch, feature_code: str) -> bool:
 
 
 def get_branch_features(branch: Branch) -> dict[str, bool]:
-    return {code: branch_feature_enabled(branch, code) for code in sorted(FEATURE_ADDON_CODES)}
+    return {code: branch_feature_enabled(branch, code) for code in sorted(ALL_FEATURE_CODES)}
 
 
 def restaurant_has_any_addon_entitlement(restaurant: Restaurant) -> bool:

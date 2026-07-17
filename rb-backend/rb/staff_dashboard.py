@@ -10,8 +10,6 @@ LIVE_OPS_MODULE_KEYS = frozenset({'pos', 'kds'})
 MODULE_FEATURE_KEYS = {
     'pos': 'pos',
     'kds': 'kds',
-    'tables': 'captain_app',
-    'takeaway': 'delivery',
 }
 
 STAFF_DASHBOARD_MODULES = (

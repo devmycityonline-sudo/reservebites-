@@ -164,11 +164,11 @@ def get_subscription_access_payload(restaurant, branch=None) -> dict[str, Any]:
                 'pos': False,
                 'kds': False,
                 'kiosk': False,
-                'captain_app': False,
-                'delivery': False,
+                'captain_app': True,
+                'delivery': True,
             }
             if sub.status == RestaurantSubscription.Status.TRIAL:
-                features = {k: True for k in features}
+                features = {**features, 'pos': True, 'kds': True, 'kiosk': True}
     return {
         'status': sub.status,
         'write_allowed': sub.is_write_allowed,
@@ -580,6 +580,9 @@ def calculate_invoice_for_restaurant(
         ).select_related('addon'):
             addon = bas.addon
             if not addon.is_active:
+                continue
+            # Included for every restaurant — never bill as add-ons.
+            if addon.code in ('delivery', 'captain_app'):
                 continue
             unit = _q(addon.price_for_cycle(cycle))
             total_qty = int(bas.quantity)

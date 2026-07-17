@@ -17,15 +17,18 @@ import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useAuth } from "@/context/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { TableProvider, useTableContext } from "@/context/TableContext";
+import { getCustomerAccessToken, hasCustomerSession } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
@@ -97,7 +100,6 @@ const TableOrderPage = () => {
 
 function TableOrderContent() {
   const tableCtx = useTableContext();
-  const { isAuthenticated } = useAuth();
   const { openLogin } = useAuthModal();
   const { refreshActiveOrder } = useActiveOrder();
   const {
@@ -111,6 +113,9 @@ function TableOrderContent() {
     getOrderTotals,
     loading: cartLoading,
   } = useCartContext();
+
+  // Owner/admin sessions must not count — table QR needs a customer JWT to place.
+  const isCustomerReady = hasCustomerSession() && Boolean(getCustomerAccessToken());
 
   const [restaurant, setRestaurant] = useState<RestaurantDetail | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -302,7 +307,7 @@ function TableOrderContent() {
         service_type: "dine_in",
         payment_method: "cash",
         table_number: String(tableCtx.tableNumber),
-        number_of_guests: tableCtx.guestCount,
+        number_of_guests: 1,
       });
       idempotencyKeyRef.current = null;
       await clearCart();
@@ -322,7 +327,7 @@ function TableOrderContent() {
       toast.error("Add items to your cart first");
       return;
     }
-    if (!isAuthenticated) {
+    if (!isCustomerReady) {
       openLogin(() => void handleAuthenticated());
       return;
     }
@@ -600,13 +605,15 @@ function TableOrderContent() {
         </div>
       ) : null}
 
-      <Sheet open={cartOpen} onOpenChange={setCartOpen}>
-        <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl">
-          <SheetHeader>
-            <SheetTitle>Your order · {tableCtx.tableName}</SheetTitle>
-          </SheetHeader>
+      <Dialog open={cartOpen} onOpenChange={setCartOpen}>
+        <DialogContent className="flex w-[calc(100%-1.5rem)] max-w-md max-h-[min(90dvh,720px)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:w-full">
+          <DialogHeader className="shrink-0 border-b border-slate-100 px-5 py-4 pr-12 text-left">
+            <DialogTitle className="text-base sm:text-lg">
+              Your order · {tableCtx.tableName}
+            </DialogTitle>
+          </DialogHeader>
 
-          <div className="mt-4 space-y-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
             {branchCartItems.map((line) => (
               <div key={line.id} className="flex items-start justify-between gap-3 rounded-xl border bg-slate-50 p-3">
                 <div className="min-w-0 flex-1">
@@ -635,54 +642,41 @@ function TableOrderContent() {
             ))}
           </div>
 
-          <div className="mt-4 space-y-2 rounded-xl border bg-white p-4 text-sm">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Subtotal</span>
-              <span className="font-medium">₹{subtotal.toFixed(2)}</span>
-            </div>
-            {taxAmount > 0 ? (
+          <div className="shrink-0 space-y-3 border-t border-slate-100 bg-white px-5 py-4">
+            <div className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-slate-600">Taxes</span>
-                <span className="font-medium">₹{taxAmount.toFixed(2)}</span>
+                <span className="text-slate-600">Subtotal</span>
+                <span className="font-medium">₹{subtotal.toFixed(2)}</span>
               </div>
-            ) : null}
-            <div className="flex justify-between border-t pt-2 text-base font-bold">
-              <span>Total</span>
-              <span className="text-orange-600">₹{total.toFixed(2)}</span>
+              {taxAmount > 0 ? (
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Taxes</span>
+                  <span className="font-medium">₹{taxAmount.toFixed(2)}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between border-t pt-2 text-base font-bold">
+                <span>Total</span>
+                <span className="text-orange-600">₹{total.toFixed(2)}</span>
+              </div>
             </div>
-          </div>
 
-          <div className="mt-4 space-y-2">
-            <Label htmlFor="guest-count" className="text-xs text-slate-600">
-              Number of guests
-            </Label>
-            <Input
-              id="guest-count"
-              type="number"
-              min={1}
-              max={tableCtx.capacity ?? 20}
-              value={tableCtx.guestCount}
-              onChange={(e) => tableCtx.setGuestCount(Math.max(1, Number(e.target.value) || 1))}
-              className="h-10 rounded-xl"
-            />
+            <Button
+              className="h-12 w-full rounded-xl bg-orange-500 text-base font-semibold hover:bg-orange-600"
+              disabled={placingOrder || cartLoading || branchCartItems.length === 0}
+              onClick={handlePlaceOrderClick}
+            >
+              {placingOrder ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Placing order…
+                </>
+              ) : (
+                "Place order"
+              )}
+            </Button>
           </div>
-
-          <Button
-            className="mt-5 h-12 w-full rounded-xl bg-orange-500 text-base font-semibold hover:bg-orange-600"
-            disabled={placingOrder || cartLoading || branchCartItems.length === 0}
-            onClick={handlePlaceOrderClick}
-          >
-            {placingOrder ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Placing order…
-              </>
-            ) : (
-              "Place order"
-            )}
-          </Button>
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       <MenuItemCustomizeSheet
         item={customizeItem}

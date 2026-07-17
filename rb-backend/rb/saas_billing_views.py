@@ -83,7 +83,10 @@ class OwnerAddonsCatalogView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
     def get(self, request):
-        addons = AddonModule.objects.filter(is_active=True)
+        # Captain App + Delivery are always included — not sold as branch add-ons.
+        addons = AddonModule.objects.filter(is_active=True).exclude(
+            code__in=('delivery', 'captain_app'),
+        )
         return success_list_response(AddonModuleSerializer(addons, many=True).data)
 
 
@@ -239,6 +242,11 @@ class OwnerBranchAddonsView(APIView):
             pk=serializer.validated_data['branch_id'],
         )
         addon = get_object_or_404(AddonModule, pk=serializer.validated_data['addon_id'], is_active=True)
+        if addon.code in ('delivery', 'captain_app'):
+            return error_response(
+                f'{addon.name} is included for every restaurant and cannot be purchased as an add-on.',
+                status.HTTP_400_BAD_REQUEST,
+            )
         qty = serializer.validated_data['quantity']
         confirm = serializer.validated_data['confirm_proration']
         sub = create_trial_subscription(restaurant)
