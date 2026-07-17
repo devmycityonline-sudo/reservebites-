@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -12,8 +13,25 @@ from rb.models import Branch, Restaurant
 from rb.order_models import Order
 from rb.settlement_models import PayoutBankDetail, RestaurantSettlement, SettlementOrderLink, week_bounds_for
 
-# Platform commission — single source of truth (15%).
+logger = logging.getLogger(__name__)
+
+# Fallback only when Restaurant.commission_rate is missing/null (going-forward settlements).
 PLATFORM_COMMISSION_RATE_PERCENT = Decimal('15.00')
+
+
+def commission_rate_for_restaurant(restaurant: Restaurant) -> Decimal:
+    """Flat restaurant settlement rate; not PlatformSettings per-service rates."""
+    rate = getattr(restaurant, 'commission_rate', None)
+    if rate is None:
+        logger.warning(
+            'Restaurant id=%s name=%r missing commission_rate; '
+            'falling back to %s%% for settlement generation',
+            restaurant.pk,
+            getattr(restaurant, 'name', ''),
+            PLATFORM_COMMISSION_RATE_PERCENT,
+        )
+        return PLATFORM_COMMISSION_RATE_PERCENT
+    return Decimal(rate)
 
 COMPLETED_STATUSES = (
     Order.Status.DELIVERED,
@@ -109,7 +127,7 @@ def generate_settlement_for_branch(
     gross = _quantize_money(
         sum((order.total_amount for order in orders_qs), Decimal('0')),
     )
-    commission_rate = PLATFORM_COMMISSION_RATE_PERCENT
+    commission_rate = commission_rate_for_restaurant(restaurant)
     commission_amount = _quantize_money(gross * commission_rate / Decimal('100'))
     net_payout = _quantize_money(gross - commission_amount)
     bank_snapshot = snapshot_bank_details(restaurant)

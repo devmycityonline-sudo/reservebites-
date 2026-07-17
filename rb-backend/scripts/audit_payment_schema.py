@@ -51,11 +51,15 @@ def main():
     failed = CustomerCheckoutPaymentSession.objects.filter(status='failed').count()
     paid = CustomerCheckoutPaymentSession.objects.filter(status='paid').count()
     pending_no_order = CustomerCheckoutPaymentSession.objects.filter(status='pending', order__isnull=True).count()
+    paid_without_order = CustomerCheckoutPaymentSession.objects.filter(
+        status='paid', order__isnull=True
+    ).count()
 
     print('\n=== Session totals ===')
     print(f'total_sessions={total_sessions}')
     print(f'pending={pending}, expired={expired}, failed={failed}, paid={paid}')
     print(f'pending_without_order={pending_no_order}')
+    print(f'paid_without_order={paid_without_order}')
 
     print('\n=== Cart FK sanity ===')
     print(f'cart_items_with_null_cart={CartItem.objects.filter(cart__isnull=True).count()}')

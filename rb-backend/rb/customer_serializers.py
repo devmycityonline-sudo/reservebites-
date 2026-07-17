@@ -622,6 +622,14 @@ class CartReadSerializer(serializers.ModelSerializer):
                 'logo': _absolute_media_url(request, r.logo),
                 'city': r.city or '',
                 'branch_city': obj.branch.city or '',
+                'branch_latitude': (
+                    float(obj.branch.latitude) if obj.branch.latitude is not None else None
+                ),
+                'branch_longitude': (
+                    float(obj.branch.longitude) if obj.branch.longitude is not None else None
+                ),
+                'branch_delivery_radius_km': obj.branch.delivery_radius_km,
+                'delivery_radius_km': r.delivery_radius_km,
             }
         return None
 

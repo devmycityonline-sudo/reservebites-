@@ -38,7 +38,7 @@ import type { CustomerAddress } from "@/types/profile";
 import { cn } from "@/lib/utils";
 import { getTableSession } from "@/context/TableContext";
 import { resolveCartCheckoutPath, shouldRedirectCheckoutAway } from "@/lib/cartCheckoutRouting";
-import { addressMatchesDeliveryCity, preferInZoneAddressId } from "@/lib/deliveryZone";
+import { addressInDeliveryZone, preferInZoneAddressId, type DeliveryZoneContext } from "@/lib/deliveryZone";
 import { getLastUsedAddressId, setLastUsedAddressId } from "@/lib/lastUsedAddress";
 import { loyaltyApi } from "@/services/loyaltyApi";
 import {
@@ -148,6 +148,14 @@ const Checkout = () => {
 
   const branchCity = cart?.restaurant?.branch_city ?? null;
   const restaurantCity = cart?.restaurant?.city ?? null;
+  const deliveryZone: DeliveryZoneContext = {
+    branchCity,
+    restaurantCity,
+    branchLatitude: cart?.restaurant?.branch_latitude ?? null,
+    branchLongitude: cart?.restaurant?.branch_longitude ?? null,
+    branchDeliveryRadiusKm: cart?.restaurant?.branch_delivery_radius_km ?? null,
+    restaurantDeliveryRadiusKm: cart?.restaurant?.delivery_radius_km ?? null,
+  };
 
   const loadAddresses = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -156,19 +164,29 @@ const Checkout = () => {
       const data = await addressService.getAll();
       setAddresses(data);
       const lastUsed = getLastUsedAddressId();
-      const preferredId = preferInZoneAddressId(
-        data,
-        lastUsed,
+      const preferredId = preferInZoneAddressId(data, lastUsed, {
         branchCity,
         restaurantCity,
-      );
+        branchLatitude: cart?.restaurant?.branch_latitude ?? null,
+        branchLongitude: cart?.restaurant?.branch_longitude ?? null,
+        branchDeliveryRadiusKm: cart?.restaurant?.branch_delivery_radius_km ?? null,
+        restaurantDeliveryRadiusKm: cart?.restaurant?.delivery_radius_km ?? null,
+      });
       setSelectedAddressId(preferredId);
     } catch {
       toast.error("Failed to load addresses");
     } finally {
       setAddressesLoading(false);
     }
-  }, [isAuthenticated, branchCity, restaurantCity]);
+  }, [
+    isAuthenticated,
+    branchCity,
+    restaurantCity,
+    cart?.restaurant?.branch_latitude,
+    cart?.restaurant?.branch_longitude,
+    cart?.restaurant?.branch_delivery_radius_km,
+    cart?.restaurant?.delivery_radius_km,
+  ]);
 
   useEffect(() => {
     void loadAddresses();
@@ -217,6 +235,15 @@ const Checkout = () => {
     if (needsAddress && addresses.length > 1 && !addressOverride) {
       setAddressPickerOpen(true);
       return;
+    }
+
+    if (needsAddress && addressId) {
+      const address = addresses.find((a) => a.id === addressId);
+      if (address && !addressInDeliveryZone(address, deliveryZone)) {
+        toast.error("This address is outside the delivery area for this restaurant.");
+        setAddressPickerOpen(true);
+        return;
+      }
     }
 
     let openedRazorpay = false;
@@ -435,6 +462,9 @@ const Checkout = () => {
   }
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
+  const selectedAddressInZone = selectedAddress
+    ? addressInDeliveryZone(selectedAddress, deliveryZone)
+    : false;
 
   return (
     <AppLayout>
@@ -503,11 +533,7 @@ const Checkout = () => {
                           ) : null}
                         </p>
                         <p className="text-xs text-muted-foreground line-clamp-2">{selectedAddress.full_address}</p>
-                        {!addressMatchesDeliveryCity(
-                          selectedAddress,
-                          branchCity,
-                          restaurantCity,
-                        ) ? (
+                        {!selectedAddressInZone ? (
                           <p className="mt-1 text-[11px] font-medium text-amber-700">
                             Outside delivery area for this restaurant
                           </p>
@@ -730,7 +756,13 @@ const Checkout = () => {
           <Button
             className="h-12 w-full text-base font-bold gradient-primary text-primary-foreground"
             onClick={() => void handlePlaceOrder()}
-            disabled={placingOrder || (needsAddress && isAuthenticated && addresses.length > 0 && !selectedAddressId)}
+            disabled={
+              placingOrder ||
+              (needsAddress &&
+                isAuthenticated &&
+                addresses.length > 0 &&
+                (!selectedAddressId || !selectedAddressInZone))
+            }
           >
             {placingOrder ? (
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -762,8 +794,7 @@ const Checkout = () => {
           }}
           loading={addressesLoading}
           onConfirm={(id) => void handlePlaceOrder(id)}
-          branchCity={branchCity}
-          restaurantCity={restaurantCity}
+          deliveryZone={deliveryZone}
         />
       ) : null}
     </AppLayout>

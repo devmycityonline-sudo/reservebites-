@@ -122,6 +122,19 @@ class RestaurantSettlementTests(APITestCase):
         self.assertEqual(main_response.data['data']['current_week']['total_orders'], 1)
         self.assertEqual(other_response.data['data']['current_week']['total_orders'], 0)
 
+    def test_settlement_uses_restaurant_commission_rate(self):
+        """Option A: flat Restaurant.commission_rate, not hardcoded 15%."""
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        settlement = RestaurantSettlement.objects.filter(
+            restaurant=self.restaurant,
+            branch=self.branch,
+        ).first()
+        self.assertIsNotNone(settlement)
+        self.assertEqual(settlement.commission_rate, Decimal('10.00'))
+        self.assertEqual(settlement.gross_revenue, Decimal('500.00'))
+        self.assertEqual(settlement.commission_amount, Decimal('50.00'))
+        self.assertEqual(settlement.net_payout, Decimal('450.00'))
+
     def test_admin_mark_settlement_paid_via_new_api(self):
         sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
         settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
@@ -134,3 +147,33 @@ class RestaurantSettlementTests(APITestCase):
         settlement.refresh_from_db()
         self.assertEqual(settlement.status, RestaurantSettlement.Status.PAID)
         self.assertEqual(settlement.payment_reference, 'UTR123456')
+
+    def test_admin_mark_settlement_paid_rejects_already_paid(self):
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
+        settlement.status = RestaurantSettlement.Status.PAID
+        settlement.payment_reference = 'UTR-EXISTING'
+        settlement.save(update_fields=['status', 'payment_reference', 'updated_at'])
+        response = self.admin_client.post(
+            f'/api/admin/settlements/{settlement.id}/mark-paid/',
+            {'transaction_id': 'UTR-NEW'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        settlement.refresh_from_db()
+        self.assertEqual(settlement.payment_reference, 'UTR-EXISTING')
+
+    def test_admin_mark_settlement_paid_rejects_on_hold(self):
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
+        settlement.status = RestaurantSettlement.Status.ON_HOLD
+        settlement.hold_reason = 'Bank pending'
+        settlement.save(update_fields=['status', 'hold_reason', 'updated_at'])
+        response = self.admin_client.post(
+            f'/api/admin/settlements/{settlement.id}/mark-paid/',
+            {'transaction_id': 'UTR-HELD'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        settlement.refresh_from_db()
+        self.assertEqual(settlement.status, RestaurantSettlement.Status.ON_HOLD)

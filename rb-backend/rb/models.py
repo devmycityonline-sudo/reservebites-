@@ -480,6 +480,15 @@ class KioskPaymentSession(models.Model):
         return f'{self.reference} ({self.status})'
 
 
+class PaidUnfulfilledKioskPaymentSession(KioskPaymentSession):
+    """Proxy for Django admin: status=paid and no linked order."""
+
+    class Meta:
+        proxy = True
+        verbose_name = 'Paid kiosk session (no order)'
+        verbose_name_plural = 'Paid kiosk sessions (no order)'
+
+
 class Floor(models.Model):
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE, related_name='floors')
     name = models.CharField(max_length=100)
@@ -1054,6 +1063,9 @@ from rb.order_models import (  # noqa: E402, F401
     RestaurantFavorite,
     DriveThroughQueue,
     KitchenPrepBatch,
+    CustomerCheckoutPaymentSession,
+    PaidUnfulfilledCheckoutSession,
+    PaidCancelledOrRejectedOrder,
 )
 
 from rb.delivery_earnings_models import (  # noqa: E402, F401

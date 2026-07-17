@@ -1,44 +1,58 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Copy, Gift, Percent, Sparkles, Tag, Truck, CircleCheck, CircleAlert } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Gift,
+  Layers,
+  Percent,
+  Sparkles,
+  Tag,
+  Truck,
+  UtensilsCrossed,
+  CircleCheck,
+  CircleAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { OfferScopeSummary, META_CHIP_MAX_VISIBLE } from "@/components/offers/OfferScopeSummary";
 import { cn } from "@/lib/utils";
+import { dedupePublicOffers } from "@/lib/offerDedup";
+import { isOfferMenuAvailable, type MenuCategoryItemsMap, type MenuItemAvailabilityMap } from "@/lib/offerMenuAvailability";
 import type { Offer, OfferType } from "@/types/offer";
 import type { CartItemAPI } from "@/types/customer";
 import {
   formatOfferMinOrder,
   formatOfferServices,
+  OFFER_TYPE_LABEL,
 } from "@/types/offer";
 import {
   buildCartEligibilityContext,
   checkOfferEligibility,
   formatOfferMechanicHeadline,
   formatOfferSavingsBadge,
-  formatOfferScopeFallbackText,
-  offerShowsScopeSummary,
+  listOfferScopeNames,
   type OfferEligibilityResult,
 } from "@/lib/offerEligibility";
+
+const ACCENT = "#f05a28";
 
 function OfferTypeIcon({ type, className }: { type: OfferType; className?: string }) {
   if (type === "FREE_DELIVERY") return <Truck className={className} />;
   if (type === "BOGO") return <Gift className={className} />;
   if (type === "FLAT" || type === "MIN_ORDER") return <Percent className={className} />;
+  if (type === "CATEGORY") return <Layers className={className} />;
+  if (type === "ITEM" || type === "COMBO") return <UtensilsCrossed className={className} />;
   return <Sparkles className={className} />;
 }
 
-function shouldShowOfferDescription(offer: Offer): boolean {
-  const desc = offer.description?.trim();
-  if (!desc) return false;
-  const discount = (offer.discountLabel ?? "").trim().toLowerCase();
-  if (desc.toLowerCase() === discount) return false;
-  // Scoped offers already explain the mechanic in OfferScopeSummary.
-  if (offer.type === "BOGO" || offer.type === "ITEM" || offer.type === "CATEGORY" || offer.type === "COMBO") {
-    return false;
-  }
-  return true;
+function offerTypeIconTone(type: OfferType): string {
+  if (type === "FREE_DELIVERY") return "bg-teal-50 text-teal-600";
+  if (type === "BOGO") return "bg-orange-50 text-[#f05a28]";
+  if (type === "FLAT" || type === "MIN_ORDER") return "bg-emerald-50 text-emerald-600";
+  if (type === "CATEGORY") return "bg-blue-50 text-blue-600";
+  if (type === "ITEM" || type === "COMBO") return "bg-purple-50 text-purple-600";
+  return "bg-slate-100 text-slate-600";
 }
 
 type CustomerOfferCardProps = {
@@ -51,6 +65,7 @@ type CustomerOfferCardProps = {
   index?: number;
   eligibility?: OfferEligibilityResult | null;
   showEligibility?: boolean;
+  isMenuAvailable?: boolean;
 };
 
 const rowVariants = {
@@ -62,47 +77,46 @@ const rowVariants = {
   }),
 };
 
-const CARD_HEIGHT_CLASS = "h-[288px]";
+const ITEM_TAG_MAX = 3;
 
-function MetaChipsRow({
-  chips,
-}: {
-  chips: { key: string; label: string; className?: string }[];
-}) {
-  const visible = chips.slice(0, META_CHIP_MAX_VISIBLE);
-  const hidden = chips.slice(META_CHIP_MAX_VISIBLE);
-  const hiddenLabel = hidden.map((c) => c.label).join(", ");
-
+function UnavailableBadge() {
   return (
-    <div
-      className="flex h-[22px] shrink-0 flex-nowrap items-center gap-1.5 overflow-hidden"
-      title={hidden.length > 0 ? hiddenLabel : undefined}
-    >
-      {visible.map((chip) => (
-        <span
-          key={chip.key}
-          className={cn(
-            "inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600",
-            chip.className,
-          )}
-        >
-          {chip.label}
-        </span>
-      ))}
-      {hidden.length > 0 ? (
-        <span className="inline-flex shrink-0 items-center text-[10px] font-medium text-muted-foreground">
-          +{hidden.length} more
-        </span>
-      ) : null}
-    </div>
+    <span className="inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+      Currently unavailable
+    </span>
   );
 }
 
 function SavingsBadge({ label }: { label: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-red-100">
+    <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-[#d94f21] ring-1 ring-orange-100">
       {label}
     </span>
+  );
+}
+
+function ItemTags({ names }: { names: string[] }) {
+  const unique = [...new Set(names.filter(Boolean))];
+  if (unique.length === 0) return null;
+
+  const visible = unique.slice(0, ITEM_TAG_MAX);
+  const hidden = unique.length - visible.length;
+
+  return (
+    <div className="flex min-h-[22px] flex-wrap items-center gap-1.5">
+      {visible.map((name) => (
+        <span
+          key={name}
+          className="inline-flex max-w-full items-center truncate rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+          title={name}
+        >
+          {name}
+        </span>
+      ))}
+      {hidden > 0 ? (
+        <span className="text-[10px] font-medium text-muted-foreground">+{hidden} more</span>
+      ) : null}
+    </div>
   );
 }
 
@@ -116,32 +130,21 @@ export function CustomerOfferCard({
   index = 0,
   eligibility = null,
   showEligibility = false,
+  isMenuAvailable = true,
 }: CustomerOfferCardProps) {
   const [copied, setCopied] = useState(false);
   const minOrder = formatOfferMinOrder(offer.minOrderValue);
   const serviceLabel = formatOfferServices(offer.serviceTypes);
   const isIneligible = showEligibility && eligibility != null && !eligibility.eligible;
-  const cardTitle = offer.title?.trim() || null;
-  const showDescription = shouldShowOfferDescription(offer);
+  const isUnavailable = !isMenuAvailable;
+  const interactionsDisabled = isUnavailable || isIneligible || selected;
   const mechanicHeadline = formatOfferMechanicHeadline(offer);
   const savingsBadge = formatOfferSavingsBadge(offer);
-  const showScopeSummary = offerShowsScopeSummary(offer);
-  const scopeFallback =
-    !showDescription && !showScopeSummary ? formatOfferScopeFallbackText(offer) : null;
-
-  const metaChips: { key: string; label: string; className?: string }[] = [
-    { key: "service", label: serviceLabel },
-  ];
-  if (minOrder) metaChips.push({ key: "min-order", label: minOrder });
-  if (selected) {
-    metaChips.push({
-      key: "applied",
-      label: "Applied",
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    });
-  }
+  const scopeNames = useMemo(() => listOfferScopeNames(offer), [offer]);
+  const typeLabel = OFFER_TYPE_LABEL[offer.type] ?? offer.type;
 
   const copyCode = async () => {
+    if (isUnavailable) return;
     try {
       await navigator.clipboard.writeText(offer.code);
       setCopied(true);
@@ -158,17 +161,19 @@ export function CustomerOfferCard({
         type="button"
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
+        whileHover={isUnavailable ? undefined : { scale: 1.02 }}
+        whileTap={isUnavailable ? undefined : { scale: 0.98 }}
         onClick={() => void copyCode()}
+        disabled={isUnavailable}
         className={cn(
           "inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-foreground shadow-sm",
+          isUnavailable && "cursor-not-allowed opacity-55",
           className,
         )}
-        title={`Copy ${offer.code}`}
+        title={isUnavailable ? "Currently unavailable on this menu" : `Copy ${offer.code}`}
       >
         <span className="truncate">{mechanicHeadline}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{offer.code}</span>
+        <span className="max-w-[8rem] truncate font-mono text-[10px] text-muted-foreground">{offer.code}</span>
       </motion.button>
     );
   }
@@ -179,147 +184,179 @@ export function CustomerOfferCard({
       variants={rowVariants}
       initial="hidden"
       animate="visible"
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.2 }}
-      className={cn("group relative w-full min-w-0", CARD_HEIGHT_CLASS, className)}
+      className={cn("group flex h-full min-w-0", className)}
     >
       <div
         className={cn(
-          "relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 hover:shadow-md",
-          selected
-            ? "border-[#f05a28] ring-2 ring-[#f05a28]/20"
-            : isIneligible
-              ? "border-slate-200 bg-slate-50/80 opacity-90"
-              : "border-slate-200 hover:border-slate-300",
+          "flex h-full min-h-[220px] w-full min-w-0 flex-col rounded-2xl border shadow-sm transition-all duration-200",
+          isUnavailable
+            ? "border-slate-200 bg-slate-50 opacity-55"
+            : cn(
+                "border bg-white",
+                "hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md",
+                selected
+                  ? "border-[#f05a28] ring-2 ring-[#f05a28]/20"
+                  : isIneligible
+                    ? "border-slate-200 bg-slate-50/80 opacity-90"
+                    : "border-slate-200",
+              ),
         )}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
-          {/* Icon + title + savings badge */}
-          <div className="shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
-                <OfferTypeIcon type={offer.type} className="h-4 w-4" />
-              </div>
-
-              {cardTitle ? (
-                <h4 className="min-w-0 flex-1 shrink-0 whitespace-nowrap text-sm font-semibold leading-snug text-foreground">
-                  {cardTitle}
-                </h4>
-              ) : (
-                <div className="min-w-0 flex-1" />
-              )}
-
-              {savingsBadge ? <SavingsBadge label={savingsBadge} /> : null}
-            </div>
-
-            <p className="mt-2 line-clamp-1 text-base font-medium leading-snug text-foreground">
-              {mechanicHeadline}
-            </p>
-          </div>
-
-          {/* Middle: clamped scope + eligibility */}
-          <div className="mt-3 min-h-0 shrink-0 overflow-hidden">
-            {showDescription ? (
-              <p
-                title={offer.description}
-                className="line-clamp-1 shrink-0 text-sm leading-snug text-muted-foreground"
-              >
-                {offer.description}
-              </p>
-            ) : null}
-
-            {showScopeSummary ? (
-              <OfferScopeSummary
-                offer={offer}
-                className="shrink-0"
-                clampScopeLines={2}
-                maxVisibleChips={2}
-                chipExpandable={false}
-              />
-            ) : scopeFallback ? (
-              <p className="line-clamp-2 text-sm leading-snug text-muted-foreground">{scopeFallback}</p>
-            ) : null}
-
-            {showEligibility && eligibility ? (
-              <p
-                title={eligibility.message}
-                className={cn(
-                  "line-clamp-1 h-[18px] shrink-0 text-xs font-medium leading-snug",
-                  eligibility.eligible ? "text-emerald-700" : "text-muted-foreground",
-                )}
-              >
-                <span className="inline-flex items-center gap-1">
-                  {eligibility.eligible ? (
-                    <CircleCheck className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  {eligibility.message}
-                </span>
-              </p>
-            ) : null}
-          </div>
-
-          <div className="mt-auto shrink-0">
-            <MetaChipsRow chips={metaChips} />
-
-            {/* Code + Apply — pinned to bottom */}
-            <div className="mt-3 flex shrink-0 flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-            <motion.button
-              type="button"
-              onClick={() => void copyCode()}
-              whileTap={{ scale: 0.97 }}
+        <div className="flex min-h-0 flex-1 flex-col p-4">
+          {/* Type badge + savings */}
+          <div className="flex items-start gap-2.5">
+            <div
               className={cn(
-                "inline-flex w-fit max-w-full items-center gap-2 rounded-md border border-dashed px-3 py-2 font-mono transition",
-                copied
-                  ? "border-emerald-300 bg-emerald-50"
-                  : "border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50",
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                offerTypeIconTone(offer.type),
               )}
             >
-              <span className="whitespace-nowrap font-mono text-xs font-semibold tracking-wide text-slate-800">
+              <OfferTypeIcon type={offer.type} className="h-4 w-4" />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                {typeLabel}
+              </span>
+              {isUnavailable ? (
+                <UnavailableBadge />
+              ) : savingsBadge ? (
+                <SavingsBadge label={savingsBadge} />
+              ) : null}
+              {selected ? (
+                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                  Applied
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Benefit headline */}
+          <p className="mt-3 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+            {mechanicHeadline}
+          </p>
+
+          {/* Applicable items */}
+          <div className="mt-2 min-h-[22px] flex-1">
+            <ItemTags names={scopeNames} />
+          </div>
+
+          {/* Service + min order */}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600">
+              {serviceLabel}
+            </span>
+            {minOrder ? (
+              <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                {minOrder}
+              </span>
+            ) : null}
+          </div>
+
+          {showEligibility && eligibility ? (
+            <p
+              title={eligibility.message}
+              className={cn(
+                "mt-2 line-clamp-1 text-xs font-medium leading-snug",
+                eligibility.eligible ? "text-emerald-700" : "text-muted-foreground",
+              )}
+            >
+              <span className="inline-flex items-center gap-1">
+                {eligibility.eligible ? (
+                  <CircleCheck className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+                )}
+                {eligibility.message}
+              </span>
+            </p>
+          ) : null}
+
+          {/* Code + copy + apply */}
+          <div className="mt-3 flex min-w-0 items-center gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => void copyCode()}
+              disabled={isUnavailable}
+              title={offer.code}
+              className={cn(
+                "flex min-w-0 flex-1 items-center rounded-lg border border-dashed px-2.5 py-1.5 text-left transition",
+                isUnavailable
+                  ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                  : copied
+                    ? "border-emerald-300 bg-emerald-50"
+                    : "border-slate-300 bg-slate-50 hover:border-slate-400 hover:bg-white",
+              )}
+            >
+              <span className="truncate font-mono text-xs font-semibold tracking-wide text-slate-800">
                 {offer.code}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void copyCode()}
+              disabled={isUnavailable}
+              aria-label={`Copy code ${offer.code}`}
+              className={cn(
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition",
+                isUnavailable
+                  ? "cursor-not-allowed bg-slate-100 text-slate-400"
+                  : "hover:bg-slate-50",
+                copied && !isUnavailable && "border-emerald-200 text-emerald-600",
+              )}
+            >
               <AnimatePresence mode="wait" initial={false}>
                 {copied ? (
-                  <motion.span
-                    key="ok"
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    exit={{ scale: 0 }}
-                    className="shrink-0 text-emerald-600"
-                  >
+                  <motion.span key="ok" initial={{ scale: 0.6 }} animate={{ scale: 1 }} exit={{ scale: 0.6 }}>
                     <Check className="h-4 w-4" />
                   </motion.span>
                 ) : (
-                  <motion.span
-                    key="copy"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="shrink-0 text-slate-400"
-                  >
+                  <motion.span key="copy" initial={{ opacity: 0.5 }} animate={{ opacity: 1 }} exit={{ opacity: 0.5 }}>
                     <Copy className="h-4 w-4" />
                   </motion.span>
                 )}
               </AnimatePresence>
-            </motion.button>
+            </button>
 
             {showApply && onApply ? (
               <Button
                 type="button"
                 size="sm"
-                disabled={isIneligible || selected}
-                className="h-8 shrink-0 bg-[#f05a28] px-4 text-xs font-semibold text-white hover:bg-[#d94f21] disabled:opacity-70 sm:min-w-[5.5rem]"
+                disabled={interactionsDisabled}
+                className="h-8 w-[4.75rem] shrink-0 px-0 text-xs font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ backgroundColor: ACCENT }}
                 onClick={() => onApply(offer)}
               >
                 {selected ? "Applied" : "Apply"}
               </Button>
             ) : null}
           </div>
-          </div>
         </div>
       </div>
     </motion.article>
+  );
+}
+
+function OfferCardSkeleton() {
+  return (
+    <div className="flex h-full min-h-[220px] flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex items-center gap-2.5">
+        <div className="h-9 w-9 animate-pulse rounded-full bg-slate-100" />
+        <div className="h-5 w-24 animate-pulse rounded-full bg-slate-100" />
+        <div className="h-5 w-16 animate-pulse rounded-full bg-orange-50" />
+      </div>
+      <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-slate-100" />
+      <div className="mt-2 h-4 w-1/2 animate-pulse rounded bg-slate-100" />
+      <div className="mt-3 flex gap-1.5">
+        <div className="h-5 w-16 animate-pulse rounded-full bg-slate-100" />
+        <div className="h-5 w-20 animate-pulse rounded-full bg-slate-100" />
+      </div>
+      <div className="mt-auto flex gap-2 border-t border-slate-100 pt-3">
+        <div className="h-8 flex-1 animate-pulse rounded-lg bg-slate-100" />
+        <div className="h-8 w-8 animate-pulse rounded-lg bg-slate-100" />
+        <div className="h-8 w-[4.75rem] animate-pulse rounded-lg bg-orange-100" />
+      </div>
+    </div>
   );
 }
 
@@ -333,6 +370,11 @@ export function CustomerOffersSection({
   className,
   cartItems,
   cartSubtotal = 0,
+  loading = false,
+  showWhenEmpty = false,
+  menuLoaded = false,
+  itemAvailability,
+  categoryItems,
 }: {
   offers: Offer[];
   title: string;
@@ -343,18 +385,67 @@ export function CustomerOffersSection({
   className?: string;
   cartItems?: CartItemAPI[];
   cartSubtotal?: number;
+  loading?: boolean;
+  showWhenEmpty?: boolean;
+  menuLoaded?: boolean;
+  itemAvailability?: MenuItemAvailabilityMap;
+  categoryItems?: MenuCategoryItemsMap;
 }) {
-  if (offers.length === 0) return null;
+  const availabilityMaps = useMemo(
+    () => ({
+      itemAvailability: itemAvailability ?? new Map<number, boolean>(),
+      categoryItems: categoryItems ?? new Map<number, readonly number[]>(),
+    }),
+    [itemAvailability, categoryItems],
+  );
+
+  const displayOffers = useMemo(() => {
+    const deduped = dedupePublicOffers(offers);
+    if (!menuLoaded) return deduped;
+
+    return [...deduped].sort((a, b) => {
+      const aAvailable = isOfferMenuAvailable(
+        a,
+        availabilityMaps.itemAvailability,
+        availabilityMaps.categoryItems,
+        true,
+      );
+      const bAvailable = isOfferMenuAvailable(
+        b,
+        availabilityMaps.itemAvailability,
+        availabilityMaps.categoryItems,
+        true,
+      );
+      if (aAvailable === bAvailable) return 0;
+      return aAvailable ? -1 : 1;
+    });
+  }, [offers, menuLoaded, availabilityMaps]);
+
+  const menuAvailabilityByOfferId = useMemo(() => {
+    return new Map(
+      displayOffers.map((offer) => [
+        offer.id,
+        isOfferMenuAvailable(
+          offer,
+          availabilityMaps.itemAvailability,
+          availabilityMaps.categoryItems,
+          menuLoaded,
+        ),
+      ]),
+    );
+  }, [displayOffers, availabilityMaps, menuLoaded]);
+
+  if (!loading && displayOffers.length === 0 && !showWhenEmpty) return null;
 
   const eligibilityByOfferId = (() => {
     if (!cartItems) return new Map<number, OfferEligibilityResult>();
     const cart = buildCartEligibilityContext(cartItems, cartSubtotal);
-    return new Map(offers.map((offer) => [offer.id, checkOfferEligibility(offer, cart)]));
+    return new Map(displayOffers.map((offer) => [offer.id, checkOfferEligibility(offer, cart)]));
   })();
 
   const defaultSubtitle = showApply
-    ? `${offers.length} offer${offers.length === 1 ? "" : "s"} — apply now or copy a code at checkout.`
-    : `${offers.length} offer${offers.length === 1 ? "" : "s"} — copy a code and apply it in your cart.`;
+    ? `${displayOffers.length} offer${displayOffers.length === 1 ? "" : "s"} — apply now or copy a code at checkout.`
+    : `${displayOffers.length} offer${displayOffers.length === 1 ? "" : "s"} — copy a code and apply it in your cart.`;
 
   return (
     <motion.section
@@ -371,26 +462,45 @@ export function CustomerOffersSection({
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              {subtitle ?? defaultSubtitle}
+              {loading ? "Loading offers…" : (subtitle ?? defaultSubtitle)}
             </p>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-stretch gap-3 p-3 md:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
-        {offers.map((offer, index) => (
-          <CustomerOfferCard
-            key={offer.id}
-            offer={offer}
-            index={index}
-            selected={selectedCode === offer.code}
-            showApply={showApply}
-            onApply={onApply}
-            showEligibility={Boolean(cartItems?.length)}
-            eligibility={eligibilityByOfferId.get(offer.id) ?? null}
-          />
-        ))}
-      </div>
+      {loading ? (
+        <div className="grid auto-rows-fr grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <OfferCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : displayOffers.length === 0 ? (
+        <div className="flex flex-col items-center px-4 py-10 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+            <Tag className="h-5 w-5" />
+          </span>
+          <p className="mt-3 text-sm font-medium text-foreground">No offers right now</p>
+          <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
+            No active promo codes for this order type right now. Check back soon.
+          </p>
+        </div>
+      ) : (
+        <div className="grid auto-rows-fr grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+          {displayOffers.map((offer, index) => (
+            <CustomerOfferCard
+              key={offer.id}
+              offer={offer}
+              index={index}
+              selected={selectedCode === offer.code}
+              showApply={showApply}
+              onApply={onApply}
+              showEligibility={Boolean(cartItems?.length)}
+              eligibility={eligibilityByOfferId.get(offer.id) ?? null}
+              isMenuAvailable={menuAvailabilityByOfferId.get(offer.id) ?? true}
+            />
+          ))}
+        </div>
+      )}
     </motion.section>
   );
 }

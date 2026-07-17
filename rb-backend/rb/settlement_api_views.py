@@ -283,6 +283,12 @@ class AdminSettlementMarkPaidView(APIView):
         settlement = RestaurantSettlement.objects.filter(pk=pk).select_related('restaurant').first()
         if settlement is None:
             return error_response('Settlement not found.', status=status.HTTP_404_NOT_FOUND)
+        if settlement.status != RestaurantSettlement.Status.PENDING:
+            return error_response(
+                'Only pending settlements can be marked paid '
+                f'(current status: {settlement.status}).',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         transaction_id = str(request.data.get('transaction_id', '')).strip()
         if not transaction_id:
             return error_response('transaction_id is required.', status.HTTP_400_BAD_REQUEST)

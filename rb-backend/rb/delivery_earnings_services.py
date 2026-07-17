@@ -312,6 +312,23 @@ def build_or_refresh_weekly_payout(agent, on_date=None):
     return payout
 
 
+def mark_agent_payout_as_paid(payout: AgentPayout, *, payment_reference: str | None = None) -> AgentPayout:
+    """Approve a weekly agent payout and mark that week's earnings as PAID."""
+    payout.status = AgentPayout.Status.PAID
+    payout.paid_at = timezone.now()
+    update_fields = ['status', 'paid_at']
+    if payment_reference is not None:
+        payout.payment_reference = payment_reference
+        update_fields.append('payment_reference')
+    payout.save(update_fields=update_fields)
+    DeliveryAgentEarning.objects.filter(
+        agent=payout.agent,
+        created_at__date__gte=payout.week_start,
+        created_at__date__lte=payout.week_end,
+    ).update(status=DeliveryAgentEarning.Status.PAID)
+    return payout
+
+
 def log_pricing_config_change(config, user):
     DeliveryPricingConfigLog.objects.create(
         config=config,

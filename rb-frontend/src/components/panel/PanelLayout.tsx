@@ -63,6 +63,8 @@ export type PanelNavItem = {
   end?: boolean;
   children?: Array<{ label: string; path: string }>;
   superadminOnly?: boolean;
+  /** Hide from area-admin sidebar (API denies or default seed lacks access). */
+  hideForAreaAdmin?: boolean;
   isNavActive?: (pathname: string) => boolean;
   /** Use a plain anchor instead of NavLink (e.g. external app routes like /pos). */
   plainLink?: boolean;
@@ -78,7 +80,7 @@ export type PanelNotification = {
 
 const menuByRole: Record<PanelRole, PanelNavItem[]> = {
   admin: [
-    { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true },
+    { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true, isNavActive: (pathname) => pathname === "/admin" || pathname === "/admin/area" },
     {
       label: "Restaurants",
       path: "/admin/restaurants",
@@ -124,15 +126,16 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Bookings", path: "/admin/bookings", icon: ClipboardList },
     { label: "Walk-in Queues", path: "/admin/walkin-queues", icon: Users },
     { label: "Tables", path: "/admin/tables", icon: TableProperties },
-    { label: "Financials", path: "/admin/financials", icon: HandCoins },
-    { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck },
-    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee },
+    { label: "Financials", path: "/admin/financials", icon: HandCoins, hideForAreaAdmin: true },
+    { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck, hideForAreaAdmin: true },
+    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee, hideForAreaAdmin: true },
     { label: "Area Admins", path: "/admin/area-admins", icon: ShieldCheck, superadminOnly: true },
     { label: "Delivery Agents", path: "/admin/agents", icon: Truck },
     {
       label: "Access Control",
       path: "/admin/roles",
       icon: LockKeyhole,
+      hideForAreaAdmin: true,
       children: [
         { label: "Roles", path: "/admin/roles" },
         { label: "Permissions", path: "/admin/permissions" },
@@ -142,9 +145,9 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Coupons", path: "/admin/coupons", icon: Ticket },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Support", path: "/admin/support", icon: Headset },
-    { label: "Loyalty", path: "/admin/loyalty", icon: Gift },
-    { label: "Settings", path: "/admin/settings", icon: Settings },
-    { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor },
+    { label: "Loyalty", path: "/admin/loyalty", icon: Gift, hideForAreaAdmin: true },
+    { label: "Settings", path: "/admin/settings", icon: Settings, hideForAreaAdmin: true },
+    { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor, hideForAreaAdmin: true },
     { label: "Plans & Billing", path: "/admin/saas-billing", icon: BadgeCheck, superadminOnly: true },
   ],
   restaurant_owner: [
@@ -194,6 +197,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     },
     { label: "Reviews", path: "/restaurant-panel/reviews", icon: Star },
     { label: "Offers", path: "/restaurant-panel/offers", icon: Percent },
+    { label: "Deals", path: "/restaurant-panel/deals", icon: Gift },
     { label: "Staff Management", path: "/restaurant-panel/staff", icon: ChefHat },
     { label: "Settings", path: "/restaurant-panel/settings", icon: Settings },
   ],
@@ -217,6 +221,7 @@ type PanelLayoutProps = {
   notificationItems?: PanelNotification[];
   onLogout?: () => void;
   isSuperAdmin?: boolean;
+  isAreaAdmin?: boolean;
   children: React.ReactNode;
 };
 
@@ -272,11 +277,25 @@ const PanelLayout = ({
   notificationItems,
   onLogout,
   isSuperAdmin,
+  isAreaAdmin,
   children,
 }: PanelLayoutProps) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const navItems = navItemsOverride ?? menuByRole[role];
+  const navItems = useMemo(() => {
+    const base = navItemsOverride ?? menuByRole[role];
+    return base
+      .filter((item) => {
+        if (item.superadminOnly && !isSuperAdmin) return false;
+        if (item.hideForAreaAdmin && isAreaAdmin) return false;
+        return true;
+      })
+      .map((item) =>
+        isAreaAdmin && item.label === "Dashboard"
+          ? { ...item, path: "/admin/area", end: true }
+          : item,
+      );
+  }, [navItemsOverride, role, isSuperAdmin, isAreaAdmin]);
   const [open, setOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -399,7 +418,6 @@ const PanelLayout = ({
         </div>
         <nav className="space-y-1 p-3">
           {navItems.map((item) => {
-            if (item.superadminOnly && !isSuperAdmin) return null;
             const Icon = item.icon;
             const isSubmenu = Array.isArray(item.children) && item.children.length > 0;
             const isOpen = openMenu === item.label.toLowerCase();

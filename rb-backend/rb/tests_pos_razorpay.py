@@ -385,6 +385,43 @@ class PosRazorpayPaymentTests(APITestCase):
         self.assertEqual(BillPayment.objects.filter(bill=self.bill).count(), 0)
 
     @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK_NO_ORDER)
+    def test_webhook_matches_pos_session_via_notes_when_order_id_empty_at_create(self, _mock_link):
+        """Payment-link create often omits order_id; webhook must still find the session."""
+        from rb.kiosk_razorpay import handle_razorpay_webhook_event
+
+        initiate = self.client.post(self.initiate_url, {
+            'order_type': CheckoutOrderType.POS,
+            'bill_id': self.bill.id,
+            'payment_method': 'upi',
+        }, format='json')
+        self.assertEqual(initiate.status_code, status.HTTP_201_CREATED)
+        session = CustomerCheckoutPaymentSession.objects.get(id=initiate.data['session_id'])
+        self.assertEqual(session.razorpay_order_id, '')
+
+        event = {
+            'event': 'payment.captured',
+            'payload': {
+                'payment': {
+                    'entity': {
+                        'id': 'pay_pos_notes_1',
+                        'order_id': 'order_assigned_after_pay',
+                        'notes': {'checkout_reference': session.reference},
+                    },
+                },
+            },
+        }
+        with patch(
+            'rb.checkout_payment_handlers.fulfill_customer_checkout_payment_session',
+            return_value=(True, session),
+        ) as fulfill:
+            handled = handle_razorpay_webhook_event(event)
+        self.assertTrue(handled)
+        fulfill.assert_called_once()
+        session.refresh_from_db()
+        self.assertEqual(session.razorpay_order_id, 'order_assigned_after_pay')
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
     @patch('rb.checkout_payment_views.create_razorpay_payment_link', return_value=MOCK_PAYMENT_LINK)
     def test_split_bill_voids_main_bill_for_razorpay(self, _mock_link):
         from rb.split_bill_services import create_split_bills

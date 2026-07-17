@@ -1,14 +1,15 @@
 from django.contrib.auth import get_user_model
+from django.db.models import Case, IntegerField, Q, When
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.admin_permissions import HasAdminPermission
-from rb.admin_scope import support_tickets_queryset_for_admin
+from rb.admin_scope import support_admins_queryset_for_admin, support_tickets_queryset_for_admin
 from rb.platform_models import SupportTicket, TicketMessage
 from rb.models import Notification, User
-from rb.support_sla import due_at_for_priority, ticket_is_overdue
+from rb.support_sla import due_at_for_priority
 from rb.support_ticket_realtime import broadcast_support_ticket_status
 from rb.support_ticket_services import create_support_ticket_message
 from rb.platform_serializers import (
@@ -34,11 +35,25 @@ class AdminSupportTicketListView(APIView):
         if priority_filter and priority_filter != 'all':
             qs = qs.filter(priority=priority_filter)
 
+        now = timezone.now()
         if str(request.query_params.get('overdue', '')).lower() in {'1', 'true', 'yes'}:
-            now = timezone.now()
             qs = qs.exclude(status__in=[SupportTicket.Status.RESOLVED, SupportTicket.Status.CLOSED]).filter(
                 due_at__lt=now,
             )
+
+        # Overdue open tickets first, then soonest due, then newest created.
+        qs = qs.annotate(
+            _overdue_rank=Case(
+                When(
+                    ~Q(status__in=[SupportTicket.Status.RESOLVED, SupportTicket.Status.CLOSED]),
+                    due_at__isnull=False,
+                    due_at__lt=now,
+                    then=0,
+                ),
+                default=1,
+                output_field=IntegerField(),
+            ),
+        ).order_by('_overdue_rank', 'due_at', '-created_at')
 
         serializer = SupportTicketListSerializer(qs, many=True)
         return Response({'results': serializer.data})
@@ -155,10 +170,7 @@ class AdminSupportAdminsListView(APIView):
     permission_classes = [HasAdminPermission('support.manage')]
 
     def get(self, request):
-        admins = User.objects.filter(
-            role__in=[User.Role.SUPER_ADMIN, User.Role.AREA_ADMIN],
-            is_active=True,
-        ).order_by('full_name')
+        admins = support_admins_queryset_for_admin(request.user)
         return Response({
             'results': [
                 {'id': u.id, 'name': u.full_name, 'email': u.email or ''}
