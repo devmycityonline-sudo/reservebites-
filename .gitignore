@@ -13,3 +13,4 @@ __pycache__/
 rb-backend/django_cache/
 rb-backend/staticfiles/
 rb-backend/.env
+rb-backend/venv/
