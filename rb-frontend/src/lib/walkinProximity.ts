@@ -1,9 +1,9 @@
 import { GEOLOCATION_OPTIONS } from "@/lib/reverseGeocode";
 import { haversineDistanceKm } from "@/lib/deliveryZone";
 
-/** Matches backend walkin GPS buffer — phones are rarely precise under ~20 m. */
-export const WALKIN_GPS_MIN_BUFFER_M = 20;
-export const WALKIN_GPS_MAX_ACCURACY_M = 75;
+/** Matches backend — laptop Wi‑Fi vs phone GPS often differs by 50–150 m. */
+export const WALKIN_GPS_MIN_BUFFER_M = 50;
+export const WALKIN_GPS_MAX_ACCURACY_M = 150;
 
 export type WalkInGeofence = {
   latitude?: number | null;
@@ -13,9 +13,15 @@ export type WalkInGeofence = {
   geofence_ready?: boolean;
 };
 
+export type GeoCoords = {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+};
+
 export type WalkInProximityResult =
   | { ok: true; lat: number; lng: number; accuracyM: number; distanceM: number; radiusM: number; allowedM: number }
-  | { ok: false; reason: string; distanceM?: number; radiusM?: number; allowedM?: number };
+  | { ok: false; reason: string; distanceM?: number; radiusM?: number; allowedM?: number; accuracyM?: number };
 
 function toCoord(value: number | string | null | undefined): number | null {
   if (value == null || value === "") return null;
@@ -26,30 +32,34 @@ function toCoord(value: number | string | null | undefined): number | null {
 const WALKIN_GEO_OPTIONS: PositionOptions = {
   ...GEOLOCATION_OPTIONS,
   enableHighAccuracy: true,
-  timeout: 20000,
+  timeout: 25000,
   maximumAge: 0,
 };
 
+function normalizeAccuracyM(raw: number | null | undefined): number {
+  if (raw == null || !Number.isFinite(raw) || raw <= 0) return WALKIN_GPS_MIN_BUFFER_M;
+  return Math.min(raw, WALKIN_GPS_MAX_ACCURACY_M);
+}
+
 export function walkinAllowedRadiusM(radiusM: number, accuracyM?: number | null): number {
-  const accuracy = Number.isFinite(Number(accuracyM)) ? Math.max(0, Number(accuracyM)) : 0;
-  const capped = Math.min(accuracy, WALKIN_GPS_MAX_ACCURACY_M);
-  return radiusM + Math.max(capped, WALKIN_GPS_MIN_BUFFER_M);
+  const accuracy = normalizeAccuracyM(accuracyM ?? null);
+  return radiusM + Math.max(accuracy, WALKIN_GPS_MIN_BUFFER_M);
 }
 
 /**
- * Take a few GPS samples briefly and keep the most accurate reading.
- * A single getCurrentPosition often returns a coarse first fix.
+ * Take GPS samples briefly and keep the most accurate reading.
+ * A single getCurrentPosition often returns a coarse / wrong first fix on laptops.
  */
-export function getCurrentPositionCoords(): Promise<{ lat: number; lng: number; accuracyM: number }> {
+export function getCurrentPositionCoords(): Promise<GeoCoords> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("Geolocation is not supported on this device."));
       return;
     }
 
-    let best: { lat: number; lng: number; accuracyM: number } | null = null;
+    let best: GeoCoords | null = null;
     let settled = false;
-    const sampleMs = 3500;
+    const sampleMs = 4500;
 
     const finish = (err?: GeolocationPositionError) => {
       if (settled) return;
@@ -67,21 +77,32 @@ export function getCurrentPositionCoords(): Promise<{ lat: number; lng: number; 
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const next = {
+        const next: GeoCoords = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          accuracyM: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : WALKIN_GPS_MIN_BUFFER_M,
+          accuracyM: normalizeAccuracyM(pos.coords.accuracy),
         };
         if (!best || next.accuracyM < best.accuracyM) best = next;
-        // Good enough for tight restaurant radii
-        if (next.accuracyM <= 25) finish();
+        if (next.accuracyM <= 30) finish();
       },
-      (err) => finish(err),
+      (err) => {
+        // Keep sampling unless permission denied — other errors may recover.
+        if (err.code === 1) finish(err);
+      },
       WALKIN_GEO_OPTIONS,
     );
 
     const timer = window.setTimeout(() => finish(), sampleMs);
   });
+}
+
+/** Reject pins where longitude looks like a duplicated latitude (common laptop GPS glitch). */
+export function looksLikeDuplicatedLatitude(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  // India-ish latitude band; Ahmedabad longitude must be ~72, not ~23.
+  if (lat < 6 || lat > 38) return false;
+  if (lng < 6 || lng > 38) return false;
+  return Math.abs(lat - lng) < 2;
 }
 
 function resolveRestaurantRadiusM(geofence: WalkInGeofence): number {
@@ -113,6 +134,14 @@ export function checkWalkInProximity(
     };
   }
 
+  if (looksLikeDuplicatedLatitude(branchLat, branchLng)) {
+    return {
+      ok: false,
+      reason:
+        "Restaurant map pin looks invalid (longitude may be wrong). Ask staff to set location again with Use current location on a phone.",
+    };
+  }
+
   const radiusM = resolveRestaurantRadiusM(geofence);
   const allowedM = walkinAllowedRadiusM(radiusM, accuracyM);
   const distanceM = haversineDistanceKm(branchLat, branchLng, guestLat, guestLng) * 1000;
@@ -120,10 +149,11 @@ export function checkWalkInProximity(
   if (distanceM > allowedM) {
     return {
       ok: false,
-      reason: `Please be within the restaurant radius (${formatRadiusM(radiusM)} m). You are about ${Math.round(distanceM)} m away.`,
+      reason: `Please be within the restaurant radius (${formatRadiusM(radiusM)} m). You are about ${Math.round(distanceM)} m away (GPS ±${Math.round(normalizeAccuracyM(accuracyM))} m).`,
       distanceM,
       radiusM,
       allowedM,
+      accuracyM: normalizeAccuracyM(accuracyM),
     };
   }
 
@@ -131,7 +161,7 @@ export function checkWalkInProximity(
     ok: true,
     lat: guestLat,
     lng: guestLng,
-    accuracyM,
+    accuracyM: normalizeAccuracyM(accuracyM),
     distanceM,
     radiusM,
     allowedM,

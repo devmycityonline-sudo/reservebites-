@@ -636,6 +636,29 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 'Both latitude and longitude are required when setting branch coordinates.',
             )
+        if lat is not None and lng is not None:
+            try:
+                lat_f = float(lat)
+                lng_f = float(lng)
+            except (TypeError, ValueError):
+                lat_f = None
+                lng_f = None
+            # Catch duplicated-latitude pins (common laptop Wi‑Fi glitch in India).
+            if (
+                lat_f is not None
+                and lng_f is not None
+                and 6 <= lat_f <= 38
+                and 6 <= lng_f <= 38
+                and abs(lat_f - lng_f) < 2
+            ):
+                raise serializers.ValidationError(
+                    {
+                        'longitude': (
+                            'Longitude looks invalid (almost the same as latitude). '
+                            'For Ahmedabad it should be around 72.x — set location on a phone with GPS.'
+                        )
+                    }
+                )
         is_warehouse = attrs.get(
             'is_warehouse',
             getattr(self.instance, 'is_warehouse', False) if self.instance else False,

@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { mapsLinkForCoords } from "@/lib/olaMaps";
-import { GEOLOCATION_OPTIONS } from "@/lib/reverseGeocode";
+import { getCurrentPositionCoords, looksLikeDuplicatedLatitude } from "@/lib/walkinProximity";
 import {
   getBranches,
   updateBranch,
@@ -110,6 +110,11 @@ function BranchMapLocationCard({
       if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
         throw new Error("Coordinates are out of range.");
       }
+      if (looksLikeDuplicatedLatitude(latitude, longitude)) {
+        throw new Error(
+          "Longitude looks wrong (almost same as latitude). For Ahmedabad it should be around 72.x — use a phone with GPS, not laptop Wi‑Fi location.",
+        );
+      }
       return updateBranch(restaurantId, branchId, {
         latitude,
         longitude,
@@ -130,29 +135,29 @@ function BranchMapLocationCard({
   });
 
   const useCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      toast.error("Geolocation is not supported on this device");
-      return;
-    }
     setGpsLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const latitude = Number(pos.coords.latitude.toFixed(7));
-        const longitude = Number(pos.coords.longitude.toFixed(7));
-        setLat(String(latitude));
-        setLng(String(longitude));
-        saveMutation.mutate(
-          { latitude, longitude },
-          { onSettled: () => setGpsLoading(false) },
-        );
-      },
-      (err) => {
-        setGpsLoading(false);
-        if (err.code === 1) toast.error("Location permission denied");
-        else toast.error("Could not get GPS location");
-      },
-      GEOLOCATION_OPTIONS,
-    );
+    void getCurrentPositionCoords()
+      .then(({ lat: latitude, lng: longitude, accuracyM }) => {
+        if (looksLikeDuplicatedLatitude(latitude, longitude)) {
+          toast.error(
+            `GPS returned a bad pin (${latitude.toFixed(5)}, ${longitude.toFixed(5)}). Open Settings on your phone at the restaurant and try again.`,
+          );
+          return;
+        }
+        setLat(latitude.toFixed(7));
+        setLng(longitude.toFixed(7));
+        toast.message(`GPS ±${Math.round(accuracyM)} m — saving…`);
+        return new Promise<void>((resolve, reject) => {
+          saveMutation.mutate(
+            { latitude: Number(latitude.toFixed(7)), longitude: Number(longitude.toFixed(7)) },
+            { onSuccess: () => resolve(), onError: (e) => reject(e) },
+          );
+        });
+      })
+      .catch((err: unknown) => {
+        toast.error(err instanceof Error ? err.message : "Could not get GPS location");
+      })
+      .finally(() => setGpsLoading(false));
   };
 
   if (isLoading) {
@@ -186,7 +191,8 @@ function BranchMapLocationCard({
           <p className="text-sm font-semibold text-slate-900">Branch map location</p>
           <p className="mt-0.5 text-xs text-slate-600">
             Required for walk-in QR radius checks. Set the pin for{" "}
-            <span className="font-medium">{branch.name}</span>.
+            <span className="font-medium">{branch.name}</span> while standing at the
+            restaurant — prefer a phone with GPS (laptop Wi‑Fi location is often wrong).
           </p>
         </div>
       </div>
@@ -649,9 +655,8 @@ const OwnerSettings = () => {
                   }
                 />
                 <p className="mt-1.5 text-xs text-slate-600">
-                  Walk-in QR: guests outside this radius cannot join the queue or open the menu.
-                  Enter meters (e.g. 50). Phone GPS is often ±20–50 m, so very small values like 10 m
-                  may still block guests even when they are on site.
+                  Walk-in QR geofence in meters (e.g. 50–100). A 10 m setting is too tight for
+                  phone GPS — we add ~50 m buffer, but set location from a phone at the venue.
                 </p>
               </div>
               <div>

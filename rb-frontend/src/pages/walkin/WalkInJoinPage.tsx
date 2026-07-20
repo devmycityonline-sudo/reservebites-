@@ -36,7 +36,7 @@ type ProximityState =
       radiusM: number;
       accuracyM: number;
     }
-  | { status: "blocked"; reason: string; distanceM?: number; radiusM?: number };
+  | { status: "blocked"; reason: string; distanceM?: number; radiusM?: number; accuracyM?: number };
 
 const WalkInJoinPage = () => {
   const { branchToken } = useParams<{ branchToken: string }>();
@@ -76,6 +76,7 @@ const WalkInJoinPage = () => {
         reason: result.reason,
         distanceM: result.distanceM,
         radiusM: result.radiusM,
+        accuracyM: result.accuracyM,
       });
     }
   };
@@ -175,6 +176,9 @@ const WalkInJoinPage = () => {
               Restaurant radius: {Math.round(proximity.radiusM)} m
               {proximity.distanceM != null
                 ? ` · You are ~${Math.round(proximity.distanceM)} m away`
+                : ""}
+              {proximity.accuracyM != null
+                ? ` · GPS ±${Math.round(proximity.accuracyM)} m`
                 : ""}
             </p>
           ) : null}

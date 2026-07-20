@@ -10,10 +10,11 @@ from rb.models import Branch, CustomerAddress, Restaurant
 
 DEFAULT_DELIVERY_RADIUS_KM = 7
 
-# Phone GPS is rarely precise to <15–20 m (indoors often worse). Tight restaurant
-# radii (e.g. 10 m) must include a buffer or guests at the venue get rejected.
-WALKIN_GPS_MIN_BUFFER_M = 20.0
-WALKIN_GPS_MAX_ACCURACY_M = 75.0
+# Phone GPS is rarely precise to <15–20 m (indoors often worse). Laptop Wi‑Fi
+# geolocation vs phone GPS can also differ by 50–150 m even when devices are
+# side by side — tight restaurant radii (e.g. 10 m) need a practical buffer.
+WALKIN_GPS_MIN_BUFFER_M = 50.0
+WALKIN_GPS_MAX_ACCURACY_M = 150.0
 
 # Geocoders often store localities / spellings as "city". Map them to the parent city
 # used on restaurant/branch records so metro deliveries are not wrongly rejected.
