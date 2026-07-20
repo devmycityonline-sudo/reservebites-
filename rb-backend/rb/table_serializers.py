@@ -317,6 +317,78 @@ class PublicTableSerializer(serializers.ModelSerializer):
         return obj.merge_group_id is not None
 
 
+class PublicTableOrderItemSerializer(serializers.Serializer):
+    menu_item_id = serializers.IntegerField()
+    variant_id = serializers.IntegerField(required=False, allow_null=True)
+    addon_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        default=list,
+    )
+    quantity = serializers.IntegerField(min_value=1)
+    special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class PublicTableOrderCreateSerializer(serializers.Serializer):
+    guest_name = serializers.CharField(max_length=120)
+    guest_phone = serializers.RegexField(
+        regex=r'^[6-9]\d{9}$',
+        error_messages={'invalid': 'Enter a valid 10-digit Indian mobile number.'},
+    )
+    special_instructions = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default='',
+        max_length=500,
+    )
+    idempotency_key = serializers.CharField(max_length=64)
+    items = PublicTableOrderItemSerializer(many=True)
+    number_of_guests = serializers.IntegerField(required=False, min_value=1, max_value=50, default=1)
+    payment_method = serializers.ChoiceField(
+        choices=['cash'],
+        default='cash',
+        required=False,
+    )
+
+    def validate_guest_name(self, value):
+        name = (value or '').strip()
+        if len(name) < 2:
+            raise serializers.ValidationError('Name must be at least 2 characters.')
+        return name
+
+    def validate_items(self, value):
+        if not value:
+            raise serializers.ValidationError('At least one item is required.')
+        return value
+
+    def validate(self, attrs):
+        table = self.context['table']
+        branch = table.branch
+        from rb.branch_querysets import validate_branch_allows_orders
+        from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
+        from rb.kiosk_services import build_kiosk_line_items
+        from rb.order_models import Order
+
+        validate_branch_allows_orders(branch, field='branch')
+        validate_branch_live_ops_for_customer_order(branch)
+
+        existing = Order.objects.filter(idempotency_key=attrs['idempotency_key']).first()
+        if existing:
+            attrs['existing_order'] = existing
+            return attrs
+
+        try:
+            attrs['line_items'] = build_kiosk_line_items(branch.id, attrs['items'])
+        except ValueError as exc:
+            payload = exc.args[0] if exc.args else str(exc)
+            if isinstance(payload, dict):
+                raise serializers.ValidationError(payload) from exc
+            raise serializers.ValidationError({'items': str(payload)}) from exc
+
+        attrs['special_instructions'] = (attrs.get('special_instructions') or '').strip()
+        return attrs
+
+
 class TableAssignWaiterSerializer(serializers.Serializer):
     waiter_id = serializers.IntegerField(allow_null=True)
 

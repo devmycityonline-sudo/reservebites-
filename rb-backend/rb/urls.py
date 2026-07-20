@@ -316,6 +316,7 @@ from rb.walkin_views import (
 from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderView
 from rb.table_views import (
     BranchStaffListView,
+    PublicTableOrderCreateView,
     PublicTableResolveView,
     TableAssignWaiterView,
     TableBulkCreateView,
@@ -937,6 +938,7 @@ urlpatterns = [
     ),
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
+    path('table/<uuid:token>/order/', PublicTableOrderCreateView.as_view()),
     path('public/qr/resolve/', PublicQrResolveView.as_view()),
 
     path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),

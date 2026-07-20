@@ -1070,7 +1070,7 @@ const RestaurantDetail = () => {
                 ))}
               </div>
 
-              <div className="mb-24 space-y-8">
+              <div className="mb-36 space-y-8">
                 {groupedMenu.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-6 py-10 text-center">
                     <p className="text-sm font-semibold text-gray-800">
@@ -1441,7 +1441,7 @@ const RestaurantDetail = () => {
         {currentMode !== "dine-in" ? (
   <div className={cn(
     "fixed right-4 z-50 flex flex-col items-end lg:right-8",
-    restaurantItemCount > 0 ? "bottom-36 lg:bottom-8" : "bottom-24 lg:bottom-8",
+    restaurantItemCount > 0 ? "bottom-44 lg:bottom-8" : "bottom-32 lg:bottom-8",
   )}>
     {menuNavigatorOpen && (
       <div className="mb-3 w-[min(100vw-1.5rem,16rem)] rounded-2xl border border-white/10 bg-[#070b12]/95 p-1 text-white shadow-2xl backdrop-blur-md sm:mb-4">

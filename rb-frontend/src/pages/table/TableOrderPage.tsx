@@ -19,13 +19,14 @@ import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useAuthModal } from "@/context/AuthModalContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { TableProvider, useTableContext } from "@/context/TableContext";
-import { getCustomerAccessToken, hasCustomerSession } from "@/lib/auth";
+import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +36,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
-import { orderApi, publicApi } from "@/services/customerApi";
+import { publicApi } from "@/services/customerApi";
+import { placePublicTableOrder } from "@/services/tablesService";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -103,7 +105,7 @@ const TableOrderPage = () => {
 
 function TableOrderContent() {
   const tableCtx = useTableContext();
-  const { openLogin } = useAuthModal();
+  const { user } = useAuth();
   const { refreshActiveOrder } = useActiveOrder();
   const {
     items,
@@ -111,14 +113,10 @@ function TableOrderContent() {
     updateQuantity,
     clearCart,
     setMode,
-    refreshCart,
     cart,
     getOrderTotals,
     loading: cartLoading,
   } = useCartContext();
-
-  // Owner/admin sessions must not count — table QR needs a customer JWT to place.
-  const isCustomerReady = hasCustomerSession() && Boolean(getCustomerAccessToken());
 
   const [restaurant, setRestaurant] = useState<RestaurantDetail | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -132,6 +130,9 @@ function TableOrderContent() {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [specialInstructions, setSpecialInstructions] = useState("");
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const getIdempotencyKey = () => {
@@ -151,6 +152,12 @@ function TableOrderContent() {
   useEffect(() => {
     setMode("dine_in");
   }, [setMode]);
+
+  useEffect(() => {
+    if (!user) return;
+    setGuestName((prev) => prev || user.full_name || "");
+    setGuestPhone((prev) => prev || (user.phone ? user.phone.replace(/\D/g, "").slice(-10) : ""));
+  }, [user]);
 
   const loadMenu = useCallback(async () => {
     if (!restaurantSlug || !branchId) return;
@@ -325,20 +332,42 @@ function TableOrderContent() {
       toast.error("Your cart is empty");
       return;
     }
+    const name = guestName.trim();
+    const phone = guestPhone.trim();
+    if (name.length < 2) {
+      toast.error("Please enter your name");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      toast.error("Enter a valid 10-digit mobile number");
+      return;
+    }
+    if (!tableCtx.token) {
+      toast.error("Invalid table link");
+      return;
+    }
 
     try {
       setPlacingOrder(true);
-      const res = await orderApi.place({
+      const res = await placePublicTableOrder(tableCtx.token, {
+        guest_name: name,
+        guest_phone: phone,
+        special_instructions: specialInstructions.trim() || undefined,
         idempotency_key: getIdempotencyKey(),
-        service_type: "dine_in",
-        payment_method: "cash",
-        table_number: String(tableCtx.tableNumber),
         number_of_guests: 1,
+        payment_method: "cash",
+        items: branchCartItems.map((line) => ({
+          menu_item_id: line.menu_item,
+          variant_id: line.variant,
+          quantity: line.quantity,
+          addon_ids: line.selected_addons ?? [],
+          special_instructions: line.special_instructions || "",
+        })),
       });
       idempotencyKeyRef.current = null;
       await clearCart();
       refreshActiveOrder();
-      setPlacedOrderNumber(res.data.order_number);
+      setPlacedOrderNumber(res.order_number);
       setCartOpen(false);
       toast.success("Order placed!");
     } catch (err) {
@@ -353,17 +382,7 @@ function TableOrderContent() {
       toast.error("Add items to your cart first");
       return;
     }
-    if (!isCustomerReady) {
-      openLogin(() => void handleAuthenticated());
-      return;
-    }
     void placeOrder();
-  };
-
-  const handleAuthenticated = async () => {
-    await refreshCart();
-    setMode("dine_in");
-    await placeOrder();
   };
 
   const handleOrderMore = () => {
@@ -456,7 +475,7 @@ function TableOrderContent() {
   const menuReady = !menuLoading && !menuError;
 
   return (
-    <div className={cn("min-h-screen bg-slate-50", displayItemCount > 0 ? "pb-28" : "pb-24")}>
+    <div className={cn("min-h-screen bg-slate-50", displayItemCount > 0 ? "pb-48" : "pb-40")}>
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -591,6 +610,8 @@ function TableOrderContent() {
                 </div>
               </section>
             ))}
+            {/* Spacer so last items clear the floating MENU / search controls */}
+            <div className="h-28" aria-hidden />
           </div>
         ) : null}
       </main>
@@ -601,8 +622,8 @@ function TableOrderContent() {
           className={cn(
             "pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2",
             displayItemCount > 0
-              ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]"
-              : "bottom-[calc(1.25rem+env(safe-area-inset-bottom))]",
+              ? "bottom-[calc(9.5rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]",
           )}
         >
           {searchOpen ? (
@@ -746,6 +767,41 @@ function TableOrderContent() {
           </div>
 
           <div className="shrink-0 space-y-3 border-t border-slate-100 bg-white px-5 py-4">
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="table-guest-name">Your name *</Label>
+                <Input
+                  id="table-guest-name"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="Full name"
+                  autoComplete="name"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="table-guest-phone">Phone number *</Label>
+                <Input
+                  id="table-guest-phone"
+                  value={guestPhone}
+                  onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="10-digit mobile"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="table-special-instructions">Special instructions</Label>
+                <Textarea
+                  id="table-special-instructions"
+                  value={specialInstructions}
+                  onChange={(e) => setSpecialInstructions(e.target.value)}
+                  placeholder="Any notes for the kitchen (optional)"
+                  rows={2}
+                  className="resize-none"
+                />
+              </div>
+            </div>
+
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-600">Subtotal</span>

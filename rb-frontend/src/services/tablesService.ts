@@ -215,6 +215,39 @@ export const resolvePublicTable = (token: string) =>
       throw toTablesApiError(err);
     });
 
+export type PublicTableOrderItem = {
+  menu_item_id: number;
+  variant_id?: number | null;
+  addon_ids?: number[];
+  quantity: number;
+  special_instructions?: string;
+};
+
+export type PublicTableOrderPayload = {
+  guest_name: string;
+  guest_phone: string;
+  special_instructions?: string;
+  idempotency_key: string;
+  items: PublicTableOrderItem[];
+  number_of_guests?: number;
+  payment_method?: 'cash';
+};
+
+export type PublicTableOrderResult = {
+  order_number: string;
+  status: string;
+  table_number: string;
+  total_amount: string;
+};
+
+export const placePublicTableOrder = (token: string, payload: PublicTableOrderPayload) =>
+  api
+    .post<ApiEnvelope<PublicTableOrderResult>>(`/api/table/${token}/order/`, payload)
+    .then(unwrap)
+    .catch((err) => {
+      throw toTablesApiError(err);
+    });
+
 export function getTableFieldError(err: unknown, field: string): string | null {
   if (!(err instanceof TablesApiError) || !err.fieldErrors) return null;
   const value = err.fieldErrors[field];
