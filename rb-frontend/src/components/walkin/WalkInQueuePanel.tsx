@@ -39,9 +39,11 @@ import {
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import { cn } from "@/lib/utils";
+import { listTables } from "@/services/tablesService";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInEntry, WalkInQueueTab } from "@/types/walkin";
 import { normalizePublicUrl } from "@/lib/publicUrl";
+import WalkInMergeTablesDialog from "@/components/walkin/WalkInMergeTablesDialog";
 
 const playChime = () => {
   try {
@@ -146,12 +148,45 @@ const WalkInQueuePanel = () => {
   const [cancelTarget, setCancelTarget] = useState<WalkInEntry | null>(null);
   const [actingId, setActingId] = useState<number | null>(null);
   const [tablePickByEntry, setTablePickByEntry] = useState<Record<number, string>>({});
+  const [mergeEntry, setMergeEntry] = useState<WalkInEntry | null>(null);
 
   const walkinUrl = ownerPanel?.activeBranch?.walkin_url;
   const branchName = ownerPanel?.activeBranch?.name;
   const tablesPath = isOwner ? "/restaurant-panel/tables" : "/restaurant-staff/tables";
 
   const enabled = Boolean(restaurantId && branchId);
+
+  const tablesQuery = useQuery({
+    queryKey: ["tables", restaurantId, branchId, "walkin-panel"],
+    queryFn: () => listTables(restaurantId!, branchId!),
+    enabled,
+    refetchInterval: 15_000,
+  });
+
+  const mergeableByFloor = useMemo(() => {
+    const free = (tablesQuery.data ?? []).filter(
+      (t) => t.is_active && !t.merge_group_id && t.status === "available",
+    );
+    const byFloor = new Map<number | "none", { count: number; seats: number }>();
+    for (const table of free) {
+      const key = table.floor ?? "none";
+      const row = byFloor.get(key) ?? { count: 0, seats: 0 };
+      row.count += 1;
+      row.seats += table.capacity;
+      byFloor.set(key, row);
+    }
+    return byFloor;
+  }, [tablesQuery.data]);
+
+  const maxMergeSeatsForParty = (partySize: number) => {
+    let best = 0;
+    for (const row of mergeableByFloor.values()) {
+      if (row.count >= 2 && row.seats > best) best = row.seats;
+    }
+    return best;
+  };
+
+  const canMergeForParty = (partySize: number) => maxMergeSeatsForParty(partySize) >= partySize;
 
   const waitingQuery = useQuery({
     queryKey: ["walkin-queue", restaurantId, branchId, "waiting"],
@@ -195,17 +230,25 @@ const WalkInQueuePanel = () => {
       entry,
       action,
       tableId,
+      tableIds,
+      primaryTableId,
     }: {
       entry: WalkInEntry;
-      action: "call" | "seat" | "cancel" | "no_show";
+      action: "call" | "seat" | "cancel" | "no_show" | "merge_and_call";
       tableId?: number;
+      tableIds?: number[];
+      primaryTableId?: number;
     }) => {
       setActingId(entry.id);
-      return walkinApi.action(restaurantId!, branchId!, entry.id, action, tableId);
+      return walkinApi.action(restaurantId!, branchId!, entry.id, action, {
+        tableId,
+        tableIds,
+        primaryTableId,
+      });
     },
     onSuccess: (_, vars) => {
-      if (vars.action === "call" && soundOn) playChime();
-      toast.success("Queue updated");
+      if ((vars.action === "call" || vars.action === "merge_and_call") && soundOn) playChime();
+      toast.success(vars.action === "merge_and_call" ? "Tables merged — guest called" : "Queue updated");
       invalidateAll();
     },
     onError: (err: Error) => toast.error(err.message),
@@ -214,6 +257,17 @@ const WalkInQueuePanel = () => {
 
   const handleAssignTable = (entry: WalkInEntry, tableId: number) => {
     void actionMutation.mutateAsync({ entry, action: "call", tableId });
+  };
+
+  const handleMergeAndCall = async (payload: { tableIds: number[]; primaryTableId: number }) => {
+    if (!mergeEntry) return;
+    await actionMutation.mutateAsync({
+      entry: mergeEntry,
+      action: "merge_and_call",
+      tableIds: payload.tableIds,
+      primaryTableId: payload.primaryTableId,
+    });
+    setMergeEntry(null);
   };
 
   const waitingCount = waitingQuery.data?.length ?? 0;
@@ -351,6 +405,10 @@ const WalkInQueuePanel = () => {
                     const isBusy = actingId === entry.id;
                     const position = entry.position_in_line ?? entry.queue_position;
                     const longWait = (entry.wait_minutes ?? 0) >= 15;
+                    const hasTables = (entry.available_tables?.length ?? 0) > 0;
+                    const needsMergeUi = entry.status === "waiting" && !hasTables;
+                    const mergePossible = needsMergeUi && canMergeForParty(entry.party_size);
+                    const mergeMaxSeats = needsMergeUi ? maxMergeSeatsForParty(entry.party_size) : 0;
 
                     return (
                       <article
@@ -365,6 +423,7 @@ const WalkInQueuePanel = () => {
                           isSelected
                             ? "border-[#f05a28] bg-orange-50/40"
                             : "border-slate-200 bg-white hover:border-orange-200",
+                          needsMergeUi && "border-amber-200 bg-amber-50/30",
                         )}
                         onClick={() => setSelectedId(entry.id)}
                       >
@@ -437,47 +496,79 @@ const WalkInQueuePanel = () => {
                             onClick={(e) => e.stopPropagation()}
                           >
                             {entry.status === "waiting" ? (
-                              <>
-                                <Select
-                                  value={tablePickByEntry[entry.id] ?? ""}
-                                  onValueChange={(v) =>
-                                    setTablePickByEntry((prev) => ({ ...prev, [entry.id]: v }))
-                                  }
-                                >
-                                  <SelectTrigger className="h-7 w-[120px] rounded-md text-xs">
-                                    <SelectValue placeholder="Table" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {entry.available_tables.map((table) => (
-                                      <SelectItem key={table.id} value={String(table.id)}>
-                                        {table.table_number} ({table.capacity}p)
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                                <Button
-                                  size="sm"
-                                  className="h-7 rounded-md bg-[#f05a28] px-2.5 text-xs hover:bg-[#d94f21]"
-                                  disabled={
-                                    isBusy || !tablePickByEntry[entry.id] || !entry.available_tables.length
-                                  }
-                                  onClick={() => {
-                                    const tableId = Number(tablePickByEntry[entry.id]);
-                                    if (tableId) handleAssignTable(entry, tableId);
-                                  }}
-                                >
-                                  {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Call"}
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 rounded-md px-2.5 text-xs"
-                                  disabled={isBusy}
-                                  onClick={() => setCancelTarget(entry)}
-                                >
-                                  Cancel
-                                </Button>
-                              </>
+                              hasTables ? (
+                                <>
+                                  <Select
+                                    value={tablePickByEntry[entry.id] ?? ""}
+                                    onValueChange={(v) =>
+                                      setTablePickByEntry((prev) => ({ ...prev, [entry.id]: v }))
+                                    }
+                                  >
+                                    <SelectTrigger className="h-7 w-[120px] rounded-md text-xs">
+                                      <SelectValue placeholder="Table" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {entry.available_tables.map((table) => (
+                                        <SelectItem key={table.id} value={String(table.id)}>
+                                          {table.table_number} ({table.capacity}p)
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                  <Button
+                                    size="sm"
+                                    className="h-7 rounded-md bg-[#f05a28] px-2.5 text-xs hover:bg-[#d94f21]"
+                                    disabled={isBusy || !tablePickByEntry[entry.id]}
+                                    onClick={() => {
+                                      const tableId = Number(tablePickByEntry[entry.id]);
+                                      if (tableId) handleAssignTable(entry, tableId);
+                                    }}
+                                  >
+                                    {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Call"}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-md px-2.5 text-xs"
+                                    disabled={isBusy}
+                                    onClick={() => setCancelTarget(entry)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </>
+                              ) : (
+                                <>
+                                  <p className="mr-auto text-xs text-amber-800">
+                                    {mergePossible
+                                      ? `No single table seats ${entry.party_size}.`
+                                      : mergeMaxSeats > 0
+                                        ? `No free table for ${entry.party_size}. Max merge on one floor: ${mergeMaxSeats} seats.`
+                                        : `No free table for ${entry.party_size}.`}
+                                  </p>
+                                  <Button
+                                    size="sm"
+                                    className="h-7 rounded-md bg-violet-600 px-2.5 text-xs hover:bg-violet-700 disabled:opacity-50"
+                                    disabled={isBusy || !mergePossible}
+                                    title={
+                                      mergePossible
+                                        ? "Combine free tables for this party"
+                                        : "Not enough free seats on one floor to merge"
+                                    }
+                                    onClick={() => setMergeEntry(entry)}
+                                  >
+                                    Merge tables
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 rounded-md px-2.5 text-xs"
+                                    disabled={isBusy}
+                                    onClick={() => setCancelTarget(entry)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </>
+                              )
                             ) : null}
                             {entry.status === "called" ? (
                               <>
@@ -525,14 +616,12 @@ const WalkInQueuePanel = () => {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {!selectedEntry?.available_tables?.length ? (
+              {!selectedEntry ? (
                 <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-1.5 py-4 text-center">
                   <Armchair className="h-5 w-5 text-slate-300" />
-                  <p className="text-xs font-medium text-slate-600">
-                    {selectedEntry ? "No matching tables" : "Pick a guest"}
-                  </p>
+                  <p className="text-xs font-medium text-slate-600">Pick a guest</p>
                 </div>
-              ) : (
+              ) : selectedEntry.available_tables?.length ? (
                 <div className="space-y-1.5">
                   {selectedEntry.available_tables.map((table) => (
                     <button
@@ -557,6 +646,32 @@ const WalkInQueuePanel = () => {
                       </span>
                     </button>
                   ))}
+                </div>
+              ) : (
+                <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 px-2 py-4 text-center">
+                  <Armchair className="h-5 w-5 text-slate-300" />
+                  <p className="text-xs font-medium text-slate-700">
+                    No free table for {selectedEntry.party_size}
+                  </p>
+                  {selectedEntry.status === "waiting" ? (
+                    <>
+                      <p className="text-[11px] text-slate-500">
+                        {canMergeForParty(selectedEntry.party_size)
+                          ? "Combine free tables on the same floor to seat this party."
+                          : `Max merge on one floor is ${maxMergeSeatsForParty(selectedEntry.party_size)} seats — need ${selectedEntry.party_size}.`}
+                      </p>
+                      <Button
+                        size="sm"
+                        className="h-7 rounded-md bg-violet-600 px-2.5 text-xs hover:bg-violet-700 disabled:opacity-50"
+                        disabled={
+                          actingId === selectedEntry.id || !canMergeForParty(selectedEntry.party_size)
+                        }
+                        onClick={() => setMergeEntry(selectedEntry)}
+                      >
+                        Merge tables
+                      </Button>
+                    </>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -588,6 +703,20 @@ const WalkInQueuePanel = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {restaurantId && branchId ? (
+        <WalkInMergeTablesDialog
+          open={Boolean(mergeEntry)}
+          onOpenChange={(open) => {
+            if (!open) setMergeEntry(null);
+          }}
+          restaurantId={restaurantId}
+          branchId={branchId}
+          entry={mergeEntry}
+          submitting={actingId === mergeEntry?.id && actionMutation.isPending}
+          onConfirm={handleMergeAndCall}
+        />
+      ) : null}
     </div>
   );
 };

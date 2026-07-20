@@ -56,13 +56,22 @@ export const walkinApi = {
     restaurantId: number,
     branchId: number,
     id: number,
-    action: 'call' | 'seat' | 'cancel' | 'no_show',
-    tableId?: number,
+    action: 'call' | 'seat' | 'cancel' | 'no_show' | 'merge_and_call',
+    options?: {
+      tableId?: number;
+      tableIds?: number[];
+      primaryTableId?: number;
+    },
   ) =>
     api
       .patch<ApiEnvelope<WalkInEntry>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/walkin/${id}/action/`,
-        { action, ...(tableId != null ? { table_id: tableId } : {}) },
+        {
+          action,
+          ...(options?.tableId != null ? { table_id: options.tableId } : {}),
+          ...(options?.tableIds != null ? { table_ids: options.tableIds } : {}),
+          ...(options?.primaryTableId != null ? { primary_table_id: options.primaryTableId } : {}),
+        },
       )
       .then(unwrap),
 };

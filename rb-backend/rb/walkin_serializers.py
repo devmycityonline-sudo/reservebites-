@@ -220,9 +220,33 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
 
 class WalkInQueueActionSerializer(serializers.Serializer):
     action = serializers.ChoiceField(
-        choices=['call', 'seat', 'cancel', 'no_show'],
+        choices=['call', 'seat', 'cancel', 'no_show', 'merge_and_call'],
     )
     table_id = serializers.IntegerField(required=False)
+    table_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        min_length=2,
+        max_length=10,
+    )
+    primary_table_id = serializers.IntegerField(required=False)
+
+    def validate(self, attrs):
+        action = attrs['action']
+        if action == 'call' and not attrs.get('table_id'):
+            raise serializers.ValidationError({'table_id': 'table_id is required to assign a table.'})
+        if action == 'merge_and_call':
+            table_ids = attrs.get('table_ids') or []
+            primary_id = attrs.get('primary_table_id')
+            if len(table_ids) < 2:
+                raise serializers.ValidationError({'table_ids': 'Select at least 2 tables to merge.'})
+            if not primary_id:
+                raise serializers.ValidationError({'primary_table_id': 'Primary table is required.'})
+            if primary_id not in table_ids:
+                raise serializers.ValidationError(
+                    {'primary_table_id': 'Primary table must be included in table_ids.'}
+                )
+        return attrs
 
 
 class PublicWalkInBranchSerializer(serializers.ModelSerializer):

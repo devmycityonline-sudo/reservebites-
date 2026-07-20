@@ -99,6 +99,20 @@ def release_assigned_table(entry):
     table = entry.assigned_table
     if table is None:
         return
-    table.status = Table.Status.AVAILABLE
-    table.guest_count = 0
-    table.save(update_fields=['status', 'guest_count', 'updated_at'])
+
+    from rb.table_merge import iter_merge_group_members
+
+    for member in iter_merge_group_members(table):
+        member.status = Table.Status.AVAILABLE
+        member.guest_count = 0
+        member.save(update_fields=['status', 'guest_count', 'updated_at'])
+
+
+def set_assigned_table_status(table, status, guest_count=0):
+    """Update primary + merge peers to the same status (call/seat)."""
+    from rb.table_merge import iter_merge_group_members
+
+    for member in iter_merge_group_members(table):
+        member.status = status
+        member.guest_count = guest_count if member.id == table.id else 0
+        member.save(update_fields=['status', 'guest_count', 'updated_at'])
