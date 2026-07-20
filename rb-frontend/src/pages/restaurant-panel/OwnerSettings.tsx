@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Loader2, LocateFixed, MapPin } from "lucide-react";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
@@ -12,6 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { mapsLinkForCoords } from "@/lib/olaMaps";
+import { GEOLOCATION_OPTIONS } from "@/lib/reverseGeocode";
+import {
+  getBranches,
+  updateBranch,
+} from "@/services/restaurantService";
 import {
   getRestaurantSettings,
   type NotificationPreferences,
@@ -70,6 +76,178 @@ const toDatetimeLocalValue = (iso: string | null | undefined) => {
 };
 
 const fromDatetimeLocalValue = (value: string) => (value ? new Date(value).toISOString() : null);
+
+function BranchMapLocationCard({
+  restaurantId,
+  branchId,
+}: {
+  restaurantId: number;
+  branchId: number;
+}) {
+  const queryClient = useQueryClient();
+  const { data: branches, isLoading } = useQuery({
+    queryKey: ["owner-branches", restaurantId],
+    queryFn: () => getBranches(restaurantId),
+  });
+  const branch = branches?.find((b) => b.id === branchId) ?? null;
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
+  const [gpsLoading, setGpsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!branch) return;
+    setLat(branch.latitude != null && branch.latitude !== "" ? String(branch.latitude) : "");
+    setLng(branch.longitude != null && branch.longitude !== "" ? String(branch.longitude) : "");
+  }, [branch]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const latitude = Number(lat);
+      const longitude = Number(lng);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        throw new Error("Enter valid latitude and longitude.");
+      }
+      if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        throw new Error("Coordinates are out of range.");
+      }
+      return updateBranch(restaurantId, branchId, {
+        latitude,
+        longitude,
+        google_maps_link: mapsLinkForCoords(latitude, longitude),
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["owner-branches", restaurantId] });
+      toast.success("Branch map location saved");
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Failed to save location");
+    },
+  });
+
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation is not supported on this device");
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(pos.coords.latitude.toFixed(7));
+        setLng(pos.coords.longitude.toFixed(7));
+        setGpsLoading(false);
+        toast.success("Current location captured — click Save location");
+      },
+      (err) => {
+        setGpsLoading(false);
+        if (err.code === 1) toast.error("Location permission denied");
+        else toast.error("Could not get GPS location");
+      },
+      GEOLOCATION_OPTIONS,
+    );
+  };
+
+  if (isLoading) {
+    return (
+      <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+        <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+        Loading branch location…
+      </div>
+    );
+  }
+
+  if (!branch) {
+    return (
+      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        Select a branch to set its map location for walk-in QR and delivery radius.
+      </div>
+    );
+  }
+
+  const hasPin =
+    lat.trim() !== "" &&
+    lng.trim() !== "" &&
+    Number.isFinite(Number(lat)) &&
+    Number.isFinite(Number(lng));
+
+  return (
+    <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+      <div className="flex items-start gap-2">
+        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-900">Branch map location</p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Required for walk-in QR radius checks. Set the pin for{" "}
+            <span className="font-medium">{branch.name}</span>.
+          </p>
+        </div>
+      </div>
+
+      {hasPin ? (
+        <p className="mt-3 rounded-lg bg-white/80 px-3 py-2 text-xs text-emerald-700">
+          Pin set at {Number(lat).toFixed(5)}, {Number(lng).toFixed(5)}
+        </p>
+      ) : (
+        <p className="mt-3 rounded-lg bg-amber-100/80 px-3 py-2 text-xs text-amber-900">
+          No map pin yet — walk-in guests will see “restaurant has not set its map location”.
+        </p>
+      )}
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="branch-lat">Latitude</Label>
+          <Input
+            id="branch-lat"
+            type="number"
+            step="any"
+            value={lat}
+            onChange={(e) => setLat(e.target.value)}
+            placeholder="e.g. 23.0225"
+            className="mt-1"
+          />
+        </div>
+        <div>
+          <Label htmlFor="branch-lng">Longitude</Label>
+          <Input
+            id="branch-lng"
+            type="number"
+            step="any"
+            value={lng}
+            onChange={(e) => setLng(e.target.value)}
+            placeholder="e.g. 72.5714"
+            className="mt-1"
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-xl border-orange-200 text-orange-700 hover:bg-orange-50"
+          disabled={gpsLoading}
+          onClick={useCurrentLocation}
+        >
+          {gpsLoading ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <LocateFixed className="mr-2 h-4 w-4" />
+          )}
+          Use current location
+        </Button>
+        <Button
+          type="button"
+          className="rounded-xl bg-[#f05a28] hover:bg-[#d94f21]"
+          disabled={saveMutation.isPending || !hasPin}
+          onClick={() => saveMutation.mutate()}
+        >
+          {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+          Save location
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 function BranchDeliveryFeeField({
   restaurantId,
@@ -510,6 +688,14 @@ const OwnerSettings = () => {
               />
             </div>
           </div>
+
+          {branchId ? (
+            <BranchMapLocationCard restaurantId={restaurantId} branchId={branchId} />
+          ) : (
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              Select a branch to set map location for walk-in QR.
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
