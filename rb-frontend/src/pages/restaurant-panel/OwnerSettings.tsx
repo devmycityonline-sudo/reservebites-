@@ -101,9 +101,9 @@ function BranchMapLocationCard({
   }, [branch]);
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const latitude = Number(lat);
-      const longitude = Number(lng);
+    mutationFn: async (coords?: { latitude: number; longitude: number }) => {
+      const latitude = coords?.latitude ?? Number(lat);
+      const longitude = coords?.longitude ?? Number(lng);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
         throw new Error("Enter valid latitude and longitude.");
       }
@@ -116,7 +116,11 @@ function BranchMapLocationCard({
         google_maps_link: mapsLinkForCoords(latitude, longitude),
       });
     },
-    onSuccess: () => {
+    onSuccess: (_data, coords) => {
+      if (coords) {
+        setLat(String(coords.latitude));
+        setLng(String(coords.longitude));
+      }
       void queryClient.invalidateQueries({ queryKey: ["owner-branches", restaurantId] });
       toast.success("Branch map location saved");
     },
@@ -133,10 +137,14 @@ function BranchMapLocationCard({
     setGpsLoading(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLat(pos.coords.latitude.toFixed(7));
-        setLng(pos.coords.longitude.toFixed(7));
-        setGpsLoading(false);
-        toast.success("Current location captured — click Save location");
+        const latitude = Number(pos.coords.latitude.toFixed(7));
+        const longitude = Number(pos.coords.longitude.toFixed(7));
+        setLat(String(latitude));
+        setLng(String(longitude));
+        saveMutation.mutate(
+          { latitude, longitude },
+          { onSettled: () => setGpsLoading(false) },
+        );
       },
       (err) => {
         setGpsLoading(false);
@@ -239,7 +247,7 @@ function BranchMapLocationCard({
           type="button"
           className="rounded-xl bg-[#f05a28] hover:bg-[#d94f21]"
           disabled={saveMutation.isPending || !hasPin}
-          onClick={() => saveMutation.mutate()}
+          onClick={() => saveMutation.mutate(undefined)}
         >
           {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
           Save location
@@ -642,7 +650,8 @@ const OwnerSettings = () => {
                 />
                 <p className="mt-1.5 text-xs text-slate-600">
                   Walk-in QR: guests outside this radius cannot join the queue or open the menu.
-                  Enter meters (e.g. 300).
+                  Enter meters (e.g. 50). Phone GPS is often ±20–50 m, so very small values like 10 m
+                  may still block guests even when they are on site.
                 </p>
               </div>
               <div>

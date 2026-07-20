@@ -42,6 +42,7 @@ export interface WalkInJoinPayload {
   notes?: string;
   guest_latitude: number;
   guest_longitude: number;
+  guest_accuracy_m?: number;
 }
 
 export interface WalkInJoinResponse {

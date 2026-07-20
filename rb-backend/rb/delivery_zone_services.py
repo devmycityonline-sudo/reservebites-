@@ -10,6 +10,11 @@ from rb.models import Branch, CustomerAddress, Restaurant
 
 DEFAULT_DELIVERY_RADIUS_KM = 7
 
+# Phone GPS is rarely precise to <15–20 m (indoors often worse). Tight restaurant
+# radii (e.g. 10 m) must include a buffer or guests at the venue get rejected.
+WALKIN_GPS_MIN_BUFFER_M = 20.0
+WALKIN_GPS_MAX_ACCURACY_M = 75.0
+
 # Geocoders often store localities / spellings as "city". Map them to the parent city
 # used on restaurant/branch records so metro deliveries are not wrongly rejected.
 LOCALITY_TO_PARENT_CITY = {
@@ -133,6 +138,25 @@ def effective_restaurant_radius_m(branch: Branch, restaurant: Restaurant) -> flo
     return effective_delivery_radius_km(branch, restaurant) * 1000.0
 
 
+def walkin_allowed_radius_m(radius_m: float, accuracy_m: float | None = None) -> float:
+    """
+    Effective geofence radius: owner radius + GPS uncertainty.
+
+    Uses reported device accuracy when available, with a minimum buffer so a
+    10 m setting does not falsely reject guests standing at the restaurant.
+    """
+    accuracy = 0.0
+    if accuracy_m is not None:
+        try:
+            accuracy = float(accuracy_m)
+        except (TypeError, ValueError):
+            accuracy = 0.0
+    if accuracy < 0:
+        accuracy = 0.0
+    accuracy = min(accuracy, WALKIN_GPS_MAX_ACCURACY_M)
+    return float(radius_m) + max(accuracy, WALKIN_GPS_MIN_BUFFER_M)
+
+
 def city_match_error(
     *,
     address_city: str | None,
@@ -231,6 +255,7 @@ def validate_walkin_proximity(
     restaurant: Restaurant,
     latitude: Any = None,
     longitude: Any = None,
+    accuracy_m: Any = None,
 ) -> str | None:
     """
     Ensure a walk-in guest is physically near the branch using the owner-defined
@@ -243,6 +268,7 @@ def validate_walkin_proximity(
         return WALKIN_LOCATION_REQUIRED
 
     radius_m = effective_restaurant_radius_m(branch, restaurant)
+    allowed_m = walkin_allowed_radius_m(radius_m, accuracy_m)
     distance_km = haversine_distance_km(
         float(branch.latitude),
         float(branch.longitude),
@@ -250,10 +276,12 @@ def validate_walkin_proximity(
         float(longitude),
     )
     distance_m = distance_km * 1000.0
-    if distance_m > radius_m:
+    if distance_m > allowed_m:
+        shown_radius = int(radius_m) if radius_m >= 1 else round(radius_m, 1)
+        shown_distance = int(round(distance_m))
         return (
             f'{WALKIN_OUTSIDE_RADIUS} '
-            f'(within {int(radius_m) if radius_m >= 1 else round(radius_m, 1)} m).'
+            f'(within {shown_radius} m; you are about {shown_distance} m away).'
         )
     return None
 

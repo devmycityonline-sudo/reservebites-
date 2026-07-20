@@ -76,6 +76,7 @@ class PublicWalkInJoinView(APIView):
             restaurant=branch.restaurant,
             latitude=serializer.validated_data.get('guest_latitude'),
             longitude=serializer.validated_data.get('guest_longitude'),
+            accuracy_m=serializer.validated_data.get('guest_accuracy_m'),
         )
         if proximity_error:
             return error_response(proximity_error, 400)

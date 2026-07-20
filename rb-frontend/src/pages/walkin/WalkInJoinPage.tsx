@@ -28,7 +28,14 @@ type FormValues = z.infer<typeof schema>;
 
 type ProximityState =
   | { status: "checking" }
-  | { status: "ok"; lat: number; lng: number; distanceM: number; radiusM: number }
+  | {
+      status: "ok";
+      lat: number;
+      lng: number;
+      distanceM: number;
+      radiusM: number;
+      accuracyM: number;
+    }
   | { status: "blocked"; reason: string; distanceM?: number; radiusM?: number };
 
 const WalkInJoinPage = () => {
@@ -61,6 +68,7 @@ const WalkInJoinPage = () => {
         lng: result.lng,
         distanceM: result.distanceM,
         radiusM: result.radiusM,
+        accuracyM: result.accuracyM,
       });
     } else {
       setProximity({
@@ -121,6 +129,7 @@ const WalkInJoinPage = () => {
         notes: values.notes?.trim() || undefined,
         guest_latitude: fresh.lat,
         guest_longitude: fresh.lng,
+        guest_accuracy_m: fresh.accuracyM,
       });
       navigate(`/walkin/status/${result.token}`, {
         state: { guestName: result.guest_name },

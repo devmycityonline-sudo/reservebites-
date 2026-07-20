@@ -8,6 +8,7 @@ from rb.walkin_services import get_available_tables_for_party, position_in_waiti
 class PublicWalkInJoinSerializer(serializers.ModelSerializer):
     guest_latitude = serializers.FloatField(required=True, write_only=True)
     guest_longitude = serializers.FloatField(required=True, write_only=True)
+    guest_accuracy_m = serializers.FloatField(required=False, allow_null=True, write_only=True)
 
     class Meta:
         model = WalkInQueue
@@ -23,6 +24,7 @@ class PublicWalkInJoinSerializer(serializers.ModelSerializer):
             'joined_at',
             'guest_latitude',
             'guest_longitude',
+            'guest_accuracy_m',
         )
         read_only_fields = (
             'token',
@@ -48,6 +50,7 @@ class PublicWalkInJoinSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop('guest_latitude', None)
         validated_data.pop('guest_longitude', None)
+        validated_data.pop('guest_accuracy_m', None)
         return super().create(validated_data)
 
 
