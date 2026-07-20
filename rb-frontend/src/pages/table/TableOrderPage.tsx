@@ -9,7 +9,9 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Search,
   UtensilsCrossed,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,6 +25,7 @@ import { TableProvider, useTableContext } from "@/context/TableContext";
 import { getCustomerAccessToken, hasCustomerSession } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -122,6 +125,9 @@ function TableOrderContent() {
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("");
+  const [menuSearch, setMenuSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
@@ -288,11 +294,31 @@ function TableOrderContent() {
   const scrollToCategory = (categoryId: string) => {
     observerEnabled.current = false;
     setActiveCategory(categoryId);
-    categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setMenuNavigatorOpen(false);
+    setMenuSearch("");
+    setSearchOpen(false);
+    // Wait for filtered sections to remount after clearing search
+    window.setTimeout(() => {
+      categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
     window.setTimeout(() => {
       observerEnabled.current = true;
-    }, 600);
+    }, 650);
   };
+
+  const searchTerm = menuSearch.trim().toLowerCase();
+  const visibleCategories = useMemo(() => {
+    if (!searchTerm) return menuCategories;
+    return menuCategories
+      .map((category) => ({
+        ...category,
+        items: category.items.filter((item) => {
+          const haystack = `${item.name} ${item.description ?? ""} ${category.name}`.toLowerCase();
+          return haystack.includes(searchTerm);
+        }),
+      }))
+      .filter((category) => category.items.length > 0);
+  }, [menuCategories, searchTerm]);
 
   const placeOrder = async () => {
     if (branchCartItems.length === 0) {
@@ -430,7 +456,7 @@ function TableOrderContent() {
   const menuReady = !menuLoading && !menuError;
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-28">
+    <div className={cn("min-h-screen bg-slate-50", displayItemCount > 0 ? "pb-28" : "pb-24")}>
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -447,32 +473,6 @@ function TableOrderContent() {
             {tableCtx.floorName ? ` · ${tableCtx.floorName}` : ""}
           </Badge>
         </div>
-
-        {menuReady && menuCategories.length > 0 ? (
-          <div className="border-t border-slate-100">
-            <div className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2 scrollbar-hide">
-              {menuCategories.map((cat) => {
-                const id = String(cat.id);
-                const active = activeCategory === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => scrollToCategory(id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
-                      active
-                        ? "bg-amber-500 text-white shadow-sm"
-                        : "border border-slate-200 bg-white text-slate-600 hover:border-amber-200",
-                    )}
-                  >
-                    {cat.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
       </header>
 
       <main ref={menuTopRef} className="mx-auto max-w-3xl px-4 py-5">
@@ -500,14 +500,19 @@ function TableOrderContent() {
 
         {menuReady ? (
           <div className="space-y-8">
-            {menuCategories.map((category, catIndex) => (
+            {visibleCategories.length === 0 ? (
+              <div className="rounded-2xl border bg-white p-8 text-center text-sm text-slate-500">
+                No dishes match “{menuSearch.trim()}”.
+              </div>
+            ) : null}
+            {visibleCategories.map((category, catIndex) => (
               <section
                 key={category.id}
                 data-category-id={String(category.id)}
                 ref={(el) => {
                   categorySectionRefs.current[String(category.id)] = el;
                 }}
-                className="scroll-mt-36 space-y-4"
+                className="scroll-mt-24 space-y-4"
               >
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">{category.name}</h2>
@@ -590,8 +595,106 @@ function TableOrderContent() {
         ) : null}
       </main>
 
+      {/* Fixed overlays only — do not affect document flow / layout */}
+      {menuReady && menuCategories.length > 0 ? (
+        <div
+          className={cn(
+            "pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2",
+            displayItemCount > 0
+              ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(1.25rem+env(safe-area-inset-bottom))]",
+          )}
+        >
+          {searchOpen ? (
+            <div className="pointer-events-auto mb-1 w-[min(100vw-2rem,18rem)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/15">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  autoFocus
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  placeholder="Search dishes…"
+                  className="h-10 rounded-xl border-slate-200 bg-slate-50 pl-9 pr-9 text-sm"
+                  aria-label="Search menu"
+                />
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  onClick={() => {
+                    setMenuSearch("");
+                    setSearchOpen(false);
+                  }}
+                  aria-label="Close search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {menuNavigatorOpen ? (
+            <div className="pointer-events-auto mb-1 w-[min(100vw-2rem,16rem)] overflow-hidden rounded-2xl border border-slate-800/40 bg-[#070b12]/95 text-white shadow-2xl backdrop-blur-md">
+              <div className="max-h-[45vh] overflow-y-auto px-2 py-2">
+                <p className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-white/50">
+                  Jump to category
+                </p>
+                <div className="space-y-0.5">
+                  {menuCategories.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => scrollToCategory(String(group.id))}
+                      className={cn(
+                        "flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors",
+                        activeCategory === String(group.id)
+                          ? "bg-orange-500 text-white"
+                          : "text-white/90 hover:bg-white/10",
+                      )}
+                    >
+                      <span className="font-medium">{group.name}</span>
+                      <span className="text-xs font-semibold text-white/70">{group.items.length}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="pointer-events-auto flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuNavigatorOpen(false);
+                setSearchOpen((v) => !v);
+              }}
+              className={cn(
+                "flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition active:scale-95",
+                searchOpen || searchTerm
+                  ? "bg-orange-500 text-white"
+                  : "border border-slate-200 bg-white text-slate-700",
+              )}
+              aria-label="Search menu"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchOpen(false);
+                setMenuNavigatorOpen((v) => !v);
+              }}
+              className="flex h-14 w-14 flex-col items-center justify-center rounded-full bg-gray-900 text-white shadow-xl shadow-gray-900/30 transition active:scale-95"
+              aria-label="Open menu categories"
+            >
+              <UtensilsCrossed className="h-5 w-5" />
+              <span className="mt-0.5 text-[9px] font-bold tracking-widest">MENU</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {displayItemCount > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur">
           <button
             type="button"
             onClick={() => setCartOpen(true)}

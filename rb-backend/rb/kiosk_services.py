@@ -123,13 +123,14 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
 
     order_number = generate_takeaway_order_number(branch)
     with transaction.atomic():
+        # Create PENDING first so lines exist before ACCEPTED deduction signal.
         order = Order.objects.create(
             order_number=order_number,
             user=guest_user,
             restaurant=branch.restaurant,
             branch=branch,
             service_type=service_type,
-            status=initial_status,
+            status=Order.Status.PENDING,
             subtotal=subtotal,
             tax_amount=tax_amount,
             discount_amount=offer_discount,
@@ -161,6 +162,10 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
                 components_snapshot=item_data.get('components_snapshot'),
                 item_total=item_data['item_total'],
             )
+
+        if initial_status != Order.Status.PENDING:
+            order.status = initial_status
+            order.save(update_fields=['status', 'updated_at'])
 
         log_order_status_change(order, '', initial_status, changed_by=None)
         if service_type == Order.ServiceType.TAKEAWAY:

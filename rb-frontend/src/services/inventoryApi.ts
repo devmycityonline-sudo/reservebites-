@@ -273,6 +273,7 @@ export function getDashboard(restaurantId: number, branchId?: number | null) {
         total_items: number;
         low_stock_count: number;
         pending_purchase_requests: number;
+        pending_transfers?: number;
         low_stock_alerts: LowStockAlert[];
         recent_transactions: StockTransaction[];
       }>

@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Minus, Plus } from 'lucide-react';
+import {
+  ChefHat,
+  ChevronDown,
+  Loader2,
+  Minus,
+  Monitor,
+  Plus,
+  Tablet,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import { Button } from '@/components/ui/button';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
+import { cn } from '@/lib/utils';
 import { saasBillingApi, type AddonModule, type SubscriptionPlan } from '@/services/saasBillingApi';
 
 const money = (v: string | number) =>
@@ -19,20 +28,18 @@ const DEVICE_CODES = new Set(['kiosk', 'pos', 'kds']);
 
 const DEVICE_LABELS: Record<string, string> = {
   kiosk: 'Kiosks',
-  pos: 'POS terminals',
-  kds: 'KDS screens',
+  pos: 'POS',
+  kds: 'KDS',
 };
 
-const FALLBACK_DESC: Record<string, string> = {
-  kiosk: 'Self-service ordering kiosks at this branch',
-  kds: 'Kitchen display screens for this branch',
-  pos: 'Cashier / POS terminals for this branch',
-  captain_app: 'Let waiters take orders on a phone or tablet',
-  delivery: 'Take and track delivery orders for this branch',
+const ADDON_ICON: Record<string, typeof Monitor> = {
+  kiosk: Tablet,
+  pos: Monitor,
+  kds: ChefHat,
 };
 
 const unitPhrase = (addon: AddonModule) =>
-  addon.billing_unit === 'per_device' ? 'per extra device / month' : 'per branch / month';
+  addon.billing_unit === 'per_device' ? '/ device / mo' : '/ branch / mo';
 
 function planIncludedFor(plan: SubscriptionPlan | null | undefined, code: string): number {
   if (!plan || !DEVICE_CODES.has(code)) return 0;
@@ -52,6 +59,7 @@ const OwnerBranchAddons = () => {
   const branch = owner?.activeBranch ?? null;
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Record<string, number>>({});
+  const [showOtherBranches, setShowOtherBranches] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<{
     branch_id: number;
     addon_id: number;
@@ -81,7 +89,6 @@ const OwnerBranchAddons = () => {
   const status = subQuery.data?.status;
   const allBranches = owner?.activeRestaurant?.branches ?? [];
 
-  // Never carry draft qty from one navbar branch into another.
   useEffect(() => {
     setDraft({});
     setPendingConfirm(null);
@@ -95,7 +102,6 @@ const OwnerBranchAddons = () => {
     return m;
   }, [rowsQuery.data]);
 
-  /** Snapshot of device add-ons on other branches — proves edits are not copied restaurant-wide. */
   const otherBranchDeviceSummary = useMemo(() => {
     if (!branch || allBranches.length <= 1) return [];
     const deviceAddons = addons.filter((a) => DEVICE_CODES.has(a.code));
@@ -106,23 +112,21 @@ const OwnerBranchAddons = () => {
           .map((addon) => {
             const qty = qtyMap.get(`${b.id}:${addon.id}`) ?? 0;
             if (qty <= 0) return null;
-            return `${DEVICE_LABELS[addon.code] ?? addon.name} × ${qty}`;
+            return `${DEVICE_LABELS[addon.code] ?? addon.name} ×${qty}`;
           })
           .filter(Boolean);
         return {
           id: b.id,
           name: b.name,
-          label: parts.length ? parts.join(', ') : 'No POS / KDS / Kiosk yet',
+          label: parts.length ? parts.join(' · ') : 'None',
         };
       });
   }, [addons, allBranches, branch, qtyMap]);
 
-  const getQty = (branchId: number, addonId: number, addon: AddonModule) => {
+  const getQty = (branchId: number, addonId: number, _addon: AddonModule) => {
     const key = `${branchId}:${addonId}`;
     if (draft[key] != null) return draft[key];
-    const stored = qtyMap.get(key);
-    if (stored != null) return stored;
-    return 0;
+    return qtyMap.get(key) ?? 0;
   };
 
   const lineTotal = (addon: AddonModule, qty: number) => {
@@ -136,7 +140,6 @@ const OwnerBranchAddons = () => {
     return unit * billQty;
   };
 
-  /** Devices may be 0 (disabled). Only active kiosks can force a floor — enforced by API. */
   const minQty = (_addon: AddonModule) => 0;
 
   const runningTotal = useMemo(() => {
@@ -192,29 +195,34 @@ const OwnerBranchAddons = () => {
 
   return (
     <OwnerPanelLayout>
-      <div className="space-y-6 pb-28">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Billing</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">Use add-ons only</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Counts apply only to the branch selected in the top bar — never to every outlet at once.
-            Switch the navbar branch, then set POS / KDS / Kiosk for that outlet. After you pay,
-            modules set to 0 are hidden for that branch only.
+      <div className="space-y-4 pb-24">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Branch add-ons</h1>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Editing <span className="font-medium text-slate-800">{branch?.name ?? '…'}</span>
+              {' · '}
+              switch branch in the top bar to change another outlet
+            </p>
+          </div>
+          <p className="text-sm font-semibold tabular-nums text-slate-800">
+            {money(runningTotal)}
+            <span className="ml-1 font-medium text-slate-400">
+              / {cycle === 'annual' ? 'yr' : 'mo'}
+            </span>
           </p>
         </div>
 
         {pendingConfirm ? (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            <p className="font-semibold">Before we confirm</p>
-            <p className="mt-1">
-              You&apos;ll be charged{' '}
-              <strong>{moneyExact(pendingConfirm.proration.prorated_amount)}</strong> for the remaining
-              days of this cycle (on your next invoice — not today).{' '}
-              {pendingConfirm.proration.note}
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+            <p>
+              Charge <strong>{moneyExact(pendingConfirm.proration.prorated_amount)}</strong> on next
+              invoice for remaining days. {pendingConfirm.proration.note}
             </p>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-2 flex gap-2">
               <Button
-                className="rounded-xl bg-orange-500 hover:bg-orange-600"
+                size="sm"
+                className="rounded-lg bg-orange-500 hover:bg-orange-600"
                 onClick={() =>
                   void applyChange(
                     pendingConfirm.branch_id,
@@ -226,7 +234,7 @@ const OwnerBranchAddons = () => {
               >
                 Confirm
               </Button>
-              <Button variant="outline" className="rounded-xl" onClick={() => setPendingConfirm(null)}>
+              <Button size="sm" variant="outline" className="rounded-lg" onClick={() => setPendingConfirm(null)}>
                 Cancel
               </Button>
             </div>
@@ -234,50 +242,46 @@ const OwnerBranchAddons = () => {
         ) : null}
 
         {addonsQuery.isLoading || rowsQuery.isLoading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+          <div className="flex justify-center py-12">
+            <Loader2 className="h-7 w-7 animate-spin text-orange-500" />
           </div>
         ) : !branch ? (
-          <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">
-            Select a branch from the top bar, then set device counts for that outlet.
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+            Select a branch in the top bar first.
           </div>
         ) : (
-          <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">
-                  Editing this branch only
-                </p>
-                <h2 className="text-lg font-bold text-slate-900">{branch.name}</h2>
-              </div>
-              <p className="text-sm text-slate-500">
-                Add-ons total{' '}
-                <span className="font-semibold text-slate-800">{money(runningTotal)}</span>
-                <span className="text-slate-400">
-                  {' '}
-                  / {cycle === 'annual' ? 'year' : 'month'}
-                </span>
-              </p>
-            </div>
+          <>
             {otherBranchDeviceSummary.length > 0 ? (
-              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-xs text-slate-600">
-                <p className="font-semibold text-slate-700">Other branches (not changed by edits above)</p>
-                <ul className="mt-1 space-y-0.5">
-                  {otherBranchDeviceSummary.map((row) => (
-                    <li key={row.id}>
-                      <span className="font-medium text-slate-800">{row.name}</span>
-                      {' · '}
-                      {row.label}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-slate-500">
-                  To change another outlet, switch it in the top bar first. Set qty to 0 there if you
-                  do not want that module billed.
-                </p>
+              <div className="rounded-xl border border-slate-100 bg-white">
+                <button
+                  type="button"
+                  onClick={() => setShowOtherBranches((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-slate-600"
+                >
+                  <span>
+                    Other branches
+                    <span className="ml-1 font-normal text-slate-400">
+                      ({otherBranchDeviceSummary.length}) — not changed here
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={cn('h-4 w-4 transition', showOtherBranches && 'rotate-180')}
+                  />
+                </button>
+                {showOtherBranches ? (
+                  <ul className="space-y-1 border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+                    {otherBranchDeviceSummary.map((row) => (
+                      <li key={row.id} className="flex justify-between gap-3">
+                        <span className="font-medium text-slate-800">{row.name}</span>
+                        <span className="truncate text-right text-slate-500">{row.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
-            <div className="mt-4 divide-y divide-slate-100">
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {addons.map((addon) => {
                 const isFlat = addon.billing_unit === 'flat_per_branch';
                 const isDevice = DEVICE_CODES.has(addon.code);
@@ -287,102 +291,118 @@ const OwnerBranchAddons = () => {
                 const extra = isDevice ? billableUnits(qty, included) : qty;
                 const floor = minQty(addon);
                 const unit = cycle === 'annual' ? addon.price_annual : addon.price_monthly;
-                const desc = addon.description?.trim() || FALLBACK_DESC[addon.code] || '';
                 const busy = savingKey === `${branch.id}:${addon.id}`;
                 const nextUp = isFlat ? 1 : qty + 1;
                 const nextDown = isFlat ? 0 : Math.max(floor, qty - 1);
                 const rowLabel = DEVICE_LABELS[addon.code] ?? addon.name;
+                const Icon = ADDON_ICON[addon.code] ?? Monitor;
+                const line = lineTotal(addon, qty);
+
                 return (
                   <div
                     key={addon.id}
-                    className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    className={cn(
+                      'flex flex-col rounded-xl border bg-white p-3.5 shadow-sm',
+                      qty > 0 ? 'border-orange-200' : 'border-slate-100',
+                    )}
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-slate-900">{rowLabel}</p>
-                      <p className="mt-0.5 text-sm text-slate-500">{desc}</p>
-                      {isDevice && plan ? (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {included} included free in {plan.name} (billing only)
-                          {qty === 0
-                            ? ' · set above 0 to enable in sidebar'
-                            : extra > 0
-                              ? ` · ${extra} extra billed`
-                              : ' · enabled at this count'}
+                    <div className="flex items-start gap-2.5">
+                      <span
+                        className={cn(
+                          'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                          qty > 0 ? 'bg-orange-50 text-orange-600' : 'bg-slate-50 text-slate-500',
+                        )}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-semibold text-slate-900">{rowLabel}</p>
+                          <p className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
+                            {money(line)}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {money(unit)} {unitPhrase(addon)}
                         </p>
-                      ) : isDevice && !plan ? (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {qty === 0
-                            ? 'Set to 0 = hidden from sidebar · raise to enable'
-                            : `${extra} billed as add-on only`}
-                        </p>
-                      ) : null}
-                      <p className="mt-1 text-xs text-slate-400">
-                        {money(unit)} {unitPhrase(addon)}
-                        {cycle === 'annual' ? ' (yearly rate)' : ''}
-                      </p>
+                        {isDevice ? (
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {plan
+                              ? qty === 0
+                                ? `${included} free in plan · set above 0 to enable`
+                                : extra > 0
+                                  ? `${included} free · ${extra} billed`
+                                  : `${included} free · enabled`
+                              : qty === 0
+                                ? '0 = hidden after payment'
+                                : `${extra} billed`}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-2">
+
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-50 pt-3">
+                      <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        Qty
+                      </span>
+                      <div className="flex items-center gap-1.5">
                         <Button
                           type="button"
                           size="icon"
                           variant="outline"
-                          className="h-9 w-9 rounded-lg"
+                          className="h-8 w-8 rounded-lg"
                           disabled={qty <= floor || busy}
-                          title={qty <= floor ? 'Already at 0' : undefined}
                           onClick={() => void applyChange(branch.id, addon.id, nextDown)}
                         >
-                          <Minus className="h-4 w-4" />
+                          <Minus className="h-3.5 w-3.5" />
                         </Button>
-                        <span className="w-8 text-center text-lg font-semibold tabular-nums">
+                        <span className="w-7 text-center text-base font-bold tabular-nums text-slate-900">
                           {busy ? '…' : qty}
                         </span>
                         <Button
                           type="button"
                           size="icon"
                           variant="outline"
-                          className="h-9 w-9 rounded-lg"
+                          className="h-8 w-8 rounded-lg"
                           disabled={busy || (isFlat && qty >= 1)}
                           onClick={() => void applyChange(branch.id, addon.id, nextUp)}
                         >
-                          <Plus className="h-4 w-4" />
+                          <Plus className="h-3.5 w-3.5" />
                         </Button>
                       </div>
-                      <p className="w-24 text-right text-sm font-semibold tabular-nums text-slate-800">
-                        {money(lineTotal(addon, qty))}
-                      </p>
                     </div>
                   </div>
                 );
               })}
             </div>
-          </section>
+          </>
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-orange-100 bg-orange-50/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-orange-50/80 sm:mx-0 sm:rounded-2xl sm:border sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">
-              {branch ? `${branch.name} · add-ons only` : 'Add-ons only'}
+      <div className="sticky bottom-0 z-10 -mx-4 border-t border-orange-100 bg-white/95 px-4 py-2.5 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-xs text-slate-500">
+              {branch?.name ?? 'Branch'} · add-ons
             </p>
-            <p className="text-2xl font-bold text-slate-900">
+            <p className="text-lg font-bold tabular-nums text-slate-900">
               {money(runningTotal)}
-              <span className="ml-2 text-sm font-medium text-slate-500">
+              <span className="ml-1 text-xs font-medium text-slate-400">
                 / {cycle === 'annual' ? 'year' : 'month'}
               </span>
             </p>
           </div>
           {canCheckoutAddons ? (
-            <Button asChild className="rounded-xl bg-orange-500 hover:bg-orange-600">
+            <Button asChild size="sm" className="rounded-lg bg-orange-500 hover:bg-orange-600">
               <Link to={checkoutPath}>Proceed to pay</Link>
             </Button>
           ) : status === 'active' ? (
-            <p className="text-sm font-medium text-emerald-700">Add-ons billing is active</p>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Billing active
+            </span>
           ) : (
-            <p className="text-sm font-medium text-orange-700">
-              Enable at least one add-on to checkout
-            </p>
+            <span className="text-xs font-medium text-orange-700">Enable at least one add-on</span>
           )}
         </div>
       </div>

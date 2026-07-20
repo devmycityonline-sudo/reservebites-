@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 
+import { RESTAURANT_IMAGES_MEDIUM } from '@/constants/restaurantImages';
 import { cn } from '@/lib/utils';
 
 /** Unified corner radius for all showcase surfaces */
@@ -18,8 +19,7 @@ const RADIUS_INNER = 'rounded-[15px]';
 const SHOWCASE_CARDS = {
   primary: {
     title: 'Packed tables',
-    image:
-      'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=900&q=80',
+    image: RESTAURANT_IMAGES_MEDIUM.diningPacked,
     Icon: ChefHat,
     elevation: 'high' as const,
     rotate: 0,
@@ -33,8 +33,7 @@ const SHOWCASE_CARDS = {
   energy: {
     title: 'High energy service',
     subtitle: 'In service',
-    image:
-      'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
+    image: RESTAURANT_IMAGES_MEDIUM.barDining,
     Icon: Store,
     elevation: 'mid' as const,
     rotate: 2,
@@ -45,10 +44,9 @@ const SHOWCASE_CARDS = {
     showSubtitle: true,
   },
   growth: {
-    title: 'Partner growth',
-    subtitle: 'Scaling up',
-    image:
-      'https://images.unsplash.com/photo-1528605248644-14dd04022da1?auto=format&fit=crop&w=900&q=80',
+    title: 'Signature dishes',
+    subtitle: 'Showcase your food',
+    image: RESTAURANT_IMAGES_MEDIUM.fineDiningPlate,
     Icon: Sparkles,
     elevation: 'mid' as const,
     rotate: -2,

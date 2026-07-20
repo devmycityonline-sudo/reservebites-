@@ -3,7 +3,10 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from inventory.services import restock_order_item_ingredients
+from inventory.services import (
+    order_has_stock_been_deducted,
+    restock_order_item_ingredients,
+)
 from menu.combo_services import format_components_snapshot_sub_lines
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
 from rb.order_totals_services import compute_pos_order_totals_from_order
@@ -163,11 +166,16 @@ def amend_pos_order(
                     f'Cannot remove {qty_remove} of {item.menu_item_name} — only {item.quantity} on order.',
                 )
 
-            if order.status in (Order.Status.CONFIRMED, Order.Status.PREPARING):
+            if order_has_stock_been_deducted(order) or order.status in (
+                Order.Status.ACCEPTED,
+                Order.Status.CONFIRMED,
+                Order.Status.PREPARING,
+            ):
                 restock_order_item_ingredients(
                     order=order,
                     order_item=item,
                     quantity_removed=qty_remove,
+                    created_by_id=user.id,
                 )
 
             if qty_remove >= item.quantity:
@@ -210,9 +218,10 @@ def amend_pos_order(
             )
 
             if order_eligible_for_stock_deduction(order) or order_has_stock_been_deducted(order):
+                # Full-order netting inside deduct_stock_for_order; do not pass
+                # order_items alone (avoids double-deduct after READY→PREPARING signal).
                 deduct_stock_for_order(
                     order,
-                    order_items=new_order_items,
                     kitchen_committed=(
                         order.order_source == Order.OrderSource.POS
                         and order.status == Order.Status.PENDING

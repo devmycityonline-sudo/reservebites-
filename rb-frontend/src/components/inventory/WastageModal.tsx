@@ -69,13 +69,17 @@ export default function WastageModal({
       toast.error('Item and quantity are required');
       return;
     }
+    if (!reason.trim()) {
+      toast.error('A reason is required for wastage');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         inventory_item: Number(itemId),
         transaction_type: 'WASTE' as const,
         quantity,
-        notes: reason.trim() || 'Wastage logged',
+        notes: reason.trim(),
       };
       if (staffMode) {
         await staffCreateTransaction(restaurantId, branchId, payload);

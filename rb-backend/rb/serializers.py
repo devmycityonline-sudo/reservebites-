@@ -3,6 +3,8 @@ import logging
 import re
 import string
 
+from decimal import Decimal
+
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.core.files.storage import default_storage
@@ -742,7 +744,14 @@ class OwnerRegisterSerializer(serializers.Serializer):
     operating_hours = serializers.CharField()
     seating_capacity = serializers.IntegerField(required=False, allow_null=True)
     seating_type = serializers.CharField(required=False, allow_blank=True, default='')
-    delivery_radius_km = serializers.IntegerField(required=False, allow_null=True)
+    delivery_radius_km = serializers.DecimalField(
+        required=False,
+        allow_null=True,
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        max_value=Decimal('50'),
+    )
     delivery_type = serializers.CharField(required=False, allow_blank=True, default='')
     address_line1 = serializers.CharField(required=False, allow_blank=True, default='')
     address_line2 = serializers.CharField(required=False, allow_blank=True, default='')

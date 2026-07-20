@@ -175,13 +175,15 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
           <LocationMap
             lat={form.latitude}
             lng={form.longitude}
-            onLocationChange={(lat, lng, areaName, areaSubtext) =>
+            onLocationChange={(lat, lng, areaName, areaSubtext, extras) =>
               onChange({
                 latitude: lat,
                 longitude: lng,
                 areaName: areaName || form.areaName,
                 areaSubtext: areaSubtext || form.areaSubtext,
                 locality: areaName || form.locality,
+                city: extras?.city || form.city,
+                pincode: extras?.pincode || form.pincode,
               })
             }
           />

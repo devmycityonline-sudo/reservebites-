@@ -2,9 +2,11 @@ import { useRef, useState } from 'react';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, ChefHat, FileText, Loader2, LogOut, Mail, ShieldCheck, Sparkles, Store, Timer, UtensilsCrossed } from 'lucide-react';
+import { ArrowRight, FileText, Loader2, LogOut, Mail, Sparkles, Timer } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import AuthSplitLayout from '@/components/auth/AuthSplitLayout';
+import { ownerRegisterSlides } from '@/components/auth/authShowcaseSlides';
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/apiErrors';
@@ -126,25 +128,30 @@ const OtpGate = ({ onVerified }: OtpGateProps) => {
   };
 
   return (
-    <div className="restaurant-partner-auth relative min-h-screen overflow-hidden bg-[#f8f6f4]">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute inset-0 bg-gradient-to-br from-orange-50/90 via-[#f8f6f4] to-white" />
-        <div className="absolute -right-32 top-20 h-96 w-96 rounded-full bg-primary/10 blur-3xl" />
-        <div className="absolute -left-24 bottom-10 h-72 w-72 rounded-full bg-orange-200/30 blur-3xl" />
-      </div>
+    <AuthSplitLayout
+      slides={ownerRegisterSlides}
+      brandHref="/restaurant"
+      brandLabel="ReserveBites Partner"
+      accent="orange"
+    >
+      <div className="overflow-hidden rounded-2xl border border-orange-100/80 bg-white shadow-xl shadow-orange-100/50">
+        <div className="bg-gradient-to-r from-primary to-orange-500 px-6 py-4">
+          <div className="flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+              <Sparkles className="h-4 w-4 text-white" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-white">ReserveBites</p>
+              <p className="text-[10px] font-medium uppercase tracking-wider text-white/70">
+                Partner registration
+              </p>
+            </div>
+          </div>
+        </div>
 
-      <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-8 lg:flex-row lg:items-center lg:gap-12 lg:px-8 lg:py-12">
-        <motion.div
-          initial={{ opacity: 0, x: -24 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.5 }}
-          className="hidden flex-1 lg:block"
-        >
-          <Link to="/restaurant" className="mb-8 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary">
-            ← Back to partner home
-          </Link>
+        <div className="p-6 sm:p-8">
           {isOwner ? (
-            <div className="mb-6 flex items-center gap-2">
+            <div className="mb-4 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => navigate('/restaurant/application')}
@@ -163,70 +170,19 @@ const OtpGate = ({ onVerified }: OtpGateProps) => {
               </button>
             </div>
           ) : null}
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2d1810] via-[#1a1008] to-[#0f0f0f] p-8 shadow-xl shadow-orange-200/40">
-            <div className="mb-8 flex justify-center gap-6 opacity-30">
-              <Store className="h-14 w-14 text-orange-300" strokeWidth={1.25} />
-              <ChefHat className="h-14 w-14 text-orange-300" strokeWidth={1.25} />
-              <UtensilsCrossed className="h-14 w-14 text-orange-300" strokeWidth={1.25} />
-            </div>
-            <div className="text-white">
-              <p className="text-sm font-medium text-white/80">Join 10,000+ partners</p>
-              <h2 className="mt-2 font-heading text-3xl font-bold leading-tight">
-                List your restaurant on ReserveBites
-              </h2>
-              <ul className="mt-6 space-y-2">
-                {TRUST.map((t) => (
-                  <li key={t} className="flex items-center gap-2 text-sm text-white/90">
-                    <ShieldCheck className="h-4 w-4 text-orange-300" />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </div>
+
+          <div className="mb-4 flex flex-wrap gap-2">
+            {TRUST.map((t) => (
+              <span
+                key={t}
+                className="rounded-full border border-orange-100 bg-orange-50/80 px-2.5 py-1 text-[11px] font-medium text-orange-800"
+              >
+                {t}
+              </span>
+            ))}
           </div>
-        </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.1 }}
-          className="w-full lg:max-w-[440px] lg:shrink-0"
-        >
-          <div className="overflow-hidden rounded-2xl border border-orange-100/80 bg-white shadow-xl shadow-orange-100/50">
-            <div className="bg-gradient-to-r from-primary to-orange-500 px-6 py-4">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-                  <Sparkles className="h-4 w-4 text-white" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-white">ReserveBites</p>
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-white/70">Partner registration</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 sm:p-8">
-              {isOwner ? (
-                <div className="mb-4 flex flex-wrap gap-2 lg:hidden">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/restaurant/application')}
-                    className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-orange-200 hover:text-primary"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    View applications
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void logout('/restaurant')}
-                    className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-red-200 hover:text-red-500"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    Logout
-                  </button>
-                </div>
-              ) : null}
-              <div className="mb-6 flex items-center gap-2">
+          <div className="mb-6 flex items-center gap-2">
                 <div className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition-colors ${!otpSent ? 'bg-primary text-white' : 'bg-green-100 text-green-700'}`}>
                   {otpSent ? '✓' : '1'}
                 </div>
@@ -351,17 +307,7 @@ const OtpGate = ({ onVerified }: OtpGateProps) => {
               </div>
             </div>
           </div>
-
-          <div className="mt-4 flex flex-wrap justify-center gap-2 lg:hidden">
-            {TRUST.map((t) => (
-              <span key={t} className="rounded-full border border-orange-100 bg-white px-3 py-1 text-xs text-muted-foreground shadow-sm">
-                {t}
-              </span>
-            ))}
-          </div>
-        </motion.div>
-      </div>
-    </div>
+    </AuthSplitLayout>
   );
 };
 

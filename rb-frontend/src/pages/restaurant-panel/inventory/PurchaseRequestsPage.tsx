@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { Loader2, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import InventoryErrorState from '@/components/inventory/InventoryErrorState';
 import PurchaseRequestModal from '@/components/inventory/PurchaseRequestModal';
 import StatusPill from '@/components/panel/StatusPill';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,18 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useBranchContext } from '@/hooks/useBranchContext';
+import {
+  invEmpty,
+  invTable,
+  invTableWrap,
+  invTd,
+  invTdNum,
+  invTh,
+  invThNum,
+  invThead,
+  invToolbar,
+  posOrangeBtn,
+} from '@/lib/inventoryUi';
 import {
   getItems,
   getPurchaseRequests,
@@ -26,7 +39,7 @@ type FilterTab = 'all' | PurchaseStatus;
 const urgencyTone = (u: string) => {
   if (u === 'high') return 'red';
   if (u === 'medium') return 'amber';
-  return 'gray';
+  return 'slate';
 };
 
 const statusTone = (s: string) => {
@@ -35,13 +48,14 @@ const statusTone = (s: string) => {
   return 'amber';
 };
 
-/** Requests tab content for Purchasing page. */
+/** Requests tab — dense sticky table; deep-link opens prefilled modal. */
 export const PurchasingRequestsPanel = () => {
   const { restaurantId, branchId } = useBranchContext();
   const [searchParams] = useSearchParams();
   const [requests, setRequests] = useState<PurchaseRequest[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<FilterTab>(
     (searchParams.get('status') as FilterTab) || 'all',
   );
@@ -50,9 +64,26 @@ export const PurchasingRequestsPanel = () => {
     searchParams.get('item') ? Number(searchParams.get('item')) : null,
   );
 
+  useEffect(() => {
+    const itemParam = searchParams.get('item');
+    if (!itemParam) return;
+    const id = Number(itemParam);
+    if (!Number.isFinite(id)) return;
+    setPreselectedItem(id);
+    setModalOpen(true);
+  }, [searchParams]);
+
+  useEffect(() => {
+    const status = searchParams.get('status') as FilterTab | null;
+    if (status && ['all', 'pending', 'approved', 'rejected'].includes(status)) {
+      setFilter(status);
+    }
+  }, [searchParams]);
+
   const load = useCallback(async () => {
     if (!restaurantId || !branchId) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const [reqs, itemList] = await Promise.all([
         getPurchaseRequests(restaurantId, branchId),
@@ -61,6 +92,7 @@ export const PurchasingRequestsPanel = () => {
       setRequests(reqs);
       setItems(itemList);
     } catch {
+      setLoadError(true);
       toast.error('Failed to load purchase requests');
     } finally {
       setLoading(false);
@@ -89,108 +121,109 @@ export const PurchasingRequestsPanel = () => {
 
   return (
     <>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Purchase requests</h2>
-            <p className="text-sm text-slate-500">Raise and approve restock requests</p>
-          </div>
-          <Button
-            onClick={() => {
-              setPreselectedItem(null);
-              setModalOpen(true);
-            }}
-          >
-            <Plus className="mr-1 h-4 w-4" /> New request
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+      <div className="space-y-2">
+        <div className={invToolbar}>
           {(['all', 'pending', 'approved', 'rejected'] as FilterTab[]).map((tab) => (
             <Button
               key={tab}
               size="sm"
               variant={filter === tab ? 'default' : 'outline'}
+              className={`h-8 ${filter === tab ? posOrangeBtn : ''}`}
               onClick={() => setFilter(tab)}
             >
               {tab.charAt(0).toUpperCase() + tab.slice(1)}
             </Button>
           ))}
+          <Button
+            size="sm"
+            className={`ml-auto h-8 ${posOrangeBtn}`}
+            onClick={() => {
+              setPreselectedItem(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="mr-1 h-3.5 w-3.5" /> New request
+          </Button>
         </div>
 
-        {loading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
-          </div>
+        {loading || loadError ? (
+          <InventoryErrorState
+            loading={loading}
+            message="Failed to load purchase requests."
+            onRetry={() => void load()}
+          />
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-white shadow-sm">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-slate-50 text-left text-slate-600">
-                  <th className="px-4 py-3">Item</th>
-                  <th className="px-4 py-3">Requested qty</th>
-                  <th className="px-4 py-3">Urgency</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Raised by</th>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Actions</th>
+          <div className={invTableWrap}>
+            <table className={invTable}>
+              <thead className={invThead}>
+                <tr>
+                  <th className={invTh}>Item</th>
+                  <th className={invThNum}>Qty</th>
+                  <th className={invTh}>Urgency</th>
+                  <th className={invTh}>Status</th>
+                  <th className={`${invTh} hidden md:table-cell`}>By</th>
+                  <th className={`${invTh} hidden sm:table-cell`}>Date</th>
+                  <th className={`${invTh} w-36`} />
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                      No requests in this tab.
+                    <td colSpan={7} className={invEmpty}>
+                      No requests in this filter.
                     </td>
                   </tr>
                 ) : (
                   filtered.map((req) => (
-                    <tr key={req.id} className="border-b border-slate-50">
-                      <td className="px-4 py-3 font-medium">{req.inventory_item_name}</td>
-                      <td className="px-4 py-3">{req.requested_qty}</td>
-                      <td className="px-4 py-3">
+                    <tr key={req.id} className="hover:bg-slate-50/80">
+                      <td className={`${invTd} font-medium`}>
+                        {req.inventory_item_name}
+                        {req.notes ? (
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="ml-1 cursor-help text-[11px] text-slate-400">
+                                  note
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-xs">{req.notes}</TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        ) : null}
+                      </td>
+                      <td className={invTdNum}>{req.requested_qty}</td>
+                      <td className={invTd}>
                         <StatusPill label={req.urgency} tone={urgencyTone(req.urgency)} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className={invTd}>
                         <StatusPill label={req.status} tone={statusTone(req.status)} />
                       </td>
-                      <td className="px-4 py-3">{req.raised_by_name}</td>
-                      <td className="px-4 py-3 text-slate-500">
-                        {format(new Date(req.created_at), 'dd MMM yyyy')}
+                      <td className={`${invTd} hidden text-slate-600 md:table-cell`}>
+                        {req.raised_by_name}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
-                          {req.notes ? (
-                            <TooltipProvider>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button size="sm" variant="ghost">
-                                    Notes
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{req.notes}</TooltipContent>
-                              </Tooltip>
-                            </TooltipProvider>
-                          ) : null}
-                          {req.status === 'pending' ? (
-                            <>
-                              <Button
-                                size="sm"
-                                className="bg-emerald-600 hover:bg-emerald-700"
-                                onClick={() => void handleStatus(req.id, 'approved')}
-                              >
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={() => void handleStatus(req.id, 'rejected')}
-                              >
-                                Reject
-                              </Button>
-                            </>
-                          ) : null}
-                        </div>
+                      <td className={`${invTd} hidden whitespace-nowrap text-slate-500 sm:table-cell`}>
+                        {format(new Date(req.created_at), 'dd MMM yy')}
+                      </td>
+                      <td className={`${invTd} text-right`}>
+                        {req.status === 'pending' ? (
+                          <div className="inline-flex gap-1">
+                            <Button
+                              size="sm"
+                              className="h-7 bg-emerald-600 px-2 text-xs hover:bg-emerald-700"
+                              onClick={() => void handleStatus(req.id, 'approved')}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => void handleStatus(req.id, 'rejected')}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                   ))

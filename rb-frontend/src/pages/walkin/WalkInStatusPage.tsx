@@ -1,10 +1,12 @@
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { CheckCircle2, Loader2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ensureWalkInProximity } from "@/lib/walkinProximity";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInStatusResponse } from "@/types/walkin";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,7 @@ const WalkInStatusPage = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const guestNameFromState = (location.state as { guestName?: string } | null)?.guestName;
+  const [menuChecking, setMenuChecking] = useState(false);
 
   const statusQuery = useQuery({
     queryKey: ["walkin-status", token],
@@ -47,6 +50,21 @@ const WalkInStatusPage = () => {
   });
 
   const entry = statusQuery.data;
+
+  const openMenuIfNearby = async (qrToken: string) => {
+    if (!entry) return;
+    setMenuChecking(true);
+    try {
+      const result = await ensureWalkInProximity(entry);
+      if (!result.ok) {
+        toast.error(result.reason);
+        return;
+      }
+      navigate(`/table/${qrToken}`);
+    } finally {
+      setMenuChecking(false);
+    }
+  };
 
   if (!token) {
     return (
@@ -91,6 +109,8 @@ const WalkInStatusPage = () => {
           onConfirmSeat={() => seatMutation.mutate()}
           cancelling={cancelMutation.isPending}
           confirming={seatMutation.isPending}
+          menuChecking={menuChecking}
+          onOpenMenu={(qr) => void openMenuIfNearby(qr)}
           onRejoin={() => navigate(`/walkin/${entry.branch_walkin_token}`)}
         />
 
@@ -109,6 +129,8 @@ type StatusCardProps = {
   onConfirmSeat: () => void;
   cancelling: boolean;
   confirming: boolean;
+  menuChecking: boolean;
+  onOpenMenu: (qrToken: string) => void;
   onRejoin: () => void;
 };
 
@@ -119,6 +141,8 @@ const StatusCard = ({
   onConfirmSeat,
   cancelling,
   confirming,
+  menuChecking,
+  onOpenMenu,
   onRejoin,
 }: StatusCardProps) => {
   if (entry.status === "waiting") {
@@ -169,11 +193,19 @@ const StatusCard = ({
           {confirming ? <Loader2 className="h-4 w-4 animate-spin" /> : "I'm here"}
         </Button>
         {table?.qr_token ? (
-          <Button asChild variant="outline" className="mt-2 w-full">
-            <Link to={`/table/${table.qr_token}`}>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2 w-full"
+            disabled={menuChecking}
+            onClick={() => onOpenMenu(table.qr_token!)}
+          >
+            {menuChecking ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
               <UtensilsCrossed className="mr-2 h-4 w-4" />
-              View Menu
-            </Link>
+            )}
+            View Menu
           </Button>
         ) : null}
       </div>
@@ -190,11 +222,18 @@ const StatusCard = ({
           <p className="mt-2 text-sm text-slate-600">Table {table.table_number}</p>
         ) : null}
         {table?.qr_token ? (
-          <Button asChild className="mt-6 w-full bg-[#f05a28] hover:bg-[#d94f21]">
-            <Link to={`/table/${table.qr_token}`}>
+          <Button
+            type="button"
+            className="mt-6 w-full bg-[#f05a28] hover:bg-[#d94f21]"
+            disabled={menuChecking}
+            onClick={() => onOpenMenu(table.qr_token!)}
+          >
+            {menuChecking ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
               <UtensilsCrossed className="mr-2 h-4 w-4" />
-              View Menu
-            </Link>
+            )}
+            View Menu
           </Button>
         ) : null}
       </div>

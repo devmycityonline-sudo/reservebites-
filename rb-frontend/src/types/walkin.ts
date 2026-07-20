@@ -40,6 +40,8 @@ export interface WalkInJoinPayload {
   guest_phone: string;
   party_size: number;
   notes?: string;
+  guest_latitude: number;
+  guest_longitude: number;
 }
 
 export interface WalkInJoinResponse {
@@ -71,6 +73,11 @@ export interface WalkInStatusResponse {
   branch_walkin_token: string;
   restaurant_name: string;
   branch_name: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  restaurant_radius_km?: number | null;
+  delivery_radius_km?: number | null;
+  geofence_ready?: boolean;
 }
 
 export interface PublicWalkInBranch {
@@ -80,6 +87,11 @@ export interface PublicWalkInBranch {
   restaurant_slug: string;
   walkin_url: string;
   walkin_qr_token: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  restaurant_radius_km?: number | null;
+  delivery_radius_km?: number | null;
+  geofence_ready?: boolean;
 }
 
 export type WalkInQueueTab = 'waiting' | 'called' | 'history';

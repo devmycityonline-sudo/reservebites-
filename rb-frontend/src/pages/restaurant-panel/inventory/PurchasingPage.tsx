@@ -39,28 +39,25 @@ const PurchasingPage = () => {
   return (
     <InventoryBranchGate moduleLabel="purchasing">
       <OwnerPanelLayout>
-        <div className="space-y-4">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Purchasing</h1>
-            <p className="text-sm text-slate-500">
-              Requests, purchase orders, vendors, and received goods
-            </p>
-          </div>
-          <Tabs value={tabValue} onValueChange={setTab} className="space-y-4">
-            <TabsList className="h-auto flex-wrap rounded-xl bg-slate-100 p-1">
-              <TabsTrigger value="requests" className="rounded-lg px-4 py-2">
-                Requests
-              </TabsTrigger>
-              <TabsTrigger value="orders" className="rounded-lg px-4 py-2">
-                Orders
-              </TabsTrigger>
-              <TabsTrigger value="vendors" className="rounded-lg px-4 py-2">
-                Vendors
-              </TabsTrigger>
-              <TabsTrigger value="received" className="rounded-lg px-4 py-2">
-                Received
-              </TabsTrigger>
-            </TabsList>
+        <div className="space-y-3">
+          <Tabs value={tabValue} onValueChange={setTab} className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="text-lg font-semibold text-slate-900">Purchasing</h1>
+              <TabsList className="h-9 flex-wrap rounded-lg bg-slate-100 p-0.5">
+                <TabsTrigger value="requests" className="rounded-md px-3 py-1.5 text-sm">
+                  Requests
+                </TabsTrigger>
+                <TabsTrigger value="orders" className="rounded-md px-3 py-1.5 text-sm">
+                  Orders
+                </TabsTrigger>
+                <TabsTrigger value="vendors" className="rounded-md px-3 py-1.5 text-sm">
+                  Vendors
+                </TabsTrigger>
+                <TabsTrigger value="received" className="rounded-md px-3 py-1.5 text-sm">
+                  Received
+                </TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent value="requests" className="mt-0">
               <PurchasingRequestsPanel />
             </TabsContent>

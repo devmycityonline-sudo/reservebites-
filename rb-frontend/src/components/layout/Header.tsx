@@ -18,7 +18,8 @@ import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
 import { getBranchCities } from "@/lib/branchCitiesCache";
 import { CITIES_BY_STATE } from "@/constants/indianGeo";
-import { LOCALITY_TO_PARENT_CITY, normalizeGeocodedLocation } from "@/lib/reverseGeocode";
+import { normalizeGeocodedLocation } from "@/lib/reverseGeocode";
+import { olaAutocomplete, type OlaPlaceSuggestion } from "@/lib/olaMaps";
 
 const KNOWN_INDIA_CITIES = Object.values(CITIES_BY_STATE).flat();
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -27,61 +28,6 @@ import { isSuperAdminRole, type SessionRole } from "@/lib/auth";
 
 const HEADER_SEARCH_MIN_LENGTH = 2;
 const HEADER_SEARCH_DEBOUNCE_MS = 400;
-
-interface NominatimResult {
-  place_id: string | number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  address: {
-    neighbourhood?: string;
-    suburb?: string;
-    quarter?: string;
-    residential?: string;
-    road?: string;
-    village?: string;
-    town?: string;
-    municipality?: string;
-    city?: string;
-    county?: string;
-    state_district?: string;
-    state?: string;
-    name?: string;
-  };
-}
-
-function getDisplayInfo(result: NominatimResult): { area: string; city: string; display: string } {
-  const a = result.address;
-  let area =
-    a.neighbourhood ??
-    a.suburb ??
-    a.quarter ??
-    a.residential ??
-    a.village ??
-    a.road ??
-    a.town ??
-    a.municipality ??
-    a.county ??
-    a.state_district;
-  let city = a.city ?? a.state_district ?? a.town ?? a.state;
-  const localityKey = (a.city ?? a.town ?? "").trim().toLowerCase();
-  const parent = LOCALITY_TO_PARENT_CITY[localityKey];
-  if (parent) {
-    if (!area || area.toLowerCase() === parent.toLowerCase()) {
-      area = a.suburb ?? a.neighbourhood ?? a.town ?? a.city ?? area;
-    }
-    city = parent;
-  }
-  const display =
-    area && city && area !== city
-      ? `${area}, ${city}`
-      : area ?? city ?? result.display_name.split(",")[0];
-  return {
-    area: area ?? city ?? result.display_name.split(",")[0] ?? "Area",
-    city: city ?? area ?? "City",
-    display: display ?? result.display_name.split(",")[0],
-  };
-}
 
 const Header = () => {
   const navigate = useNavigate();
@@ -95,10 +41,11 @@ const Header = () => {
   const [query, setQuery] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebouncedValue(searchTerm.trim(), HEADER_SEARCH_DEBOUNCE_MS);
-  const [results, setResults] = useState<NominatimResult[]>([]);
+  const [results, setResults] = useState<OlaPlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close location picker on outside click
@@ -118,35 +65,33 @@ const Header = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, [locationOpen]);
 
-  // Debounced LocationIQ autocomplete
+  // Debounced Ola Maps autocomplete
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
     if (query.trim().length < 2) {
       setResults([]);
+      setSearching(false);
       return;
     }
     debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       setSearching(true);
       try {
-        const fallbackRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&addressdetails=1&countrycodes=in&limit=8`,
-          { headers: { "Accept-Language": "en", "Accept": "application/json" } }
-        );
-
-        if (!fallbackRes.ok) {
-          setResults([]);
-          return;
-        }
-
-        const data = (await fallbackRes.json()) as NominatimResult[];
+        const data = await olaAutocomplete(query, { signal: controller.signal, limit: 8 });
+        if (controller.signal.aborted) return;
         setResults(data);
       } catch {
-        setResults([]);
+        if (!controller.signal.aborted) setResults([]);
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
-    }, 400);
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+    }, 350);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+    };
   }, [query]);
 
   // Keep header search in sync when /search URL changes (e.g. from search page input)
@@ -173,9 +118,10 @@ const Header = () => {
     }
   }, [debouncedSearchTerm, routerLocation.pathname, routerLocation.search, navigate]);
 
-  const handleResultSelect = (result: NominatimResult) => {
-    const { area, city } = getDisplayInfo(result);
-    const loc: LocationData = { lat: parseFloat(result.lat), lng: parseFloat(result.lon), area, city };
+  const handleResultSelect = (result: OlaPlaceSuggestion) => {
+    const area = result.area || result.mainText;
+    const city = result.city || area;
+    const loc: LocationData = { lat: result.lat, lng: result.lng, area, city };
     setManualLocation(loc);
     setQuery("");
     setResults([]);
@@ -384,24 +330,22 @@ const Header = () => {
                 <div className="absolute top-[calc(100%+16px)] left-0 w-full md:w-72 bg-card border rounded-2xl shadow-xl z-50 overflow-hidden">
                   {results.length > 0 && query.trim().length > 0 && (
                     <div className="overflow-y-auto max-h-52">
-                      {results.map((r) => {
-                        const info = getDisplayInfo(r);
-                        return (
-                          <button
-                            key={r.place_id}
-                            onClick={() => handleResultSelect(r)}
-                            className="w-full flex items-start gap-2 px-4 py-2.5 hover:bg-muted transition-colors text-left border-b last:border-0"
-                          >
-                            <MapPin className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium truncate">{info.area}</p>
-                              <p className="text-xs text-muted-foreground truncate">
-                                {r.display_name.split(",").slice(0, 3).join(",")}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })}
+                      {results.map((r) => (
+                        <button
+                          key={r.placeId}
+                          type="button"
+                          onClick={() => handleResultSelect(r)}
+                          className="w-full flex items-start gap-2 px-4 py-2.5 hover:bg-muted transition-colors text-left border-b last:border-0"
+                        >
+                          <MapPin className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium truncate">{r.mainText || r.area}</p>
+                            <p className="text-xs text-muted-foreground truncate">
+                              {r.secondaryText || r.description}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
                     </div>
                   )}
 

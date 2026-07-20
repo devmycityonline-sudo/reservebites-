@@ -455,6 +455,11 @@ def hold_pos_order(*, order: Order, user):
     with transaction.atomic():
         order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
         _assert_order_holdable(order)
+        from inventory.services import order_has_stock_been_deducted, reverse_stock_for_order
+
+        if order_has_stock_been_deducted(order):
+            reverse_stock_for_order(order, created_by_id=user.id)
+
         order.is_held = True
         order.held_at = timezone.now()
         order.held_by = user

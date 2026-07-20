@@ -186,10 +186,11 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Settlements", path: "/restaurant-panel/settlements", icon: IndianRupee },
     {
       label: "Plans & Billing",
-      path: "/restaurant-panel/billing/plans",
+      path: "/restaurant-panel/billing",
       icon: BadgeCheck,
       isNavActive: (pathname) => pathname.startsWith('/restaurant-panel/billing'),
       children: [
+        { label: "Overview", path: "/restaurant-panel/billing" },
         { label: "Plans", path: "/restaurant-panel/billing/plans" },
         { label: "Branch add-ons", path: "/restaurant-panel/billing/addons" },
         { label: "Active devices", path: "/restaurant-panel/billing/devices" },

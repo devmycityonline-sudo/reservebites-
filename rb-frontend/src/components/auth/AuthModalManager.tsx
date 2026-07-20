@@ -1,6 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import AuthModal from "@/components/auth/AuthModal";
+import { customerAuthSlides } from "@/components/auth/authShowcaseSlides";
+import { cn } from "@/lib/utils";
 
 type AuthModalView = "closed" | "login" | "signup";
 
@@ -25,6 +28,16 @@ export const AuthModalManager = ({
 }) => {
   const isOpen = activeView === "login" || activeView === "signup";
   const activeTab = activeView === "signup" ? "signup" : "login";
+  const [slideIndex, setSlideIndex] = useState(0);
+  const activeSlide = customerAuthSlides[slideIndex] ?? customerAuthSlides[0];
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % customerAuthSlides.length);
+    }, 4200);
+    return () => window.clearInterval(timer);
+  }, [isOpen]);
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -38,32 +51,87 @@ export const AuthModalManager = ({
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="mx-4 w-[calc(100%-2rem)] max-w-md rounded-2xl border-primary/10 bg-card p-6 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)] data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:slide-out-to-bottom-0 sm:mx-0 sm:w-full"
+        className={cn(
+          "mx-4 w-[calc(100%-2rem)] gap-0 overflow-hidden rounded-2xl border-primary/10 bg-card p-0 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)]",
+          "max-w-md sm:mx-0 sm:w-full md:max-w-3xl",
+          "data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:slide-out-to-bottom-0",
+        )}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           window.setTimeout(() => focusFirstField(event.currentTarget), 0);
         }}
       >
-        <DialogHeader className="space-y-3">
-          <DialogTitle className="font-heading text-2xl">
-            {activeTab === "signup" ? "Create your account" : "Log in to ReserveBites"}
-          </DialogTitle>
-          <DialogDescription>
-            {activeTab === "signup"
-              ? "Reserve in seconds with one premium profile."
-              : "Book top tables in seconds."}
-          </DialogDescription>
-        </DialogHeader>
+        <div className="grid md:grid-cols-2">
+          <div className="relative hidden min-h-[420px] overflow-hidden md:block">
+            <AnimatePresence mode="wait">
+              <motion.img
+                key={activeSlide.image}
+                src={activeSlide.image}
+                alt=""
+                initial={{ opacity: 0, scale: 1.05 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.55 }}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            </AnimatePresence>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-orange-950/20" />
+            <div className="relative z-10 flex h-full flex-col justify-end p-6 text-white">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeSlide.title}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.3 }}
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-orange-200">ReserveBites</p>
+                  <h3 className="mt-2 font-heading text-2xl font-bold leading-tight">{activeSlide.title}</h3>
+                  <p className="mt-2 text-sm text-white/85">{activeSlide.subtitle}</p>
+                </motion.div>
+              </AnimatePresence>
+              <div className="mt-4 flex gap-1.5">
+                {customerAuthSlides.map((slide, i) => (
+                  <button
+                    key={slide.image}
+                    type="button"
+                    aria-label={`Show slide ${i + 1}`}
+                    onClick={() => setSlideIndex(i)}
+                    className={cn(
+                      "h-1.5 rounded-full transition-all",
+                      i === slideIndex ? "w-7 bg-orange-400" : "w-1.5 bg-white/35",
+                    )}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
 
-        {isOpen && (
-          <AuthModal
-            key={`${activeTab}-${sessionKey}`}
-            activeTab={activeTab}
-            onTabChange={(tab) => setActiveView(tab)}
-            onClose={() => setActiveView("closed")}
-            onAuthSuccess={onAuthSuccess}
-          />
-        )}
+          <div className="p-6">
+            <DialogHeader className="space-y-3 text-left">
+              <DialogTitle className="font-heading text-2xl">
+                {activeTab === "signup" ? "Create your account" : "Log in to ReserveBites"}
+              </DialogTitle>
+              <DialogDescription>
+                {activeTab === "signup"
+                  ? "Reserve in seconds with one premium profile."
+                  : "Book top tables in seconds."}
+              </DialogDescription>
+            </DialogHeader>
+
+            {isOpen && (
+              <div className="mt-4">
+                <AuthModal
+                  key={`${activeTab}-${sessionKey}`}
+                  activeTab={activeTab}
+                  onTabChange={(tab) => setActiveView(tab)}
+                  onClose={() => setActiveView("closed")}
+                  onAuthSuccess={onAuthSuccess}
+                />
+              </div>
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );

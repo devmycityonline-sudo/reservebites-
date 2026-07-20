@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 
 from django.conf import settings
 from django.utils import timezone
@@ -111,12 +112,27 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=200, required=False)
     cuisine_type = serializers.CharField(required=False, allow_blank=True)
     address = serializers.CharField(required=False, allow_blank=True, max_length=255)
-    image = serializers.URLField(required=False, allow_blank=True, allow_null=True)
+    image = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     operating_hours = serializers.DictField(required=False)
     service_modes = serializers.DictField(required=False)
     max_party_size = serializers.IntegerField(required=False, min_value=1)
     advance_booking_days = serializers.IntegerField(required=False, min_value=0)
-    delivery_radius_km = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    delivery_radius_km = serializers.DecimalField(
+        required=False,
+        allow_null=True,
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        max_value=Decimal('50'),
+    )
+    restaurant_radius_km = serializers.DecimalField(
+        required=False,
+        allow_null=True,
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        max_value=Decimal('50'),
+    )
     minimum_order_amount = serializers.DecimalField(
         required=False, max_digits=10, decimal_places=2, min_value=0
     )
@@ -143,7 +159,16 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             'temporarily_closed_until': instance.temporarily_closed_until,
             'max_party_size': instance.max_party_size,
             'advance_booking_days': instance.advance_booking_days,
-            'delivery_radius_km': instance.delivery_radius_km,
+            'delivery_radius_km': (
+                float(instance.delivery_radius_km)
+                if instance.delivery_radius_km is not None
+                else None
+            ),
+            'restaurant_radius_km': (
+                float(instance.restaurant_radius_km)
+                if instance.restaurant_radius_km is not None
+                else None
+            ),
             'minimum_order_amount': instance.minimum_order_amount,
             'payout_details': {
                 'bank_account_number_masked': _mask_bank_account(instance.bank_account_number),
@@ -246,23 +271,44 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             )
         if is_closed is False:
             attrs['temporarily_closed_until'] = None
+
+        instance = self.instance
+        modes = _service_types_to_modes(instance.service_types if instance else [])
+        if 'service_modes' in attrs and isinstance(attrs['service_modes'], dict):
+            modes.update(attrs['service_modes'])
+        radius = attrs['delivery_radius_km'] if 'delivery_radius_km' in attrs else (
+            instance.delivery_radius_km if instance else None
+        )
+        # Delivery is on but radius missing — default instead of blocking Save Settings.
+        if modes.get('delivery') and (radius is None or float(radius) < 0.01):
+            attrs['delivery_radius_km'] = Decimal('7.00')
         return attrs
 
     def update(self, instance, validated_data):
+        sync_service_flags = False
+        sync_delivery_radius = False
+
         if 'name' in validated_data:
-            instance.name = validated_data['name'].strip()
+            instance.name = validated_data['name']
 
         if 'cuisine_type' in validated_data:
             instance.cuisine_types = _string_to_cuisine_types(validated_data['cuisine_type'])
 
         if 'address' in validated_data:
-            new_address = validated_data['address'].strip()
+            new_address = (validated_data['address'] or '').strip()
             # Ignore legacy clients re-posting the old formatted full address string.
             if new_address != _format_restaurant_address(instance):
                 instance.address_line1 = new_address
 
         if 'image' in validated_data:
             image_value = validated_data['image'] or None
+            if isinstance(image_value, str):
+                image_value = image_value.strip()
+                # Accept absolute URLs or /media/... paths from the settings GET payload.
+                if image_value.startswith('/media/'):
+                    image_value = image_value[len('/media/'):]
+                elif image_value.startswith('media/'):
+                    image_value = image_value[len('media/'):]
             instance.logo = normalize_media_storage_path(image_value) if image_value else None
 
         if 'operating_hours' in validated_data:
@@ -275,8 +321,6 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             current_modes.update(validated_data['service_modes'])
             instance.service_types = _modes_to_service_types(current_modes)
             sync_service_flags = True
-        else:
-            sync_service_flags = False
 
         if 'max_party_size' in validated_data:
             instance.max_party_size = validated_data['max_party_size']
@@ -286,6 +330,10 @@ class RestaurantSettingsSerializer(serializers.Serializer):
 
         if 'delivery_radius_km' in validated_data:
             instance.delivery_radius_km = validated_data['delivery_radius_km']
+            sync_delivery_radius = validated_data['delivery_radius_km'] is not None
+
+        if 'restaurant_radius_km' in validated_data:
+            instance.restaurant_radius_km = validated_data['restaurant_radius_km']
 
         if 'minimum_order_amount' in validated_data:
             instance.minimum_order_amount = validated_data['minimum_order_amount']
@@ -321,6 +369,10 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             from rb.restaurant_service_sync import sync_branch_service_flags
 
             sync_branch_service_flags(instance)
+
+        if sync_delivery_radius:
+            # Keep branch geofence in sync so checkout uses the restaurant radius.
+            instance.branches.update(delivery_radius_km=instance.delivery_radius_km)
 
         return instance
 

@@ -176,8 +176,19 @@ const OwnerSettings = () => {
       }
 
       return updateRestaurantSettings(restaurantId!, {
-        ...rest,
+        name: rest.name,
+        cuisine_type: rest.cuisine_type,
+        address: rest.address,
         image: imageUrl,
+        operating_hours: rest.operating_hours,
+        service_modes: rest.service_modes,
+        max_party_size: rest.max_party_size,
+        advance_booking_days: rest.advance_booking_days,
+        delivery_radius_km: rest.delivery_radius_km,
+        restaurant_radius_km: rest.restaurant_radius_km,
+        minimum_order_amount: rest.minimum_order_amount,
+        is_temporarily_closed: rest.is_temporarily_closed,
+        notification_preferences: rest.notification_preferences,
         payout_details: payoutPayload,
         temporarily_closed_until: rest.is_temporarily_closed
           ? fromDatetimeLocalValue(temporarily_closed_until_local ?? "")
@@ -189,7 +200,15 @@ const OwnerSettings = () => {
       void queryClient.invalidateQueries({ queryKey: ["restaurant-settings", restaurantId] });
       toast.success("Settings saved successfully");
     },
-    onError: () => toast.error("Failed to save settings"),
+    onError: (err: unknown) => {
+      const axiosErr = err as { response?: { data?: { error?: string; message?: string; errors?: unknown } } };
+      const data = axiosErr.response?.data;
+      const detail =
+        (typeof data?.error === "string" && data.error) ||
+        (typeof data?.message === "string" && data.message) ||
+        "Failed to save settings";
+      toast.error(detail);
+    },
   });
 
   const updateOperatingHours = (
@@ -222,6 +241,9 @@ const OwnerSettings = () => {
         drive_through: prev.service_modes?.drive_through ?? false,
         [key]: checked,
       },
+      ...(key === "delivery" && checked && (prev.delivery_radius_km == null || Number(prev.delivery_radius_km) < 0.01)
+        ? { delivery_radius_km: 7 }
+        : {}),
     }));
   };
 
@@ -419,27 +441,65 @@ const OwnerSettings = () => {
               </div>
             ))}
           </div>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <div>
-              <Label>Delivery radius (km)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={form.delivery_radius_km ?? ""}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    delivery_radius_km: e.target.value === "" ? null : Number(e.target.value),
-                  }))
-                }
-              />
+
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <p className="mb-3 text-sm font-semibold text-slate-900">Service radii (km)</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <Label htmlFor="restaurant_radius_km">Restaurant radius (km)</Label>
+                <Input
+                  id="restaurant_radius_km"
+                  type="number"
+                  min={0.01}
+                  max={50}
+                  step={0.01}
+                  value={form.restaurant_radius_km ?? ""}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      restaurant_radius_km:
+                        e.target.value === "" ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Walk-in QR: guests outside this radius cannot join the queue or open the menu.
+                  Supports decimals (e.g. 0.3 km).
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="delivery_radius_km">
+                  Delivery radius (km)
+                  {(form.service_modes?.delivery ?? false) ? " *" : ""}
+                </Label>
+                <Input
+                  id="delivery_radius_km"
+                  type="number"
+                  min={0.01}
+                  max={50}
+                  step={0.01}
+                  value={form.delivery_radius_km ?? ""}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      delivery_radius_km:
+                        e.target.value === "" ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Delivery orders only within this distance from the branch pin.
+                  Supports decimals (e.g. 0.5 km).
+                </p>
+              </div>
             </div>
-            <div>
+            <div className="mt-3 max-w-xs">
               <Label>Minimum order amount (₹)</Label>
               <Input
                 type="number"
                 min={0}
                 step="0.01"
+                className="mt-1"
                 value={form.minimum_order_amount ?? ""}
                 onChange={(e) =>
                   setForm((prev) => ({

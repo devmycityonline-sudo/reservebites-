@@ -213,13 +213,15 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
+            # Always create as PENDING so OrderItems exist before any ACCEPTED
+            # status signal runs deduct_stock_for_order (empty-lines race).
             order = Order.objects.create(
                 order_number=order_number,
                 user=user,
                 restaurant=branch.restaurant,
                 branch=branch,
                 service_type=Order.ServiceType.TAKEAWAY,
-                status=initial_status,
+                status=Order.Status.PENDING,
                 subtotal=subtotal,
                 tax_amount=tax_amount,
                 discount_amount=discount_amount,
@@ -248,6 +250,10 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                     components_snapshot=item_data.get('components_snapshot'),
                     item_total=item_data['item_total'],
                 )
+
+            if initial_status != Order.Status.PENDING:
+                order.status = initial_status
+                order.save(update_fields=['status', 'updated_at'])
 
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_takeaway_order_notifications(order)

@@ -436,9 +436,17 @@ class StockTransferTests(InventoryTestMixin, APITestCase):
         transfer.refresh_from_db()
         self.assertEqual(transfer.status, StockTransfer.Status.RECEIVED)
         self.assertEqual(self._branch_qty(self.branch), Decimal('12'))
+        # Shortfall (sent 3 − received 2) returned to source
+        self.assertEqual(self._branch_qty(self.branch_b), Decimal('8'))
         line.refresh_from_db()
         self.assertEqual(line.quantity_sent, Decimal('3'))
         self.assertEqual(line.quantity_received, Decimal('2'))
+        # Residual transfer for unsent remainder (requested 5 − sent 3)
+        residual = StockTransfer.objects.filter(
+            notes__startswith=f'Residual from transfer #{transfer.pk}',
+        ).first()
+        self.assertIsNotNone(residual)
+        self.assertEqual(residual.status, StockTransfer.Status.APPROVED)
         self.assertTrue(
             StockTransaction.objects.filter(
                 reference_transfer=transfer,

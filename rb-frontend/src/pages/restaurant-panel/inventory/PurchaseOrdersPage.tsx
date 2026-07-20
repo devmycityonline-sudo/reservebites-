@@ -24,6 +24,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { useBranchContext } from '@/hooks/useBranchContext';
 import {
   createPurchaseOrder,
@@ -39,7 +45,7 @@ const poTone = (status: POStatus) => {
   if (status === 'partially_received') return 'amber';
   if (status === 'cancelled') return 'red';
   if (status === 'sent') return 'blue';
-  return 'gray';
+  return 'slate';
 };
 
 /** Orders tab content for Purchasing page. */
@@ -162,75 +168,107 @@ export const PurchasingOrdersPanel = () => {
 
   return (
     <>
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">Purchase orders</h2>
-              <p className="text-sm text-slate-500">Create POs and record goods receipt (GRN)</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild>
-                <Link to="/restaurant-panel/inventory/purchasing?tab=received">Received report</Link>
-              </Button>
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                New PO
-              </Button>
-            </div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              asChild
+            >
+              <Link to="/restaurant-panel/inventory/purchasing?tab=received">Received</Link>
+            </Button>
+            <Button
+              size="sm"
+              className="ml-auto h-8 bg-[#FF5722] hover:bg-[#E64A19]"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              New PO
+            </Button>
           </div>
 
           {loading ? (
-            <div className="flex justify-center py-16">
-              <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+            <div className="flex justify-center py-10">
+              <Loader2 className="h-7 w-7 animate-spin text-[#FF5722]" />
             </div>
           ) : orders.length === 0 ? (
-            <p className="text-sm text-slate-500">No purchase orders yet.</p>
+            <p className="rounded-lg border border-slate-200 bg-white px-3 py-8 text-center text-sm text-slate-500">
+              No purchase orders yet. Create a draft PO to get started.
+            </p>
           ) : (
-            <div className="space-y-3">
-              {orders.map((po) => (
-                <div key={po.id} className="rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="font-medium text-slate-900">
-                        PO #{po.id} · {po.vendor_name}
-                      </p>
-                      <p className="text-sm text-slate-500">
-                        {format(new Date(po.created_at), 'dd MMM yyyy')} · {po.lines.length} line(s)
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusPill tone={poTone(po.status)} label={po.status.replace(/_/g, ' ')} />
-                      {po.status === 'draft' && (
-                        <Button size="sm" onClick={() => void handleSend(po)}>
-                          Send PO
-                        </Button>
-                      )}
-                      {(po.status === 'sent' || po.status === 'partially_received') && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setActivePo(po);
-                            setGrnOpen(true);
-                          }}
-                        >
-                          Record GRN
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
-                    {po.lines.map((line) => (
-                      <div key={line.id} className="flex justify-between gap-2 py-1">
-                        <span>{line.inventory_item_name}</span>
-                        <span>
-                          {line.received_qty}/{line.ordered_qty} {line.inventory_item_unit}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="max-h-[min(70vh,720px)] overflow-auto rounded-lg border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-sm">
+                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="whitespace-nowrap px-2 py-1.5">PO</th>
+                    <th className="whitespace-nowrap px-2 py-1.5">Vendor</th>
+                    <th className="whitespace-nowrap px-2 py-1.5 text-right">Lines</th>
+                    <th className="whitespace-nowrap px-2 py-1.5">Status</th>
+                    <th className="hidden whitespace-nowrap px-2 py-1.5 sm:table-cell">Date</th>
+                    <th className="w-40 px-2 py-1.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((po) => (
+                    <tr key={po.id} className="border-b border-slate-50 hover:bg-slate-50/80">
+                      <td className="px-2 py-1.5 font-medium text-slate-900">#{po.id}</td>
+                      <td className="max-w-[160px] truncate px-2 py-1.5">{po.vendor_name}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="cursor-help underline decoration-dotted">
+                                {po.lines.length}
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-xs space-y-0.5 text-xs">
+                              {po.lines.map((line) => (
+                                <div key={line.id}>
+                                  {line.inventory_item_name}: {line.received_qty}/
+                                  {line.ordered_qty} {line.inventory_item_unit}
+                                </div>
+                              ))}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <StatusPill tone={poTone(po.status)} label={po.status.replace(/_/g, ' ')} />
+                      </td>
+                      <td className="hidden whitespace-nowrap px-2 py-1.5 text-slate-500 sm:table-cell">
+                        {format(new Date(po.created_at), 'dd MMM yy')}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        <div className="inline-flex gap-1">
+                          {po.status === 'draft' ? (
+                            <Button
+                              size="sm"
+                              className="h-7 bg-[#FF5722] px-2 text-xs hover:bg-[#E64A19]"
+                              onClick={() => void handleSend(po)}
+                            >
+                              Send
+                            </Button>
+                          ) : null}
+                          {po.status === 'sent' || po.status === 'partially_received' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => {
+                                setActivePo(po);
+                                setGrnOpen(true);
+                              }}
+                            >
+                              GRN
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

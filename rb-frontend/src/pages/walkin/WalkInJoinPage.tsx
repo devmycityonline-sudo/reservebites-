@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, Minus, Plus, Users } from "lucide-react";
+import { Loader2, MapPin, Minus, Plus, Users } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ensureWalkInProximity } from "@/lib/walkinProximity";
 import { walkinApi } from "@/services/walkinApi";
 import type { PublicWalkInBranch } from "@/types/walkin";
 
@@ -25,12 +26,18 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
+type ProximityState =
+  | { status: "checking" }
+  | { status: "ok"; lat: number; lng: number; distanceKm: number; radiusKm: number }
+  | { status: "blocked"; reason: string; distanceKm?: number; radiusKm?: number };
+
 const WalkInJoinPage = () => {
   const { branchToken } = useParams<{ branchToken: string }>();
   const navigate = useNavigate();
   const [branch, setBranch] = useState<PublicWalkInBranch | null>(null);
   const [loadingBranch, setLoadingBranch] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [proximity, setProximity] = useState<ProximityState>({ status: "checking" });
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -44,27 +51,76 @@ const WalkInJoinPage = () => {
 
   const partySize = form.watch("party_size");
 
+  const runProximityCheck = async (target: PublicWalkInBranch) => {
+    setProximity({ status: "checking" });
+    const result = await ensureWalkInProximity(target);
+    if (result.ok) {
+      setProximity({
+        status: "ok",
+        lat: result.lat,
+        lng: result.lng,
+        distanceKm: result.distanceKm,
+        radiusKm: result.radiusKm,
+      });
+    } else {
+      setProximity({
+        status: "blocked",
+        reason: result.reason,
+        distanceKm: result.distanceKm,
+        radiusKm: result.radiusKm,
+      });
+    }
+  };
+
   useEffect(() => {
     if (!branchToken) return;
     setLoadingBranch(true);
     walkinApi
       .getPublicBranch(branchToken)
-      .then(setBranch)
+      .then(async (data) => {
+        setBranch(data);
+        await runProximityCheck(data);
+      })
       .catch((err) => {
         toast.error(err instanceof Error ? err.message : "Branch not found");
+        setBranch(null);
       })
       .finally(() => setLoadingBranch(false));
   }, [branchToken]);
 
   const onSubmit = async (values: FormValues) => {
     if (!branch) return;
+    if (proximity.status !== "ok") {
+      toast.error(
+        proximity.status === "blocked"
+          ? proximity.reason
+          : "Checking your location… please wait.",
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
+      // Re-check right before join so a stale OK cannot bypass radius.
+      const fresh = await ensureWalkInProximity(branch);
+      if (!fresh.ok) {
+        setProximity({
+          status: "blocked",
+          reason: fresh.reason,
+          distanceKm: fresh.distanceKm,
+          radiusKm: fresh.radiusKm,
+        });
+        toast.error(fresh.reason);
+        return;
+      }
+
       const result = await walkinApi.join(branch.id, {
         guest_name: values.guest_name,
         guest_phone: values.guest_phone,
         party_size: values.party_size,
         notes: values.notes?.trim() || undefined,
+        guest_latitude: fresh.lat,
+        guest_longitude: fresh.lng,
       });
       navigate(`/walkin/status/${result.token}`, {
         state: { guestName: result.guest_name },
@@ -76,10 +132,11 @@ const WalkInJoinPage = () => {
     }
   };
 
-  if (loadingBranch) {
+  if (loadingBranch || (branch && proximity.status === "checking")) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-orange-50 to-white">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-gradient-to-b from-orange-50 to-white px-6 text-center">
         <Loader2 className="h-8 w-8 animate-spin text-[#f05a28]" />
+        <p className="text-sm text-slate-600">Checking you are near the restaurant…</p>
       </div>
     );
   }
@@ -95,6 +152,37 @@ const WalkInJoinPage = () => {
     );
   }
 
+  if (proximity.status === "blocked") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-orange-50 to-white p-6">
+        <div className="max-w-md rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+          <MapPin className="mx-auto h-10 w-10 text-amber-600" />
+          <h1 className="mt-4 text-xl font-bold text-slate-900">{branch.restaurant_name}</h1>
+          <p className="mt-1 text-sm text-slate-600">{branch.name}</p>
+          <p className="mt-4 text-sm font-semibold text-amber-800">Outside restaurant radius</p>
+          <p className="mt-2 text-sm text-slate-600">{proximity.reason}</p>
+          {proximity.radiusKm != null ? (
+            <p className="mt-3 text-xs text-slate-500">
+              Restaurant radius: {proximity.radiusKm} km
+              {proximity.distanceKm != null
+                ? ` · You are ~${proximity.distanceKm.toFixed(1)} km away`
+                : ""}
+            </p>
+          ) : null}
+          <p className="mt-4 text-xs text-slate-500">
+            Please come closer to the restaurant (within restaurant radius) to join the walk-in queue.
+          </p>
+          <Button
+            className="mt-6 w-full bg-[#f05a28] hover:bg-[#d94f21]"
+            onClick={() => void runProximityCheck(branch)}
+          >
+            Try again with GPS
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-orange-50 via-white to-white px-4 py-8">
       <div className="mx-auto max-w-md">
@@ -103,6 +191,12 @@ const WalkInJoinPage = () => {
           <h1 className="mt-2 text-2xl font-bold text-slate-900">{branch.restaurant_name}</h1>
           <p className="text-sm text-slate-600">{branch.name}</p>
           <p className="mt-3 text-lg font-semibold text-slate-800">Join Waiting List</p>
+          {proximity.status === "ok" ? (
+            <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+              <MapPin className="h-3 w-3" />
+              Within {proximity.radiusKm} km · ~{proximity.distanceKm.toFixed(1)} km away
+            </p>
+          ) : null}
         </div>
 
         <form
@@ -175,7 +269,7 @@ const WalkInJoinPage = () => {
           <Button
             type="submit"
             className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
-            disabled={submitting}
+            disabled={submitting || proximity.status !== "ok"}
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Join Queue"}
           </Button>

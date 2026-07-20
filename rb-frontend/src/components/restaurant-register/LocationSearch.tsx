@@ -1,20 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 
-type Result = {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  address: {
-    suburb?: string;
-    neighbourhood?: string;
-    city?: string;
-    town?: string;
-    state_district?: string;
-    postcode?: string;
-  };
-};
+import { olaAutocomplete, type OlaPlaceSuggestion } from '@/lib/olaMaps';
 
 type Props = {
   onSelect: (
@@ -28,15 +15,13 @@ type Props = {
   ) => void;
 };
 
-const getAreaName = (address: Result['address'], fallback: string) =>
-  address.suburb || address.neighbourhood || address.state_district || address.city || address.town || fallback;
-
 const LocationSearch = ({ onSelect }: Props) => {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Result[]>([]);
+  const [results, setResults] = useState<OlaPlaceSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -51,59 +36,53 @@ const LocationSearch = ({ onSelect }: Props) => {
   }, []);
 
   useEffect(() => {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
 
-    if (query.trim().length < 3) {
+    if (query.trim().length < 2) {
       setResults([]);
       setOpen(false);
+      setLoading(false);
       return;
     }
 
     debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&addressdetails=1&countrycodes=in&limit=6`,
-          { headers: { 'Accept-Language': 'en', Accept: 'application/json' } },
-        );
-        if (!response.ok) {
-          setResults([]);
-          return;
-        }
-
-        const data = (await response.json()) as Result[];
+        const data = await olaAutocomplete(query, { signal: controller.signal, limit: 6 });
+        if (controller.signal.aborted) return;
         setResults(data);
         setOpen(data.length > 0);
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
         setResults([]);
         setOpen(false);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, 400);
+    }, 350);
 
     return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
     };
   }, [query]);
 
-  const handleSelect = (result: Result) => {
-    const lat = Number.parseFloat(result.lat);
-    const lng = Number.parseFloat(result.lon);
-    const areaName = getAreaName(result.address, result.display_name.split(',')[0] || '');
-    const areaSubtext = result.display_name.split(',').slice(0, 3).join(', ');
-    const locality = result.display_name.split(',')[0] || areaName;
-    const city = result.address.city || result.address.town || result.address.state_district || '';
-    const pincode = result.address.postcode || '';
-
-    setQuery(result.display_name.split(',')[0] || areaName);
+  const handleSelect = (result: OlaPlaceSuggestion) => {
+    setQuery(result.mainText);
     setOpen(false);
     setResults([]);
-    onSelect(lat, lng, areaName, areaSubtext, locality, city, pincode);
+    onSelect(
+      result.lat,
+      result.lng,
+      result.area || result.mainText,
+      result.secondaryText || result.description,
+      result.mainText,
+      result.city,
+      result.pincode,
+    );
   };
 
   return (
@@ -118,6 +97,7 @@ const LocationSearch = ({ onSelect }: Props) => {
           }}
           placeholder="Search for area, street name"
           className="w-full bg-transparent text-sm outline-none"
+          autoComplete="off"
         />
         {loading ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : null}
       </div>
@@ -126,17 +106,15 @@ const LocationSearch = ({ onSelect }: Props) => {
         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 overflow-hidden rounded-xl border border-orange-100 bg-white shadow-lg">
           {results.map((result) => (
             <button
-              key={result.place_id}
+              key={result.placeId}
               type="button"
               onClick={() => handleSelect(result)}
               className="flex w-full flex-col gap-0.5 px-4 py-3 text-left hover:bg-orange-50"
             >
-              <span className="text-sm font-medium text-slate-900">
-                {result.display_name.split(',')[0] || 'Location'}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {result.display_name.split(',').slice(1, 3).join(', ')}
-              </span>
+              <span className="text-sm font-medium text-slate-900">{result.mainText || 'Location'}</span>
+              {result.secondaryText ? (
+                <span className="text-xs text-muted-foreground">{result.secondaryText}</span>
+              ) : null}
             </button>
           ))}
         </div>

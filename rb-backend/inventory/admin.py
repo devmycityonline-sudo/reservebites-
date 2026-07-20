@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from inventory.models import (
+    BranchStock,
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
@@ -30,6 +31,15 @@ class InventoryItemAdmin(admin.ModelAdmin):
     )
     list_filter = ('is_active', 'unit', 'restaurant')
     search_fields = ('name',)
+    readonly_fields = ('current_qty',)
+
+
+@admin.register(BranchStock)
+class BranchStockAdmin(admin.ModelAdmin):
+    list_display = ('branch', 'inventory_item', 'current_qty', 'updated_at')
+    list_filter = ('branch__restaurant',)
+    search_fields = ('inventory_item__name', 'branch__name')
+    readonly_fields = ('current_qty', 'branch', 'inventory_item', 'updated_at')
 
 
 @admin.register(MenuItemIngredient)

@@ -356,8 +356,8 @@ const App = () => {
                 <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
                 <Route path="/restaurant-panel/settlements" element={<OwnerSettlements />} />
                 <Route path="/restaurant-panel/account" element={<OwnerAccount />} />
-                <Route path="/restaurant-panel/billing" element={<Navigate to="/restaurant-panel/billing/plans" replace />} />
-                <Route path="/restaurant-panel/billing/overview" element={<OwnerBillingOverview />} />
+                <Route path="/restaurant-panel/billing" element={<OwnerBillingOverview />} />
+                <Route path="/restaurant-panel/billing/overview" element={<Navigate to="/restaurant-panel/billing" replace />} />
                 <Route path="/restaurant-panel/billing/plans" element={<OwnerPlans />} />
                 <Route path="/restaurant-panel/billing/addons" element={<OwnerBranchAddons />} />
                 <Route path="/restaurant-panel/billing/devices" element={<OwnerDeviceUsage />} />
