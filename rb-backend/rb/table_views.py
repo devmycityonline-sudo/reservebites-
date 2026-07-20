@@ -1,5 +1,3 @@
-import uuid
-
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
@@ -34,9 +32,9 @@ from rb.utils import error_response, success_list_response, success_response, va
 # No-show/cancel: reserved -> available
 # Manual overrides: any -> inactive, inactive -> available
 STATUS_TRANSITIONS = {
-    Table.Status.AVAILABLE: {Table.Status.RESERVED, Table.Status.INACTIVE},
+    Table.Status.AVAILABLE: {Table.Status.RESERVED, Table.Status.OCCUPIED, Table.Status.INACTIVE},
     Table.Status.RESERVED: {Table.Status.OCCUPIED, Table.Status.AVAILABLE, Table.Status.INACTIVE},
-    Table.Status.OCCUPIED: {Table.Status.CLEANING, Table.Status.INACTIVE},
+    Table.Status.OCCUPIED: {Table.Status.CLEANING, Table.Status.AVAILABLE, Table.Status.INACTIVE},
     Table.Status.CLEANING: {Table.Status.AVAILABLE, Table.Status.INACTIVE},
     Table.Status.INACTIVE: {Table.Status.AVAILABLE},
 }
@@ -71,7 +69,9 @@ def _table_has_active_dependencies(table):
 
 
 def _merge_group_label(tables):
-    return '+'.join(sorted(table.table_number for table in tables))
+    from rb.table_merge import merge_group_label
+
+    return merge_group_label(tables)
 
 
 def _merge_group_status_error(table, branch):
@@ -84,20 +84,20 @@ def _merge_group_status_error(table, branch):
 
 
 def _can_merge_table(table):
-    if table.status in (Table.Status.INACTIVE, Table.Status.CLEANING):
-        return f'Table {table.table_number} cannot be merged (status: {table.status}).'
-    if table.status not in (Table.Status.AVAILABLE, Table.Status.RESERVED):
-        return f'Table {table.table_number} cannot be merged (status: {table.status}).'
-    return None
+    from rb.table_merge import can_merge_table
+
+    return can_merge_table(table)
 
 
 def _build_merge_response_payload(merge_group_id, primary, tables):
+    from rb.table_merge import merge_group_label
+
     return {
         'merge_id': str(merge_group_id),
         'primary_table_id': primary.id,
         'table_ids': [table.id for table in tables],
         'combined_capacity': sum(table.capacity for table in tables),
-        'label': _merge_group_label(tables),
+        'label': merge_group_label(tables),
     }
 
 
@@ -232,6 +232,9 @@ class TableDetailView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
             return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
+        if self.request.method == 'PATCH':
+            # Staff may reposition tables on the floor plan; structure edits stay owner-only.
+            return [IsAuthenticated(), IsBranchStaffOrOwnerForTables()]
         return [IsAuthenticated(), IsBranchOwnerTableStructure()]
 
     def get(self, request, restaurant_id, branch_id, pk):
@@ -239,8 +242,24 @@ class TableDetailView(APIView):
         return success_response(TableSerializer(table, context={'request': request}).data)
 
     def patch(self, request, restaurant_id, branch_id, pk):
-        branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
+        branch = get_branch_for_user(request.user, restaurant_id, branch_id)
         table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+
+        is_owner = user_owns_branch(request.user, restaurant_id, branch_id)
+        if not is_owner:
+            allowed_keys = {'position_x', 'position_y'}
+            extra = set(request.data.keys()) - allowed_keys
+            if extra:
+                return error_response(
+                    'Staff can only reposition tables on the floor plan.',
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if not set(request.data.keys()) & allowed_keys:
+                return error_response(
+                    'position_x or position_y is required.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         serializer = TableWriteSerializer(
             table,
             data=request.data,
@@ -294,10 +313,6 @@ class TableStatusUpdateView(APIView):
         submitted_version = serializer.validated_data['version']
         new_status = serializer.validated_data['status']
 
-        merge_error = _merge_group_status_error(table, branch)
-        if merge_error:
-            return error_response(merge_error, status=status.HTTP_409_CONFLICT)
-
         if submitted_version != table.version:
             return error_response(
                 'This table was just updated by someone else. Please refresh.',
@@ -321,9 +336,25 @@ class TableStatusUpdateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        table.status = new_status
-        table.version += 1
-        table.save(update_fields=['status', 'version', 'updated_at'])
+        # Apply status to the whole merge group so staff can manage merged tables as one unit.
+        targets = [table]
+        if table.merge_group_id:
+            targets = list(
+                Table.objects.select_for_update().filter(
+                    merge_group_id=table.merge_group_id,
+                    branch=branch,
+                    is_active=True,
+                )
+            )
+
+        for row in targets:
+            row.status = new_status
+            row.version += 1
+            if new_status == Table.Status.AVAILABLE:
+                row.guest_count = 0
+            row.save(update_fields=['status', 'version', 'guest_count', 'updated_at'])
+
+        table.refresh_from_db()
         return success_response(
             TableSerializer(table, context={'request': request}).data,
             message='Table status updated successfully',
@@ -438,55 +469,21 @@ class TableMergeView(APIView):
 
         table_ids = serializer.validated_data['table_ids']
         primary_id = serializer.validated_data['primary_table_id']
-        tables = list(
-            Table.objects.select_for_update().filter(
-                id__in=table_ids,
-                branch=branch,
-                is_active=True,
+
+        from rb.table_merge import apply_table_merge, lock_tables_for_merge
+
+        try:
+            tables = lock_tables_for_merge(branch, table_ids)
+            _merge_group_id, primary, payload = apply_table_merge(
+                tables,
+                primary_id,
+                status=Table.Status.OCCUPIED,
             )
-        )
-        if len(tables) != len(table_ids):
-            return error_response('One or more tables were not found in this branch.', status=400)
+        except ValueError as exc:
+            return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
 
-        if any(table.merge_group_id for table in tables):
-            blocked = next(table for table in tables if table.merge_group_id)
-            return error_response(
-                f'Table {blocked.table_number} is already part of a merged group.',
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        floor_ids = {table.floor_id for table in tables}
-        if len(floor_ids) > 1:
-            return error_response(
-                'All tables must be on the same floor to merge.',
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        for table in tables:
-            merge_error = _can_merge_table(table)
-            if merge_error:
-                return error_response(merge_error, status=status.HTTP_400_BAD_REQUEST)
-
-        # TODO: wire merged capacity to active orders when Order model exists.
-        merge_group_id = uuid.uuid4()
-        for table in tables:
-            table.merge_group_id = merge_group_id
-            table.is_merge_primary = table.id == primary_id
-            table.status = Table.Status.OCCUPIED
-            table.version += 1
-            table.save(
-                update_fields=[
-                    'merge_group_id',
-                    'is_merge_primary',
-                    'status',
-                    'version',
-                    'updated_at',
-                ]
-            )
-
-        primary = next(table for table in tables if table.id == primary_id)
         return success_response(
-            _build_merge_response_payload(merge_group_id, primary, tables),
+            payload,
             message='Tables merged successfully',
         )
 
@@ -584,9 +581,19 @@ class TableGuestCountView(APIView):
             return validation_error_response(serializer.errors)
 
         guest_count = serializer.validated_data['guest_count']
-        if guest_count > table.capacity:
+        max_capacity = table.capacity
+        if table.merge_group_id:
+            max_capacity = (
+                Table.objects.filter(
+                    merge_group_id=table.merge_group_id,
+                    branch=branch,
+                    is_active=True,
+                ).aggregate(total=Sum('capacity'))['total']
+                or table.capacity
+            )
+        if guest_count > max_capacity:
             return error_response(
-                f'Guest count cannot exceed table capacity ({table.capacity}).',
+                f'Guest count cannot exceed capacity ({max_capacity}).',
                 status=status.HTTP_400_BAD_REQUEST,
             )
         table.guest_count = guest_count

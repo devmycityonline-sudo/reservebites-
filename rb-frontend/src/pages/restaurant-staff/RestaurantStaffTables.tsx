@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, Loader2, QrCode, RefreshCw, Sparkles, Unlink } from "lucide-react";
+import { Link2, Loader2, QrCode, RefreshCw, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppPageTransition, RestaurantPanelLayout } from "@/components/panel/AppPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { TableQRModal } from "@/components/tables/TableQRModal";
 import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import FloorPlanLegend from "@/components/tables/FloorPlanLegend";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -27,15 +30,13 @@ import {
 } from "@/components/ui/select";
 import {
   MERGE_GROUP_PADDING,
-  getNextStatus,
-  STATUS_CARD_CLASS,
   STATUS_LABELS,
   STATUS_TONE,
   TABLE_CARD_HEIGHT,
   TABLE_CARD_WIDTH,
+  tablePartyCapacity,
 } from "@/constants/tableManagement";
-import { TABLE_SHAPE_LABELS } from "@/constants/tableShapes";
-import StaffBranchGate, { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
+import { StaffBranchBlockingView } from "@/components/staff/StaffBranchGate";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { listFloors } from "@/services/floorsService";
@@ -46,161 +47,46 @@ import {
   mergeTables,
   splitTable,
   TablesApiError,
+  updateTable,
   updateTableGuestCount,
   updateTableStatus,
 } from "@/services/tablesService";
-import type { BranchStaffMember } from "@/types/table";
-import type { Table, TableStatus } from "@/types/table";
+import type { BranchStaffMember, Table, TableStatus } from "@/types/table";
 import { cn } from "@/lib/utils";
 
 const ALL_FLOORS = "all" as const;
 type FloorFilter = typeof ALL_FLOORS | number;
+
+/** Staff-facing status options (exact next states, not a hidden cycle). */
+const STAFF_STATUS_OPTIONS: { value: TableStatus; label: string }[] = [
+  { value: "available", label: "Available" },
+  { value: "reserved", label: "Reserved" },
+  { value: "occupied", label: "Occupied" },
+  { value: "cleaning", label: "Needs cleaning" },
+];
+
+const ALLOWED_STATUS_FROM: Record<TableStatus, TableStatus[]> = {
+  available: ["available", "reserved", "occupied"],
+  reserved: ["reserved", "occupied", "available"],
+  occupied: ["occupied", "cleaning", "available"],
+  cleaning: ["cleaning", "available"],
+  inactive: ["inactive"],
+};
 
 function tableMatchesFloor(table: Table, filter: FloorFilter) {
   if (filter === ALL_FLOORS) return true;
   return table.floor === filter;
 }
 
-function getMergeGroupLabel(table: Table) {
-  const partners = table.merged_table_numbers?.length ? table.merged_table_numbers : [];
-  return [table.table_number, ...partners].sort().join(" + ");
+function mergeGroupTitle(members: Table[], primary: Table) {
+  const seats = members.reduce((sum, t) => sum + t.capacity, 0);
+  return `${primary.table_number} · merged (${members.length} tables, ${seats} seats)`;
 }
 
-type SidebarTransition = TableStatus | "choice" | null;
-
-function getSidebarNextStatus(current: TableStatus): SidebarTransition {
-  if (current === "available") return "choice";
-  if (current === "reserved") return "choice";
-  if (current === "occupied") return "cleaning";
-  if (current === "cleaning") return "available";
-  if (current === "inactive") return null;
-  return null;
-}
-
-type SidebarTableStatusActionsProps = {
-  table: Table;
-  disabled?: boolean;
-  onSetStatus: (table: Table, status: TableStatus) => void;
-  onOpenAvailableModal: (table: Table) => void;
-  onOpenReservedModal: (table: Table) => void;
-};
-
-function SidebarTableStatusActions({
-  table,
-  disabled,
-  onSetStatus,
-  onOpenAvailableModal,
-  onOpenReservedModal,
-}: SidebarTableStatusActionsProps) {
-  if (table.merge_group_id) {
-    return <p className="mt-2 text-[11px] text-violet-700">Merged — split to change status</p>;
-  }
-
-  const next = getSidebarNextStatus(table.status);
-
-  if (next === null) {
-    return <p className="mt-2 text-[11px] text-slate-500">Inactive — owner must reactivate</p>;
-  }
-
-  if (next === "choice") {
-    return (
-      <Button
-        variant="outline"
-        className="mt-2 h-8 w-full rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-        disabled={disabled}
-        onClick={() => {
-          if (table.status === "available") onOpenAvailableModal(table);
-          else onOpenReservedModal(table);
-        }}
-      >
-        Cycle Status
-      </Button>
-    );
-  }
-
-  return (
-    <Button
-      variant="outline"
-      className="mt-2 h-8 w-full rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-      disabled={disabled}
-      onClick={() => onSetStatus(table, next)}
-    >
-      Cycle Status
-    </Button>
-  );
-}
-
-type StaffTableStatusActionsProps = {
-  table: Table;
-  disabled?: boolean;
-  onSetStatus: (table: Table, status: TableStatus) => void;
-  onOpenAvailableModal: (table: Table) => void;
-};
-
-function StaffTableStatusActions({
-  table,
-  disabled,
-  onSetStatus,
-  onOpenAvailableModal,
-}: StaffTableStatusActionsProps) {
-  if (table.merge_group_id) {
-    return <p className="mt-2 text-[11px] text-violet-700">Merged — split to change status</p>;
-  }
-
-  if (table.status === "inactive") {
-    return <p className="mt-2 text-[11px] text-slate-500">Inactive — owner must reactivate</p>;
-  }
-
-  if (table.status === "available") {
-    return (
-      <Button
-        variant="outline"
-        className="mt-2 h-8 w-full rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-        disabled={disabled}
-        onClick={() => onOpenAvailableModal(table)}
-      >
-        Cycle Status
-      </Button>
-    );
-  }
-
-  if (table.status === "reserved") {
-    return (
-      <div className="mt-2 flex flex-col gap-1.5">
-        <Button
-          variant="outline"
-          className="h-8 w-full rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-          disabled={disabled}
-          onClick={() => onSetStatus(table, "occupied")}
-        >
-          Guests arrived
-        </Button>
-        <Button
-          variant="outline"
-          className="h-8 w-full rounded-xl border-slate-200 text-xs hover:bg-slate-100"
-          disabled={disabled}
-          onClick={() => onSetStatus(table, "available")}
-        >
-          No-show
-        </Button>
-      </div>
-    );
-  }
-
-  const next = getNextStatus(table.status);
-  if (!next) return null;
-
-  return (
-    <Button
-      variant="outline"
-      className="mt-2 h-8 w-full rounded-xl border-orange-100 text-xs hover:bg-orange-50"
-      disabled={disabled}
-      onClick={() => onSetStatus(table, next)}
-    >
-      Cycle Status
-    </Button>
-  );
-}
+type ConfirmAction =
+  | { type: "split"; table: Table }
+  | { type: "clear"; table: Table; members: Table[] }
+  | null;
 
 const RestaurantStaffTables = () => {
   const panel = useStaffPanelProps("Table Management");
@@ -212,9 +98,9 @@ const RestaurantStaffTables = () => {
   const [mergeMode, setMergeMode] = useState(false);
   const [mergeSelection, setMergeSelection] = useState<number[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
-  const [availableModalTable, setAvailableModalTable] = useState<Table | null>(null);
-  const [reservedModalTable, setReservedModalTable] = useState<Table | null>(null);
   const [qrTable, setQrTable] = useState<Table | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
+  const positionSaveTimers = useRef<Record<number, number>>({});
 
   const floorsQuery = useQuery({
     queryKey: ["staff-floors", restaurantId, branchId],
@@ -256,11 +142,6 @@ const RestaurantStaffTables = () => {
     [tables, activeFloor],
   );
 
-  const selectedTable = useMemo(
-    () => tables.find((table) => table.id === selectedId) ?? null,
-    [tables, selectedId],
-  );
-
   const mergeGroupsOnCanvas = useMemo(() => {
     const groups = new Map<string, Table[]>();
     for (const table of visibleTables) {
@@ -271,6 +152,33 @@ const RestaurantStaffTables = () => {
     }
     return groups;
   }, [visibleTables]);
+
+  /** Prefer primary when selecting any member of a merged group. */
+  const resolveSelectionTarget = useCallback(
+    (table: Table) => {
+      if (!table.merge_group_id) return table;
+      const members = tables.filter((t) => t.merge_group_id === table.merge_group_id);
+      return members.find((t) => t.is_merge_primary) ?? members[0] ?? table;
+    },
+    [tables],
+  );
+
+  const selectedTable = useMemo(() => {
+    const raw = tables.find((table) => table.id === selectedId) ?? null;
+    return raw ? resolveSelectionTarget(raw) : null;
+  }, [tables, selectedId, resolveSelectionTarget]);
+
+  const selectedMergeMembers = useMemo(() => {
+    if (!selectedTable?.merge_group_id) return [];
+    return tables
+      .filter((t) => t.merge_group_id === selectedTable.merge_group_id)
+      .sort((a, b) => a.table_number.localeCompare(b.table_number, undefined, { numeric: true }));
+  }, [tables, selectedTable]);
+
+  const selectedCapacity = useMemo(() => {
+    if (!selectedTable) return 0;
+    return tablePartyCapacity(selectedTable).max;
+  }, [selectedTable]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([
@@ -287,24 +195,17 @@ const RestaurantStaffTables = () => {
 
   const applyStatusChange = async (table: Table, next: TableStatus) => {
     if (!restaurantId || !branchId) return;
-    if (table.merge_group_id) {
-      toast.error(`Table ${table.table_number} is part of a merged group. Split the group first.`);
-      return;
-    }
+    if (table.status === next) return;
     setActionLoading(true);
-    const previous = table.status;
-    const previousVersion = table.version;
-    applyTableUpdate({ ...table, status: next });
     try {
       const updated = await updateTableStatus(restaurantId, branchId, table.id, {
         status: next,
         version: table.version,
       });
+      await refreshAll();
       applyTableUpdate(updated);
-      setAvailableModalTable(null);
-      setReservedModalTable(null);
+      toast.success(`Status set to ${STATUS_LABELS[next].toLowerCase()}`);
     } catch (err) {
-      applyTableUpdate({ ...table, status: previous, version: previousVersion });
       if (err instanceof TablesApiError) {
         if (err.status === 409) {
           await refreshAll();
@@ -343,11 +244,34 @@ const RestaurantStaffTables = () => {
           };
         }),
       );
-      toast.success("Group split — all tables marked for cleaning");
+      toast.success("Tables split — each is independent again (marked for cleaning)");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to split group");
     } finally {
       setActionLoading(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const handleClearTable = async (table: Table) => {
+    if (!restaurantId || !branchId) return;
+    setActionLoading(true);
+    try {
+      await updateTableStatus(restaurantId, branchId, table.id, {
+        status: "available",
+        version: table.version,
+      });
+      const cleared = await assignTableWaiter(restaurantId, branchId, table.id, null);
+      await updateTableGuestCount(restaurantId, branchId, table.id, 0);
+      await refreshAll();
+      applyTableUpdate({ ...cleared, guest_count: 0, status: "available" });
+      toast.success("Table cleared — available again");
+    } catch (err) {
+      toast.error(err instanceof TablesApiError ? err.message : "Failed to clear table");
+      await refreshAll();
+    } finally {
+      setActionLoading(false);
+      setConfirmAction(null);
     }
   };
 
@@ -368,11 +292,19 @@ const RestaurantStaffTables = () => {
   const saveGuestCount = async (table: Table) => {
     if (!restaurantId || !branchId) return;
     const guest_count = Number(guestDraft);
-    if (!Number.isFinite(guest_count) || guest_count < 0) return;
+    if (!Number.isFinite(guest_count) || guest_count < 0) {
+      toast.error("Enter a valid guest count");
+      return;
+    }
+    if (guest_count > selectedCapacity) {
+      toast.error(`Guest count cannot exceed ${selectedCapacity} seats`);
+      return;
+    }
     setActionLoading(true);
     try {
       const updated = await updateTableGuestCount(restaurantId, branchId, table.id, guest_count);
       applyTableUpdate(updated);
+      toast.success("Guest count saved");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to update guest count");
     } finally {
@@ -406,7 +338,7 @@ const RestaurantStaffTables = () => {
       setMergeSelection([]);
       setMergeMode(false);
       await refreshAll();
-      toast.success("Tables merged — group marked occupied");
+      toast.success("Tables merged");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to merge tables");
     } finally {
@@ -414,9 +346,52 @@ const RestaurantStaffTables = () => {
     }
   };
 
+  const onDragStart = (event: DragEvent<HTMLButtonElement>, tableId: number) => {
+    event.dataTransfer.setData("text/plain", String(tableId));
+    event.dataTransfer.effectAllowed = "move";
+  };
+
+  const schedulePositionSave = (tableId: number, position_x: number, position_y: number) => {
+    if (!restaurantId || !branchId) return;
+    if (positionSaveTimers.current[tableId]) {
+      window.clearTimeout(positionSaveTimers.current[tableId]);
+    }
+    positionSaveTimers.current[tableId] = window.setTimeout(() => {
+      void updateTable(restaurantId, branchId, tableId, { position_x, position_y })
+        .then((updated) => {
+          applyTableUpdate(updated);
+        })
+        .catch((err) => {
+          toast.error(err instanceof TablesApiError ? err.message : "Failed to save position");
+          void refreshAll();
+        });
+    }, 600);
+  };
+
+  const onFloorDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (mergeMode || !restaurantId || !branchId) return;
+    const id = Number(event.dataTransfer.getData("text/plain"));
+    if (!Number.isFinite(id)) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position_x = Math.max(10, event.clientX - rect.left - TABLE_CARD_WIDTH / 2);
+    const position_y = Math.max(10, event.clientY - rect.top - TABLE_CARD_HEIGHT / 2);
+    queryClient.setQueryData<Table[]>(["staff-tables", restaurantId, branchId], (prev) =>
+      (prev ?? []).map((table) => (table.id === id ? { ...table, position_x, position_y } : table)),
+    );
+    schedulePositionSave(id, position_x, position_y);
+  };
+
   useEffect(() => {
     if (selectedTable) setGuestDraft(String(selectedTable.guest_count ?? 0));
   }, [selectedTable]);
+
+  useEffect(() => {
+    const timers = positionSaveTimers.current;
+    return () => {
+      Object.values(timers).forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
 
   if (!isReady) {
     return (
@@ -433,18 +408,22 @@ const RestaurantStaffTables = () => {
   return (
     <RestaurantPanelLayout {...panel} pageTitle="Table Management">
       <AppPageTransition>
-        <div className="space-y-6">
-          <section className="rounded-3xl border border-orange-100/70 bg-white p-5 shadow-xl shadow-slate-200/45">
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="inline-flex items-center gap-2 rounded-full border border-orange-100 bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-orange-600">
-                  <Sparkles className="h-3.5 w-3.5" /> Live Floor Control
+                <h1 className="text-xl font-semibold text-slate-900">Table management</h1>
+                <p className="mt-0.5 text-sm text-slate-500">
+                  Update status, assign waiters, and merge tables for large parties.
                 </p>
-                <h1 className="mt-3 text-2xl font-semibold text-slate-900">Table Management</h1>
-                <p className="mt-1 text-sm text-slate-500">Live operations — status, waiter, guest count, merge/split.</p>
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" className="rounded-xl" onClick={() => void refreshAll()} disabled={loading}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  className="rounded-xl"
+                  onClick={() => void refreshAll()}
+                  disabled={loading}
+                >
                   <RefreshCw className={cn("mr-1 h-4 w-4", loading && "animate-spin")} />
                   Refresh
                 </Button>
@@ -452,7 +431,9 @@ const RestaurantStaffTables = () => {
                   variant={mergeMode ? "default" : "outline"}
                   className={cn("rounded-xl", mergeMode && "bg-violet-600 hover:bg-violet-700")}
                   disabled={activeFloor === ALL_FLOORS}
-                  title={activeFloor === ALL_FLOORS ? "Select a specific floor to merge tables" : undefined}
+                  title={
+                    activeFloor === ALL_FLOORS ? "Select a specific floor to merge tables" : undefined
+                  }
                   onClick={() => {
                     if (mergeMode) {
                       setMergeMode(false);
@@ -464,18 +445,22 @@ const RestaurantStaffTables = () => {
                   {mergeMode ? "Cancel merge" : "Merge tables"}
                 </Button>
                 {mergeMode && mergeSelection.length >= 2 ? (
-                  <Button className="rounded-xl bg-violet-600 hover:bg-violet-700" disabled={actionLoading} onClick={() => void confirmMerge()}>
-                    Merge ({mergeSelection.length})
+                  <Button
+                    className="rounded-xl bg-violet-600 hover:bg-violet-700"
+                    disabled={actionLoading}
+                    onClick={() => void confirmMerge()}
+                  >
+                    Confirm merge ({mergeSelection.length})
                   </Button>
                 ) : null}
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setActiveFloor(ALL_FLOORS)}
                 className={cn(
-                  "rounded-full px-4 py-2 text-sm font-semibold",
+                  "rounded-full px-3.5 py-1.5 text-sm font-medium",
                   activeFloor === ALL_FLOORS ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600",
                 )}
               >
@@ -491,7 +476,7 @@ const RestaurantStaffTables = () => {
                     setMergeSelection([]);
                   }}
                   className={cn(
-                    "rounded-full px-4 py-2 text-sm font-semibold",
+                    "rounded-full px-3.5 py-1.5 text-sm font-medium",
                     activeFloor === floor.id ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600",
                   )}
                 >
@@ -499,266 +484,418 @@ const RestaurantStaffTables = () => {
                 </button>
               ))}
             </div>
+            {mergeMode ? (
+              <p className="mt-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
+                Tap free tables on this floor to select them, then confirm merge.
+              </p>
+            ) : null}
           </section>
 
           <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-            <div className="relative min-h-[620px] overflow-hidden rounded-3xl border border-slate-100 bg-white p-4 shadow-xl shadow-slate-200/45">
+            <div className="relative min-h-[620px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
               {loading ? (
                 <div className="flex h-[580px] items-center justify-center">
                   <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
                 </div>
               ) : (
-                <div className="relative min-h-[580px] overflow-auto rounded-3xl border border-violet-200 bg-white shadow-inner">
+                <div
+                  className="relative min-h-[580px] overflow-auto rounded-xl border border-slate-100 bg-slate-50/80"
+                  onDragOver={(event) => {
+                    if (!mergeMode) event.preventDefault();
+                  }}
+                  onDrop={onFloorDrop}
+                >
                   <div
-                    className="pointer-events-none absolute inset-0 opacity-70"
+                    className="pointer-events-none absolute inset-0 opacity-60"
                     style={{
-                      backgroundImage: 'radial-gradient(circle, #cbd5e1 1.2px, transparent 1.2px)',
-                      backgroundSize: '24px 24px',
+                      backgroundImage: "radial-gradient(circle, #cbd5e1 1.2px, transparent 1.2px)",
+                      backgroundSize: "24px 24px",
                     }}
                   />
+                  <FloorPlanLegend absolute />
+                  {!mergeMode ? (
+                    <p className="pointer-events-none absolute right-3 top-3 z-20 rounded-lg bg-white/90 px-2.5 py-1 text-[11px] text-slate-500 shadow-sm">
+                      Drag tables to rearrange
+                    </p>
+                  ) : null}
+
                   {Array.from(mergeGroupsOnCanvas.entries()).map(([groupId, members]) => {
-                    const minX = Math.min(...members.map((t) => t.position_x ?? 40)) - MERGE_GROUP_PADDING;
-                    const minY = Math.min(...members.map((t) => t.position_y ?? 40)) - MERGE_GROUP_PADDING;
-                    const maxX = Math.max(...members.map((t) => (t.position_x ?? 40) + TABLE_CARD_WIDTH)) + MERGE_GROUP_PADDING;
-                    const maxY = Math.max(...members.map((t) => (t.position_y ?? 40) + TABLE_CARD_HEIGHT)) + MERGE_GROUP_PADDING;
+                    const minX =
+                      Math.min(...members.map((t) => t.position_x ?? 40)) - MERGE_GROUP_PADDING;
+                    const minY =
+                      Math.min(...members.map((t) => t.position_y ?? 40)) - MERGE_GROUP_PADDING;
+                    const maxX =
+                      Math.max(...members.map((t) => (t.position_x ?? 40) + TABLE_CARD_WIDTH)) +
+                      MERGE_GROUP_PADDING;
+                    const maxY =
+                      Math.max(...members.map((t) => (t.position_y ?? 40) + TABLE_CARD_HEIGHT)) +
+                      MERGE_GROUP_PADDING;
                     const primary = members.find((t) => t.is_merge_primary) ?? members[0];
+                    const selectedGroup =
+                      selectedTable?.merge_group_id != null &&
+                      selectedTable.merge_group_id === groupId;
+                    return (
+                      <button
+                        key={groupId}
+                        type="button"
+                        className={cn(
+                          "absolute z-[5] rounded-2xl border-2 border-violet-500 bg-violet-500/10 text-left transition-shadow",
+                          selectedGroup && "ring-2 ring-orange-400 ring-offset-2",
+                        )}
+                        style={{ left: minX, top: minY, width: maxX - minX, height: maxY - minY }}
+                        onClick={() => setSelectedId(primary.id)}
+                        title={mergeGroupTitle(members, primary)}
+                      >
+                        <span className="absolute -top-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow">
+                          {mergeGroupTitle(members, primary)}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {visibleTables.map((table) => {
+                    const target = resolveSelectionTarget(table);
+                    const isSelected =
+                      selectedTable?.id === target.id ||
+                      (selectedTable?.merge_group_id != null &&
+                        selectedTable.merge_group_id === table.merge_group_id);
                     return (
                       <div
-                        key={groupId}
-                        className="pointer-events-none absolute rounded-2xl border-2 border-dashed border-violet-500 bg-violet-100/35"
-                        style={{ left: minX, top: minY, width: maxX - minX, height: maxY - minY }}
+                        key={table.id}
+                        className="absolute z-10"
+                        style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
                       >
-                        <div className="absolute -top-3 left-3 rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                          Merged · {getMergeGroupLabel(primary)}
-                        </div>
+                        <FloorPlanTableNode
+                          tableNumber={table.table_number}
+                          shape={table.shape}
+                          capacity={table.capacity}
+                          status={table.status}
+                          merged={Boolean(table.merge_group_id)}
+                          mergeMember={Boolean(table.merge_group_id)}
+                          selected={isSelected && !table.merge_group_id}
+                          mergeSelected={mergeMode && mergeSelection.includes(table.id)}
+                          floorName={
+                            table.floor_name && activeFloor === ALL_FLOORS ? table.floor_name : null
+                          }
+                          title={`${table.table_number} · ${STATUS_LABELS[table.status]} · ${table.capacity} seats${
+                            table.waiter_name ? ` · ${table.waiter_name}` : ""
+                          }`}
+                          draggable={!mergeMode}
+                          onDragStart={(event) => onDragStart(event, table.id)}
+                          onClick={() => {
+                            if (mergeMode) toggleMergePick(table);
+                            else setSelectedId(target.id);
+                          }}
+                        />
                       </div>
                     );
                   })}
-                  {visibleTables.map((table) => (
-                    <div
-                      key={table.id}
-                      className="absolute z-10"
-                      style={{ left: table.position_x ?? 40, top: table.position_y ?? 40 }}
-                    >
-                      <FloorPlanTableNode
-                        tableNumber={table.table_number}
-                        shape={table.shape}
-                        capacity={table.capacity}
-                        status={table.status}
-                        merged={Boolean(table.merge_group_id)}
-                        selected={selectedId === table.id}
-                        mergeSelected={mergeMode && mergeSelection.includes(table.id)}
-                        floorName={table.floor_name && activeFloor === ALL_FLOORS ? table.floor_name : null}
-                        groupLabel={table.merge_group_id ? getMergeGroupLabel(table) : null}
-                        guestCount={table.guest_count}
-                        updatedAt={table.updated_at}
-                        onClick={() => {
-                          if (mergeMode) toggleMergePick(table);
-                          else setSelectedId(table.id);
-                        }}
-                      />
-                      {!mergeMode && table.status !== "inactive" ? (
-                        <button
-                          type="button"
-                          onClick={() => setQrTable(table)}
-                          title="Show QR code"
-                          className="absolute -right-1 -top-1 z-20 rounded-full border border-slate-200 bg-white p-0.5 text-slate-600 shadow-sm hover:bg-orange-50 hover:text-orange-600"
-                        >
-                          <QrCode className="h-2.5 w-2.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
                 </div>
               )}
             </div>
 
-            <aside className="space-y-3 rounded-3xl border border-slate-100 bg-white p-4 shadow-lg shadow-slate-200/45">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">Service Controls</h2>
-              {selectedTable ? (
-                <div className="rounded-2xl border border-orange-100 bg-orange-50/40 p-3 text-sm">
-                  <p className="font-semibold text-slate-800">{selectedTable.table_number}</p>
-                  <p className="text-xs text-slate-500">{selectedTable.floor_name || "Unassigned"} · {TABLE_SHAPE_LABELS[selectedTable.shape]}</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <StatusPill label={STATUS_LABELS[selectedTable.status]} tone={STATUS_TONE[selectedTable.status]} />
-                  </div>
-                  {selectedTable.merge_group_id ? (
-                    <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-2 text-xs text-violet-900">
-                      <p className="font-semibold">Merged group · {getMergeGroupLabel(selectedTable)}</p>
-                      <p className="mt-1">Part of merged group — split first to change status.</p>
-                      <Button size="sm" variant="outline" className="mt-2 w-full rounded-lg" disabled={actionLoading} onClick={() => void handleSplit(selectedTable)}>
-                        <Unlink className="mr-1 h-3.5 w-3.5" />
-                        Split group
-                      </Button>
-                    </div>
-                  ) : (
-                    <StaffTableStatusActions
-                      table={selectedTable}
-                      disabled={actionLoading}
-                      onSetStatus={(table, status) => void applyStatusChange(table, status)}
-                      onOpenAvailableModal={setAvailableModalTable}
-                    />
-                  )}
-                  <div className="mt-3 space-y-2">
-                    <Label className="text-xs">Waiter</Label>
-                    <Select
-                      value={selectedTable.waiter_id ? String(selectedTable.waiter_id) : "none"}
-                      onValueChange={(value) => void handleAssignWaiter(selectedTable, value)}
-                    >
-                      <SelectTrigger className="h-8 rounded-lg text-xs">
-                        <SelectValue placeholder="Assign waiter" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Unassign</SelectItem>
-                        {staffMembers.map((member) => (
-                          <SelectItem key={member.id} value={String(member.waiter_id)}>
-                            {member.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="mt-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label className="text-xs">Guest count</Label>
-                      {selectedTable.status !== "inactive" ? (
-                        <button
-                          type="button"
-                          onClick={() => setQrTable(selectedTable)}
-                          title="Show QR code"
-                          className="rounded-md p-1 text-slate-500 hover:bg-orange-50 hover:text-orange-600"
-                        >
-                          <QrCode className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="flex gap-2">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={selectedTable.capacity}
-                        value={guestDraft}
-                        onChange={(e) => setGuestDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void saveGuestCount(selectedTable);
-                        }}
-                        className="h-8 rounded-lg text-xs"
-                      />
-                      <Button size="sm" className="h-8 rounded-lg" disabled={actionLoading} onClick={() => void saveGuestCount(selectedTable)}>
-                        Save
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-              {visibleTables.map((table) => (
-                <div key={`control-${table.id}`} className="rounded-2xl border border-slate-100 bg-slate-50 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-slate-800">{table.table_number}</p>
-                    <div className="flex items-center gap-1">
-                      {table.status !== "inactive" ? (
-                        <button
-                          type="button"
-                          onClick={() => setQrTable(table)}
-                          title="Show QR code"
-                          className="rounded-md p-1 text-slate-500 hover:bg-orange-50 hover:text-orange-600"
-                        >
-                          <QrCode className="h-3 w-3" />
-                        </button>
-                      ) : null}
-                      <Badge className={cn("rounded-full border px-2 py-0.5 text-[11px] capitalize", STATUS_CARD_CLASS[table.status])}>
-                        {STATUS_LABELS[table.status]}
-                      </Badge>
-                    </div>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {table.guest_count}/{table.capacity} seated · {table.waiter_name || "No waiter"}
+            <aside className="flex max-h-[calc(100dvh-10rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="shrink-0 border-b border-slate-100 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-800">Service controls</h2>
+                <p className="mt-0.5 text-[11px] text-slate-500">Tap a row to manage that table.</p>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                {visibleTables.filter((t) => !t.merge_group_id || t.is_merge_primary).length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">
+                    No tables on this floor.
                   </p>
-                  {!table.merge_group_id ? (
-                    <SidebarTableStatusActions
-                      table={table}
-                      disabled={actionLoading}
-                      onSetStatus={(row, status) => void applyStatusChange(row, status)}
-                      onOpenAvailableModal={setAvailableModalTable}
-                      onOpenReservedModal={setReservedModalTable}
-                    />
-                  ) : (
-                    <p className="mt-2 text-[11px] text-violet-700">Merged — split to change status</p>
-                  )}
-                </div>
-              ))}
+                ) : (
+                  <ul className="space-y-1">
+                    {visibleTables
+                      .filter((t) => !t.merge_group_id || t.is_merge_primary)
+                      .map((table) => {
+                        const members = table.merge_group_id
+                          ? tables.filter((t) => t.merge_group_id === table.merge_group_id)
+                          : [table];
+                        const seats = members.reduce((s, m) => s + m.capacity, 0);
+                        const guests = table.guest_count ?? 0;
+                        const isMerged = Boolean(table.merge_group_id);
+                        const expanded =
+                          selectedTable?.id === table.id ||
+                          (selectedTable?.merge_group_id != null &&
+                            selectedTable.merge_group_id === table.merge_group_id);
+                        const displayTable = expanded && selectedTable ? selectedTable : table;
+                        const capacity = expanded ? selectedCapacity : seats;
+                        const mergeMembers = expanded ? selectedMergeMembers : members;
+
+                        return (
+                          <li
+                            key={table.id}
+                            className={cn(
+                              "rounded-xl border transition-colors",
+                              expanded
+                                ? "border-orange-300 bg-orange-50/40"
+                                : "border-slate-200 bg-white hover:border-slate-300",
+                            )}
+                          >
+                            <button
+                              type="button"
+                              className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                              onClick={() =>
+                                setSelectedId((prev) => (prev === table.id && expanded ? null : table.id))
+                              }
+                              aria-expanded={expanded}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-sm font-semibold text-slate-900">
+                                    {isMerged
+                                      ? `${table.table_number} · merged`
+                                      : `Table ${table.table_number}`}
+                                  </span>
+                                  <StatusPill
+                                    label={STATUS_LABELS[table.status]}
+                                    tone={STATUS_TONE[table.status]}
+                                  />
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                  {guests}/{seats} seated ·{" "}
+                                  {table.waiter_name || "No waiter assigned"}
+                                </p>
+                              </div>
+                              <span className="shrink-0 text-[10px] font-medium text-slate-400">
+                                {expanded ? "Hide" : "Manage"}
+                              </span>
+                            </button>
+
+                            {expanded ? (
+                              <div
+                                className="space-y-3 border-t border-orange-100 px-2.5 pb-3 pt-2.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {isMerged ? (
+                                  <p className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-2 text-xs text-violet-900">
+                                    This is a merged table. Manage it as one unit, or split it below.
+                                  </p>
+                                ) : null}
+
+                                <p className="text-xs text-slate-500">
+                                  {displayTable.floor_name || "No floor"} · {capacity} seats total
+                                </p>
+
+                                {displayTable.status === "inactive" ? (
+                                  <p className="text-xs text-slate-500">
+                                    Inactive — only the owner can reactivate.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <Label className="text-xs text-slate-600">Status</Label>
+                                    <Select
+                                      value={displayTable.status}
+                                      disabled={actionLoading}
+                                      onValueChange={(value) =>
+                                        void applyStatusChange(displayTable, value as TableStatus)
+                                      }
+                                    >
+                                      <SelectTrigger className="h-9 rounded-lg bg-white text-sm">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {STAFF_STATUS_OPTIONS.filter((opt) =>
+                                          (ALLOWED_STATUS_FROM[displayTable.status] ?? []).includes(
+                                            opt.value,
+                                          ),
+                                        ).map((opt) => (
+                                          <SelectItem key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
+                                )}
+
+                                <div className="space-y-1.5">
+                                  <Label className="text-xs text-slate-600">Waiter</Label>
+                                  <Select
+                                    value={
+                                      displayTable.waiter_id
+                                        ? String(displayTable.waiter_id)
+                                        : "none"
+                                    }
+                                    disabled={actionLoading}
+                                    onValueChange={(value) =>
+                                      void handleAssignWaiter(displayTable, value)
+                                    }
+                                  >
+                                    <SelectTrigger className="h-9 rounded-lg bg-white text-sm">
+                                      <SelectValue placeholder="No waiter assigned" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="none">No waiter assigned</SelectItem>
+                                      {staffMembers.map((member) => (
+                                        <SelectItem
+                                          key={member.id}
+                                          value={String(member.waiter_id)}
+                                        >
+                                          {member.name}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <Label className="text-xs text-slate-600">
+                                    Guest count (max {capacity})
+                                  </Label>
+                                  <div className="flex gap-2">
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={capacity}
+                                      value={guestDraft}
+                                      onChange={(e) =>
+                                        setGuestDraft(e.target.value.replace(/[^\d]/g, ""))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") void saveGuestCount(displayTable);
+                                      }}
+                                      className="h-9 rounded-lg bg-white text-sm"
+                                    />
+                                    <Button
+                                      size="sm"
+                                      className="h-9 shrink-0 rounded-lg px-3"
+                                      disabled={actionLoading}
+                                      onClick={() => void saveGuestCount(displayTable)}
+                                    >
+                                      Save
+                                    </Button>
+                                  </div>
+                                </div>
+
+                                {isMerged ? (
+                                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                                    <p className="text-[11px] font-semibold text-slate-500">
+                                      Tables in this group
+                                    </p>
+                                    <ul className="mt-1.5 space-y-1">
+                                      {mergeMembers.map((member) => (
+                                        <li
+                                          key={member.id}
+                                          className="flex items-center justify-between text-xs text-slate-700"
+                                        >
+                                          <span>
+                                            {member.table_number}
+                                            {member.is_merge_primary ? (
+                                              <span className="ml-1 text-[10px] text-violet-600">
+                                                (primary)
+                                              </span>
+                                            ) : null}
+                                          </span>
+                                          <span className="tabular-nums text-slate-500">
+                                            {member.capacity} seats
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                ) : null}
+
+                                <div className="flex flex-col gap-2 border-t border-slate-200/80 pt-2.5">
+                                  {displayTable.status !== "inactive" ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="h-9 justify-start rounded-lg text-sm"
+                                      disabled={actionLoading}
+                                      onClick={() => setQrTable(displayTable)}
+                                    >
+                                      <QrCode className="mr-2 h-4 w-4" />
+                                      Show QR code
+                                    </Button>
+                                  ) : null}
+
+                                  {isMerged ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="h-9 justify-start rounded-lg border-violet-200 text-sm text-violet-800 hover:bg-violet-50"
+                                      disabled={actionLoading}
+                                      onClick={() =>
+                                        setConfirmAction({ type: "split", table: displayTable })
+                                      }
+                                    >
+                                      <Unlink className="mr-2 h-4 w-4" />
+                                      Split merged tables
+                                    </Button>
+                                  ) : null}
+
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-9 justify-start rounded-lg text-sm"
+                                    disabled={actionLoading || displayTable.status === "inactive"}
+                                    onClick={() =>
+                                      setConfirmAction({
+                                        type: "clear",
+                                        table: displayTable,
+                                        members: mergeMembers,
+                                      })
+                                    }
+                                  >
+                                    Clear table
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                  </ul>
+                )}
+              </div>
             </aside>
           </div>
         </div>
       </AppPageTransition>
 
-      <Dialog open={availableModalTable != null} onOpenChange={(open) => !open && setAvailableModalTable(null)}>
-        <DialogContent className="rounded-2xl sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>
-              {availableModalTable ? `Table ${availableModalTable.table_number}` : "Table"}
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-600">This table is available. What would you like to do?</p>
-          <DialogFooter className="flex flex-col gap-2 sm:flex-col sm:space-x-0">
-            <Button
-              className="w-full rounded-xl bg-orange-500 hover:bg-orange-600"
-              disabled={actionLoading || !availableModalTable}
+      <AlertDialog open={Boolean(confirmAction)} onOpenChange={(open) => !open && setConfirmAction(null)}>
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmAction?.type === "split" ? "Split merged tables?" : "Clear this table?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction?.type === "split" ? (
+                <>
+                  Each table in the group becomes independent again and will be marked for cleaning.
+                  You can then update them separately.
+                </>
+              ) : (
+                <>
+                  Status becomes Available, waiter is removed, and guest count resets to 0
+                  {confirmAction?.type === "clear" && confirmAction.members.length > 1
+                    ? " for the whole merged group"
+                    : ""}
+                  .
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-xl bg-orange-500 hover:bg-orange-600"
               onClick={() => {
-                if (availableModalTable) void applyStatusChange(availableModalTable, "occupied");
+                if (!confirmAction) return;
+                if (confirmAction.type === "split") void handleSplit(confirmAction.table);
+                else void handleClearTable(confirmAction.table);
               }}
             >
-              Seat walk-in
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full rounded-xl"
-              disabled={actionLoading || !availableModalTable}
-              onClick={() => {
-                if (availableModalTable) void applyStatusChange(availableModalTable, "reserved");
-              }}
-            >
-              Mark reserved
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
-      <Dialog open={reservedModalTable != null} onOpenChange={(open) => !open && setReservedModalTable(null)}>
-        <DialogContent className="rounded-2xl sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>
-              {reservedModalTable ? `Table ${reservedModalTable.table_number}` : "Table"}
-            </DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-slate-600">This table is reserved. What happened?</p>
-          <DialogFooter className="flex flex-col gap-2 sm:flex-col sm:space-x-0">
-            <Button
-              className="w-full rounded-xl bg-orange-500 hover:bg-orange-600"
-              disabled={actionLoading || !reservedModalTable}
-              onClick={() => {
-                if (reservedModalTable) void applyStatusChange(reservedModalTable, "occupied");
-              }}
-            >
-              Guests arrived
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full rounded-xl"
-              disabled={actionLoading || !reservedModalTable}
-              onClick={() => {
-                if (reservedModalTable) void applyStatusChange(reservedModalTable, "available");
-              }}
-            >
-              No-show / Cancel
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {qrTable ? (
-        <TableQRModal table={qrTable} open onClose={() => setQrTable(null)} />
-      ) : null}
+      {qrTable ? <TableQRModal table={qrTable} open onClose={() => setQrTable(null)} /> : null}
     </RestaurantPanelLayout>
   );
 };

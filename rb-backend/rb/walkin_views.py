@@ -19,6 +19,7 @@ from rb.walkin_services import (
     get_available_tables_for_party,
     renumber_waiting_queue,
     release_assigned_table,
+    set_assigned_table_status,
 )
 
 
@@ -137,9 +138,7 @@ class PublicWalkInSeatView(APIView):
             return error_response('No table assigned.', 400)
 
         table = Table.objects.select_for_update().get(pk=entry.assigned_table_id)
-        table.status = Table.Status.OCCUPIED
-        table.guest_count = entry.party_size
-        table.save(update_fields=['status', 'guest_count', 'updated_at'])
+        set_assigned_table_status(table, Table.Status.OCCUPIED, guest_count=entry.party_size)
 
         entry.status = WalkInQueue.Status.SEATED
         entry.seated_at = timezone.now()
@@ -220,12 +219,56 @@ class WalkInQueueActionView(APIView):
                 return error_response('Table is not available for this party size.', 400)
 
             table = Table.objects.select_for_update().get(pk=table_id, branch=branch)
-            table.status = Table.Status.RESERVED
-            table.guest_count = entry.party_size
-            table.save(update_fields=['status', 'guest_count', 'updated_at'])
+            set_assigned_table_status(table, Table.Status.RESERVED, guest_count=entry.party_size)
 
             entry.status = WalkInQueue.Status.CALLED
             entry.assigned_table = table
+            entry.called_at = timezone.now()
+            entry.save(update_fields=['status', 'assigned_table', 'called_at'])
+            renumber_waiting_queue(branch)
+
+        elif action == 'merge_and_call':
+            if entry.status != WalkInQueue.Status.WAITING:
+                return error_response('Only waiting guests can be called.', 400)
+
+            table_ids = serializer.validated_data['table_ids']
+            primary_id = serializer.validated_data['primary_table_id']
+
+            from rb.table_merge import apply_table_merge, lock_tables_for_merge
+
+            try:
+                tables = lock_tables_for_merge(branch, table_ids)
+            except ValueError as exc:
+                return error_response(str(exc), 400)
+
+            if any(table.status != Table.Status.AVAILABLE for table in tables):
+                return error_response('Only free tables can be merged for a walk-in guest.', 400)
+
+            combined_capacity = sum(table.capacity for table in tables)
+            combined_min = sum(table.min_capacity for table in tables)
+            if combined_capacity < entry.party_size:
+                return error_response(
+                    f'Selected tables seat {combined_capacity}, but party needs {entry.party_size}.',
+                    400,
+                )
+            if combined_min > entry.party_size:
+                return error_response(
+                    f'Selected tables require at least {combined_min} guests.',
+                    400,
+                )
+
+            try:
+                _merge_id, primary, _payload = apply_table_merge(
+                    tables,
+                    primary_id,
+                    status=Table.Status.RESERVED,
+                    guest_count=entry.party_size,
+                )
+            except ValueError as exc:
+                return error_response(str(exc), 400)
+
+            entry.status = WalkInQueue.Status.CALLED
+            entry.assigned_table = primary
             entry.called_at = timezone.now()
             entry.save(update_fields=['status', 'assigned_table', 'called_at'])
             renumber_waiting_queue(branch)
@@ -237,9 +280,7 @@ class WalkInQueueActionView(APIView):
                 return error_response('No table assigned.', 400)
 
             table = Table.objects.select_for_update().get(pk=entry.assigned_table_id)
-            table.status = Table.Status.OCCUPIED
-            table.guest_count = entry.party_size
-            table.save(update_fields=['status', 'guest_count', 'updated_at'])
+            set_assigned_table_status(table, Table.Status.OCCUPIED, guest_count=entry.party_size)
 
             entry.status = WalkInQueue.Status.SEATED
             entry.seated_at = timezone.now()

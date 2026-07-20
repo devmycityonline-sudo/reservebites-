@@ -4,7 +4,7 @@ export const STATUS_LABELS: Record<TableStatus, string> = {
   available: 'Available',
   reserved: 'Reserved',
   occupied: 'Occupied',
-  cleaning: 'Cleaning',
+  cleaning: 'Needs cleaning',
   inactive: 'Inactive',
 };
 
@@ -12,16 +12,16 @@ export const STATUS_TONE: Record<TableStatus, 'green' | 'red' | 'amber' | 'slate
   available: 'green',
   reserved: 'amber',
   occupied: 'red',
-  cleaning: 'amber',
+  cleaning: 'slate',
   inactive: 'slate',
 };
 
 export const STATUS_CARD_CLASS: Record<TableStatus, string> = {
-  available: 'border-emerald-300 bg-emerald-50',
-  reserved: 'border-amber-300 bg-amber-50',
-  occupied: 'border-red-300 bg-red-50',
-  cleaning: 'border-sky-300 bg-sky-50',
-  inactive: 'border-slate-300 bg-slate-100 opacity-70 border-dashed',
+  available: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  reserved: 'border-amber-300 bg-amber-50 text-amber-900',
+  occupied: 'border-red-300 bg-red-50 text-red-800',
+  cleaning: 'border-slate-300 bg-slate-100 text-slate-700',
+  inactive: 'border-slate-300 bg-slate-100 text-slate-500 opacity-70 border-dashed',
 };
 
 export const SHAPE_CLASS: Record<TableShape, string> = {
