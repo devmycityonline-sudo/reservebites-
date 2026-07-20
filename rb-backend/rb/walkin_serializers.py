@@ -148,7 +148,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
     branch_name = serializers.SerializerMethodField()
     latitude = serializers.SerializerMethodField()
     longitude = serializers.SerializerMethodField()
-    restaurant_radius_km = serializers.SerializerMethodField()
+    restaurant_radius_m = serializers.SerializerMethodField()
     delivery_radius_km = serializers.SerializerMethodField()
     geofence_ready = serializers.SerializerMethodField()
 
@@ -170,7 +170,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
             'branch_name',
             'latitude',
             'longitude',
-            'restaurant_radius_km',
+            'restaurant_radius_m',
             'delivery_radius_km',
             'geofence_ready',
         )
@@ -208,8 +208,8 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
     def get_longitude(self, obj):
         return self._geofence(obj)['longitude']
 
-    def get_restaurant_radius_km(self, obj):
-        return self._geofence(obj)['restaurant_radius_km']
+    def get_restaurant_radius_m(self, obj):
+        return self._geofence(obj)['restaurant_radius_m']
 
     def get_delivery_radius_km(self, obj):
         return self._geofence(obj)['delivery_radius_km']
@@ -255,7 +255,7 @@ class PublicWalkInBranchSerializer(serializers.ModelSerializer):
     walkin_url = serializers.SerializerMethodField()
     latitude = serializers.SerializerMethodField()
     longitude = serializers.SerializerMethodField()
-    restaurant_radius_km = serializers.SerializerMethodField()
+    restaurant_radius_m = serializers.SerializerMethodField()
     delivery_radius_km = serializers.SerializerMethodField()
     geofence_ready = serializers.SerializerMethodField()
 
@@ -270,7 +270,7 @@ class PublicWalkInBranchSerializer(serializers.ModelSerializer):
             'walkin_qr_token',
             'latitude',
             'longitude',
-            'restaurant_radius_km',
+            'restaurant_radius_m',
             'delivery_radius_km',
             'geofence_ready',
         )
@@ -290,8 +290,8 @@ class PublicWalkInBranchSerializer(serializers.ModelSerializer):
     def get_longitude(self, obj):
         return self._geofence(obj)['longitude']
 
-    def get_restaurant_radius_km(self, obj):
-        return self._geofence(obj)['restaurant_radius_km']
+    def get_restaurant_radius_m(self, obj):
+        return self._geofence(obj)['restaurant_radius_m']
 
     def get_delivery_radius_km(self, obj):
         return self._geofence(obj)['delivery_radius_km']

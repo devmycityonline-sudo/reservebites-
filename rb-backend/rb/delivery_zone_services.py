@@ -125,12 +125,12 @@ def effective_delivery_radius_km(branch: Branch, restaurant: Restaurant) -> floa
     return float(DEFAULT_DELIVERY_RADIUS_KM)
 
 
-def effective_restaurant_radius_km(branch: Branch, restaurant: Restaurant) -> float:
-    """Radius for walk-in QR / on-prem presence (not delivery)."""
-    if getattr(restaurant, 'restaurant_radius_km', None) is not None:
-        return float(restaurant.restaurant_radius_km)
-    # Fallback so existing restaurants keep working until owner sets both.
-    return effective_delivery_radius_km(branch, restaurant)
+def effective_restaurant_radius_m(branch: Branch, restaurant: Restaurant) -> float:
+    """Walk-in / on-prem radius in meters."""
+    if getattr(restaurant, 'restaurant_radius_m', None) is not None:
+        return float(restaurant.restaurant_radius_m)
+    # Fallback: convert delivery km → meters until owner sets restaurant radius.
+    return effective_delivery_radius_km(branch, restaurant) * 1000.0
 
 
 def city_match_error(
@@ -242,17 +242,18 @@ def validate_walkin_proximity(
     if not _has_coordinates(latitude, longitude):
         return WALKIN_LOCATION_REQUIRED
 
-    radius_km = effective_restaurant_radius_km(branch, restaurant)
+    radius_m = effective_restaurant_radius_m(branch, restaurant)
     distance_km = haversine_distance_km(
         float(branch.latitude),
         float(branch.longitude),
         float(latitude),
         float(longitude),
     )
-    if distance_km > radius_km:
+    distance_m = distance_km * 1000.0
+    if distance_m > radius_m:
         return (
             f'{WALKIN_OUTSIDE_RADIUS} '
-            f'(within {radius_km} km).'
+            f'(within {int(radius_m) if radius_m >= 1 else round(radius_m, 1)} m).'
         )
     return None
 
@@ -262,7 +263,7 @@ def walkin_geofence_payload(branch: Branch, restaurant: Restaurant) -> dict[str,
     return {
         'latitude': float(branch.latitude) if branch.latitude is not None else None,
         'longitude': float(branch.longitude) if branch.longitude is not None else None,
-        'restaurant_radius_km': effective_restaurant_radius_km(branch, restaurant),
+        'restaurant_radius_m': effective_restaurant_radius_m(branch, restaurant),
         'delivery_radius_km': effective_delivery_radius_km(branch, restaurant),
         'geofence_ready': _has_coordinates(branch.latitude, branch.longitude),
     }

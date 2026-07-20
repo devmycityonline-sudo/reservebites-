@@ -28,8 +28,8 @@ type FormValues = z.infer<typeof schema>;
 
 type ProximityState =
   | { status: "checking" }
-  | { status: "ok"; lat: number; lng: number; distanceKm: number; radiusKm: number }
-  | { status: "blocked"; reason: string; distanceKm?: number; radiusKm?: number };
+  | { status: "ok"; lat: number; lng: number; distanceM: number; radiusM: number }
+  | { status: "blocked"; reason: string; distanceM?: number; radiusM?: number };
 
 const WalkInJoinPage = () => {
   const { branchToken } = useParams<{ branchToken: string }>();
@@ -59,15 +59,15 @@ const WalkInJoinPage = () => {
         status: "ok",
         lat: result.lat,
         lng: result.lng,
-        distanceKm: result.distanceKm,
-        radiusKm: result.radiusKm,
+        distanceM: result.distanceM,
+        radiusM: result.radiusM,
       });
     } else {
       setProximity({
         status: "blocked",
         reason: result.reason,
-        distanceKm: result.distanceKm,
-        radiusKm: result.radiusKm,
+        distanceM: result.distanceM,
+        radiusM: result.radiusM,
       });
     }
   };
@@ -107,8 +107,8 @@ const WalkInJoinPage = () => {
         setProximity({
           status: "blocked",
           reason: fresh.reason,
-          distanceKm: fresh.distanceKm,
-          radiusKm: fresh.radiusKm,
+          distanceM: fresh.distanceM,
+          radiusM: fresh.radiusM,
         });
         toast.error(fresh.reason);
         return;
@@ -161,11 +161,11 @@ const WalkInJoinPage = () => {
           <p className="mt-1 text-sm text-slate-600">{branch.name}</p>
           <p className="mt-4 text-sm font-semibold text-amber-800">Outside restaurant radius</p>
           <p className="mt-2 text-sm text-slate-600">{proximity.reason}</p>
-          {proximity.radiusKm != null ? (
+          {proximity.radiusM != null ? (
             <p className="mt-3 text-xs text-slate-500">
-              Restaurant radius: {proximity.radiusKm} km
-              {proximity.distanceKm != null
-                ? ` · You are ~${proximity.distanceKm.toFixed(1)} km away`
+              Restaurant radius: {Math.round(proximity.radiusM)} m
+              {proximity.distanceM != null
+                ? ` · You are ~${Math.round(proximity.distanceM)} m away`
                 : ""}
             </p>
           ) : null}
@@ -194,7 +194,7 @@ const WalkInJoinPage = () => {
           {proximity.status === "ok" ? (
             <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
               <MapPin className="h-3 w-3" />
-              Within {proximity.radiusKm} km · ~{proximity.distanceKm.toFixed(1)} km away
+              Within {Math.round(proximity.radiusM)} m · ~{Math.round(proximity.distanceM)} m away
             </p>
           ) : null}
         </div>

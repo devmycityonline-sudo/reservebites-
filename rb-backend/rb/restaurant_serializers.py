@@ -125,13 +125,11 @@ class RestaurantSettingsSerializer(serializers.Serializer):
         min_value=Decimal('0.01'),
         max_value=Decimal('50'),
     )
-    restaurant_radius_km = serializers.DecimalField(
+    restaurant_radius_m = serializers.IntegerField(
         required=False,
         allow_null=True,
-        max_digits=5,
-        decimal_places=2,
-        min_value=Decimal('0.01'),
-        max_value=Decimal('50'),
+        min_value=1,
+        max_value=50000,
     )
     minimum_order_amount = serializers.DecimalField(
         required=False, max_digits=10, decimal_places=2, min_value=0
@@ -164,11 +162,7 @@ class RestaurantSettingsSerializer(serializers.Serializer):
                 if instance.delivery_radius_km is not None
                 else None
             ),
-            'restaurant_radius_km': (
-                float(instance.restaurant_radius_km)
-                if instance.restaurant_radius_km is not None
-                else None
-            ),
+            'restaurant_radius_m': instance.restaurant_radius_m,
             'minimum_order_amount': instance.minimum_order_amount,
             'payout_details': {
                 'bank_account_number_masked': _mask_bank_account(instance.bank_account_number),
@@ -332,8 +326,8 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.delivery_radius_km = validated_data['delivery_radius_km']
             sync_delivery_radius = validated_data['delivery_radius_km'] is not None
 
-        if 'restaurant_radius_km' in validated_data:
-            instance.restaurant_radius_km = validated_data['restaurant_radius_km']
+        if 'restaurant_radius_m' in validated_data:
+            instance.restaurant_radius_m = validated_data['restaurant_radius_m']
 
         if 'minimum_order_amount' in validated_data:
             instance.minimum_order_amount = validated_data['minimum_order_amount']

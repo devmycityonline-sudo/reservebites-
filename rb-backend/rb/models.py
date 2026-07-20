@@ -264,10 +264,8 @@ class Restaurant(models.Model):
     delivery_radius_km = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True,
     )
-    # Physical proximity for walk-in QR / on-prem queue (separate from delivery radius).
-    restaurant_radius_km = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
-    )
+    # Physical proximity for walk-in QR / on-prem queue (meters; separate from delivery km).
+    restaurant_radius_m = models.PositiveIntegerField(null=True, blank=True)
     max_party_size = models.PositiveIntegerField(default=8)
     advance_booking_days = models.PositiveIntegerField(default=30)
     delivery_type = models.CharField(max_length=20, blank=True, default='')

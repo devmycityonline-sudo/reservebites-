@@ -75,7 +75,7 @@ export interface WalkInStatusResponse {
   branch_name: string;
   latitude?: number | null;
   longitude?: number | null;
-  restaurant_radius_km?: number | null;
+  restaurant_radius_m?: number | null;
   delivery_radius_km?: number | null;
   geofence_ready?: boolean;
 }
@@ -89,7 +89,7 @@ export interface PublicWalkInBranch {
   walkin_qr_token: string;
   latitude?: number | null;
   longitude?: number | null;
-  restaurant_radius_km?: number | null;
+  restaurant_radius_m?: number | null;
   delivery_radius_km?: number | null;
   geofence_ready?: boolean;
 }

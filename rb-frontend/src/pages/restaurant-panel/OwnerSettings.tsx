@@ -363,7 +363,7 @@ const OwnerSettings = () => {
         max_party_size: rest.max_party_size,
         advance_booking_days: rest.advance_booking_days,
         delivery_radius_km: rest.delivery_radius_km,
-        restaurant_radius_km: rest.restaurant_radius_km,
+        restaurant_radius_m: rest.restaurant_radius_m,
         minimum_order_amount: rest.minimum_order_amount,
         is_temporarily_closed: rest.is_temporarily_closed,
         notification_preferences: rest.notification_preferences,
@@ -621,28 +621,28 @@ const OwnerSettings = () => {
           </div>
 
           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <p className="mb-3 text-sm font-semibold text-slate-900">Service radii (km)</p>
+            <p className="mb-3 text-sm font-semibold text-slate-900">Service radii</p>
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <Label htmlFor="restaurant_radius_km">Restaurant radius (km)</Label>
+                <Label htmlFor="restaurant_radius_m">Restaurant radius (m)</Label>
                 <Input
-                  id="restaurant_radius_km"
+                  id="restaurant_radius_m"
                   type="number"
-                  min={0.01}
-                  max={50}
-                  step={0.01}
-                  value={form.restaurant_radius_km ?? ""}
+                  min={1}
+                  max={50000}
+                  step={1}
+                  value={form.restaurant_radius_m ?? ""}
                   onChange={(e) =>
                     setForm((prev) => ({
                       ...prev,
-                      restaurant_radius_km:
-                        e.target.value === "" ? null : Number(e.target.value),
+                      restaurant_radius_m:
+                        e.target.value === "" ? null : Math.round(Number(e.target.value)),
                     }))
                   }
                 />
                 <p className="mt-1.5 text-xs text-slate-600">
                   Walk-in QR: guests outside this radius cannot join the queue or open the menu.
-                  Supports decimals (e.g. 0.3 km).
+                  Enter meters (e.g. 300).
                 </p>
               </div>
               <div>
