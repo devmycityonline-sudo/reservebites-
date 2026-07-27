@@ -61,11 +61,28 @@ class PublicWalkInJoinView(APIView):
 
     @transaction.atomic
     def post(self, request, branch_id):
-        branch = get_object_or_404(Branch, pk=branch_id, is_active=True, is_warehouse=False)
+        branch = get_object_or_404(
+            Branch.objects.select_related('restaurant'),
+            pk=branch_id,
+            is_active=True,
+            is_warehouse=False,
+        )
         expire_stale_walkin_entries(branch=branch)
         serializer = PublicWalkInJoinSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
+
+        from rb.delivery_zone_services import validate_walkin_proximity
+
+        proximity_error = validate_walkin_proximity(
+            branch=branch,
+            restaurant=branch.restaurant,
+            latitude=serializer.validated_data.get('guest_latitude'),
+            longitude=serializer.validated_data.get('guest_longitude'),
+            accuracy_m=serializer.validated_data.get('guest_accuracy_m'),
+        )
+        if proximity_error:
+            return error_response(proximity_error, 400)
 
         entry = serializer.save(
             branch=branch,

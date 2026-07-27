@@ -20,6 +20,7 @@ from rb.restaurant_permissions import (
 )
 from rb.table_serializers import (
     BranchStaffMemberSerializer,
+    PublicTableOrderCreateSerializer,
     PublicTableSerializer,
     TableAssignWaiterSerializer,
     TableBulkCreateSerializer,
@@ -723,6 +724,29 @@ class PublicTableResolveView(APIView):
         return success_response(PublicTableSerializer(table).data)
 
 
+def _resolve_active_table_for_token(token):
+    table = (
+        Table.objects.select_related('floor', 'branch', 'branch__restaurant')
+        .filter(qr_token=token, is_active=True)
+        .first()
+    )
+    if table is None:
+        return None
+    if table.merge_group_id and not table.is_merge_primary:
+        primary = (
+            Table.objects.select_related('floor', 'branch', 'branch__restaurant')
+            .filter(
+                merge_group_id=table.merge_group_id,
+                is_merge_primary=True,
+                is_active=True,
+            )
+            .first()
+        )
+        if primary:
+            return primary
+    return table
+
+
 class PublicTableCallWaiterView(APIView):
     """POST /api/table/<uuid:token>/call-waiter/ — guest requests assistance."""
 
@@ -762,3 +786,54 @@ class PublicTableCallWaiterView(APIView):
 
         payload = call_waiter_for_table(table)
         return success_response(payload, message='Waiter has been called')
+
+
+class PublicTableOrderCreateView(APIView):
+    """Place a dine-in order from a table QR scan without customer login."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, token):
+        table = _resolve_active_table_for_token(token)
+        if table is None:
+            return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+        if table.status == Table.Status.INACTIVE:
+            return error_response('This table is not available.', status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = PublicTableOrderCreateSerializer(
+            data=request.data,
+            context={'table': table, 'request': request},
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+
+        data = serializer.validated_data
+        if data.get('existing_order'):
+            order = data['existing_order']
+            return success_response(
+                {
+                    'order_number': order.order_number,
+                    'status': order.status,
+                    'table_number': order.table_number,
+                    'total_amount': str(order.total_amount),
+                },
+                message='Order already placed.',
+            )
+
+        from rb.table_order_services import create_table_qr_order
+
+        try:
+            order = create_table_qr_order(table, data)
+        except Exception as exc:
+            return error_response(str(exc) or 'Could not place order.', status=status.HTTP_400_BAD_REQUEST)
+
+        return success_response(
+            {
+                'order_number': order.order_number,
+                'status': order.status,
+                'table_number': order.table_number,
+                'total_amount': str(order.total_amount),
+            },
+            message='Order placed.',
+            status=status.HTTP_201_CREATED,
+        )

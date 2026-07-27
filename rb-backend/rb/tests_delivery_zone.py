@@ -318,3 +318,93 @@ class DeliveryZoneCheckoutTests(APITestCase):
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+
+class WalkInProximityTests(APITestCase):
+    def setUp(self):
+        from rb.delivery_zone_services import validate_walkin_proximity
+
+        self.validate = validate_walkin_proximity
+        owner = User.objects.create_user(
+            username='walkin_zone_owner',
+            email='walkin_zone_owner@test.com',
+            password='pass12345',
+            role='restaurant_owner',
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=owner,
+            name='WalkIn Zone Kitchen',
+            slug='walkin-zone-kitchen',
+            city='Mumbai',
+            is_active=True,
+            approval_status='approved',
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            branch_code='walkin-zone-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            latitude=MUMBAI_LAT,
+            longitude=MUMBAI_LNG,
+            delivery_radius_km=7,
+        )
+
+    def test_within_radius_passes(self):
+        self.assertIsNone(
+            self.validate(
+                branch=self.branch,
+                restaurant=self.restaurant,
+                latitude=float(NEARBY_LAT),
+                longitude=float(NEARBY_LNG),
+            ),
+        )
+
+    def test_outside_radius_rejected(self):
+        err = self.validate(
+            branch=self.branch,
+            restaurant=self.restaurant,
+            latitude=float(FAR_LAT),
+            longitude=float(FAR_LNG),
+        )
+        self.assertIsNotNone(err)
+        self.assertIn('restaurant radius', err.lower())
+        self.assertIn('7 km', err)
+
+    def test_missing_guest_coords_rejected(self):
+        err = self.validate(
+            branch=self.branch,
+            restaurant=self.restaurant,
+            latitude=None,
+            longitude=None,
+        )
+        self.assertIn('Location is required', err)
+
+    def test_join_api_rejects_far_guest(self):
+        response = self.client.post(
+            f'/api/walkin/{self.branch.id}/join/',
+            {
+                'guest_name': 'Far Guest',
+                'guest_phone': '9876543210',
+                'party_size': 2,
+                'guest_latitude': float(FAR_LAT),
+                'guest_longitude': float(FAR_LNG),
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_join_api_accepts_nearby_guest(self):
+        response = self.client.post(
+            f'/api/walkin/{self.branch.id}/join/',
+            {
+                'guest_name': 'Near Guest',
+                'guest_phone': '9876543210',
+                'party_size': 2,
+                'guest_latitude': float(NEARBY_LAT),
+                'guest_longitude': float(NEARBY_LNG),
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)

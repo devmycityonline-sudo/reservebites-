@@ -329,6 +329,7 @@ from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderVie
 from rb.table_views import (
     BranchStaffListView,
     PublicTableCallWaiterView,
+    PublicTableOrderCreateView,
     PublicTableResolveView,
     TableAssignWaiterView,
     TableBulkCreateView,
@@ -959,6 +960,7 @@ urlpatterns = [
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
     path('table/<uuid:token>/call-waiter/', PublicTableCallWaiterView.as_view()),
+    path('table/<uuid:token>/order/', PublicTableOrderCreateView.as_view()),
     path('public/qr/resolve/', PublicQrResolveView.as_view()),
 
     path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),

@@ -39,7 +39,6 @@ import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import MobileAppOnlyModal from "@/components/dine-in/MobileAppOnlyModal";
 import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { useCartContext } from "@/components/cart/CartContext";
@@ -251,28 +250,33 @@ const RestaurantDetail = () => {
   useEffect(() => {
     const focus = query.get("focus");
     if (focus === "menu") {
-      // wait for layout to settle then scroll to menu
       setTimeout(() => {
         menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 250);
-      // parse QR payload (if any) for table id or other context
       const qr = query.get("qr");
       if (qr) {
         try {
           const decoded = decodeURIComponent(qr);
-          const tableMatch = decoded.match(/table(?:=|:|\/)\s*(\d+)/i) || decoded.match(/\bT(?:able)?\s*#?\s*(\d+)\b/i);
-          if (tableMatch) {
-            const t = tableMatch[1];
-            setTableNumber(t);
-            setTableScanned(true);
-            toast.success(`Scanned table ${t}. You can order for this table.`);
+          // Prefer real table QR paths: /table/{token}
+          const tokenMatch = decoded.match(/\/table\/([A-Za-z0-9_-]+)/i);
+          if (tokenMatch?.[1]) {
+            navigate(`/table/${tokenMatch[1]}`, { replace: true });
+            return;
           }
-        } catch (e) {
+          const tableMatch =
+            decoded.match(/table(?:=|:|\/)\s*(\d+)/i) ||
+            decoded.match(/\bT(?:able)?\s*#?\s*(\d+)\b/i);
+          if (tableMatch) {
+            toast.message(`Table ${tableMatch[1]} detected`, {
+              description: "Open the QR on that table to order — it needs the table link, not just the number.",
+            });
+          }
+        } catch {
           // ignore decode errors
         }
       }
     }
-  }, [routerLocation.search]);
+  }, [routerLocation.search, navigate]);
 
   const [liked, setLiked] = useState(false);
   const [favoriteLoading, setFavoriteLoading] = useState(false);
@@ -359,8 +363,6 @@ const RestaurantDetail = () => {
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
-
-  const [isMobileAppModalOpen, setIsMobileAppModalOpen] = useState(false);
 
   const menuTopRef = useRef<HTMLDivElement | null>(null);
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -483,6 +485,21 @@ const RestaurantDetail = () => {
       return;
     }
     navigate(target.path);
+  };
+
+  const openDirectQueue = () => {
+    const token = selectedBranch?.walkin_qr_token?.trim();
+    if (!token) {
+      toast.error("Walk-in queue is not available for this branch yet. Ask staff for the entrance QR.");
+      return;
+    }
+    navigate(`/walkin/${token}`);
+  };
+
+  const openScanTableQrHint = () => {
+    toast.message("Scan the QR on your table", {
+      description: "Point your camera at the table QR to open the menu and place your order.",
+    });
   };
 
   const handleApplyOffer = async (offer: Offer) => {
@@ -950,7 +967,7 @@ const RestaurantDetail = () => {
                   <Button
                     variant="outline"
                     className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
-                    onClick={() => setIsMobileAppModalOpen(true)}
+                    onClick={openDirectQueue}
                   >
                     <Users className="h-4 w-4 shrink-0" />
                     <span className="truncate">Join Queue</span>
@@ -958,7 +975,7 @@ const RestaurantDetail = () => {
                   <Button
                     variant="outline"
                     className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
-                    onClick={() => setIsMobileAppModalOpen(true)}
+                    onClick={openScanTableQrHint}
                   >
                     <Camera className="h-4 w-4 shrink-0" />
                     <span className="truncate">Scan QR</span>
@@ -1001,9 +1018,21 @@ const RestaurantDetail = () => {
                   >
                     View on Maps
                   </a>
-                ) : (
-                  <Button variant="link" className="h-auto px-0 py-0 text-xs text-[#f05a28]">View on Maps</Button>
-                )}
+                ) : selectedBranch?.address_line1 || selectedBranch?.address || locationLabel ? (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      selectedBranch?.address_line1 ||
+                        selectedBranch?.address ||
+                        locationLabel ||
+                        restaurant.name,
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-block text-xs text-[#f05a28] hover:underline"
+                  >
+                    View on Maps
+                  </a>
+                ) : null}
               </section>
 
               {restaurant ? (
@@ -1116,7 +1145,7 @@ const RestaurantDetail = () => {
                 ))}
               </div>
 
-              <div className="mb-24 space-y-8">
+              <div className="mb-36 space-y-8">
                 {groupedMenu.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-6 py-10 text-center">
                     <p className="text-sm font-semibold text-gray-800">
@@ -1356,7 +1385,7 @@ const RestaurantDetail = () => {
                       <Button
                         variant="outline"
                         className="h-11 w-full gap-2 rounded-xl font-medium"
-                        onClick={() => setIsMobileAppModalOpen(true)}
+                        onClick={openDirectQueue}
                       >
                         <Users className="h-4 w-4" />
                         Join Queue
@@ -1449,7 +1478,7 @@ const RestaurantDetail = () => {
                 <Button
                   variant="outline"
                   className="h-11 gap-1 rounded-xl px-2 font-medium"
-                  onClick={() => setIsMobileAppModalOpen(true)}
+                  onClick={openDirectQueue}
                 >
                   <Users className="h-4 w-4 shrink-0" />
                   Join Queue
@@ -1457,7 +1486,7 @@ const RestaurantDetail = () => {
                 <Button
                   variant="outline"
                   className="h-11 gap-1 rounded-xl px-2 font-medium"
-                  onClick={() => setIsMobileAppModalOpen(true)}
+                  onClick={openScanTableQrHint}
                 >
                   <Camera className="h-4 w-4 shrink-0" />
                   Scan QR
@@ -1496,12 +1525,10 @@ const RestaurantDetail = () => {
           ) : null}
         </AnimatePresence>
 
-        <MobileAppOnlyModal open={isMobileAppModalOpen} onOpenChange={setIsMobileAppModalOpen} />
-
         {currentMode !== "dine-in" ? (
   <div className={cn(
     "fixed right-4 z-50 flex flex-col items-end lg:right-8",
-    restaurantItemCount > 0 ? "bottom-36 lg:bottom-8" : "bottom-24 lg:bottom-8",
+    restaurantItemCount > 0 ? "bottom-44 lg:bottom-8" : "bottom-32 lg:bottom-8",
   )}>
     {menuNavigatorOpen && (
       <div className="mb-3 w-[min(100vw-1.5rem,16rem)] rounded-2xl border border-white/10 bg-[#070b12]/95 p-1 text-white shadow-2xl backdrop-blur-md sm:mb-4">

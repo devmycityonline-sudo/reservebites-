@@ -103,7 +103,11 @@ const Step4Services = ({ form, onChange, onBack, onNext }: Step4ServicesProps) =
             <Label htmlFor="deliveryRadius">Delivery Radius (km)</Label>
             <Input
               id="deliveryRadius"
-              inputMode="numeric"
+              type="number"
+              min={0.01}
+              max={50}
+              step={0.01}
+              inputMode="decimal"
               value={form.deliveryRadiusKm ?? ''}
               onChange={(e) =>
                 onChange({ deliveryRadiusKm: e.target.value ? Number(e.target.value) : undefined })

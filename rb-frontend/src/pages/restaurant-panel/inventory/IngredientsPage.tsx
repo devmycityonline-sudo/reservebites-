@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -36,6 +36,7 @@ const IngredientsPage = () => {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [selectedMenuItemId, setSelectedMenuItemId] = useState<number | null>(null);
+  const [menuSearch, setMenuSearch] = useState('');
   const [links, setLinks] = useState<MenuItemIngredient[]>([]);
   const [draftRows, setDraftRows] = useState<DraftRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,6 +132,12 @@ const IngredientsPage = () => {
     }
   };
 
+  const filteredMenuItems = useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    if (!q) return menuItems;
+    return menuItems.filter((item) => item.name.toLowerCase().includes(q));
+  }, [menuItems, menuSearch]);
+
   if (!restaurantId || !branchId) {
     return (
       <OwnerPanelLayout>
@@ -157,19 +164,25 @@ const IngredientsPage = () => {
           </div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-            <aside className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            <aside className="rounded-xl border border-slate-100 bg-white p-3">
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
                 Menu items
               </h2>
+              <Input
+                className="mb-2"
+                placeholder="Search menu…"
+                value={menuSearch}
+                onChange={(e) => setMenuSearch(e.target.value)}
+              />
               <div className="max-h-[60vh] space-y-1 overflow-y-auto">
-                {menuItems.map((item) => (
+                {filteredMenuItems.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedMenuItemId(item.id)}
                     className={`w-full rounded-lg px-3 py-2 text-left text-sm transition ${
                       selectedMenuItemId === item.id
-                        ? 'bg-orange-50 font-medium text-orange-700'
+                        ? 'bg-[#FFF3EE] font-medium text-[#E64A19]'
                         : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >

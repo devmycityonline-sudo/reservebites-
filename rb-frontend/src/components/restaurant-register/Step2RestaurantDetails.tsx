@@ -157,7 +157,7 @@ const Step2RestaurantDetails = ({ defaultValues, onBack, onNext }: Step2Restaura
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <Label>Delivery radius (km)</Label>
-            <Input type="number" className="mt-1" {...form.register('delivery_radius_km')} />
+            <Input type="number" min={0.01} max={50} step={0.01} className="mt-1" {...form.register('delivery_radius_km', { valueAsNumber: true })} />
           </div>
           <div>
             <Label className="mb-2 block">Delivery type</Label>

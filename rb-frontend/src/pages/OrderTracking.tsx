@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
@@ -8,9 +8,11 @@ import {
   Car,
   Check,
   Crown,
+  ExternalLink,
   Headset,
   Loader2,
   MapPin,
+  Navigation,
   Phone,
   Truck,
   X,
@@ -147,6 +149,11 @@ const OrderTracking = () => {
         </PageContainer>
       </AppLayout>
     );
+  }
+
+  // Dine-in / takeaway / drive-through use the dedicated tracker (no delivery/pickup mix-up).
+  if (order.service_type && order.service_type !== "delivery") {
+    return <Navigate to={`/pickup-tracking/${order.order_number}`} replace />;
   }
 
   const status = getOrderStatusDisplay(order.status);
@@ -316,10 +323,10 @@ const OrderTracking = () => {
                 </div>
               </section>
 
-              {/* Map placeholder */}
-              {order.status === "out_for_delivery" ? (
+              {/* Directions while out for delivery */}
+              {order.status === "out_for_delivery" && order.delivery_address_text ? (
                 <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-                  <div className="relative flex h-52 items-center justify-center bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100">
+                  <div className="relative flex h-52 flex-col items-center justify-center gap-3 bg-gradient-to-br from-slate-50 via-orange-50/40 to-slate-100 px-6">
                     <div
                       className="absolute inset-0 opacity-[0.35]"
                       style={{
@@ -336,9 +343,21 @@ const OrderTracking = () => {
                         On the way to you
                       </p>
                       <p className="mt-0.5 text-sm text-gray-500">
-                        Live map tracking coming soon
+                        Open your delivery address in Maps
                       </p>
                     </div>
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.delivery_address_text)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="relative"
+                    >
+                      <Button className="h-10 rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
+                        <Navigation className="mr-2 h-4 w-4" />
+                        Open in Maps
+                        <ExternalLink className="ml-2 h-3.5 w-3.5 opacity-70" />
+                      </Button>
+                    </a>
                   </div>
                 </section>
               ) : null}
@@ -391,6 +410,18 @@ const OrderTracking = () => {
                       Note: {order.delivery_instructions}
                     </p>
                   ) : null}
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(order.delivery_address_text)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 block"
+                  >
+                    <Button variant="outline" className="h-11 w-full rounded-xl">
+                      <Navigation className="mr-2 h-4 w-4" />
+                      Get directions
+                      <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-70" />
+                    </Button>
+                  </a>
                 </section>
               ) : null}
 

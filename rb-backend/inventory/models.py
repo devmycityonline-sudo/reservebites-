@@ -523,6 +523,13 @@ class PurchaseOrder(models.Model):
     )
     expected_delivery_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True, default='')
+    purchase_request = models.ForeignKey(
+        'PurchaseRequest',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='purchase_orders',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -12,6 +12,8 @@ export interface PublicBranch {
   is_active: boolean;
   is_primary: boolean;
   is_open_now: boolean;
+  /** Public walk-in entrance token (printed QR / Direct Queue). */
+  walkin_qr_token?: string;
 }
 
 export interface RestaurantCard {

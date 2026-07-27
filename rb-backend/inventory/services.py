@@ -79,25 +79,82 @@ def ensure_branch_stocks_for_item(inventory_item) -> None:
         BranchStock.objects.bulk_create(to_create)
 
 
-def check_menu_item_stock(menu_item, quantity: int, *, branch_id=None, restaurant_id=None) -> str | None:
+def _ingredient_demands_per_line_unit_from_parts(
+    *,
+    menu_item_id=None,
+    components_snapshot=None,
+) -> list[tuple[int, Decimal]]:
+    """Return (inventory_item_id, qty per single order-line unit) pairs."""
+    merged: dict[int, Decimal] = {}
+
+    if components_snapshot:
+        for component in components_snapshot:
+            component_menu_item_id = component.get('menu_item_id')
+            if not component_menu_item_id:
+                continue
+            component_qty = int(component.get('quantity') or 1)
+            ingredients = MenuItemIngredient.objects.filter(
+                menu_item_id=component_menu_item_id,
+            ).select_related('inventory_item')
+            for ingredient in ingredients:
+                inv_id = ingredient.inventory_item_id
+                qty = ingredient.quantity_used * Decimal(component_qty)
+                merged[inv_id] = merged.get(inv_id, Decimal('0')) + qty
+    elif menu_item_id:
+        from menu.combo_services import is_combo_item
+        from menu.models import MenuItem
+
+        menu_item = MenuItem.objects.filter(pk=menu_item_id).first()
+        if menu_item is not None and is_combo_item(menu_item):
+            from menu.combo_services import build_order_components_snapshot
+
+            return _ingredient_demands_per_line_unit_from_parts(
+                components_snapshot=build_order_components_snapshot(menu_item),
+            )
+        ingredients = MenuItemIngredient.objects.filter(
+            menu_item_id=menu_item_id,
+        ).select_related('inventory_item')
+        for ingredient in ingredients:
+            merged[ingredient.inventory_item_id] = ingredient.quantity_used
+
+    return list(merged.items())
+
+
+def _ingredient_demands_per_line_unit(order_item: OrderItem) -> list[tuple[int, Decimal]]:
+    return _ingredient_demands_per_line_unit_from_parts(
+        menu_item_id=order_item.menu_item_id,
+        components_snapshot=order_item.components_snapshot,
+    )
+
+
+def check_menu_item_stock(
+    menu_item,
+    quantity: int,
+    *,
+    branch_id=None,
+    restaurant_id=None,
+    components_snapshot=None,
+) -> str | None:
     """
     Return an error message if BOM-linked ingredients are insufficient at the branch.
     Returns None when the item is unconstrained (no BOM) or stock is sufficient.
+    Combos expand component BOMs (via snapshot or live combo components).
     """
     branch_id = branch_id or menu_item.branch_id
     restaurant_id = restaurant_id or menu_item.branch.restaurant_id
-    ingredients = MenuItemIngredient.objects.filter(menu_item_id=menu_item.id).select_related(
-        'inventory_item',
+    demands = _ingredient_demands_per_line_unit_from_parts(
+        menu_item_id=menu_item.id,
+        components_snapshot=components_snapshot,
     )
-    if not ingredients.exists():
+    if not demands:
         return None
 
     qty = Decimal(quantity)
-    for ingredient in ingredients:
-        inventory_item = ingredient.inventory_item
-        if inventory_item.restaurant_id != restaurant_id:
+    for inventory_item_id, per_unit in demands:
+        inventory_item = InventoryItem.objects.filter(pk=inventory_item_id).first()
+        if inventory_item is None or inventory_item.restaurant_id != restaurant_id:
             continue
-        needed = ingredient.quantity_used * qty
+        needed = per_unit * qty
         if needed <= 0:
             continue
         branch_stock = BranchStock.objects.filter(
@@ -123,6 +180,7 @@ def validate_line_items_stock(line_items, *, restaurant_id, branch_id) -> list[d
             line['quantity'],
             branch_id=branch_id,
             restaurant_id=restaurant_id,
+            components_snapshot=line.get('components_snapshot'),
         )
         if err:
             unavailable.append({'menu_item_id': menu_item.id, 'message': err})
@@ -164,17 +222,14 @@ def _aggregate_requirements(order_items, restaurant_id) -> dict[int, Decimal]:
     """Sum branch BOM needs for order lines (combos expand via components_snapshot)."""
     requirements: dict[int, Decimal] = defaultdict(lambda: Decimal('0'))
     for order_item in order_items:
-        if not order_item.menu_item_id:
+        if not order_item.menu_item_id and not order_item.components_snapshot:
             continue
         line_qty = Decimal(int(order_item.quantity))
         if line_qty <= 0:
             continue
         for inv_id, per_line_unit in _ingredient_demands_per_line_unit(order_item):
-            try:
-                inventory_item = InventoryItem.objects.get(pk=inv_id)
-            except InventoryItem.DoesNotExist:
-                continue
-            if inventory_item.restaurant_id != restaurant_id:
+            inventory_item = InventoryItem.objects.filter(pk=inv_id).first()
+            if inventory_item is None or inventory_item.restaurant_id != restaurant_id:
                 continue
             requirements[inv_id] += per_line_unit * line_qty
     return dict(requirements)
@@ -282,25 +337,20 @@ def deduct_stock_for_order(
 
     actor_id = created_by_id or order.user_id
 
-    if order_items is not None:
+    # Always reconcile against active lines with order-level netting so status-signal
+    # + amend paths never double-deduct. `order_items` is accepted for API compat but
+    # deduction amount is always full-order delta (OUT − REVERSAL).
+    items = list(
+        OrderItem.objects.filter(
+            order=order,
+            item_status=OrderItem.ItemStatus.ACTIVE,
+        )
+    )
+    if not items and order_items is not None:
         items = list(order_items)
-        if not items:
-            return
-        requirements = _aggregate_requirements(items, order.restaurant_id)
-        for inventory_item_id, qty in requirements.items():
-            _apply_deduction(
-                order=order,
-                inventory_item_id=inventory_item_id,
-                qty=qty,
-                created_by_id=actor_id,
-            )
+    if not items:
         return
 
-    items = OrderItem.objects.filter(
-        order=order,
-        menu_item_id__isnull=False,
-        item_status=OrderItem.ItemStatus.ACTIVE,
-    )
     requirements = _aggregate_requirements(items, order.restaurant_id)
     for inventory_item_id, qty_needed in requirements.items():
         net = _net_deducted_qty(order, inventory_item_id)
@@ -371,7 +421,7 @@ def check_and_create_low_stock_alert(branch_stock: BranchStock) -> None:
 
 
 def _net_stock_for_order_item(order_item: OrderItem, inventory_item_id: int) -> Decimal:
-    """Net OUT minus IN linked to this order line and inventory item."""
+    """Net OUT minus REVERSAL linked to this order line and inventory item."""
     out_total = (
         StockTransaction.objects.filter(
             reference_order_item_id=order_item.pk,
@@ -380,15 +430,15 @@ def _net_stock_for_order_item(order_item: OrderItem, inventory_item_id: int) -> 
         ).aggregate(total=Sum('quantity'))['total']
         or Decimal('0')
     )
-    in_total = (
+    reversal_total = (
         StockTransaction.objects.filter(
             reference_order_item_id=order_item.pk,
             inventory_item_id=inventory_item_id,
-            transaction_type=StockTransaction.Type.IN,
+            transaction_type=StockTransaction.Type.REVERSAL,
         ).aggregate(total=Sum('quantity'))['total']
         or Decimal('0')
     )
-    return out_total - in_total
+    return out_total - reversal_total
 
 
 def _create_stock_movement(
@@ -399,6 +449,7 @@ def _create_stock_movement(
     transaction_type: str,
     quantity: Decimal,
     notes: str,
+    created_by_id=None,
 ) -> None:
     if quantity <= 0:
         return
@@ -410,20 +461,19 @@ def _create_stock_movement(
         reference_order=order,
         reference_order_item=order_item,
         notes=notes,
-        created_by_id=order.user_id,
+        created_by_id=created_by_id or order.user_id,
     )
 
 
-def sync_deduction_for_order_item(order: Order, order_item: OrderItem) -> None:
+def sync_deduction_for_order_item(order: Order, order_item: OrderItem, *, created_by_id=None) -> None:
     """Bring per-line stock transactions in line with the order item's current quantity.
 
-    Assumes callers hold a row lock on the parent Order (e.g. amend_pos_order or
-    order confirm). Do not invoke from background jobs or other paths without
-    equivalent locking — concurrent syncs on the same line can corrupt net stock.
+    Uses OUT / REVERSAL (same as order-level ledger). Assumes callers hold a row lock
+    on the parent Order.
     """
     if order_item.item_status != OrderItem.ItemStatus.ACTIVE:
         return
-    if not order_item.menu_item_id:
+    if not order_item.menu_item_id and not order_item.components_snapshot:
         return
 
     line_qty = int(order_item.quantity)
@@ -449,15 +499,17 @@ def sync_deduction_for_order_item(order: Order, order_item: OrderItem) -> None:
                 transaction_type=StockTransaction.Type.OUT,
                 quantity=delta,
                 notes=f'Auto-deducted for order {order.order_number}',
+                created_by_id=created_by_id,
             )
         elif delta < 0:
             _create_stock_movement(
                 order=order,
                 order_item=order_item,
                 inventory_item_id=inv_id,
-                transaction_type=StockTransaction.Type.IN,
+                transaction_type=StockTransaction.Type.REVERSAL,
                 quantity=abs(delta),
-                notes=f'Auto-restocked for order {order.order_number}',
+                notes=f'Reversal for order {order.order_number} line sync',
+                created_by_id=created_by_id,
             )
 
 
@@ -466,6 +518,7 @@ def restock_order_item_ingredients(
     order: Order,
     order_item: OrderItem,
     quantity_removed: int,
+    created_by_id=None,
 ) -> None:
     """Reverse ingredient deduction when an order line is reduced or removed via amend."""
     if quantity_removed <= 0:
@@ -484,9 +537,10 @@ def restock_order_item_ingredients(
             order=order,
             order_item=order_item,
             inventory_item_id=inv_id,
-            transaction_type=StockTransaction.Type.IN,
+            transaction_type=StockTransaction.Type.REVERSAL,
             quantity=qty,
-            notes=f'Restocked from order {order.order_number} amendment',
+            notes=f'Reversal from order {order.order_number} amendment',
+            created_by_id=created_by_id,
         )
 
 
@@ -569,17 +623,53 @@ def reject_stock_transfer(transfer, user):
 
 @transaction.atomic
 def cancel_stock_transfer(transfer, user):
-    transfer = StockTransfer.objects.select_for_update().get(pk=transfer.pk)
-    if transfer.status not in (StockTransfer.Status.REQUESTED, StockTransfer.Status.APPROVED):
-        raise TransferError('Only requested or approved transfers can be cancelled.')
-    if transfer.requested_by_id != user.id and not _user_can_manage_transfer_branch(
-        user, transfer.restaurant_id, transfer.destination_branch_id
-    ):
-        raise TransferError('You cannot cancel this transfer.', 403)
+    transfer = (
+        StockTransfer.objects.select_for_update()
+        .prefetch_related('lines__inventory_item')
+        .get(pk=transfer.pk)
+    )
+    if transfer.status in (StockTransfer.Status.REQUESTED, StockTransfer.Status.APPROVED):
+        if transfer.requested_by_id != user.id and not _user_can_manage_transfer_branch(
+            user, transfer.restaurant_id, transfer.destination_branch_id
+        ):
+            raise TransferError('You cannot cancel this transfer.', 403)
+        transfer.status = StockTransfer.Status.CANCELLED
+        transfer.save(update_fields=['status'])
+        return transfer
 
-    transfer.status = StockTransfer.Status.CANCELLED
-    transfer.save(update_fields=['status'])
-    return transfer
+    if transfer.status == StockTransfer.Status.IN_TRANSIT:
+        # Recall: restore source for quantities already TRANSFER_OUT.
+        if not _user_can_manage_transfer_branch(
+            user, transfer.restaurant_id, transfer.source_branch_id, as_source=True
+        ) and transfer.requested_by_id != user.id:
+            raise TransferError('You cannot cancel this in-transit transfer.', 403)
+
+        for line in transfer.lines.all():
+            qty_sent = line.quantity_sent
+            if qty_sent is None or qty_sent <= 0:
+                continue
+            get_or_create_branch_stock(transfer.source_branch_id, line.inventory_item_id)
+            BranchStock.objects.select_for_update().filter(
+                branch_id=transfer.source_branch_id,
+                inventory_item_id=line.inventory_item_id,
+            ).first()
+            StockTransaction.objects.create(
+                inventory_item=line.inventory_item,
+                branch_id=transfer.source_branch_id,
+                transaction_type=StockTransaction.Type.TRANSFER_IN,
+                quantity=qty_sent,
+                reference_transfer=transfer,
+                notes=f'Transfer #{transfer.pk} recall/cancel — returned to source',
+                created_by=user,
+            )
+            line.quantity_sent = None
+            line.save(update_fields=['quantity_sent'])
+
+        transfer.status = StockTransfer.Status.CANCELLED
+        transfer.save(update_fields=['status'])
+        return transfer
+
+    raise TransferError('Only requested, approved, or in-transit transfers can be cancelled.')
 
 
 @transaction.atomic
@@ -647,11 +737,13 @@ def send_stock_transfer(transfer, user, line_quantities: dict[int, Decimal]):
 def receive_stock_transfer(transfer, user, line_quantities: dict[int, Decimal]):
     """
     Confirm receipt at destination and add stock via TRANSFER_IN ledger entries.
-    line_quantities maps StockTransferItem.id -> quantity_received (may differ from sent).
+    Shortfalls (sent − received) are returned to source via TRANSFER_IN so units
+    do not vanish. Residual (requested − sent) is opened as a new approved transfer.
     """
     transfer = (
         StockTransfer.objects.select_for_update()
         .prefetch_related('lines__inventory_item')
+        .select_related('source_branch', 'destination_branch')
         .get(pk=transfer.pk)
     )
     if transfer.status != StockTransfer.Status.IN_TRANSIT:
@@ -660,6 +752,8 @@ def receive_stock_transfer(transfer, user, line_quantities: dict[int, Decimal]):
         user, transfer.restaurant_id, transfer.destination_branch_id
     ):
         raise TransferError('You cannot receive transfers at this destination branch.', 403)
+
+    residual_lines = []
 
     for line in transfer.lines.all():
         qty_received = line_quantities.get(line.id)
@@ -671,11 +765,8 @@ def receive_stock_transfer(transfer, user, line_quantities: dict[int, Decimal]):
             raise TransferError('quantity_received cannot exceed quantity_sent.')
 
         inventory_item = line.inventory_item
-        BranchStock.objects.select_for_update().filter(
-            branch_id=transfer.destination_branch_id,
-            inventory_item_id=inventory_item.id,
-        ).first()
-        get_or_create_branch_stock(transfer.destination_branch_id, inventory_item.id)
+        dest_stock = get_or_create_branch_stock(transfer.destination_branch_id, inventory_item.id)
+        BranchStock.objects.select_for_update().get(pk=dest_stock.pk)
 
         variance_note = ''
         if line.quantity_sent is not None and qty_received != line.quantity_sent:
@@ -683,21 +774,69 @@ def receive_stock_transfer(transfer, user, line_quantities: dict[int, Decimal]):
                 f' (variance: sent {line.quantity_sent}, received {qty_received})'
             )
 
-        StockTransaction.objects.create(
-            inventory_item=inventory_item,
-            branch_id=transfer.destination_branch_id,
-            transaction_type=StockTransaction.Type.TRANSFER_IN,
-            quantity=qty_received,
-            reference_transfer=transfer,
-            notes=f'Transfer #{transfer.pk} receipt from {transfer.source_branch.name}{variance_note}',
-            created_by=user,
-        )
+        if qty_received > 0:
+            StockTransaction.objects.create(
+                inventory_item=inventory_item,
+                branch_id=transfer.destination_branch_id,
+                transaction_type=StockTransaction.Type.TRANSFER_IN,
+                quantity=qty_received,
+                reference_transfer=transfer,
+                notes=(
+                    f'Transfer #{transfer.pk} receipt from '
+                    f'{transfer.source_branch.name}{variance_note}'
+                ),
+                created_by=user,
+            )
+
+        # Undelivered portion: return to source so ledger stays balanced.
+        if line.quantity_sent is not None and qty_received < line.quantity_sent:
+            shortfall = line.quantity_sent - qty_received
+            get_or_create_branch_stock(transfer.source_branch_id, inventory_item.id)
+            BranchStock.objects.select_for_update().filter(
+                branch_id=transfer.source_branch_id,
+                inventory_item_id=inventory_item.id,
+            ).first()
+            StockTransaction.objects.create(
+                inventory_item=inventory_item,
+                branch_id=transfer.source_branch_id,
+                transaction_type=StockTransaction.Type.TRANSFER_IN,
+                quantity=shortfall,
+                reference_transfer=transfer,
+                notes=(
+                    f'Transfer #{transfer.pk} short receive — returned to source '
+                    f'(sent {line.quantity_sent}, received {qty_received})'
+                ),
+                created_by=user,
+            )
+
         line.quantity_received = qty_received
         line.save(update_fields=['quantity_received'])
+
+        qty_sent = line.quantity_sent or Decimal('0')
+        residual = line.quantity_requested - qty_sent
+        if residual > 0:
+            residual_lines.append(
+                {'inventory_item': inventory_item, 'quantity_requested': residual}
+            )
 
     transfer.status = StockTransfer.Status.RECEIVED
     transfer.received_by = user
     transfer.received_at = timezone.now()
     transfer.save(update_fields=['status', 'received_by', 'received_at'])
+
+    if residual_lines:
+        residual = create_stock_transfer(
+            restaurant=transfer.restaurant,
+            source_branch=transfer.source_branch,
+            destination_branch=transfer.destination_branch,
+            lines=residual_lines,
+            requested_by=transfer.requested_by,
+            notes=f'Residual from transfer #{transfer.pk} (partial dispatch)',
+        )
+        residual.status = StockTransfer.Status.APPROVED
+        residual.approved_by = user
+        residual.approved_at = timezone.now()
+        residual.save(update_fields=['status', 'approved_by', 'approved_at'])
+
     return transfer
 

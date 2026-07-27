@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
 import RestaurantCard from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import { filterRestaurantsForDineCollection } from "@/lib/dineInCollectionFilters";
 import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { cn } from "@/lib/utils";
 
 const collectionMeta: Record<string, { title: string; subtitle: string; image: string }> = {
   "premium-evenings": {
@@ -41,8 +43,21 @@ const collectionMeta: Record<string, { title: string; subtitle: string; image: s
   },
 };
 
+const heroOverlay =
+  "linear-gradient(105deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.42) 42%, rgba(0,0,0,0.12) 72%, transparent 100%)";
+
+const textItem = {
+  hidden: { opacity: 0, y: 12 },
+  show: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
+  },
+};
+
 const DineCollection = () => {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const { collectionId = "" } = useParams();
   const { restaurants, loading } = useServiceRestaurants("dine_in");
 
@@ -70,19 +85,59 @@ const DineCollection = () => {
           </div>
         </div>
 
-        <section className="mx-4 mt-5 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
-          <div className="relative h-44 w-full">
-            <img src={meta.image} alt={meta.title} className="h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
-            <div className="absolute inset-y-0 left-0 flex max-w-md flex-col justify-center px-5 text-white">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/80">ReserveBites Dine Out</p>
-              <h2 className="mt-2 text-2xl font-bold leading-tight">{meta.title}</h2>
-              <p className="mt-2 text-sm text-white/90">{meta.subtitle}</p>
-            </div>
+        <section className="relative mx-4 mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mx-6 md:mt-4 md:h-[240px] md:rounded-3xl lg:mx-8 lg:h-[260px] xl:mx-10">
+          <img
+            src={meta.image}
+            alt={meta.title}
+            className="absolute inset-0 h-full w-full object-cover object-center"
+          />
+          <div className="absolute inset-0" style={{ background: heroOverlay }} />
+          <div className="relative z-10 flex h-full flex-col justify-center px-5 py-5 sm:px-6 md:px-10 md:py-6">
+            {reduceMotion ? (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/75">
+                  ReserveBites Dine Out
+                </p>
+                <h2 className="mt-1.5 max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl">
+                  {meta.title}
+                </h2>
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm">
+                  {meta.subtitle}
+                </p>
+              </div>
+            ) : (
+              <motion.div
+                initial="hidden"
+                animate="show"
+                variants={{
+                  hidden: {},
+                  show: { transition: { staggerChildren: 0.1 } },
+                }}
+              >
+                <motion.p
+                  variants={textItem}
+                  className="text-xs font-semibold uppercase tracking-[0.16em] text-white/75"
+                >
+                  ReserveBites Dine Out
+                </motion.p>
+                <motion.h2
+                  variants={textItem}
+                  className="mt-1.5 max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl"
+                >
+                  {meta.title}
+                </motion.h2>
+                <motion.p
+                  variants={textItem}
+                  className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm"
+                >
+                  {meta.subtitle}
+                </motion.p>
+              </motion.div>
+            )}
           </div>
         </section>
 
-        <section className="container mx-auto mt-5 max-w-7xl px-4">
+        <section className="container mx-auto mt-4 max-w-7xl px-4 md:mt-5">
           {loading ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -94,14 +149,28 @@ const DineCollection = () => {
             </div>
           ) : (
             <>
-              <h3 className="mb-3 text-base font-semibold text-gray-900">{filteredRestaurants.length} Restaurants</h3>
+              <h3 className="mb-3 text-base font-semibold text-gray-900">
+                {filteredRestaurants.length} Restaurants
+              </h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {filteredRestaurants.map((restaurant) => (
                   <button
                     key={`${restaurant.id}-${restaurant.branch_id}`}
                     type="button"
-                    onClick={() => navigate(getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, { mode: "dine-in" }))}
-                    className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
+                    onClick={() =>
+                      navigate(
+                        getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
+                          mode: "dine-in",
+                        }),
+                      )
+                    }
+                    className={cn(
+                      "text-left transition-[transform,box-shadow] duration-200 ease-out",
+                      "hover:-translate-y-1",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                      "focus-visible:-translate-y-1",
+                      "[&_a]:pointer-events-none [&_button]:pointer-events-auto",
+                    )}
                   >
                     <RestaurantCard restaurant={restaurant} />
                   </button>

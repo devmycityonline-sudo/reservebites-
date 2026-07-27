@@ -1,22 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 
+import { olaAutocomplete, type OlaPlaceSuggestion } from '@/lib/olaMaps';
 import { cn } from '@/lib/utils';
-
-type Result = {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  address: {
-    suburb?: string;
-    neighbourhood?: string;
-    city?: string;
-    town?: string;
-    state_district?: string;
-    postcode?: string;
-  };
-};
 
 type Props = {
   onSelect: (
@@ -37,9 +23,6 @@ type Props = {
   placeholder?: string;
 };
 
-const getAreaName = (address: Result['address'], fallback: string) =>
-  address.suburb || address.neighbourhood || address.state_district || address.city || address.town || fallback;
-
 const LocationSearch = ({
   onSelect,
   showFeedback = false,
@@ -49,11 +32,12 @@ const LocationSearch = ({
   placeholder = 'Search for area, street name',
 }: Props) => {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Result[]>([]);
+  const [results, setResults] = useState<OlaPlaceSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
 
@@ -69,11 +53,10 @@ const LocationSearch = ({
   }, []);
 
   useEffect(() => {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
 
-    if (query.trim().length < 3) {
+    if (query.trim().length < 2) {
       setResults([]);
       setOpen(false);
       setFeedback(null);
@@ -83,36 +66,22 @@ const LocationSearch = ({
 
     const requestId = ++requestIdRef.current;
     debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       setFeedback(null);
-      const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&addressdetails=1&countrycodes=in&limit=6`,
-          {
-            headers: { 'Accept-Language': 'en', Accept: 'application/json' },
-            signal: controller.signal,
-          },
-        );
+        const data = await olaAutocomplete(query, { signal: controller.signal, limit: 6 });
         if (requestId !== requestIdRef.current) return;
-        if (!response.ok) {
-          setResults([]);
-          setOpen(false);
-          if (showFeedback) {
-            setFeedback("Couldn't find that location — try typing your address manually below");
-          }
-          return;
-        }
-
-        const data = (await response.json()) as Result[];
-        if (requestId !== requestIdRef.current) return;
+        if (controller.signal.aborted) return;
         setResults(data);
         setOpen(data.length > 0);
         if (showFeedback && data.length === 0) {
           setFeedback("Couldn't find that location — try typing your address manually below");
         }
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
         if (requestId !== requestIdRef.current) return;
         setResults([]);
         setOpen(false);
@@ -125,29 +94,28 @@ const LocationSearch = ({
           setLoading(false);
         }
       }
-    }, 400);
+    }, 350);
 
     return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
     };
   }, [query, showFeedback, timeoutMs]);
 
-  const handleSelect = (result: Result) => {
-    const lat = Number.parseFloat(result.lat);
-    const lng = Number.parseFloat(result.lon);
-    const areaName = getAreaName(result.address, result.display_name.split(',')[0] || '');
-    const areaSubtext = result.display_name.split(',').slice(0, 3).join(', ');
-    const locality = result.display_name.split(',')[0] || areaName;
-    const city = result.address.city || result.address.town || result.address.state_district || '';
-    const pincode = result.address.postcode || '';
-
-    setQuery(result.display_name.split(',')[0] || areaName);
+  const handleSelect = (result: OlaPlaceSuggestion) => {
+    setQuery(result.mainText);
     setOpen(false);
     setResults([]);
     setFeedback(null);
-    onSelect(lat, lng, areaName, areaSubtext, locality, city, pincode);
+    onSelect(
+      result.lat,
+      result.lng,
+      result.area || result.mainText,
+      result.secondaryText || result.description,
+      result.mainText,
+      result.city,
+      result.pincode,
+    );
   };
 
   return (
@@ -189,17 +157,17 @@ const LocationSearch = ({
         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-56 overflow-y-auto overflow-x-hidden rounded-xl border border-orange-100 bg-white shadow-lg">
           {results.map((result) => (
             <button
-              key={result.place_id}
+              key={result.placeId}
               type="button"
               onClick={() => handleSelect(result)}
               className="flex w-full flex-col gap-0.5 px-3 py-2.5 text-left hover:bg-orange-50 sm:px-4 sm:py-3"
             >
               <span className="truncate text-sm font-medium text-slate-900">
-                {result.display_name.split(',')[0] || 'Location'}
+                {result.mainText || 'Location'}
               </span>
-              <span className="line-clamp-2 text-xs text-muted-foreground">
-                {result.display_name.split(',').slice(1, 3).join(', ')}
-              </span>
+              {result.secondaryText ? (
+                <span className="line-clamp-2 text-xs text-muted-foreground">{result.secondaryText}</span>
+              ) : null}
             </button>
           ))}
         </div>

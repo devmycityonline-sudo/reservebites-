@@ -138,6 +138,7 @@ import AdminDeliveryAgentDetail from "./pages/admin/AdminDeliveryAgentDetail";
 import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminCoupons from "./pages/admin/AdminCoupons";
 import AdminSupport from "./pages/admin/AdminSupport";
+import AdminOwnerChatbotTickets from "./pages/admin/AdminOwnerChatbotTickets";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminDeviceAllocations from "./pages/admin/AdminDeviceAllocations";
 import AdminSaasBilling from "./pages/admin/AdminSaasBilling";
@@ -369,8 +370,8 @@ const App = () => {
                 <Route path="/restaurant-panel/analytics" element={<OwnerAnalytics />} />
                 <Route path="/restaurant-panel/settlements" element={<OwnerSettlements />} />
                 <Route path="/restaurant-panel/account" element={<OwnerAccount />} />
-                <Route path="/restaurant-panel/billing" element={<Navigate to="/restaurant-panel/billing/plans" replace />} />
-                <Route path="/restaurant-panel/billing/overview" element={<OwnerBillingOverview />} />
+                <Route path="/restaurant-panel/billing" element={<OwnerBillingOverview />} />
+                <Route path="/restaurant-panel/billing/overview" element={<Navigate to="/restaurant-panel/billing" replace />} />
                 <Route path="/restaurant-panel/billing/plans" element={<OwnerPlans />} />
                 <Route path="/restaurant-panel/billing/addons" element={<OwnerBranchAddons />} />
                 <Route path="/restaurant-panel/billing/devices" element={<OwnerDeviceUsage />} />
@@ -470,6 +471,7 @@ const App = () => {
                 </Route>
                 <Route element={<AdminRequirePermission permission="support.manage" />}>
                   <Route path="/admin/support" element={<AdminSupport />} />
+                  <Route path="/admin/support-tickets" element={<AdminOwnerChatbotTickets />} />
                 </Route>
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>

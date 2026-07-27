@@ -33,6 +33,7 @@ import {
   timestampForStep,
 } from "@/components/orders/orderStatusUtils";
 import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
+import { getTableSession } from "@/context/TableContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -662,13 +663,18 @@ const PickupTracking = () => {
               </section>
             ) : null}
 
-            {/* Pickup instructions */}
-            {(track.pickup_instructions || track.preparation_note) ? (
+            {/* Kitchen / pickup notes — skip takeaway pickup blurb for seated dine-in */}
+            {!isDineIn && (track.pickup_instructions || track.preparation_note) ? (
               <section className="rounded-2xl border border-amber-100 bg-amber-50/50 p-5 shadow-sm">
                 <h3 className="mb-2 font-heading text-base font-bold text-gray-900">{labels.instructionsTitle}</h3>
                 <p className="text-sm leading-relaxed text-gray-700">
                   {track.preparation_note || track.pickup_instructions}
                 </p>
+              </section>
+            ) : isDineIn && track.preparation_note ? (
+              <section className="rounded-2xl border border-amber-100 bg-amber-50/50 p-5 shadow-sm">
+                <h3 className="mb-2 font-heading text-base font-bold text-gray-900">{labels.instructionsTitle}</h3>
+                <p className="text-sm leading-relaxed text-gray-700">{track.preparation_note}</p>
               </section>
             ) : null}
           </div>
@@ -685,11 +691,16 @@ const PickupTracking = () => {
               <p className="mt-1 text-sm leading-relaxed text-gray-600">
                 {track.branch_address || "Address not available"}
               </p>
+              {isDineIn && track.table_number ? (
+                <p className="mt-4 rounded-xl bg-orange-50 px-3 py-2 text-sm font-medium text-orange-800">
+                  Serving at table {track.table_number}
+                </p>
+              ) : null}
               {directionsUrl ? (
                 <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-4 block">
                   <Button className="h-11 w-full rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
                     <Navigation className="mr-2 h-4 w-4" />
-                    Get directions
+                    {isDineIn ? "Restaurant directions" : "Get directions"}
                     <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-70" />
                   </Button>
                 </a>
@@ -734,7 +745,21 @@ const PickupTracking = () => {
 
             {/* Actions */}
             <div className="space-y-3">
-              {isTerminalBad ? (
+              {isDineIn ? (
+                <Button asChild className="h-11 w-full rounded-xl bg-[#f05a28] hover:bg-[#d94f21]">
+                  <Link
+                    to={
+                      track.table_qr_token
+                        ? `/table/${track.table_qr_token}`
+                        : getTableSession().tableToken
+                          ? `/table/${getTableSession().tableToken}`
+                          : labels.backPath
+                    }
+                  >
+                    Order more for this table
+                  </Link>
+                </Button>
+              ) : isTerminalBad ? (
                 <Button asChild className="h-11 w-full rounded-xl bg-[#f05a28] hover:bg-[#d94f21]">
                   <ModeNavLink to={labels.backPath}>Order again</ModeNavLink>
                 </Button>

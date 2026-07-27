@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Loader2, LocateFixed, MapPin } from "lucide-react";
 import { toast } from "sonner";
 
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
@@ -12,6 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { mapsLinkForCoords } from "@/lib/olaMaps";
+import { getCurrentPositionCoords, looksLikeDuplicatedLatitude } from "@/lib/walkinProximity";
+import {
+  getBranches,
+  updateBranch,
+} from "@/services/restaurantService";
 import {
   getRestaurantSettings,
   type NotificationPreferences,
@@ -70,6 +76,192 @@ const toDatetimeLocalValue = (iso: string | null | undefined) => {
 };
 
 const fromDatetimeLocalValue = (value: string) => (value ? new Date(value).toISOString() : null);
+
+function BranchMapLocationCard({
+  restaurantId,
+  branchId,
+}: {
+  restaurantId: number;
+  branchId: number;
+}) {
+  const queryClient = useQueryClient();
+  const { data: branches, isLoading } = useQuery({
+    queryKey: ["owner-branches", restaurantId],
+    queryFn: () => getBranches(restaurantId),
+  });
+  const branch = branches?.find((b) => b.id === branchId) ?? null;
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
+  const [gpsLoading, setGpsLoading] = useState(false);
+
+  useEffect(() => {
+    if (!branch) return;
+    setLat(branch.latitude != null && branch.latitude !== "" ? String(branch.latitude) : "");
+    setLng(branch.longitude != null && branch.longitude !== "" ? String(branch.longitude) : "");
+  }, [branch]);
+
+  const saveMutation = useMutation({
+    mutationFn: async (coords?: { latitude: number; longitude: number }) => {
+      const latitude = coords?.latitude ?? Number(lat);
+      const longitude = coords?.longitude ?? Number(lng);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        throw new Error("Enter valid latitude and longitude.");
+      }
+      if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        throw new Error("Coordinates are out of range.");
+      }
+      if (looksLikeDuplicatedLatitude(latitude, longitude)) {
+        throw new Error(
+          "Longitude looks wrong (almost same as latitude). For Ahmedabad it should be around 72.x — use a phone with GPS, not laptop Wi‑Fi location.",
+        );
+      }
+      return updateBranch(restaurantId, branchId, {
+        latitude,
+        longitude,
+        google_maps_link: mapsLinkForCoords(latitude, longitude),
+      });
+    },
+    onSuccess: (_data, coords) => {
+      if (coords) {
+        setLat(String(coords.latitude));
+        setLng(String(coords.longitude));
+      }
+      void queryClient.invalidateQueries({ queryKey: ["owner-branches", restaurantId] });
+      toast.success("Branch map location saved");
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Failed to save location");
+    },
+  });
+
+  const useCurrentLocation = () => {
+    setGpsLoading(true);
+    void getCurrentPositionCoords()
+      .then(({ lat: latitude, lng: longitude, accuracyM }) => {
+        if (looksLikeDuplicatedLatitude(latitude, longitude)) {
+          toast.error(
+            `GPS returned a bad pin (${latitude.toFixed(5)}, ${longitude.toFixed(5)}). Open Settings on your phone at the restaurant and try again.`,
+          );
+          return;
+        }
+        setLat(latitude.toFixed(7));
+        setLng(longitude.toFixed(7));
+        toast.message(`GPS ±${Math.round(accuracyM)} m — saving…`);
+        return new Promise<void>((resolve, reject) => {
+          saveMutation.mutate(
+            { latitude: Number(latitude.toFixed(7)), longitude: Number(longitude.toFixed(7)) },
+            { onSuccess: () => resolve(), onError: (e) => reject(e) },
+          );
+        });
+      })
+      .catch((err: unknown) => {
+        toast.error(err instanceof Error ? err.message : "Could not get GPS location");
+      })
+      .finally(() => setGpsLoading(false));
+  };
+
+  if (isLoading) {
+    return (
+      <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+        <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+        Loading branch location…
+      </div>
+    );
+  }
+
+  if (!branch) {
+    return (
+      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        Select a branch to set its map location for walk-in QR and delivery radius.
+      </div>
+    );
+  }
+
+  const hasPin =
+    lat.trim() !== "" &&
+    lng.trim() !== "" &&
+    Number.isFinite(Number(lat)) &&
+    Number.isFinite(Number(lng));
+
+  return (
+    <div className="mt-4 rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+      <div className="flex items-start gap-2">
+        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-900">Branch map location</p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Required for walk-in QR radius checks. Set the pin for{" "}
+            <span className="font-medium">{branch.name}</span> while standing at the
+            restaurant — prefer a phone with GPS (laptop Wi‑Fi location is often wrong).
+          </p>
+        </div>
+      </div>
+
+      {hasPin ? (
+        <p className="mt-3 rounded-lg bg-white/80 px-3 py-2 text-xs text-emerald-700">
+          Pin set at {Number(lat).toFixed(5)}, {Number(lng).toFixed(5)}
+        </p>
+      ) : (
+        <p className="mt-3 rounded-lg bg-amber-100/80 px-3 py-2 text-xs text-amber-900">
+          No map pin yet — walk-in guests will see “restaurant has not set its map location”.
+        </p>
+      )}
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="branch-lat">Latitude</Label>
+          <Input
+            id="branch-lat"
+            type="number"
+            step="any"
+            value={lat}
+            onChange={(e) => setLat(e.target.value)}
+            placeholder="e.g. 23.0225"
+            className="mt-1"
+          />
+        </div>
+        <div>
+          <Label htmlFor="branch-lng">Longitude</Label>
+          <Input
+            id="branch-lng"
+            type="number"
+            step="any"
+            value={lng}
+            onChange={(e) => setLng(e.target.value)}
+            placeholder="e.g. 72.5714"
+            className="mt-1"
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-xl border-orange-200 text-orange-700 hover:bg-orange-50"
+          disabled={gpsLoading}
+          onClick={useCurrentLocation}
+        >
+          {gpsLoading ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <LocateFixed className="mr-2 h-4 w-4" />
+          )}
+          Use current location
+        </Button>
+        <Button
+          type="button"
+          className="rounded-xl bg-[#f05a28] hover:bg-[#d94f21]"
+          disabled={saveMutation.isPending || !hasPin}
+          onClick={() => saveMutation.mutate(undefined)}
+        >
+          {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+          Save location
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 function BranchDeliveryFeeField({
   restaurantId,
@@ -176,8 +368,19 @@ const OwnerSettings = () => {
       }
 
       return updateRestaurantSettings(restaurantId!, {
-        ...rest,
+        name: rest.name,
+        cuisine_type: rest.cuisine_type,
+        address: rest.address,
         image: imageUrl,
+        operating_hours: rest.operating_hours,
+        service_modes: rest.service_modes,
+        max_party_size: rest.max_party_size,
+        advance_booking_days: rest.advance_booking_days,
+        delivery_radius_km: rest.delivery_radius_km,
+        restaurant_radius_m: rest.restaurant_radius_m,
+        minimum_order_amount: rest.minimum_order_amount,
+        is_temporarily_closed: rest.is_temporarily_closed,
+        notification_preferences: rest.notification_preferences,
         payout_details: payoutPayload,
         temporarily_closed_until: rest.is_temporarily_closed
           ? fromDatetimeLocalValue(temporarily_closed_until_local ?? "")
@@ -189,7 +392,15 @@ const OwnerSettings = () => {
       void queryClient.invalidateQueries({ queryKey: ["restaurant-settings", restaurantId] });
       toast.success("Settings saved successfully");
     },
-    onError: () => toast.error("Failed to save settings"),
+    onError: (err: unknown) => {
+      const axiosErr = err as { response?: { data?: { error?: string; message?: string; errors?: unknown } } };
+      const data = axiosErr.response?.data;
+      const detail =
+        (typeof data?.error === "string" && data.error) ||
+        (typeof data?.message === "string" && data.message) ||
+        "Failed to save settings";
+      toast.error(detail);
+    },
   });
 
   const updateOperatingHours = (
@@ -222,6 +433,9 @@ const OwnerSettings = () => {
         drive_through: prev.service_modes?.drive_through ?? false,
         [key]: checked,
       },
+      ...(key === "delivery" && checked && (prev.delivery_radius_km == null || Number(prev.delivery_radius_km) < 0.01)
+        ? { delivery_radius_km: 7 }
+        : {}),
     }));
   };
 
@@ -419,27 +633,65 @@ const OwnerSettings = () => {
               </div>
             ))}
           </div>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <div>
-              <Label>Delivery radius (km)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={form.delivery_radius_km ?? ""}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    delivery_radius_km: e.target.value === "" ? null : Number(e.target.value),
-                  }))
-                }
-              />
+
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <p className="mb-3 text-sm font-semibold text-slate-900">Service radii</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <Label htmlFor="restaurant_radius_m">Restaurant radius (m)</Label>
+                <Input
+                  id="restaurant_radius_m"
+                  type="number"
+                  min={1}
+                  max={50000}
+                  step={1}
+                  value={form.restaurant_radius_m ?? ""}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      restaurant_radius_m:
+                        e.target.value === "" ? null : Math.round(Number(e.target.value)),
+                    }))
+                  }
+                />
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Walk-in QR geofence in meters (e.g. 50–100). A 10 m setting is too tight for
+                  phone GPS — we add ~50 m buffer, but set location from a phone at the venue.
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="delivery_radius_km">
+                  Delivery radius (km)
+                  {(form.service_modes?.delivery ?? false) ? " *" : ""}
+                </Label>
+                <Input
+                  id="delivery_radius_km"
+                  type="number"
+                  min={0.01}
+                  max={50}
+                  step={0.01}
+                  value={form.delivery_radius_km ?? ""}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      delivery_radius_km:
+                        e.target.value === "" ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Delivery orders only within this distance from the branch pin.
+                  Supports decimals (e.g. 0.5 km).
+                </p>
+              </div>
             </div>
-            <div>
+            <div className="mt-3 max-w-xs">
               <Label>Minimum order amount (₹)</Label>
               <Input
                 type="number"
                 min={0}
                 step="0.01"
+                className="mt-1"
                 value={form.minimum_order_amount ?? ""}
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -450,6 +702,14 @@ const OwnerSettings = () => {
               />
             </div>
           </div>
+
+          {branchId ? (
+            <BranchMapLocationCard restaurantId={restaurantId} branchId={branchId} />
+          ) : (
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              Select a branch to set map location for walk-in QR.
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import TrialBanner from "@/components/restaurant-panel/TrialBanner";
 import SubscriptionPlanBadge from "@/components/restaurant-panel/SubscriptionPlanBadge";
+import ChatWidget from "@/components/chatbot/ChatWidget";
 import PanelLayout from "@/components/panel/PanelLayout";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
@@ -141,6 +142,7 @@ const OwnerPanelLayout = ({ children }: { children: React.ReactNode }) => {
       }
     >
       {children}
+      <ChatWidget />
     </PanelLayout>
   );
 };

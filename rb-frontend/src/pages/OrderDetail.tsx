@@ -142,9 +142,9 @@ const OrderDetail = () => {
   const isActive = !isTerminal;
   const headline = getOrderStatusHeadline(order.status, order.service_type);
   const trackPath =
-    order.service_type === "takeaway" || order.service_type === "drive_through"
-      ? `/pickup-tracking/${order.order_number}`
-      : `/order-tracking/${order.order_number}`;
+    order.service_type === "delivery"
+      ? `/order-tracking/${order.order_number}`
+      : `/pickup-tracking/${order.order_number}`;
   const directionsUrl = order.branch_address
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.branch_address)}`
     : null;

@@ -221,8 +221,43 @@ class StockTransactionWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         tx_type = attrs.get('transaction_type')
         qty = attrs.get('quantity')
-        if tx_type in (StockTransaction.Type.IN, StockTransaction.Type.WASTE) and qty < 0:
+        notes = (attrs.get('notes') or '').strip()
+        if tx_type in (StockTransaction.Type.IN, StockTransaction.Type.WASTE) and qty is not None and qty < 0:
             raise serializers.ValidationError({'quantity': 'Quantity must be positive for this type.'})
+
+        if tx_type in (StockTransaction.Type.WASTE, StockTransaction.Type.ADJUST) and not notes:
+            raise serializers.ValidationError(
+                {'notes': 'A reason is required for wastage and adjustment entries.'}
+            )
+
+        branch = self.context.get('branch')
+        inventory_item = attrs.get('inventory_item')
+        if branch and inventory_item and tx_type in (
+            StockTransaction.Type.WASTE,
+            StockTransaction.Type.ADJUST,
+        ):
+            from inventory.services import get_or_create_branch_stock
+
+            branch_stock = get_or_create_branch_stock(branch.id, inventory_item.id)
+            available = branch_stock.current_qty
+            if tx_type == StockTransaction.Type.WASTE:
+                decrease = abs(qty) if qty is not None else Decimal('0')
+            else:
+                # ADJUST: negative quantity decreases stock
+                decrease = abs(qty) if qty is not None and qty < 0 else Decimal('0')
+            if (
+                decrease > 0
+                and not inventory_item.allow_negative
+                and available < decrease
+            ):
+                raise serializers.ValidationError(
+                    {
+                        'quantity': (
+                            f'Insufficient stock for {inventory_item.name} '
+                            f'(available {available}).'
+                        )
+                    }
+                )
         return attrs
 
 
@@ -456,6 +491,7 @@ class InventoryDashboardSerializer(serializers.Serializer):
     total_items = serializers.IntegerField()
     low_stock_count = serializers.IntegerField()
     pending_purchase_requests = serializers.IntegerField()
+    pending_transfers = serializers.IntegerField(required=False, default=0)
     recent_transactions = StockTransactionSerializer(many=True)
     low_stock_alerts = LowStockAlertSerializer(many=True)
 

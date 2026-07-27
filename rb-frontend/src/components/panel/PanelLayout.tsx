@@ -37,6 +37,7 @@ import {
   ShieldCheck,
   Ticket,
   ReceiptIndianRupee,
+  Bot,
 } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -148,6 +149,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Coupons", path: "/admin/coupons", icon: Ticket },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Support", path: "/admin/support", icon: Headset },
+    { label: "Owner chatbot", path: "/admin/support-tickets", icon: Bot },
     { label: "Loyalty", path: "/admin/loyalty", icon: Gift, hideForAreaAdmin: true },
     { label: "Settings", path: "/admin/settings", icon: Settings, hideForAreaAdmin: true },
     { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor, hideForAreaAdmin: true },
@@ -188,10 +190,11 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Settlements", path: "/restaurant-panel/settlements", icon: IndianRupee },
     {
       label: "Plans & Billing",
-      path: "/restaurant-panel/billing/plans",
+      path: "/restaurant-panel/billing",
       icon: BadgeCheck,
       isNavActive: (pathname) => pathname.startsWith('/restaurant-panel/billing'),
       children: [
+        { label: "Overview", path: "/restaurant-panel/billing" },
         { label: "Plans", path: "/restaurant-panel/billing/plans" },
         { label: "Branch add-ons", path: "/restaurant-panel/billing/addons" },
         { label: "Active devices", path: "/restaurant-panel/billing/devices" },

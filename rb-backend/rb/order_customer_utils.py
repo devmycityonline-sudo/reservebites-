@@ -11,6 +11,10 @@ def _parse_delivery_instruction_field(instructions: str, prefix: str) -> str:
 
 def resolve_order_customer_name(order: Order) -> str:
     """Display name for the guest — not the staff user who may have placed a POS order."""
+    encoded = _parse_delivery_instruction_field(order.delivery_instructions, 'Customer:')
+    if encoded:
+        return encoded
+
     source = order.order_source or Order.OrderSource.APP
 
     if source == Order.OrderSource.KIOSK:
@@ -21,8 +25,7 @@ def resolve_order_customer_name(order: Order) -> str:
 
     if source == Order.OrderSource.POS:
         if order.service_type == Order.ServiceType.DELIVERY:
-            name = _parse_delivery_instruction_field(order.delivery_instructions, 'Customer:')
-            return name or 'Delivery Guest'
+            return 'Delivery Guest'
         if order.service_type == Order.ServiceType.DRIVE_THROUGH:
             return (order.customer_vehicle_number or '').strip() or 'Drive-through'
         if order.service_type == Order.ServiceType.DINE_IN:
@@ -40,9 +43,11 @@ def resolve_order_customer_name(order: Order) -> str:
 
 
 def resolve_order_customer_phone(order: Order) -> str:
+    encoded = _parse_delivery_instruction_field(order.delivery_instructions, 'Phone:')
+    if encoded:
+        return encoded
+
     if (order.order_source or Order.OrderSource.APP) == Order.OrderSource.POS:
-        if order.service_type == Order.ServiceType.DELIVERY:
-            return _parse_delivery_instruction_field(order.delivery_instructions, 'Phone:')
         return ''
 
     user = order.user

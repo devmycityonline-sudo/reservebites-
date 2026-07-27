@@ -262,7 +262,11 @@ class Restaurant(models.Model):
     temporarily_closed_until = models.DateTimeField(null=True, blank=True)
     seating_capacity = models.PositiveIntegerField(null=True, blank=True)
     seating_type = models.CharField(max_length=10, blank=True, default='')
-    delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
+    delivery_radius_km = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+    )
+    # Physical proximity for walk-in QR / on-prem queue (meters; separate from delivery km).
+    restaurant_radius_m = models.PositiveIntegerField(null=True, blank=True)
     max_party_size = models.PositiveIntegerField(default=8)
     advance_booking_days = models.PositiveIntegerField(default=30)
     delivery_type = models.CharField(max_length=20, blank=True, default='')
@@ -356,7 +360,9 @@ class Branch(models.Model):
     google_maps_link = models.URLField(blank=True, default='')
     latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
-    delivery_radius_km = models.PositiveIntegerField(null=True, blank=True)
+    delivery_radius_km = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+    )
     operating_hours = models.JSONField(default=dict)
     is_primary = models.BooleanField(default=False)
     is_active = models.BooleanField(default=False)

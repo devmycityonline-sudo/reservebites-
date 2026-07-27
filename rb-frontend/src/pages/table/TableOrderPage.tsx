@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Bell,
@@ -10,20 +11,31 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Search,
   UtensilsCrossed,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
+import { getGuestDiningProfile, saveGuestDiningProfile } from "@/lib/guestDiningSession";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import {
+  getOrderStatusDisplay,
+  getOrderStatusHeadline,
+  timelineStepIndex,
+  dineInTimelineSteps,
+} from "@/components/orders/orderStatusUtils";
 import { useCartContext } from "@/components/cart/CartContext";
-import { useAuthModal } from "@/context/AuthModalContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { TableProvider, useTableContext } from "@/context/TableContext";
-import { getCustomerAccessToken, hasCustomerSession } from "@/lib/auth";
+import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -33,8 +45,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
-import { orderApi, publicApi } from "@/services/customerApi";
-import { callWaiterForTable, TablesApiError } from "@/services/tablesService";
+import { publicApi } from "@/services/customerApi";
+import { ordersApi } from "@/services/ordersApi";
+import { callWaiterForTable, placePublicTableOrder, TablesApiError } from "@/services/tablesService";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -102,7 +115,8 @@ const TableOrderPage = () => {
 
 function TableOrderContent() {
   const tableCtx = useTableContext();
-  const { openLogin } = useAuthModal();
+  const location = useLocation();
+  const { user } = useAuth();
   const { refreshActiveOrder } = useActiveOrder();
   const {
     items,
@@ -110,24 +124,35 @@ function TableOrderContent() {
     updateQuantity,
     clearCart,
     setMode,
-    refreshCart,
     cart,
     getOrderTotals,
     loading: cartLoading,
   } = useCartContext();
 
-  // Owner/admin sessions must not count — table QR needs a customer JWT to place.
-  const isCustomerReady = hasCustomerSession() && Boolean(getCustomerAccessToken());
+  const navGuest = (location.state as {
+    fromWalkIn?: boolean;
+    guestName?: string;
+    guestPhone?: string;
+    partySize?: number;
+  } | null) ?? null;
 
   const [restaurant, setRestaurant] = useState<RestaurantDetail | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
   const [menuLoading, setMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("");
+  const [menuSearch, setMenuSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [specialInstructions, setSpecialInstructions] = useState("");
+  const [identityLocked, setIdentityLocked] = useState(false);
+  const [editIdentity, setEditIdentity] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const [callWaiterLoading, setCallWaiterLoading] = useState(false);
   const [callCooldownSec, setCallCooldownSec] = useState(0);
@@ -178,6 +203,51 @@ function TableOrderContent() {
   useEffect(() => {
     setMode("dine_in");
   }, [setMode]);
+
+  // Prefill guest identity once from walk-in session / nav / auth (never re-ask if known).
+  useEffect(() => {
+    const profile = getGuestDiningProfile();
+    const name =
+      (navGuest?.guestName || "").trim() ||
+      profile?.guestName ||
+      user?.full_name ||
+      "";
+    const phone =
+      (navGuest?.guestPhone || "").replace(/\D/g, "").slice(-10) ||
+      profile?.guestPhone ||
+      (user?.phone ? user.phone.replace(/\D/g, "").slice(-10) : "");
+    const party =
+      navGuest?.partySize ||
+      profile?.partySize ||
+      tableCtx.guestCount ||
+      1;
+
+    if (name) setGuestName((prev) => prev || name);
+    if (phone) setGuestPhone((prev) => prev || phone);
+    if (party > 0) tableCtx.setGuestCount(party);
+
+    const known =
+      Boolean(navGuest?.fromWalkIn || profile?.source === "walkin") &&
+      name.trim().length >= 2 &&
+      /^[6-9]\d{9}$/.test(phone);
+    if (known) {
+      setIdentityLocked(true);
+      saveGuestDiningProfile({
+        guestName: name,
+        guestPhone: phone,
+        partySize: party,
+        source: "walkin",
+      });
+    }
+    // Intentionally once on mount + when auth/walk-in identity arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- avoid re-running on every guestCount tweak
+  }, [navGuest?.fromWalkIn, navGuest?.guestName, navGuest?.guestPhone, navGuest?.partySize, user?.full_name, user?.phone]);
+
+  useEffect(() => {
+    if (!user) return;
+    setGuestName((prev) => prev || user.full_name || "");
+    setGuestPhone((prev) => prev || (user.phone ? user.phone.replace(/\D/g, "").slice(-10) : ""));
+  }, [user]);
 
   const loadMenu = useCallback(async () => {
     if (!restaurantSlug || !branchId) return;
@@ -328,31 +398,80 @@ function TableOrderContent() {
   const scrollToCategory = (categoryId: string) => {
     observerEnabled.current = false;
     setActiveCategory(categoryId);
-    categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setMenuNavigatorOpen(false);
+    setMenuSearch("");
+    setSearchOpen(false);
+    // Wait for filtered sections to remount after clearing search
+    window.setTimeout(() => {
+      categorySectionRefs.current[categoryId]?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
     window.setTimeout(() => {
       observerEnabled.current = true;
-    }, 600);
+    }, 650);
   };
+
+  const searchTerm = menuSearch.trim().toLowerCase();
+  const visibleCategories = useMemo(() => {
+    if (!searchTerm) return menuCategories;
+    return menuCategories
+      .map((category) => ({
+        ...category,
+        items: category.items.filter((item) => {
+          const haystack = `${item.name} ${item.description ?? ""} ${category.name}`.toLowerCase();
+          return haystack.includes(searchTerm);
+        }),
+      }))
+      .filter((category) => category.items.length > 0);
+  }, [menuCategories, searchTerm]);
 
   const placeOrder = async () => {
     if (branchCartItems.length === 0) {
       toast.error("Your cart is empty");
       return;
     }
+    const name = guestName.trim();
+    const phone = guestPhone.trim();
+    if (name.length < 2) {
+      toast.error("Please enter your name");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      toast.error("Enter a valid 10-digit mobile number");
+      return;
+    }
+    if (!tableCtx.token) {
+      toast.error("Invalid table link");
+      return;
+    }
 
     try {
       setPlacingOrder(true);
-      const res = await orderApi.place({
+      const partySize = Math.max(1, Math.min(20, tableCtx.guestCount || 1));
+      const res = await placePublicTableOrder(tableCtx.token, {
+        guest_name: name,
+        guest_phone: phone,
+        special_instructions: specialInstructions.trim() || undefined,
         idempotency_key: getIdempotencyKey(),
-        service_type: "dine_in",
+        number_of_guests: partySize,
         payment_method: "cash",
-        table_number: String(tableCtx.tableNumber),
-        number_of_guests: 1,
+        items: branchCartItems.map((line) => ({
+          menu_item_id: line.menu_item,
+          variant_id: line.variant,
+          quantity: line.quantity,
+          addon_ids: line.selected_addons ?? [],
+          special_instructions: line.special_instructions || "",
+        })),
+      });
+      saveGuestDiningProfile({
+        guestName: name,
+        guestPhone: phone,
+        partySize,
+        source: identityLocked ? "walkin" : "table",
       });
       idempotencyKeyRef.current = null;
       await clearCart();
       refreshActiveOrder();
-      setPlacedOrderNumber(res.data.order_number);
+      setPlacedOrderNumber(res.order_number);
       setCartOpen(false);
       toast.success("Order placed!");
     } catch (err) {
@@ -367,17 +486,7 @@ function TableOrderContent() {
       toast.error("Add items to your cart first");
       return;
     }
-    if (!isCustomerReady) {
-      openLogin(() => void handleAuthenticated());
-      return;
-    }
     void placeOrder();
-  };
-
-  const handleAuthenticated = async () => {
-    await refreshCart();
-    setMode("dine_in");
-    await placeOrder();
   };
 
   const handleOrderMore = () => {
@@ -444,33 +553,19 @@ function TableOrderContent() {
 
   if (placedOrderNumber) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-emerald-50 to-white px-6 text-center">
-        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-          <CheckCircle2 className="mx-auto h-20 w-20 text-emerald-500" />
-        </motion.div>
-        <h1 className="mt-6 text-2xl font-bold text-slate-900">Order placed! 🎉</h1>
-        <p className="mt-2 text-sm text-slate-600">Your order is being prepared. We&apos;ll notify you when it&apos;s ready.</p>
-        <div className="mt-6 rounded-2xl border border-emerald-200 bg-white px-8 py-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Order number</p>
-          <p className="mt-1 text-3xl font-bold text-emerald-700">#{placedOrderNumber}</p>
-          <p className="mt-2 text-sm text-slate-500">{tableCtx.tableName}</p>
-        </div>
-        <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
-          <Button asChild className="h-11 rounded-xl bg-orange-500 hover:bg-orange-600">
-            <Link to={`/order-tracking/${placedOrderNumber}`}>Track order</Link>
-          </Button>
-          <Button variant="outline" className="h-11 rounded-xl" onClick={handleOrderMore}>
-            Order more
-          </Button>
-        </div>
-      </div>
+      <TableOrderPlacedScreen
+        orderNumber={placedOrderNumber}
+        tableName={tableCtx.tableName}
+        tableToken={tableCtx.token}
+        onOrderMore={handleOrderMore}
+      />
     );
   }
 
   const menuReady = !menuLoading && !menuError;
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-28">
+    <div className={cn("min-h-screen bg-slate-50", displayItemCount > 0 ? "pb-48" : "pb-40")}>
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -504,32 +599,6 @@ function TableOrderContent() {
             </Badge>
           </div>
         </div>
-
-        {menuReady && menuCategories.length > 0 ? (
-          <div className="border-t border-slate-100">
-            <div className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2 scrollbar-hide">
-              {menuCategories.map((cat) => {
-                const id = String(cat.id);
-                const active = activeCategory === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => scrollToCategory(id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
-                      active
-                        ? "bg-amber-500 text-white shadow-sm"
-                        : "border border-slate-200 bg-white text-slate-600 hover:border-amber-200",
-                    )}
-                  >
-                    {cat.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
       </header>
 
       <main ref={menuTopRef} className="mx-auto max-w-3xl px-4 py-5">
@@ -557,14 +626,19 @@ function TableOrderContent() {
 
         {menuReady ? (
           <div className="space-y-8">
-            {menuCategories.map((category, catIndex) => (
+            {visibleCategories.length === 0 ? (
+              <div className="rounded-2xl border bg-white p-8 text-center text-sm text-slate-500">
+                No dishes match “{menuSearch.trim()}”.
+              </div>
+            ) : null}
+            {visibleCategories.map((category, catIndex) => (
               <section
                 key={category.id}
                 data-category-id={String(category.id)}
                 ref={(el) => {
                   categorySectionRefs.current[String(category.id)] = el;
                 }}
-                className="scroll-mt-36 space-y-4"
+                className="scroll-mt-24 space-y-4"
               >
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">{category.name}</h2>
@@ -643,12 +717,112 @@ function TableOrderContent() {
                 </div>
               </section>
             ))}
+            {/* Spacer so last items clear the floating MENU / search controls */}
+            <div className="h-28" aria-hidden />
           </div>
         ) : null}
       </main>
 
+      {/* Fixed overlays only — do not affect document flow / layout */}
+      {menuReady && menuCategories.length > 0 ? (
+        <div
+          className={cn(
+            "pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2",
+            displayItemCount > 0
+              ? "bottom-[calc(9.5rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]",
+          )}
+        >
+          {searchOpen ? (
+            <div className="pointer-events-auto mb-1 w-[min(100vw-2rem,18rem)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/15">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  autoFocus
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  placeholder="Search dishes…"
+                  className="h-10 rounded-xl border-slate-200 bg-slate-50 pl-9 pr-9 text-sm"
+                  aria-label="Search menu"
+                />
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  onClick={() => {
+                    setMenuSearch("");
+                    setSearchOpen(false);
+                  }}
+                  aria-label="Close search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {menuNavigatorOpen ? (
+            <div className="pointer-events-auto mb-1 w-[min(100vw-2rem,16rem)] overflow-hidden rounded-2xl border border-slate-800/40 bg-[#070b12]/95 text-white shadow-2xl backdrop-blur-md">
+              <div className="max-h-[45vh] overflow-y-auto px-2 py-2">
+                <p className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-white/50">
+                  Jump to category
+                </p>
+                <div className="space-y-0.5">
+                  {menuCategories.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => scrollToCategory(String(group.id))}
+                      className={cn(
+                        "flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors",
+                        activeCategory === String(group.id)
+                          ? "bg-orange-500 text-white"
+                          : "text-white/90 hover:bg-white/10",
+                      )}
+                    >
+                      <span className="font-medium">{group.name}</span>
+                      <span className="text-xs font-semibold text-white/70">{group.items.length}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="pointer-events-auto flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuNavigatorOpen(false);
+                setSearchOpen((v) => !v);
+              }}
+              className={cn(
+                "flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition active:scale-95",
+                searchOpen || searchTerm
+                  ? "bg-orange-500 text-white"
+                  : "border border-slate-200 bg-white text-slate-700",
+              )}
+              aria-label="Search menu"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchOpen(false);
+                setMenuNavigatorOpen((v) => !v);
+              }}
+              className="flex h-14 w-14 flex-col items-center justify-center rounded-full bg-gray-900 text-white shadow-xl shadow-gray-900/30 transition active:scale-95"
+              aria-label="Open menu categories"
+            >
+              <UtensilsCrossed className="h-5 w-5" />
+              <span className="mt-0.5 text-[9px] font-bold tracking-widest">MENU</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {displayItemCount > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
@@ -700,6 +874,76 @@ function TableOrderContent() {
           </div>
 
           <div className="shrink-0 space-y-3 border-t border-slate-100 bg-white px-5 py-4">
+            <div className="space-y-3">
+              {identityLocked && !editIdentity ? (
+                <div className="rounded-xl border border-orange-100 bg-orange-50/60 px-3 py-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-orange-700">
+                        Ordering as
+                      </p>
+                      <p className="truncate text-sm font-semibold text-slate-900">{guestName}</p>
+                      <p className="text-xs text-slate-600">
+                        {guestPhone}
+                        {tableCtx.guestCount > 1 ? ` · ${tableCtx.guestCount} guests` : null}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs font-medium text-orange-700 underline-offset-2 hover:underline"
+                      onClick={() => setEditIdentity(true)}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="table-guest-name">Your name *</Label>
+                    <Input
+                      id="table-guest-name"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Full name"
+                      autoComplete="name"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="table-guest-phone">Phone number *</Label>
+                    <Input
+                      id="table-guest-phone"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                      placeholder="10-digit mobile"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                    />
+                  </div>
+                  {identityLocked ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-slate-500 underline-offset-2 hover:underline"
+                      onClick={() => setEditIdentity(false)}
+                    >
+                      Use saved details
+                    </button>
+                  ) : null}
+                </>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="table-special-instructions">Special instructions</Label>
+                <Textarea
+                  id="table-special-instructions"
+                  value={specialInstructions}
+                  onChange={(e) => setSpecialInstructions(e.target.value)}
+                  placeholder="Any notes for the kitchen (optional)"
+                  rows={2}
+                  className="resize-none"
+                />
+              </div>
+            </div>
+
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-slate-600">Subtotal</span>
@@ -756,6 +1000,89 @@ function TableOrderContent() {
           setCustomizeItem(null);
         }}
       />
+    </div>
+  );
+}
+
+function TableOrderPlacedScreen({
+  orderNumber,
+  tableName,
+  tableToken,
+  onOrderMore,
+}: {
+  orderNumber: string;
+  tableName: string;
+  tableToken: string;
+  onOrderMore: () => void;
+}) {
+  const { data: track } = useQuery({
+    queryKey: ["table-order-track", orderNumber],
+    queryFn: () => ordersApi.trackOrder(orderNumber),
+    refetchInterval: 5_000,
+  });
+
+  const status = track?.status ?? "pending";
+  const statusMeta = getOrderStatusDisplay(status);
+  const headline = getOrderStatusHeadline(status, "dine_in");
+  const activeStep = timelineStepIndex(status, dineInTimelineSteps);
+  const isReady = status === "ready" || status === "ready_for_pickup";
+  const isDone = status === "picked_up" || status === "completed";
+
+  return (
+    <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 to-white px-6 py-10 text-center">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
+        <CheckCircle2 className="mx-auto h-16 w-16 text-emerald-500" />
+      </motion.div>
+      <h1 className="mt-5 text-2xl font-bold text-slate-900">
+        {isDone ? "Enjoy your meal!" : isReady ? "Ready to serve" : "Order placed"}
+      </h1>
+      <p className="mt-2 max-w-sm text-sm text-slate-600">{headline}</p>
+
+      <div className="mt-6 w-full max-w-sm rounded-2xl border border-emerald-200 bg-white px-6 py-5 shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Order number</p>
+        <p className="mt-1 text-3xl font-bold text-emerald-700">#{orderNumber}</p>
+        <p className="mt-2 text-sm text-slate-500">{tableName}</p>
+        <div className="mt-4 rounded-xl bg-slate-50 px-3 py-2">
+          <Badge className={cn("rounded-full border px-3 py-1 text-xs font-semibold", statusMeta.className)}>
+            {statusMeta.label}
+          </Badge>
+          <p className="mt-2 text-xs text-slate-500">Updates automatically when kitchen accepts</p>
+        </div>
+
+        <ol className="mt-5 space-y-2 text-left">
+          {dineInTimelineSteps.map((step, index) => {
+            const done = activeStep > index || isDone;
+            const current = activeStep === index && !isDone;
+            return (
+              <li key={step.label} className="flex items-center gap-2 text-xs">
+                <span
+                  className={cn(
+                    "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
+                    done || current ? "bg-orange-500 text-white" : "bg-slate-200 text-slate-500",
+                  )}
+                >
+                  {done ? "✓" : index + 1}
+                </span>
+                <span className={cn(done || current ? "font-semibold text-slate-900" : "text-slate-400")}>
+                  {step.label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+        <Button asChild className="h-11 rounded-xl bg-orange-500 hover:bg-orange-600">
+          <Link to={`/pickup-tracking/${orderNumber}`}>Open live tracking</Link>
+        </Button>
+        <Button variant="outline" className="h-11 rounded-xl" onClick={onOrderMore}>
+          Order more for this table
+        </Button>
+        <Button asChild variant="ghost" className="h-10 rounded-xl text-slate-500">
+          <Link to={`/table/${tableToken}`}>Back to menu</Link>
+        </Button>
+      </div>
     </div>
   );
 }

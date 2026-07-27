@@ -5,7 +5,6 @@ import FormSectionCard from '@/components/restaurant-register/FormSectionCard';
 import ImageThumbnails from '@/components/restaurant-register/ImageThumbnails';
 import UploadHintIcons, {
   MENU_UPLOAD_HINTS,
-  PROFILE_UPLOAD_HINT,
   RESTAURANT_UPLOAD_HINTS,
 } from '@/components/restaurant-register/UploadHintIcons';
 import UploadZone from '@/components/restaurant-register/UploadZone';
@@ -103,8 +102,6 @@ const Step2MenuOperational = ({
     onChange({ diningHours: cloneFlexibleHours(deliveryHours) });
   };
 
-  const { Icon: ProfileIcon } = PROFILE_UPLOAD_HINT;
-
   return (
     <div>
       <FormSectionCard
@@ -184,9 +181,12 @@ const Step2MenuOperational = ({
             </div>
             <div>
               <p className="mb-2 text-xs text-muted-foreground">Example of a listing cover image</p>
-              <div className="flex h-[200px] w-full flex-col items-center justify-center rounded-lg border border-dashed border-orange-200 bg-gradient-to-br from-orange-50 to-white">
-                <ProfileIcon className="h-14 w-14 text-primary/70" strokeWidth={1.5} />
-                <p className="mt-3 text-sm font-medium text-muted-foreground">{PROFILE_UPLOAD_HINT.label}</p>
+              <div className="overflow-hidden rounded-lg border border-orange-100">
+                <img
+                  src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80"
+                  alt="Example restaurant cover"
+                  className="h-[200px] w-full object-cover"
+                />
               </div>
             </div>
           </div>

@@ -1,14 +1,17 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { LocateFixed, MapPin, Navigation } from 'lucide-react';
 
 import LocationSearch from '@/components/restaurant-register/LocationSearch';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { mapsLinkForCoords } from '@/lib/olaMaps';
+import { reverseGeocode } from '@/lib/reverseGeocode';
 
 const DEFAULT_LAT = 23.0225;
 const DEFAULT_LNG = 72.5714;
 const PAN_STEP = 0.0015;
+const MAP_DELTA = 0.012;
 
 export type BranchLocationValue = {
   latitude: number | null;
@@ -36,8 +39,7 @@ function resolveCoords(lat: number | null, lng: number | null) {
 }
 
 function embedMapUrl(lat: number, lng: number) {
-  const delta = 0.012;
-  const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
+  const bbox = `${lng - MAP_DELTA},${lat - MAP_DELTA},${lng + MAP_DELTA},${lat + MAP_DELTA}`;
   return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat}%2C${lng}`;
 }
 
@@ -46,37 +48,60 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
     () => resolveCoords(value.latitude, value.longitude),
     [value.latitude, value.longitude],
   );
+  const geocodeSeq = useRef(0);
 
   const setCoords = useCallback(
     (newLat: number, newLng: number, extras?: Partial<BranchLocationValue> & { areaLabel?: string; areaSubtext?: string }) => {
       onChange({
         latitude: newLat,
         longitude: newLng,
-        google_maps_link: `https://www.google.com/maps?q=${newLat},${newLng}`,
+        google_maps_link: mapsLinkForCoords(newLat, newLng),
         ...extras,
       });
     },
     [onChange],
   );
 
+  const autofillFromCoords = useCallback(
+    async (newLat: number, newLng: number) => {
+      const seq = ++geocodeSeq.current;
+      setCoords(newLat, newLng);
+      try {
+        const geo = await reverseGeocode(newLat, newLng);
+        if (seq !== geocodeSeq.current) return;
+        const areaLabelNext = geo.area;
+        const areaSubtextNext = [geo.area, geo.city, geo.state, geo.pincode].filter(Boolean).join(', ');
+        setCoords(newLat, newLng, {
+          areaLabel: areaLabelNext,
+          areaSubtext: areaSubtextNext,
+          address_line1: geo.area || value.address_line1,
+          city: geo.city || value.city,
+          pincode: geo.pincode || value.pincode,
+        });
+      } catch {
+        /* coords already set */
+      }
+    },
+    [setCoords, value.address_line1, value.city, value.pincode],
+  );
+
   const handleMapClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
-    const delta = 0.012;
-    const newLng = lng + (x - 0.5) * 2 * delta;
-    const newLat = lat - (y - 0.5) * 2 * delta;
-    setCoords(newLat, newLng);
+    const newLng = lng + (x - 0.5) * 2 * MAP_DELTA;
+    const newLat = lat - (y - 0.5) * 2 * MAP_DELTA;
+    void autofillFromCoords(newLat, newLng);
   };
 
   const pan = (dLat: number, dLng: number) => {
-    setCoords(lat + dLat, lng + dLng);
+    void autofillFromCoords(lat + dLat, lng + dLng);
   };
 
   const useCurrentLocation = () => {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition((pos) => {
-      setCoords(pos.coords.latitude, pos.coords.longitude);
+      void autofillFromCoords(pos.coords.latitude, pos.coords.longitude);
     });
   };
 
@@ -110,7 +135,9 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
             tabIndex={0}
             onClick={handleMapClick}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') handleMapClick(e as unknown as React.MouseEvent<HTMLDivElement>);
+              if (e.key === 'Enter' || e.key === ' ') {
+                handleMapClick(e as unknown as React.MouseEvent<HTMLDivElement>);
+              }
             }}
             className="absolute inset-0 z-[1] cursor-crosshair"
             aria-label="Click on the map to set branch location"
@@ -120,7 +147,7 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
             <MapPin className="h-9 w-9 fill-orange-500 text-orange-600 drop-shadow-lg" />
           </div>
           <p className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-slate-700 shadow">
-            Click map to move pin
+            Click map to move pin · autofills address
           </p>
         </div>
 
@@ -159,7 +186,7 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
         </div>
       ) : hasPin ? (
         <p className="text-xs text-slate-500">
-          Pin set at {lat.toFixed(5)}, {lng.toFixed(5)}
+          Pin set at {lat.toFixed(5)}, {lng.toFixed(5)} — resolving address…
         </p>
       ) : (
         <p className="text-xs text-amber-700">Search or click the map to set your branch location.</p>
@@ -168,24 +195,26 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
       <div className="rounded-xl border border-orange-100 bg-orange-50/30 px-4 py-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <Label className="text-sm font-semibold text-slate-900">Delivery radius</Label>
-            <p className="mt-0.5 text-xs text-slate-500">How far you deliver from this branch</p>
+            <Label className="text-sm font-semibold text-slate-900">Delivery radius (km)</Label>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Delivery only within this distance from the branch pin. Syncs with restaurant settings.
+            </p>
           </div>
           <span className="rounded-lg bg-white px-3 py-1 text-sm font-bold text-orange-600 shadow-sm">
-            {radius} km
+            {Number(radius).toFixed(Number(radius) % 1 === 0 ? 0 : 2)} km
           </span>
         </div>
         <Slider
           className="mt-4"
-          min={1}
-          max={25}
-          step={1}
+          min={0.1}
+          max={50}
+          step={0.1}
           value={[radius]}
-          onValueChange={([v]) => onChange({ delivery_radius_km: v })}
+          onValueChange={([v]) => onChange({ delivery_radius_km: Number(v.toFixed(2)) })}
         />
         <div className="mt-1 flex justify-between text-[10px] text-slate-400">
-          <span>1 km</span>
-          <span>25 km</span>
+          <span>0.1 km</span>
+          <span>50 km</span>
         </div>
       </div>
     </div>

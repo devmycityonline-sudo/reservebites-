@@ -21,7 +21,7 @@ import {
 
 import PartnerHeroShowcase from '@/components/restaurant-auth/PartnerHeroShowcase';
 import { cn } from '@/lib/utils';
-import heroFood from '@/assets/hero-food.jpg';
+import { RESTAURANT_IMAGES } from '@/constants/restaurantImages';
 
 const STATS = [
   { Icon: Store, end: 10000, suffix: '+', label: 'Restaurants' },
@@ -224,8 +224,8 @@ const PartnerHeroSection = ({
     >
       <motion.div className="absolute inset-0" style={{ y: heroBgY }}>
         <motion.img
-          src={heroFood}
-          alt=""
+          src={RESTAURANT_IMAGES.warmInterior}
+          alt="Restaurant dining room"
           className="h-[120%] w-full object-cover object-[38%_48%] sm:object-[42%_50%] lg:object-center will-change-transform"
           aria-hidden
           style={{

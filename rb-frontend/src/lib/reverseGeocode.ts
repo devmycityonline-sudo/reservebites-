@@ -1,3 +1,5 @@
+import { olaReverseGeocodeRaw } from "@/lib/olaMaps";
+
 export const PLACEHOLDER_LOCATION_LABELS = new Set(["your city", "your area"]);
 
 export const GEOLOCATION_OPTIONS: PositionOptions = {
@@ -293,6 +295,27 @@ export async function reverseGeocode(lat: number, lng: number): Promise<ReverseG
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   const cached = geocodeCache.get(key);
   if (cached) return cached;
+
+  // Primary: Ola Maps reverse geocode
+  try {
+    const raw = await olaReverseGeocodeRaw(lat, lng);
+    if (raw?.address_components?.length) {
+      const result = buildGoogleResult(raw.address_components);
+      if (result.area !== "Your Area" || result.city !== "Your City") {
+        // Prefer place name as area when components are too coarse
+        if (
+          raw.name &&
+          (result.area === "Your Area" ||
+            result.area.toLowerCase() === result.city.toLowerCase())
+        ) {
+          result.area = raw.name;
+        }
+        return cacheResult(key, result);
+      }
+    }
+  } catch {
+    /* fall through */
+  }
 
   try {
     const token = import.meta.env.VITE_LOCATIONIQ_TOKEN;

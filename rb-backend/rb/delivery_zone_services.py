@@ -10,6 +10,12 @@ from rb.models import Branch, CustomerAddress, Restaurant
 
 DEFAULT_DELIVERY_RADIUS_KM = 7
 
+# Phone GPS is rarely precise to <15–20 m (indoors often worse). Laptop Wi‑Fi
+# geolocation vs phone GPS can also differ by 50–150 m even when devices are
+# side by side — tight restaurant radii (e.g. 10 m) need a practical buffer.
+WALKIN_GPS_MIN_BUFFER_M = 50.0
+WALKIN_GPS_MAX_ACCURACY_M = 150.0
+
 # Geocoders often store localities / spellings as "city". Map them to the parent city
 # used on restaurant/branch records so metro deliveries are not wrongly rejected.
 LOCALITY_TO_PARENT_CITY = {
@@ -57,6 +63,15 @@ BRANCH_CITY_NOT_CONFIGURED = (
 ADDRESS_CITY_REQUIRED = 'Delivery address must include a city.'
 ADDRESS_CITY_MISMATCH = 'This restaurant does not deliver to your address city.'
 ADDRESS_OUTSIDE_RADIUS = 'This restaurant does not deliver to your address.'
+WALKIN_LOCATION_REQUIRED = (
+    'Location is required to join this queue. Enable GPS and try again.'
+)
+WALKIN_OUTSIDE_RADIUS = (
+    'Please be within the restaurant radius to join the walk-in queue.'
+)
+WALKIN_BRANCH_LOCATION_MISSING = (
+    'This restaurant has not set its map location yet. Ask staff for help.'
+)
 
 
 def normalize_city_name(value: str | None) -> str:
@@ -108,12 +123,39 @@ def _has_coordinates(latitude: Decimal | float | None, longitude: Decimal | floa
     return latitude is not None and longitude is not None
 
 
-def effective_delivery_radius_km(branch: Branch, restaurant: Restaurant) -> int:
+def effective_delivery_radius_km(branch: Branch, restaurant: Restaurant) -> float:
     if branch.delivery_radius_km is not None:
-        return branch.delivery_radius_km
+        return float(branch.delivery_radius_km)
     if restaurant.delivery_radius_km is not None:
-        return restaurant.delivery_radius_km
-    return DEFAULT_DELIVERY_RADIUS_KM
+        return float(restaurant.delivery_radius_km)
+    return float(DEFAULT_DELIVERY_RADIUS_KM)
+
+
+def effective_restaurant_radius_m(branch: Branch, restaurant: Restaurant) -> float:
+    """Walk-in / on-prem radius in meters."""
+    if getattr(restaurant, 'restaurant_radius_m', None) is not None:
+        return float(restaurant.restaurant_radius_m)
+    # Fallback: convert delivery km → meters until owner sets restaurant radius.
+    return effective_delivery_radius_km(branch, restaurant) * 1000.0
+
+
+def walkin_allowed_radius_m(radius_m: float, accuracy_m: float | None = None) -> float:
+    """
+    Effective geofence radius: owner radius + GPS uncertainty.
+
+    Uses reported device accuracy when available, with a minimum buffer so a
+    10 m setting does not falsely reject guests standing at the restaurant.
+    """
+    accuracy = 0.0
+    if accuracy_m is not None:
+        try:
+            accuracy = float(accuracy_m)
+        except (TypeError, ValueError):
+            accuracy = 0.0
+    if accuracy < 0:
+        accuracy = 0.0
+    accuracy = min(accuracy, WALKIN_GPS_MAX_ACCURACY_M)
+    return float(radius_m) + max(accuracy, WALKIN_GPS_MIN_BUFFER_M)
 
 
 def city_match_error(
@@ -206,3 +248,51 @@ def validate_delivery_address_zone(
         latitude=address.latitude,
         longitude=address.longitude,
     )
+
+
+def validate_walkin_proximity(
+    *,
+    branch: Branch,
+    restaurant: Restaurant,
+    latitude: Any = None,
+    longitude: Any = None,
+    accuracy_m: Any = None,
+) -> str | None:
+    """
+    Ensure a walk-in guest is physically near the branch using the owner-defined
+    restaurant radius. City matching is not used (queue is on-prem / nearby only).
+    """
+    if not _has_coordinates(branch.latitude, branch.longitude):
+        return WALKIN_BRANCH_LOCATION_MISSING
+
+    if not _has_coordinates(latitude, longitude):
+        return WALKIN_LOCATION_REQUIRED
+
+    radius_m = effective_restaurant_radius_m(branch, restaurant)
+    allowed_m = walkin_allowed_radius_m(radius_m, accuracy_m)
+    distance_km = haversine_distance_km(
+        float(branch.latitude),
+        float(branch.longitude),
+        float(latitude),
+        float(longitude),
+    )
+    distance_m = distance_km * 1000.0
+    if distance_m > allowed_m:
+        shown_radius = int(radius_m) if radius_m >= 1 else round(radius_m, 1)
+        shown_distance = int(round(distance_m))
+        return (
+            f'{WALKIN_OUTSIDE_RADIUS} '
+            f'(within {shown_radius} m; you are about {shown_distance} m away).'
+        )
+    return None
+
+
+def walkin_geofence_payload(branch: Branch, restaurant: Restaurant) -> dict[str, Any]:
+    """Public fields so the client can mirror the walk-in proximity check."""
+    return {
+        'latitude': float(branch.latitude) if branch.latitude is not None else None,
+        'longitude': float(branch.longitude) if branch.longitude is not None else None,
+        'restaurant_radius_m': effective_restaurant_radius_m(branch, restaurant),
+        'delivery_radius_km': effective_delivery_radius_km(branch, restaurant),
+        'geofence_ready': _has_coordinates(branch.latitude, branch.longitude),
+    }

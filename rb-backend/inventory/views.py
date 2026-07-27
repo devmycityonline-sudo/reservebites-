@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 from rest_framework import status
@@ -7,7 +9,12 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from inventory.branch_context import resolve_branch, staff_branch_ids_for_user
+from inventory.branch_context import (
+    assert_user_can_access_branch,
+    assert_user_can_access_transfer,
+    resolve_branch,
+    staff_branch_ids_for_user,
+)
 from inventory.models import (
     BranchStock,
     GRN,
@@ -158,6 +165,16 @@ class InventoryDashboardView(APIView):
             branch=branch,
             status=PurchaseRequest.Status.PENDING,
         ).count()
+        pending_transfers = StockTransfer.objects.filter(
+            restaurant=restaurant,
+            status__in=(
+                StockTransfer.Status.REQUESTED,
+                StockTransfer.Status.APPROVED,
+                StockTransfer.Status.IN_TRANSIT,
+            ),
+        ).filter(
+            Q(source_branch=branch) | Q(destination_branch=branch)
+        ).count()
         alerts = list(
             LowStockAlert.objects.filter(restaurant=restaurant, branch=branch, is_resolved=False)
             .select_related('inventory_item', 'branch')[:20]
@@ -175,6 +192,7 @@ class InventoryDashboardView(APIView):
                 'total_items': total_items,
                 'low_stock_count': low_stock_count,
                 'pending_purchase_requests': pending_requests,
+                'pending_transfers': pending_transfers,
                 'low_stock_alerts': _serialize_alerts(alerts),
                 'recent_transactions': StockTransactionSerializer(recent, many=True).data,
             }
@@ -468,10 +486,11 @@ class StockTransactionListCreateView(APIView):
         if not self._can_post_transaction(request, tx_type):
             return error_response('You do not have permission for this transaction type.', status.HTTP_403_FORBIDDEN)
 
-        transaction_obj = serializer.save(created_by=request.user, branch=branch)
-        transaction_obj = StockTransaction.objects.select_related(
-            'inventory_item', 'created_by', 'branch',
-        ).get(pk=transaction_obj.pk)
+        with transaction.atomic():
+            transaction_obj = serializer.save(created_by=request.user, branch=branch)
+            transaction_obj = StockTransaction.objects.select_related(
+                'inventory_item', 'created_by', 'branch',
+            ).get(pk=transaction_obj.pk)
         return success_response(
             StockTransactionSerializer(transaction_obj).data,
             message='Transaction recorded successfully',
@@ -555,6 +574,45 @@ class PurchaseRequestDetailView(APIView):
         pr.status = serializer.validated_data['status']
         pr.approved_by = request.user
         pr.save(update_fields=['status', 'approved_by', 'updated_at'])
+
+        if pr.status == PurchaseRequest.Status.APPROVED:
+            from inventory.models import Vendor, VendorItem
+
+            vendor_item = (
+                VendorItem.objects.filter(
+                    inventory_item=pr.inventory_item,
+                    is_preferred=True,
+                )
+                .select_related('vendor')
+                .first()
+            )
+            if vendor_item is None:
+                vendor_item = (
+                    VendorItem.objects.filter(inventory_item=pr.inventory_item)
+                    .select_related('vendor')
+                    .first()
+                )
+            vendor = vendor_item.vendor if vendor_item else Vendor.objects.filter(
+                restaurant=restaurant,
+            ).first()
+            if vendor is not None:
+                rate = vendor_item.rate if vendor_item else Decimal('0')
+                with transaction.atomic():
+                    po = PurchaseOrder.objects.create(
+                        restaurant=restaurant,
+                        branch=pr.branch,
+                        vendor=vendor,
+                        created_by=request.user,
+                        notes=f'Created from purchase request #{pr.pk}',
+                        purchase_request=pr,
+                    )
+                    PurchaseOrderLine.objects.create(
+                        purchase_order=po,
+                        inventory_item=pr.inventory_item,
+                        ordered_qty=pr.requested_qty,
+                        rate=rate,
+                    )
+
         return success_response(
             PurchaseRequestSerializer(pr).data,
             message=f'Purchase request {pr.status}',
@@ -694,17 +752,22 @@ class StockTransferDetailView(APIView):
             pk=pk,
             restaurant=restaurant,
         )
+        assert_user_can_access_transfer(request.user, restaurant.id, transfer)
         return success_response(StockTransferSerializer(transfer).data)
 
 
-def _get_transfer_or_404(restaurant, pk):
-    return get_object_or_404(
+def _get_transfer_or_404(restaurant, pk, user=None):
+    transfer = get_object_or_404(
         StockTransfer.objects.prefetch_related('lines__inventory_item').select_related(
             'source_branch', 'destination_branch',
         ),
         pk=pk,
         restaurant=restaurant,
     )
+    if user is not None:
+        assert_user_can_access_transfer(user, restaurant.id, transfer)
+    return transfer
+
 
 
 class StockTransferApproveView(APIView):
@@ -714,7 +777,7 @@ class StockTransferApproveView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        transfer = _get_transfer_or_404(restaurant, pk)
+        transfer = _get_transfer_or_404(restaurant, pk, request.user)
         try:
             transfer = approve_stock_transfer(transfer, request.user)
         except TransferError as exc:
@@ -731,7 +794,7 @@ class StockTransferRejectView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        transfer = _get_transfer_or_404(restaurant, pk)
+        transfer = _get_transfer_or_404(restaurant, pk, request.user)
         try:
             transfer = reject_stock_transfer(transfer, request.user)
         except TransferError as exc:
@@ -746,7 +809,7 @@ class StockTransferCancelView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        transfer = _get_transfer_or_404(restaurant, pk)
+        transfer = _get_transfer_or_404(restaurant, pk, request.user)
         try:
             transfer = cancel_stock_transfer(transfer, request.user)
         except TransferError as exc:
@@ -761,7 +824,7 @@ class StockTransferSendView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        transfer = _get_transfer_or_404(restaurant, pk)
+        transfer = _get_transfer_or_404(restaurant, pk, request.user)
         serializer = StockTransferDispatchSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -785,7 +848,7 @@ class StockTransferReceiveView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        transfer = _get_transfer_or_404(restaurant, pk)
+        transfer = _get_transfer_or_404(restaurant, pk, request.user)
         serializer = StockTransferReceiveSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -800,14 +863,17 @@ class StockTransferReceiveView(APIView):
         return success_response(StockTransferSerializer(transfer).data, message='Transfer received')
 
 
-def _get_audit_or_404(restaurant, pk):
-    return get_object_or_404(
+def _get_audit_or_404(restaurant, pk, user=None):
+    audit = get_object_or_404(
         StockAudit.objects.prefetch_related('lines__inventory_item').select_related(
             'branch', 'initiated_by'
         ),
         pk=pk,
         restaurant=restaurant,
     )
+    if user is not None:
+        assert_user_can_access_branch(user, restaurant.id, audit.branch_id)
+    return audit
 
 
 class StockAuditListCreateView(APIView):
@@ -853,7 +919,7 @@ class StockAuditDetailView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        audit = _get_audit_or_404(restaurant, pk)
+        audit = _get_audit_or_404(restaurant, pk, request.user)
         return success_response(StockAuditSerializer(audit).data)
 
 
@@ -864,7 +930,7 @@ class StockAuditLinesUpdateView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        audit = _get_audit_or_404(restaurant, pk)
+        audit = _get_audit_or_404(restaurant, pk, request.user)
         serializer = StockAuditLineUpdateSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -872,7 +938,7 @@ class StockAuditLinesUpdateView(APIView):
             update_audit_line_counts(audit=audit, lines_payload=serializer.validated_data['lines'])
         except AuditError as exc:
             return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
-        audit = _get_audit_or_404(restaurant, pk)
+        audit = _get_audit_or_404(restaurant, pk, request.user)
         return success_response(StockAuditSerializer(audit).data, message='Counts saved')
 
 
@@ -883,12 +949,12 @@ class StockAuditCompleteView(APIView):
         restaurant, err = _get_restaurant(request)
         if err:
             return err
-        audit = _get_audit_or_404(restaurant, pk)
+        audit = _get_audit_or_404(restaurant, pk, request.user)
         try:
             complete_stock_audit(audit=audit, completed_by=request.user)
         except AuditError as exc:
             return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
-        audit = _get_audit_or_404(restaurant, pk)
+        audit = _get_audit_or_404(restaurant, pk, request.user)
         return success_response(StockAuditSerializer(audit).data, message='Stock audit completed')
 
 
@@ -1032,21 +1098,24 @@ class PurchaseOrderListCreateView(APIView):
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
         data = serializer.validated_data
-        po = PurchaseOrder.objects.create(
-            restaurant=restaurant,
-            branch=data['branch'],
-            vendor=data['vendor'],
-            created_by=request.user,
-            expected_delivery_date=data.get('expected_delivery_date'),
-            notes=data.get('notes', ''),
-        )
-        for line in data['lines']:
-            PurchaseOrderLine.objects.create(
-                purchase_order=po,
-                inventory_item=line['inventory_item'],
-                ordered_qty=line['ordered_qty'],
-                rate=line.get('rate', 0),
+        assert_user_can_access_branch(request.user, restaurant.id, data['branch'].id)
+        with transaction.atomic():
+            po = PurchaseOrder.objects.create(
+                restaurant=restaurant,
+                branch=data['branch'],
+                vendor=data['vendor'],
+                created_by=request.user,
+                expected_delivery_date=data.get('expected_delivery_date'),
+                notes=data.get('notes', ''),
+                purchase_request=data.get('purchase_request'),
             )
+            for line in data['lines']:
+                PurchaseOrderLine.objects.create(
+                    purchase_order=po,
+                    inventory_item=line['inventory_item'],
+                    ordered_qty=line['ordered_qty'],
+                    rate=line.get('rate', 0),
+                )
         po = _get_po_or_404(restaurant, po.pk)
         return success_response(
             PurchaseOrderSerializer(po).data,

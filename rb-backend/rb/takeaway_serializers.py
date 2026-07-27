@@ -220,6 +220,8 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
+            # Always create as PENDING so OrderItems exist before any ACCEPTED
+            # status signal runs deduct_stock_for_order (empty-lines race).
             from rb.tax_services import apply_tax_result_to_order
             from rb.takeaway_services import apply_line_tax_snapshots
 
@@ -229,7 +231,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 restaurant=branch.restaurant,
                 branch=branch,
                 service_type=Order.ServiceType.TAKEAWAY,
-                status=initial_status,
+                status=Order.Status.PENDING,
                 subtotal=subtotal,
                 tax_amount=tax_amount,
                 discount_amount=discount_amount,
@@ -264,6 +266,10 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                     )
                 )
             apply_line_tax_snapshots(created_items, tax_result)
+
+            if initial_status != Order.Status.PENDING:
+                order.status = initial_status
+                order.save(update_fields=['status', 'updated_at'])
 
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_takeaway_order_notifications(order)
@@ -613,6 +619,7 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     delivery_agent_name = serializers.SerializerMethodField()
     delivery_agent_phone = serializers.SerializerMethodField()
     delivery_agent_vehicle = serializers.SerializerMethodField()
+    table_qr_token = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -658,11 +665,32 @@ class OrderTrackSerializer(serializers.ModelSerializer):
             'estimated_loyalty_points',
             'branch_name',
             'branch_address',
+            'table_number',
+            'table_qr_token',
             'rejection_reason',
             'cancelled_reason',
             'created_at',
             'updated_at',
         ]
+
+    def get_table_qr_token(self, obj):
+        if obj.service_type != Order.ServiceType.DINE_IN:
+            return None
+        table_number = (obj.table_number or '').strip()
+        if not table_number:
+            return None
+        from rb.models import Table
+
+        table = (
+            Table.objects.filter(
+                branch_id=obj.branch_id,
+                table_number=table_number,
+                is_active=True,
+            )
+            .only('qr_token')
+            .first()
+        )
+        return str(table.qr_token) if table and table.qr_token else None
 
     def get_delivery_address_text(self, obj):
         addr = obj.delivery_address
@@ -702,6 +730,8 @@ class OrderTrackSerializer(serializers.ModelSerializer):
         return ', '.join(p for p in parts if p)
 
     def get_pickup_instructions(self, obj):
+        if obj.service_type == Order.ServiceType.DINE_IN:
+            return ''
         if obj.service_type == Order.ServiceType.DRIVE_THROUGH:
             from rb.drive_through_services import get_drive_through_settings
 

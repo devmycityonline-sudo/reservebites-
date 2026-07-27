@@ -12,6 +12,9 @@ def resolve_branch(request, restaurant):
     Owners may omit branch_id when the restaurant has a single active branch;
     otherwise branch_id is required. Staff use their assigned branch unless they
     have all-branches access and pass an explicit branch_id.
+
+    Warehouse branches (is_warehouse=True) are valid inventory sources/destinations
+    (central stock) even though they are excluded from customer/POS order placement.
     """
     branch_id = parse_branch_id(request)
     active_branches = Branch.objects.filter(restaurant=restaurant, is_active=True)
@@ -48,3 +51,23 @@ def staff_branch_ids_for_user(user, restaurant_id):
     return list(
         Branch.objects.filter(restaurant_id=restaurant_id, is_active=True).values_list('id', flat=True)
     )
+
+
+def assert_user_can_access_branch(user, restaurant_id, branch_id):
+    """Raise PermissionDenied when a branch-scoped staff user cannot access branch_id."""
+    if user_owns_restaurant(user, restaurant_id):
+        return
+    allowed = staff_branch_ids_for_user(user, restaurant_id)
+    if not allowed or branch_id not in allowed:
+        raise PermissionDenied('You do not have access to this branch.')
+
+
+def assert_user_can_access_transfer(user, restaurant_id, transfer):
+    """Staff may view/act on a transfer if they can access source or destination."""
+    if user_owns_restaurant(user, restaurant_id):
+        return
+    allowed = staff_branch_ids_for_user(user, restaurant_id)
+    if transfer.source_branch_id in allowed or transfer.destination_branch_id in allowed:
+        return
+    raise PermissionDenied('You do not have access to this transfer.')
+

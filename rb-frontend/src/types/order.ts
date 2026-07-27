@@ -299,6 +299,8 @@ export interface OrderTrackData {
   }>;
   branch_name: string;
   branch_address: string;
+  table_number?: string;
+  table_qr_token?: string | null;
   rejection_reason?: string;
   cancelled_reason?: string;
   created_at?: string;

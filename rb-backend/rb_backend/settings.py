@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     'menu',
     'inventory',
     'public_api',
+    'chatbot.apps.ChatbotConfig',
 ]
 
 AUTH_USER_MODEL = 'rb.User'
@@ -290,3 +291,7 @@ PLATFORM_STATE = os.getenv('PLATFORM_STATE', '').strip()
 
 # Max quantity allowed for a single cart line item (customer/kiosk add & update).
 CART_MAX_ITEM_QUANTITY = int(os.getenv('CART_MAX_ITEM_QUANTITY', '20'))
+
+# Owner support chatbot (TF-IDF FAQ matcher)
+CHATBOT_HIGH_CONFIDENCE_THRESHOLD = float(os.getenv('CHATBOT_HIGH_CONFIDENCE_THRESHOLD', '0.42'))
+CHATBOT_LOW_CONFIDENCE_THRESHOLD = float(os.getenv('CHATBOT_LOW_CONFIDENCE_THRESHOLD', '0.15'))

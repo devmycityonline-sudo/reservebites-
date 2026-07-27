@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Shield } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
+import AuthSplitLayout from '@/components/auth/AuthSplitLayout';
+import { adminLoginSlides } from '@/components/auth/authShowcaseSlides';
 import OtpInput from '@/components/restaurant-register/OtpInput';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage, getApiFieldError } from '@/lib/apiErrors';
 import { loginAdminWithOtp, sendAdminOtp } from '@/services/adminAuthService';
-import { toast } from 'sonner';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
@@ -37,7 +39,7 @@ const AdminLogin = () => {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50/80 via-[#f8f6f4] to-white">
+      <div className="flex min-h-screen items-center justify-center bg-[#f7f4f1]">
         <div className="flex items-center gap-3 rounded-2xl border border-orange-100 bg-white px-5 py-4 shadow-lg shadow-orange-100/40">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
           <p className="text-sm font-medium text-slate-700">Loading admin access...</p>
@@ -120,13 +122,13 @@ const AdminLogin = () => {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50/80 via-[#f8f6f4] to-white px-4 py-12">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute -right-24 top-16 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
-        <div className="absolute -left-20 bottom-12 h-64 w-64 rounded-full bg-orange-200/40 blur-3xl" />
-      </div>
-
-      <div className="relative w-full max-w-[460px] rounded-2xl border border-orange-100 bg-white p-8 shadow-xl shadow-orange-100/50">
+    <AuthSplitLayout
+      slides={adminLoginSlides}
+      brandHref="/restaurant"
+      brandLabel="ReserveBites Admin"
+      accent="slate"
+    >
+      <div className="rounded-2xl border border-white/80 bg-white/95 p-7 shadow-xl backdrop-blur sm:p-8">
         <div className="mb-6 flex flex-col items-center text-center">
           <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Shield className="h-6 w-6" />
@@ -184,7 +186,14 @@ const AdminLogin = () => {
               Verify &amp; enter admin panel
             </button>
             <div className="flex items-center justify-between text-sm">
-              <button type="button" onClick={() => { setOtpSent(false); setError(''); }} className="text-muted-foreground hover:text-primary">
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpSent(false);
+                  setError('');
+                }}
+                className="text-muted-foreground hover:text-primary"
+              >
                 Change email
               </button>
               <button
@@ -200,10 +209,12 @@ const AdminLogin = () => {
         )}
 
         <p className="mt-6 text-center text-sm text-muted-foreground">
-          <Link to="/restaurant" className="hover:text-primary">← Back to partner home</Link>
+          <Link to="/restaurant" className="hover:text-primary">
+            ← Back to partner home
+          </Link>
         </p>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 };
 

@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import AuthSplitLayout from '@/components/auth/AuthSplitLayout';
+import { deliveryLoginSlides } from '@/components/auth/authShowcaseSlides';
 import { useAuth } from '@/context/AuthContext';
 import { deliveryAgentPortalApi } from '@/services/deliveryAgentPortalApi';
 import { getApiErrorMessage } from '@/lib/apiErrors';
@@ -79,16 +81,21 @@ const DeliveryAgentLoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-white px-4 py-10">
-      <div className="mx-auto max-w-sm">
-        <div className="mb-8 text-center">
-          <p className="text-3xl font-extrabold text-[#E23744]">ReserveBites</p>
-          <h1 className="mt-3 text-xl font-bold text-gray-900">Delivery Partner Login</h1>
-          <p className="mt-1 text-sm text-gray-500">Sign in with email OTP</p>
+    <AuthSplitLayout
+      slides={deliveryLoginSlides}
+      brandHref="/delivery-agent"
+      brandLabel="ReserveBites Delivery"
+      accent="rose"
+    >
+      <div className="rounded-2xl border border-white/80 bg-white/95 p-7 shadow-xl backdrop-blur sm:p-8">
+        <div className="mb-7">
+          <p className="text-sm font-semibold text-[#E23744]">Delivery partner</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Welcome back</h1>
+          <p className="mt-1 text-sm text-slate-500">Sign in with email OTP to start delivering</p>
         </div>
 
         {step === 'email' ? (
-          <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <div className="space-y-4">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-gray-700">Email</label>
               <Input
@@ -109,7 +116,7 @@ const DeliveryAgentLoginPage = () => {
             </Button>
           </div>
         ) : (
-          <div className="space-y-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+          <div className="space-y-5">
             <p className="text-center text-sm text-gray-600">
               OTP sent to <strong className="text-gray-900">{email}</strong>
             </p>
@@ -154,7 +161,9 @@ const DeliveryAgentLoginPage = () => {
         )}
 
         <p className="mt-6 text-center text-sm text-gray-600">
-          <Link to="/delivery-agent" className="text-gray-500 hover:text-gray-800">← Back to home</Link>
+          <Link to="/delivery-agent" className="text-gray-500 hover:text-gray-800">
+            ← Back to home
+          </Link>
           <span className="mx-2">·</span>
           New partner?{' '}
           <Link to="/delivery-agent/register" className="font-semibold text-[#E23744] hover:underline">
@@ -162,7 +171,7 @@ const DeliveryAgentLoginPage = () => {
           </Link>
         </p>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 };
 

@@ -10,6 +10,10 @@ WALKIN_MAX_NOTES_LENGTH = 300
 
 
 class PublicWalkInJoinSerializer(serializers.ModelSerializer):
+    guest_latitude = serializers.FloatField(required=True, write_only=True)
+    guest_longitude = serializers.FloatField(required=True, write_only=True)
+    guest_accuracy_m = serializers.FloatField(required=False, allow_null=True, write_only=True)
+
     class Meta:
         model = WalkInQueue
         fields = (
@@ -22,6 +26,9 @@ class PublicWalkInJoinSerializer(serializers.ModelSerializer):
             'status',
             'estimated_wait',
             'joined_at',
+            'guest_latitude',
+            'guest_longitude',
+            'guest_accuracy_m',
         )
         read_only_fields = (
             'token',
@@ -68,6 +75,12 @@ class PublicWalkInJoinSerializer(serializers.ModelSerializer):
                 f'Notes cannot exceed {WALKIN_MAX_NOTES_LENGTH} characters.'
             )
         return notes
+
+    def create(self, validated_data):
+        validated_data.pop('guest_latitude', None)
+        validated_data.pop('guest_longitude', None)
+        validated_data.pop('guest_accuracy_m', None)
+        return super().create(validated_data)
 
 
 class WalkInAssignedTableSerializer(serializers.Serializer):
@@ -165,12 +178,18 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
     branch_walkin_token = serializers.SerializerMethodField()
     restaurant_name = serializers.SerializerMethodField()
     branch_name = serializers.SerializerMethodField()
+    latitude = serializers.SerializerMethodField()
+    longitude = serializers.SerializerMethodField()
+    restaurant_radius_m = serializers.SerializerMethodField()
+    delivery_radius_km = serializers.SerializerMethodField()
+    geofence_ready = serializers.SerializerMethodField()
 
     class Meta:
         model = WalkInQueue
         fields = (
             'token',
             'guest_name',
+            'guest_phone',
             'party_size',
             'queue_position',
             'position_in_line',
@@ -182,6 +201,11 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
             'branch_walkin_token',
             'restaurant_name',
             'branch_name',
+            'latitude',
+            'longitude',
+            'restaurant_radius_m',
+            'delivery_radius_km',
+            'geofence_ready',
         )
 
     def get_assigned_table(self, obj):
@@ -205,6 +229,26 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
 
     def get_branch_name(self, obj):
         return obj.branch.name
+
+    def _geofence(self, obj):
+        from rb.delivery_zone_services import walkin_geofence_payload
+
+        return walkin_geofence_payload(obj.branch, obj.branch.restaurant)
+
+    def get_latitude(self, obj):
+        return self._geofence(obj)['latitude']
+
+    def get_longitude(self, obj):
+        return self._geofence(obj)['longitude']
+
+    def get_restaurant_radius_m(self, obj):
+        return self._geofence(obj)['restaurant_radius_m']
+
+    def get_delivery_radius_km(self, obj):
+        return self._geofence(obj)['delivery_radius_km']
+
+    def get_geofence_ready(self, obj):
+        return self._geofence(obj)['geofence_ready']
 
 
 class WalkInQueueActionSerializer(serializers.Serializer):
@@ -242,6 +286,11 @@ class PublicWalkInBranchSerializer(serializers.ModelSerializer):
     restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
     restaurant_slug = serializers.CharField(source='restaurant.slug', read_only=True)
     walkin_url = serializers.SerializerMethodField()
+    latitude = serializers.SerializerMethodField()
+    longitude = serializers.SerializerMethodField()
+    restaurant_radius_m = serializers.SerializerMethodField()
+    delivery_radius_km = serializers.SerializerMethodField()
+    geofence_ready = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
@@ -252,11 +301,36 @@ class PublicWalkInBranchSerializer(serializers.ModelSerializer):
             'restaurant_slug',
             'walkin_url',
             'walkin_qr_token',
+            'latitude',
+            'longitude',
+            'restaurant_radius_m',
+            'delivery_radius_km',
+            'geofence_ready',
         )
 
     def get_walkin_url(self, obj):
         base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
         return f'{base}/walkin/{obj.walkin_qr_token}'
+
+    def _geofence(self, obj):
+        from rb.delivery_zone_services import walkin_geofence_payload
+
+        return walkin_geofence_payload(obj, obj.restaurant)
+
+    def get_latitude(self, obj):
+        return self._geofence(obj)['latitude']
+
+    def get_longitude(self, obj):
+        return self._geofence(obj)['longitude']
+
+    def get_restaurant_radius_m(self, obj):
+        return self._geofence(obj)['restaurant_radius_m']
+
+    def get_delivery_radius_km(self, obj):
+        return self._geofence(obj)['delivery_radius_km']
+
+    def get_geofence_ready(self, obj):
+        return self._geofence(obj)['geofence_ready']
 
 
 def get_branch_walkin_url(branch):

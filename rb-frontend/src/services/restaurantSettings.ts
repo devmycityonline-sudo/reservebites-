@@ -46,6 +46,7 @@ export interface RestaurantSettings {
   max_party_size: number;
   advance_booking_days: number;
   delivery_radius_km: number | null;
+  restaurant_radius_m: number | null;
   minimum_order_amount: string | number;
   payout_details: PayoutDetails;
   notification_preferences: NotificationPreferences;

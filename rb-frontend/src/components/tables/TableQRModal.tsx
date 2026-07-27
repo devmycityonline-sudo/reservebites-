@@ -21,7 +21,7 @@ export interface TableQRModalProps {
 }
 
 function getQrUrl(table: Table) {
-  return normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
+  return normalizePublicUrl(table.qr_url, `/table/${table.qr_token}`);
 }
 
 function getTitle(table: Table) {

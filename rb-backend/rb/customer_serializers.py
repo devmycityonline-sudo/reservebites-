@@ -172,6 +172,7 @@ class PublicBranchSerializer(serializers.ModelSerializer):
             'id', 'name', 'city', 'address', 'address_line1',
             'phone', 'google_maps_link', 'operating_hours',
             'is_active', 'is_primary', 'is_open_now',
+            'walkin_qr_token',
         ]
 
     def get_is_open_now(self, obj):
