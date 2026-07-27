@@ -557,6 +557,7 @@ class OrderTrackSerializer(serializers.ModelSerializer):
     delivery_agent_name = serializers.SerializerMethodField()
     delivery_agent_phone = serializers.SerializerMethodField()
     delivery_agent_vehicle = serializers.SerializerMethodField()
+    table_qr_token = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -600,11 +601,32 @@ class OrderTrackSerializer(serializers.ModelSerializer):
             'estimated_loyalty_points',
             'branch_name',
             'branch_address',
+            'table_number',
+            'table_qr_token',
             'rejection_reason',
             'cancelled_reason',
             'created_at',
             'updated_at',
         ]
+
+    def get_table_qr_token(self, obj):
+        if obj.service_type != Order.ServiceType.DINE_IN:
+            return None
+        table_number = (obj.table_number or '').strip()
+        if not table_number:
+            return None
+        from rb.models import Table
+
+        table = (
+            Table.objects.filter(
+                branch_id=obj.branch_id,
+                table_number=table_number,
+                is_active=True,
+            )
+            .only('qr_token')
+            .first()
+        )
+        return str(table.qr_token) if table and table.qr_token else None
 
     def get_delivery_address_text(self, obj):
         addr = obj.delivery_address
@@ -644,6 +666,8 @@ class OrderTrackSerializer(serializers.ModelSerializer):
         return ', '.join(p for p in parts if p)
 
     def get_pickup_instructions(self, obj):
+        if obj.service_type == Order.ServiceType.DINE_IN:
+            return ''
         if obj.service_type == Order.ServiceType.DRIVE_THROUGH:
             from rb.drive_through_services import get_drive_through_settings
 

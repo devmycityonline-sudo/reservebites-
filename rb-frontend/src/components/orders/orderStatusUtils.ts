@@ -152,17 +152,17 @@ export function getPickupTrackingLabels(serviceType = 'takeaway'): PickupTrackin
 
   if (serviceType === 'dine_in') {
     return {
-      pageTitle: 'Dine-in order tracking',
+      pageTitle: 'Table order tracking',
       backPath: '/dine-in',
       statusSectionTitle: 'Order status',
-      locationTitle: 'Restaurant location',
+      locationTitle: 'Your restaurant',
       orderCodeLabel: 'Table order',
-      orderCodeHint: 'Share this with your server if needed',
+      orderCodeHint: 'Keep this open — status updates when kitchen accepts your order',
       readySectionTitle: 'Ready to serve',
-      readyCountdownSublabel: 'Being served at your table',
+      readyCountdownSublabel: 'Coming to your table',
       readyBannerHint: 'Your order will be served at your table shortly.',
-      instructionsTitle: 'Restaurant notes',
-      waitingConfirmHint: 'The restaurant will confirm your order shortly.',
+      instructionsTitle: 'Kitchen notes',
+      waitingConfirmHint: 'Waiting for the restaurant to accept your order…',
       doneMessage: 'Enjoy your meal!',
     };
   }

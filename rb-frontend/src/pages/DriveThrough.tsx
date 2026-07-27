@@ -13,6 +13,7 @@ import {
 } from "@/hooks/useMarketplaceOffers";
 import { applyBasicRestaurantFilter, type BasicFilterId } from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { cn } from "@/lib/utils";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 
 const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.ComponentType<{ className?: string }> }> = [
@@ -57,26 +58,36 @@ const DriveThrough = () => {
 
   return (
     <AppLayout>
-      <div className="container max-w-7xl px-4 pb-10">
-        <div className="sticky top-16 z-30 bg-background/95 backdrop-blur border-b py-3">
-          <div className="flex items-center gap-3">
-            <Button type="button" variant="ghost" size="icon" onClick={() => navigate(-1)}>
+      <div className="min-h-screen w-full bg-[#f8f8f8] pb-10">
+        <div className="sticky top-16 z-30 border-b bg-white/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 md:px-6 lg:px-8 xl:px-10">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(-1)}
+              className="focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
+            >
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <h1 className="font-heading text-xl font-bold">Drive Through</h1>
           </div>
         </div>
 
-        <CityFilterHint show={cityFilterUnconfirmed} className="mt-4" />
+        <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8 xl:px-10">
+          <CityFilterHint show={cityFilterUnconfirmed} className="mt-4" />
 
-        <div className="mt-4 rounded-2xl border bg-slate-100 px-4 py-3">
-          <p className="text-sm font-semibold text-slate-700">Quick lane pickup for drivers</p>
-          <p className="text-xs text-slate-600 mt-1">Select your vehicle and pickup window before you arrive.</p>
+          <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-100/90 px-4 py-3.5 shadow-sm md:mt-4">
+            <p className="text-sm font-semibold text-slate-800">Quick lane pickup for drivers</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              Select your vehicle and pickup window before you arrive.
+            </p>
+          </div>
         </div>
 
-        <div className="sticky top-[122px] z-20 bg-background/95 backdrop-blur border-b mt-4 py-3">
-          <div className="overflow-x-auto scrollbar-hide">
-            <div className="flex items-center gap-2 w-max">
+        <div className="sticky top-[57px] z-20 mt-3 border-b border-gray-100 bg-[#f8f8f8]/95 py-3 backdrop-blur md:mt-4">
+          <div className="mx-auto max-w-7xl overflow-x-auto px-4 scrollbar-hide md:px-6 lg:px-8 xl:px-10">
+            <div className="flex w-max items-center gap-2">
               {filterChips.map((chip) => {
                 const Icon = chip.icon;
                 const active = activeFilter === chip.id;
@@ -85,12 +96,13 @@ const DriveThrough = () => {
                     key={chip.id}
                     type="button"
                     onClick={() => setActiveFilter(chip.id)}
-                    className={[
-                      "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap",
+                    className={cn(
+                      "flex items-center gap-1.5 whitespace-nowrap rounded-full border px-4 py-1.5 text-xs font-medium transition-colors duration-200",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
                       active
-                        ? "text-white border-transparent"
-                        : "bg-white border-gray-200 text-gray-600 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
-                    ].join(" ")}
+                        ? "border-transparent text-white shadow-sm"
+                        : "border-gray-200 bg-white text-gray-600 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
+                    )}
                     style={active ? { backgroundColor: "#f05a28" } : undefined}
                   >
                     {Icon ? <Icon className="h-3.5 w-3.5" /> : null}
@@ -102,32 +114,40 @@ const DriveThrough = () => {
           </div>
         </div>
 
-        {loading ? (
-          <div className="mt-6 flex items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : filteredRestaurants.length > 0 ? (
-          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredRestaurants.map((restaurant) => (
-              <button
-                key={getRestaurantCardKey(restaurant)}
-                type="button"
-                onClick={() => openRestaurant(restaurant)}
-                className="text-left [&_a]:pointer-events-none [&_button]:pointer-events-auto"
-              >
-                <RestaurantCard restaurant={restaurant} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="mt-8 rounded-2xl border bg-card p-10 text-center">
-            <p className="text-muted-foreground">
-              {activeFilter === "offers"
-                ? "No restaurants with active offers right now."
-                : "No drive-through restaurants available for this filter."}
-            </p>
-          </div>
-        )}
+        <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-8 xl:px-10">
+          {loading ? (
+            <div className="mt-6 flex items-center justify-center py-20">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : filteredRestaurants.length > 0 ? (
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:mt-6">
+              {filteredRestaurants.map((restaurant) => (
+                <button
+                  key={getRestaurantCardKey(restaurant)}
+                  type="button"
+                  onClick={() => openRestaurant(restaurant)}
+                  className={cn(
+                    "text-left transition-[transform,box-shadow] duration-200 ease-out",
+                    "hover:-translate-y-1",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                    "focus-visible:-translate-y-1",
+                    "[&_a]:pointer-events-none [&_button]:pointer-events-auto",
+                  )}
+                >
+                  <RestaurantCard restaurant={restaurant} />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-8 rounded-2xl border bg-white p-10 text-center shadow-sm">
+              <p className="text-muted-foreground">
+                {activeFilter === "offers"
+                  ? "No restaurants with active offers right now."
+                  : "No drive-through restaurants available for this filter."}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </AppLayout>
   );

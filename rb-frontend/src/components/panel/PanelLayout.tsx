@@ -36,6 +36,7 @@ import {
   BadgeCheck,
   ShieldCheck,
   Ticket,
+  Bot,
 } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -146,6 +147,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Coupons", path: "/admin/coupons", icon: Ticket },
     { label: "Analytics", path: "/admin/analytics", icon: BarChart3 },
     { label: "Support", path: "/admin/support", icon: Headset },
+    { label: "Owner chatbot", path: "/admin/support-tickets", icon: Bot },
     { label: "Loyalty", path: "/admin/loyalty", icon: Gift, hideForAreaAdmin: true },
     { label: "Settings", path: "/admin/settings", icon: Settings, hideForAreaAdmin: true },
     { label: "Device allocations", path: "/admin/device-allocations", icon: Monitor, hideForAreaAdmin: true },

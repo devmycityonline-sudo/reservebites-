@@ -135,6 +135,7 @@ import AdminDeliveryAgentDetail from "./pages/admin/AdminDeliveryAgentDetail";
 import AdminMarketing from "./pages/admin/AdminMarketing";
 import AdminCoupons from "./pages/admin/AdminCoupons";
 import AdminSupport from "./pages/admin/AdminSupport";
+import AdminOwnerChatbotTickets from "./pages/admin/AdminOwnerChatbotTickets";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AdminDeviceAllocations from "./pages/admin/AdminDeviceAllocations";
 import AdminSaasBilling from "./pages/admin/AdminSaasBilling";
@@ -456,6 +457,7 @@ const App = () => {
                 </Route>
                 <Route element={<AdminRequirePermission permission="support.manage" />}>
                   <Route path="/admin/support" element={<AdminSupport />} />
+                  <Route path="/admin/support-tickets" element={<AdminOwnerChatbotTickets />} />
                 </Route>
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { saveGuestDiningProfile } from "@/lib/guestDiningSession";
 import { ensureWalkInProximity } from "@/lib/walkinProximity";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInStatusResponse } from "@/types/walkin";
@@ -16,7 +17,12 @@ const WalkInStatusPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const guestNameFromState = (location.state as { guestName?: string } | null)?.guestName;
+  const navState = (location.state as {
+    guestName?: string;
+    guestPhone?: string;
+    partySize?: number;
+  } | null) ?? null;
+  const guestNameFromState = navState?.guestName;
   const [menuChecking, setMenuChecking] = useState(false);
 
   const statusQuery = useQuery({
@@ -60,7 +66,20 @@ const WalkInStatusPage = () => {
         toast.error(result.reason);
         return;
       }
-      navigate(`/table/${qrToken}`);
+      saveGuestDiningProfile({
+        guestName: entry.guest_name || guestNameFromState || '',
+        guestPhone: entry.guest_phone || navState?.guestPhone || '',
+        partySize: entry.party_size || navState?.partySize || 1,
+        source: 'walkin',
+      });
+      navigate(`/table/${qrToken}`, {
+        state: {
+          fromWalkIn: true,
+          guestName: entry.guest_name || guestNameFromState,
+          guestPhone: entry.guest_phone || navState?.guestPhone,
+          partySize: entry.party_size || navState?.partySize || 1,
+        },
+      });
     } finally {
       setMenuChecking(false);
     }

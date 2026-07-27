@@ -169,7 +169,7 @@ function escapeHtml(value: string | number | null | undefined) {
 async function buildQrPrintHtml(tables: Table[], branchName?: string | null) {
   const cards = await Promise.all(
     tables.map(async (table) => {
-      const url = normalizePublicUrl(table.qr_url, `/menu?tableId=${table.id}`);
+      const url = normalizePublicUrl(table.qr_url, `/table/${table.qr_token}`);
       const qr = await QRCode.toDataURL(url, { width: 360, margin: 2, errorCorrectionLevel: "H" });
       const location = [table.floor_name, table.zone].filter(Boolean).join(" · ");
       return `

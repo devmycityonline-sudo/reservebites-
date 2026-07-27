@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
@@ -17,7 +18,14 @@ import { toast } from "sonner";
 
 import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
+import { getGuestDiningProfile, saveGuestDiningProfile } from "@/lib/guestDiningSession";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import {
+  getOrderStatusDisplay,
+  getOrderStatusHeadline,
+  timelineStepIndex,
+  dineInTimelineSteps,
+} from "@/components/orders/orderStatusUtils";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { TableProvider, useTableContext } from "@/context/TableContext";
@@ -37,6 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { publicApi } from "@/services/customerApi";
+import { ordersApi } from "@/services/ordersApi";
 import { placePublicTableOrder } from "@/services/tablesService";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
@@ -105,6 +114,7 @@ const TableOrderPage = () => {
 
 function TableOrderContent() {
   const tableCtx = useTableContext();
+  const location = useLocation();
   const { user } = useAuth();
   const { refreshActiveOrder } = useActiveOrder();
   const {
@@ -117,6 +127,13 @@ function TableOrderContent() {
     getOrderTotals,
     loading: cartLoading,
   } = useCartContext();
+
+  const navGuest = (location.state as {
+    fromWalkIn?: boolean;
+    guestName?: string;
+    guestPhone?: string;
+    partySize?: number;
+  } | null) ?? null;
 
   const [restaurant, setRestaurant] = useState<RestaurantDetail | null>(null);
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -133,6 +150,8 @@ function TableOrderContent() {
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
+  const [identityLocked, setIdentityLocked] = useState(false);
+  const [editIdentity, setEditIdentity] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const getIdempotencyKey = () => {
@@ -152,6 +171,45 @@ function TableOrderContent() {
   useEffect(() => {
     setMode("dine_in");
   }, [setMode]);
+
+  // Prefill guest identity once from walk-in session / nav / auth (never re-ask if known).
+  useEffect(() => {
+    const profile = getGuestDiningProfile();
+    const name =
+      (navGuest?.guestName || "").trim() ||
+      profile?.guestName ||
+      user?.full_name ||
+      "";
+    const phone =
+      (navGuest?.guestPhone || "").replace(/\D/g, "").slice(-10) ||
+      profile?.guestPhone ||
+      (user?.phone ? user.phone.replace(/\D/g, "").slice(-10) : "");
+    const party =
+      navGuest?.partySize ||
+      profile?.partySize ||
+      tableCtx.guestCount ||
+      1;
+
+    if (name) setGuestName((prev) => prev || name);
+    if (phone) setGuestPhone((prev) => prev || phone);
+    if (party > 0) tableCtx.setGuestCount(party);
+
+    const known =
+      Boolean(navGuest?.fromWalkIn || profile?.source === "walkin") &&
+      name.trim().length >= 2 &&
+      /^[6-9]\d{9}$/.test(phone);
+    if (known) {
+      setIdentityLocked(true);
+      saveGuestDiningProfile({
+        guestName: name,
+        guestPhone: phone,
+        partySize: party,
+        source: "walkin",
+      });
+    }
+    // Intentionally once on mount + when auth/walk-in identity arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- avoid re-running on every guestCount tweak
+  }, [navGuest?.fromWalkIn, navGuest?.guestName, navGuest?.guestPhone, navGuest?.partySize, user?.full_name, user?.phone]);
 
   useEffect(() => {
     if (!user) return;
@@ -349,12 +407,13 @@ function TableOrderContent() {
 
     try {
       setPlacingOrder(true);
+      const partySize = Math.max(1, Math.min(20, tableCtx.guestCount || 1));
       const res = await placePublicTableOrder(tableCtx.token, {
         guest_name: name,
         guest_phone: phone,
         special_instructions: specialInstructions.trim() || undefined,
         idempotency_key: getIdempotencyKey(),
-        number_of_guests: 1,
+        number_of_guests: partySize,
         payment_method: "cash",
         items: branchCartItems.map((line) => ({
           menu_item_id: line.menu_item,
@@ -363,6 +422,12 @@ function TableOrderContent() {
           addon_ids: line.selected_addons ?? [],
           special_instructions: line.special_instructions || "",
         })),
+      });
+      saveGuestDiningProfile({
+        guestName: name,
+        guestPhone: phone,
+        partySize,
+        source: identityLocked ? "walkin" : "table",
       });
       idempotencyKeyRef.current = null;
       await clearCart();
@@ -449,26 +514,12 @@ function TableOrderContent() {
 
   if (placedOrderNumber) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-emerald-50 to-white px-6 text-center">
-        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-          <CheckCircle2 className="mx-auto h-20 w-20 text-emerald-500" />
-        </motion.div>
-        <h1 className="mt-6 text-2xl font-bold text-slate-900">Order placed! 🎉</h1>
-        <p className="mt-2 text-sm text-slate-600">Your order is being prepared. We&apos;ll notify you when it&apos;s ready.</p>
-        <div className="mt-6 rounded-2xl border border-emerald-200 bg-white px-8 py-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Order number</p>
-          <p className="mt-1 text-3xl font-bold text-emerald-700">#{placedOrderNumber}</p>
-          <p className="mt-2 text-sm text-slate-500">{tableCtx.tableName}</p>
-        </div>
-        <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
-          <Button asChild className="h-11 rounded-xl bg-orange-500 hover:bg-orange-600">
-            <Link to={`/order-tracking/${placedOrderNumber}`}>Track order</Link>
-          </Button>
-          <Button variant="outline" className="h-11 rounded-xl" onClick={handleOrderMore}>
-            Order more
-          </Button>
-        </div>
-      </div>
+      <TableOrderPlacedScreen
+        orderNumber={placedOrderNumber}
+        tableName={tableCtx.tableName}
+        tableToken={tableCtx.token}
+        onOrderMore={handleOrderMore}
+      />
     );
   }
 
@@ -768,27 +819,62 @@ function TableOrderContent() {
 
           <div className="shrink-0 space-y-3 border-t border-slate-100 bg-white px-5 py-4">
             <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="table-guest-name">Your name *</Label>
-                <Input
-                  id="table-guest-name"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="Full name"
-                  autoComplete="name"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="table-guest-phone">Phone number *</Label>
-                <Input
-                  id="table-guest-phone"
-                  value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-                  placeholder="10-digit mobile"
-                  inputMode="numeric"
-                  autoComplete="tel"
-                />
-              </div>
+              {identityLocked && !editIdentity ? (
+                <div className="rounded-xl border border-orange-100 bg-orange-50/60 px-3 py-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-orange-700">
+                        Ordering as
+                      </p>
+                      <p className="truncate text-sm font-semibold text-slate-900">{guestName}</p>
+                      <p className="text-xs text-slate-600">
+                        {guestPhone}
+                        {tableCtx.guestCount > 1 ? ` · ${tableCtx.guestCount} guests` : null}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs font-medium text-orange-700 underline-offset-2 hover:underline"
+                      onClick={() => setEditIdentity(true)}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="table-guest-name">Your name *</Label>
+                    <Input
+                      id="table-guest-name"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Full name"
+                      autoComplete="name"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="table-guest-phone">Phone number *</Label>
+                    <Input
+                      id="table-guest-phone"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                      placeholder="10-digit mobile"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                    />
+                  </div>
+                  {identityLocked ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-slate-500 underline-offset-2 hover:underline"
+                      onClick={() => setEditIdentity(false)}
+                    >
+                      Use saved details
+                    </button>
+                  ) : null}
+                </>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="table-special-instructions">Special instructions</Label>
                 <Textarea
@@ -849,6 +935,89 @@ function TableOrderContent() {
           setCustomizeItem(null);
         }}
       />
+    </div>
+  );
+}
+
+function TableOrderPlacedScreen({
+  orderNumber,
+  tableName,
+  tableToken,
+  onOrderMore,
+}: {
+  orderNumber: string;
+  tableName: string;
+  tableToken: string;
+  onOrderMore: () => void;
+}) {
+  const { data: track } = useQuery({
+    queryKey: ["table-order-track", orderNumber],
+    queryFn: () => ordersApi.trackOrder(orderNumber),
+    refetchInterval: 5_000,
+  });
+
+  const status = track?.status ?? "pending";
+  const statusMeta = getOrderStatusDisplay(status);
+  const headline = getOrderStatusHeadline(status, "dine_in");
+  const activeStep = timelineStepIndex(status, dineInTimelineSteps);
+  const isReady = status === "ready" || status === "ready_for_pickup";
+  const isDone = status === "picked_up" || status === "completed";
+
+  return (
+    <div className="flex min-h-screen flex-col items-center bg-gradient-to-b from-emerald-50 to-white px-6 py-10 text-center">
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
+        <CheckCircle2 className="mx-auto h-16 w-16 text-emerald-500" />
+      </motion.div>
+      <h1 className="mt-5 text-2xl font-bold text-slate-900">
+        {isDone ? "Enjoy your meal!" : isReady ? "Ready to serve" : "Order placed"}
+      </h1>
+      <p className="mt-2 max-w-sm text-sm text-slate-600">{headline}</p>
+
+      <div className="mt-6 w-full max-w-sm rounded-2xl border border-emerald-200 bg-white px-6 py-5 shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Order number</p>
+        <p className="mt-1 text-3xl font-bold text-emerald-700">#{orderNumber}</p>
+        <p className="mt-2 text-sm text-slate-500">{tableName}</p>
+        <div className="mt-4 rounded-xl bg-slate-50 px-3 py-2">
+          <Badge className={cn("rounded-full border px-3 py-1 text-xs font-semibold", statusMeta.className)}>
+            {statusMeta.label}
+          </Badge>
+          <p className="mt-2 text-xs text-slate-500">Updates automatically when kitchen accepts</p>
+        </div>
+
+        <ol className="mt-5 space-y-2 text-left">
+          {dineInTimelineSteps.map((step, index) => {
+            const done = activeStep > index || isDone;
+            const current = activeStep === index && !isDone;
+            return (
+              <li key={step.label} className="flex items-center gap-2 text-xs">
+                <span
+                  className={cn(
+                    "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
+                    done || current ? "bg-orange-500 text-white" : "bg-slate-200 text-slate-500",
+                  )}
+                >
+                  {done ? "✓" : index + 1}
+                </span>
+                <span className={cn(done || current ? "font-semibold text-slate-900" : "text-slate-400")}>
+                  {step.label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div className="mt-8 flex w-full max-w-sm flex-col gap-3">
+        <Button asChild className="h-11 rounded-xl bg-orange-500 hover:bg-orange-600">
+          <Link to={`/pickup-tracking/${orderNumber}`}>Open live tracking</Link>
+        </Button>
+        <Button variant="outline" className="h-11 rounded-xl" onClick={onOrderMore}>
+          Order more for this table
+        </Button>
+        <Button asChild variant="ghost" className="h-10 rounded-xl text-slate-500">
+          <Link to={`/table/${tableToken}`}>Back to menu</Link>
+        </Button>
+      </div>
     </div>
   );
 }

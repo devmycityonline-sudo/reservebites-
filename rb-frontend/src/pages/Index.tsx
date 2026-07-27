@@ -156,7 +156,7 @@ const Index = () => {
     <AppLayout>
       <div className="w-full pb-10">
         <PlatformHeroCarousel />
-        <div className="mt-5">
+        <div className="mt-3 md:mt-4">
           <ServiceCards />
         </div>
 
@@ -169,7 +169,8 @@ const Index = () => {
                 {platformOffers.map((deal) => (
                   <div
                     key={deal.id}
-                    className="w-56 shrink-0 rounded-xl p-4 text-white shadow-md"
+                    tabIndex={0}
+                    className="w-56 shrink-0 rounded-xl p-4 text-white shadow-md transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 focus-visible:shadow-lg"
                     style={{
                       background: "linear-gradient(135deg, #ff7a18 0%, #e8471a 55%, #c73e17 100%)",
                     }}
@@ -218,7 +219,7 @@ const Index = () => {
                     key={deal.id}
                     type="button"
                     onClick={() => handleTopOfferClick(deal)}
-                    className="flex-shrink-0 w-40 bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-shadow text-left"
+                    className="flex-shrink-0 w-40 bg-white rounded-lg border border-gray-200 overflow-hidden text-left shadow-sm transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 focus-visible:shadow-md"
                   >
                     <img
                       src={deal.imageUrl ? resolveMediaUrl(deal.imageUrl) : getRestaurantCoverImage(null)}

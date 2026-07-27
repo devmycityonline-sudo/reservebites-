@@ -59,6 +59,7 @@ export interface WalkInJoinResponse {
 export interface WalkInStatusResponse {
   token: string;
   guest_name: string;
+  guest_phone: string;
   party_size: number;
   queue_position: number;
   position_in_line: number | null;

@@ -160,6 +160,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
         fields = (
             'token',
             'guest_name',
+            'guest_phone',
             'party_size',
             'queue_position',
             'position_in_line',

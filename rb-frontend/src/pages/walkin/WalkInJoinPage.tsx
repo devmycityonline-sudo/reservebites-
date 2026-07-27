@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ensureWalkInProximity } from "@/lib/walkinProximity";
+import { saveGuestDiningProfile } from "@/lib/guestDiningSession";
 import { walkinApi } from "@/services/walkinApi";
 import type { PublicWalkInBranch } from "@/types/walkin";
 
@@ -132,8 +133,18 @@ const WalkInJoinPage = () => {
         guest_longitude: fresh.lng,
         guest_accuracy_m: fresh.accuracyM,
       });
+      saveGuestDiningProfile({
+        guestName: result.guest_name || values.guest_name,
+        guestPhone: result.guest_phone || values.guest_phone,
+        partySize: result.party_size || values.party_size,
+        source: 'walkin',
+      });
       navigate(`/walkin/status/${result.token}`, {
-        state: { guestName: result.guest_name },
+        state: {
+          guestName: result.guest_name,
+          guestPhone: result.guest_phone || values.guest_phone,
+          partySize: result.party_size || values.party_size,
+        },
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not join queue");

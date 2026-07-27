@@ -14,6 +14,7 @@ import type { PublicTable } from "@/types/table";
 export const TABLE_SESSION_KEYS = {
   tableNumber: "rb_dine_in_table_number",
   guestCount: "rb_dine_in_guest_count",
+  tableToken: "rb_dine_in_table_token",
 } as const;
 
 export interface TableContextValue {
@@ -41,17 +42,22 @@ function buildTableName(table: PublicTable) {
   return table.floor_name ? `${base} · ${table.floor_name}` : base;
 }
 
-export function persistTableSession(tableNumber: string, guestCount = 1) {
+export function persistTableSession(tableNumber: string, guestCount = 1, tableToken?: string) {
   sessionStorage.setItem(TABLE_SESSION_KEYS.tableNumber, tableNumber);
   sessionStorage.setItem(TABLE_SESSION_KEYS.guestCount, String(guestCount));
+  if (tableToken) {
+    sessionStorage.setItem(TABLE_SESSION_KEYS.tableToken, tableToken);
+  }
 }
 
 export function getTableSession() {
   const tableNumber = sessionStorage.getItem(TABLE_SESSION_KEYS.tableNumber);
+  const tableToken = sessionStorage.getItem(TABLE_SESSION_KEYS.tableToken);
   const raw = sessionStorage.getItem(TABLE_SESSION_KEYS.guestCount);
   const guestCount = raw ? Number(raw) : 1;
   return {
     tableNumber,
+    tableToken,
     guestCount: Number.isFinite(guestCount) && guestCount > 0 ? guestCount : 1,
   };
 }
@@ -59,6 +65,7 @@ export function getTableSession() {
 export function clearTableSession() {
   sessionStorage.removeItem(TABLE_SESSION_KEYS.tableNumber);
   sessionStorage.removeItem(TABLE_SESSION_KEYS.guestCount);
+  sessionStorage.removeItem(TABLE_SESSION_KEYS.tableToken);
 }
 
 type TableProviderProps = {
@@ -87,7 +94,7 @@ export function TableProvider({ token, children }: TableProviderProps) {
         const data = await resolvePublicTable(token);
         if (cancelled) return;
         setTable(data);
-        persistTableSession(String(data.table_number), guestCount);
+        persistTableSession(String(data.table_number), guestCount, token);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof TablesApiError && err.status === 404) {
@@ -109,9 +116,9 @@ export function TableProvider({ token, children }: TableProviderProps) {
 
   useEffect(() => {
     if (table) {
-      persistTableSession(String(table.table_number), guestCount);
+      persistTableSession(String(table.table_number), guestCount, token);
     }
-  }, [table, guestCount]);
+  }, [table, guestCount, token]);
 
   const value = useMemo<TableContextValue | null>(() => {
     if (!table) {

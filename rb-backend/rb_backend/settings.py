@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     'menu',
     'inventory',
     'public_api',
+    'chatbot.apps.ChatbotConfig',
 ]
 
 AUTH_USER_MODEL = 'rb.User'
@@ -282,3 +283,7 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Owner support chatbot (TF-IDF FAQ matcher)
+CHATBOT_HIGH_CONFIDENCE_THRESHOLD = float(os.getenv('CHATBOT_HIGH_CONFIDENCE_THRESHOLD', '0.42'))
+CHATBOT_LOW_CONFIDENCE_THRESHOLD = float(os.getenv('CHATBOT_LOW_CONFIDENCE_THRESHOLD', '0.15'))
