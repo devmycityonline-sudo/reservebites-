@@ -6,7 +6,6 @@ from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from menu.models import AddOnOption, MenuItem, MenuItemVariant
-from rb.customer_serializers import GST_RATE
 from rb.models import Branch, Notification, RestaurantStaff
 from rb.order_models import Order, OrderItem, OrderNumberSequence, OrderStatusLog, TakeawaySettings
 
@@ -174,6 +173,7 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
         get_combo_unit_price,
         get_unavailable_combo_component_names,
         is_combo_item,
+        money,
     )
 
     if quantity <= 0:
@@ -187,7 +187,7 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
             )
         unit_price = get_combo_unit_price(menu_item)
         components_snapshot = build_order_components_snapshot(menu_item)
-        line_total = unit_price * quantity
+        line_total = money(unit_price * quantity)
         return {
             'menu_item': menu_item,
             'variant': None,
@@ -202,10 +202,12 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
         }
 
     if variant:
-        unit_price = variant.price
+        unit_price = money(variant.price)
         variant_name = variant.name
     else:
-        unit_price = menu_item.discounted_price
+        from menu.combo_services import get_menu_item_unit_price
+
+        unit_price = get_menu_item_unit_price(menu_item)
         variant_name = ''
 
     addons_total = Decimal('0')
@@ -213,9 +215,10 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
     if addon_ids:
         for opt in AddOnOption.objects.filter(id__in=addon_ids, is_active=True):
             addons_total += opt.price
-            addons_snapshot.append({'id': opt.id, 'name': opt.name, 'price': str(opt.price)})
+            addons_snapshot.append({'id': opt.id, 'name': opt.name, 'price': str(money(opt.price))})
 
-    line_total = (unit_price + addons_total) * quantity
+    addons_total = money(addons_total)
+    line_total = money((unit_price + addons_total) * quantity)
     return {
         'menu_item': menu_item,
         'variant': variant,
@@ -230,11 +233,73 @@ def compute_takeaway_line_item(menu_item, variant, addon_ids, quantity):
     }
 
 
-def compute_takeaway_totals(line_items):
-    subtotal = sum(item['item_total'] for item in line_items)
-    tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
-    total_amount = subtotal + tax_amount
-    return subtotal, tax_amount, total_amount
+def compute_takeaway_totals(
+    line_items,
+    *,
+    discount_amount: Decimal = Decimal('0'),
+    restaurant_funded_discount=None,
+    platform_funded_discount=None,
+    discount_funded_by=None,
+    delivery_fee: Decimal = Decimal('0'),
+    packaging_fee: Decimal = Decimal('0'),
+    platform_fee: Decimal = Decimal('0'),
+    branch=None,
+    customer_state: str | None = None,
+    restaurant_gstin: str | None = None,
+    as_of=None,
+):
+    """Shared tax path for takeaway/kiosk/drive-through — uses platform GST engine."""
+    from rb.tax_engine import compute_order_tax
+    from rb.tax_services import build_tax_lines_from_order_item_dicts
+
+    branch_state = None
+    gstin = restaurant_gstin
+    if branch is not None:
+        branch_state = getattr(branch, 'state', None) or getattr(
+            getattr(branch, 'restaurant', None), 'state', None
+        )
+        if gstin is None:
+            restaurant = getattr(branch, 'restaurant', None)
+            gstin = getattr(restaurant, 'gst_number', '') or ''
+    tax_result = compute_order_tax(
+        lines=build_tax_lines_from_order_item_dicts(line_items),
+        discount_amount=Decimal(str(discount_amount or 0)),
+        restaurant_funded_discount=restaurant_funded_discount,
+        platform_funded_discount=platform_funded_discount,
+        discount_funded_by=discount_funded_by,
+        delivery_fee=Decimal(str(delivery_fee or 0)),
+        packaging_fee=Decimal(str(packaging_fee or 0)),
+        platform_fee=Decimal(str(platform_fee or 0)),
+        branch_state=branch_state,
+        customer_state=customer_state,
+        restaurant_gstin=gstin,
+        as_of=as_of,
+    )
+    return tax_result.subtotal, tax_result.tax_amount, tax_result.total_amount, tax_result
+
+
+def discount_pools_from_offer(offer, discount_amount: Decimal) -> tuple[Decimal, Decimal]:
+    """Split a single offer discount into restaurant vs platform funded pools."""
+    amount = Decimal(str(discount_amount or 0))
+    if amount <= 0 or offer is None:
+        return Decimal('0'), Decimal('0')
+    funded = getattr(offer, 'discount_funded_by', None) or 'restaurant'
+    if funded == 'platform':
+        return Decimal('0'), amount
+    return amount, Decimal('0')
+
+
+def apply_line_tax_snapshots(order_items_qs_or_list, tax_result):
+    """Match tax_result.lines (non-fee) onto created OrderItems by index order."""
+    from rb.tax_engine import mark_tax_versions_used
+    from rb.tax_services import apply_tax_line_to_order_item
+
+    item_lines = [line for line in tax_result.lines if not line.is_fee]
+    items = list(order_items_qs_or_list)
+    for order_item, line in zip(items, item_lines):
+        apply_tax_line_to_order_item(order_item, line)
+        order_item.save()
+    mark_tax_versions_used([line.tax_version_id for line in tax_result.lines], when=tax_result.as_of)
 
 
 def default_estimated_ready_at(minutes: int = 20):

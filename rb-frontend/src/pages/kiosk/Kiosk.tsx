@@ -42,6 +42,7 @@ import {
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
 import { offerApi, getOfferValidateErrorMessage } from "@/services/offerService";
+import { taxPreviewApi } from "@/services/taxPreviewApi";
 import { randomUUID } from "@/lib/uuid";
 import {
   mapPublicMenuToKiosk,
@@ -401,9 +402,50 @@ export default function KioskApp() {
     return appliedPromo?.discount ?? 0;
   }, [appliedPromo]);
 
-  const gst = useMemo(() => {
-    return Math.round((subtotal - discount) * 0.05);
-  }, [subtotal, discount]);
+  const [gst, setGst] = useState(0);
+  const [taxPending, setTaxPending] = useState(false);
+  const [taxUnavailable, setTaxUnavailable] = useState(false);
+  const [taxError, setTaxError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!kioskBranchId || cartItems.length === 0) {
+      setGst(0);
+      setTaxPending(false);
+      setTaxUnavailable(false);
+      setTaxError(null);
+      return;
+    }
+    let cancelled = false;
+    setTaxPending(true);
+    void taxPreviewApi
+      .preview({
+        branch_id: kioskBranchId,
+        items: cartItems.map((item) => ({
+          menu_item_id: item.menuItemId,
+          variant_id: item.variantId,
+          quantity: item.qty,
+          addon_ids: item.addonIds,
+        })),
+        discount_amount: discount,
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setGst(Math.round(parseFloat(data.tax_amount || '0')));
+        setTaxUnavailable(Boolean(data.tax_unavailable));
+        setTaxError(data.tax_error);
+        setTaxPending(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGst(0);
+        setTaxUnavailable(true);
+        setTaxError('Tax preview unavailable');
+        setTaxPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [kioskBranchId, cartItems, discount]);
 
   const grandTotal = useMemo(() => {
     return Math.max(0, subtotal - discount + gst);
@@ -534,6 +576,10 @@ export default function KioskApp() {
 
   const handlePaymentSelect = async (method: PaymentMethod) => {
     if (!orderType || cartItems.length === 0) return;
+    if (taxPending || taxUnavailable) {
+      triggerToast(taxError || 'Tax is not available yet');
+      return;
+    }
     setPaymentMethod(method);
     setOrderError(null);
 
@@ -673,15 +719,35 @@ export default function KioskApp() {
     if (!placedOrder) return;
     const ok = printKioskCustomerTicket({
       orderNumber: placedOrder.order_number,
+      invoiceNumber: placedOrder.invoice_number,
+      restaurantGstin: placedOrder.restaurant_gstin_snapshot,
       tokenNumber: placedOrder.token_number,
       tableNumber: placedOrder.table_number,
-      items: cartItems.map((item) => ({
-        name: item.name,
-        qty: item.qty,
-        price: item.price,
-        details: formatKioskLineSummary(item),
-      })),
-      total: grandTotal,
+      items: (placedOrder.items?.length
+        ? placedOrder.items.map((item) => ({
+            name: item.menu_item_name,
+            qty: item.quantity,
+            price: Number(item.unit_price) || 0,
+            details: item.variant_name || undefined,
+            hsn: item.hsn_sac_code,
+            taxable: item.taxable_value != null ? Number(item.taxable_value) : undefined,
+            cgst: item.cgst_amount != null ? Number(item.cgst_amount) : undefined,
+            sgst: item.sgst_amount != null ? Number(item.sgst_amount) : undefined,
+            igst: item.igst_amount != null ? Number(item.igst_amount) : undefined,
+          }))
+        : cartItems.map((item) => ({
+            name: item.name,
+            qty: item.qty,
+            price: item.price,
+            details: formatKioskLineSummary(item),
+          }))),
+      subtotal: placedOrder.subtotal != null ? Number(placedOrder.subtotal) : undefined,
+      cgst: placedOrder.cgst_amount != null ? Number(placedOrder.cgst_amount) : undefined,
+      sgst: placedOrder.sgst_amount != null ? Number(placedOrder.sgst_amount) : undefined,
+      igst: placedOrder.igst_amount != null ? Number(placedOrder.igst_amount) : undefined,
+      taxAmount: placedOrder.tax_amount != null ? Number(placedOrder.tax_amount) : undefined,
+      isInterState: placedOrder.is_inter_state_tax,
+      total: Number(placedOrder.total_amount ?? grandTotal),
       paymentMethod: paymentMethod ?? placedOrder.payment_method,
       restaurantName,
     });
@@ -1210,6 +1276,9 @@ export default function KioskApp() {
             discount={discount}
             gst={gst}
             grandTotal={grandTotal}
+            taxPending={taxPending}
+            taxUnavailable={taxUnavailable}
+            taxError={taxError}
             promoCode={promoCode}
             isPromoApplied={Boolean(appliedPromo)}
             customerPhone={customerPhone}
@@ -1217,7 +1286,13 @@ export default function KioskApp() {
             promoValidating={promoValidating}
             formatCurrency={formatCurrency}
             onBack={() => navigateTo(3)}
-            onProceed={() => navigateTo(5)}
+            onProceed={() => {
+              if (taxPending || taxUnavailable) {
+                triggerToast(taxError || 'Tax is not available yet');
+                return;
+              }
+              navigateTo(5);
+            }}
             onPromoCodeChange={setPromoCode}
             onApplyPromo={() => void applyKioskPromo()}
             onRemovePromo={() => void applyKioskPromo()}

@@ -9,7 +9,9 @@ export const GOOGLE_CLIENT_ID =
 
 export const GOOGLE_CALLBACK_PATH = "/auth/google/callback";
 
+/** Prefer env override so each environment matches Google Cloud Console exactly. */
 export const getGoogleCallbackUrl = () =>
+  import.meta.env.VITE_GOOGLE_REDIRECT_URI ||
   `${window.location.origin}${GOOGLE_CALLBACK_PATH}`;
 
 export type GoogleCallbackParseResult = {
@@ -63,9 +65,13 @@ export function redirectToGoogleSignIn() {
     throw new Error("Google client ID is not configured");
   }
 
+  const REDIRECT_URI =
+    import.meta.env.VITE_GOOGLE_REDIRECT_URI ||
+    `${window.location.origin}/auth/google/callback`;
+
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
-    redirect_uri: getGoogleCallbackUrl(),
+    redirect_uri: REDIRECT_URI,
     response_type: "token",
     scope: "openid email profile",
     include_granted_scopes: "true",

@@ -41,10 +41,11 @@ import {
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
 import { randomUUID } from '@/lib/uuid';
 import { resolvePosResumePhase } from '@/lib/posSession';
-import { computePosTotals } from '@/lib/posTotals';
+import { computePosDraftTotals, computePosServiceCharge } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
+import { taxPreviewApi } from '@/services/taxPreviewApi';
 import StaffBranchGate from '@/components/staff/StaffBranchGate';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import {
@@ -209,13 +210,6 @@ function PosWorkspace() {
 
   const branchSettings = branchSettingsQuery.data;
 
-  const posGstPercent = useMemo(() => {
-    const raw = branchSettings?.pos_gst_percent;
-    if (raw === undefined || raw === null || raw === '') return null;
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? parsed : null;
-  }, [branchSettings?.pos_gst_percent]);
-
   const posServiceChargePercent = useMemo(() => {
     const raw = branchSettings?.pos_service_charge_percent;
     if (raw === undefined || raw === null || raw === '') return 0;
@@ -223,7 +217,10 @@ function PosWorkspace() {
     return Number.isFinite(parsed) ? parsed : 0;
   }, [branchSettings?.pos_service_charge_percent]);
 
-  const gstNotConfigured = session.phase === 'draft' && posGstPercent === null;
+  const [draftTaxAmount, setDraftTaxAmount] = useState(0);
+  const [draftTaxPending, setDraftTaxPending] = useState(false);
+  const [draftTaxUnavailable, setDraftTaxUnavailable] = useState(false);
+  const [draftTaxError, setDraftTaxError] = useState<string | null>(null);
 
   const posDiscountAutoLimitPercent = useMemo(() => {
     const raw = branchSettings?.pos_discount_auto_limit_percent;
@@ -322,33 +319,12 @@ function PosWorkspace() {
     return Number(session.activeOrder?.subtotal ?? 0);
   }, [session.phase, session.cart, session.activeOrder, session.activeBill]);
 
-  const serviceCharge = useMemo(() => {
-    if (session.activeBill?.service_charge_amount != null) {
-      return Number(session.activeBill.service_charge_amount);
+  const promoDiscount = useMemo(() => {
+    if (session.phase !== 'draft') {
+      return Number(session.activeOrder?.discount_amount ?? 0);
     }
-    if (session.phase === 'draft' || session.activeOrder) {
-      return computePosTotals({
-        subtotal,
-        serviceChargePercent: posServiceChargePercent,
-        gstPercent: posGstPercent,
-      }).serviceCharge;
-    }
-    return 0;
-  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
-
-  const tax = useMemo(() => {
-    if (session.activeBill?.gst_amount != null) {
-      return Number(session.activeBill.gst_amount);
-    }
-    if (session.phase === 'draft') {
-      return computePosTotals({
-        subtotal,
-        serviceChargePercent: posServiceChargePercent,
-        gstPercent: posGstPercent,
-      }).gst;
-    }
-    return Number(session.activeOrder?.tax_amount ?? 0);
-  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent, posGstPercent]);
+    return appliedPromo?.discount ?? 0;
+  }, [session.phase, session.activeOrder, appliedPromo]);
 
   const deliveryFee = useMemo(() => {
     if (session.orderType !== 'delivery') return 0;
@@ -361,24 +337,85 @@ function PosWorkspace() {
     const base = branchDeliveryFee ?? 0;
     if (appliedPromo?.freeDelivery) return 0;
     return base;
-  }, [session.orderType, session.phase, session.activeOrder, session.activeBill, branchDeliveryFee, appliedPromo?.freeDelivery]);
+  }, [
+    session.orderType,
+    session.phase,
+    session.activeOrder,
+    session.activeBill,
+    branchDeliveryFee,
+    appliedPromo?.freeDelivery,
+  ]);
 
-  const promoDiscount = useMemo(() => {
-    if (session.phase !== 'draft') {
-      return Number(session.activeOrder?.discount_amount ?? 0);
+  useEffect(() => {
+    if (session.phase !== 'draft' || !branchId || session.cart.length === 0) {
+      setDraftTaxAmount(0);
+      setDraftTaxPending(false);
+      setDraftTaxUnavailable(false);
+      setDraftTaxError(null);
+      return;
     }
-    return appliedPromo?.discount ?? 0;
-  }, [session.phase, session.activeOrder, appliedPromo]);
+    let cancelled = false;
+    setDraftTaxPending(true);
+    void taxPreviewApi
+      .preview({
+        branch_id: branchId,
+        items: session.cart.map((line) => ({
+          menu_item_id: line.menu_item_id,
+          variant_id: line.variant_id,
+          quantity: line.quantity,
+          addon_ids: line.addon_ids,
+        })),
+        delivery_fee: deliveryFee,
+        discount_amount: promoDiscount,
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setDraftTaxAmount(parseFloat(data.tax_amount || '0') || 0);
+        setDraftTaxUnavailable(Boolean(data.tax_unavailable));
+        setDraftTaxError(data.tax_error);
+        setDraftTaxPending(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setDraftTaxAmount(0);
+        setDraftTaxUnavailable(true);
+        setDraftTaxError('Tax preview unavailable');
+        setDraftTaxPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.phase, session.cart, branchId, deliveryFee, promoDiscount]);
+
+  const serviceCharge = useMemo(() => {
+    if (session.activeBill?.service_charge_amount != null) {
+      return Number(session.activeBill.service_charge_amount);
+    }
+    if (session.phase === 'draft' || session.activeOrder) {
+      return computePosServiceCharge(subtotal, posServiceChargePercent);
+    }
+    return 0;
+  }, [session.phase, session.activeBill, session.activeOrder, subtotal, posServiceChargePercent]);
+
+  const tax = useMemo(() => {
+    if (session.activeBill?.gst_amount != null) {
+      return Number(session.activeBill.gst_amount);
+    }
+    if (session.phase === 'draft') {
+      return draftTaxAmount;
+    }
+    return Number(session.activeOrder?.tax_amount ?? 0);
+  }, [session.phase, session.activeBill, session.activeOrder, draftTaxAmount]);
 
   const grandTotal = useMemo(() => {
     if (session.activeBill?.total != null) {
       return Number(session.activeBill.total);
     }
     if (session.phase === 'draft') {
-      return computePosTotals({
+      return computePosDraftTotals({
         subtotal,
-        serviceChargePercent: posServiceChargePercent,
-        gstPercent: posGstPercent,
+        serviceCharge,
+        tax,
         deliveryFee,
         discountAmount: promoDiscount,
       }).total;
@@ -389,11 +426,13 @@ function PosWorkspace() {
     session.activeOrder,
     session.activeBill,
     subtotal,
-    posServiceChargePercent,
-    posGstPercent,
+    serviceCharge,
+    tax,
     deliveryFee,
     promoDiscount,
   ]);
+
+  const gstNotConfigured = session.phase === 'draft' && (draftTaxUnavailable || draftTaxPending);
 
   const cartItemCount = useMemo(() => {
     if (session.phase === 'draft') {
@@ -1175,12 +1214,27 @@ function PosWorkspace() {
       tax={tax}
       serviceCharge={serviceCharge}
       serviceChargePercent={posServiceChargePercent}
-      gstPercent={posGstPercent}
+      gstPercent={null}
       gstNotConfigured={gstNotConfigured}
+      taxPreviewMessage={
+        draftTaxPending
+          ? 'Calculating GST…'
+          : draftTaxUnavailable
+            ? draftTaxError || 'Tax unavailable for an item in this cart'
+            : null
+      }
       deliveryFee={deliveryFee}
       deliveryFeeNotConfigured={deliveryFeeNotConfigured}
-      checkoutBlocked={deliveryFeeNotConfigured}
-      checkoutBlockMessage="Delivery fee not configured for this branch — contact admin"
+      checkoutBlocked={deliveryFeeNotConfigured || draftTaxUnavailable || draftTaxPending}
+      checkoutBlockMessage={
+        deliveryFeeNotConfigured
+          ? 'Delivery fee not configured for this branch — contact admin'
+          : draftTaxUnavailable
+            ? draftTaxError || 'Tax unavailable for an item in this cart'
+            : draftTaxPending
+              ? 'Calculating GST…'
+              : undefined
+      }
       grandTotal={grandTotal}
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}

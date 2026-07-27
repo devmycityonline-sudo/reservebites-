@@ -321,7 +321,7 @@ class KioskOrderCreateSerializer(serializers.Serializer):
             else Order.ServiceType.TAKEAWAY
         )
 
-        subtotal, _, total_amount = compute_takeaway_totals(attrs['line_items'])
+        subtotal, _, total_amount, _ = compute_takeaway_totals(attrs['line_items'], branch=branch)
         offer_code = (attrs.get('offer_code') or '').strip()
         attrs['offer'] = None
         attrs['offer_discount'] = Decimal('0')
@@ -368,9 +368,11 @@ class KioskOrderCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {'payment_session_id': 'Payment session method does not match.'}
                 )
-            _, _, total_amount = compute_takeaway_totals(attrs['line_items'])
-            if attrs.get('offer_discount'):
-                total_amount = max(total_amount - attrs['offer_discount'], Decimal('0'))
+            _, _, total_amount, _ = compute_takeaway_totals(
+                attrs['line_items'],
+                discount_amount=attrs.get('offer_discount') or Decimal('0'),
+                branch=branch,
+            )
             from rb.kiosk_payments import validate_payment_session_for_order
 
             try:
@@ -397,6 +399,7 @@ class KioskOrderCreateSerializer(serializers.Serializer):
 
 class KioskOrderResponseSerializer(serializers.ModelSerializer):
     items_count = serializers.SerializerMethodField()
+    items = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -407,6 +410,23 @@ class KioskOrderResponseSerializer(serializers.ModelSerializer):
             'status',
             'subtotal',
             'tax_amount',
+            'taxable_value',
+            'cgst_amount',
+            'sgst_amount',
+            'igst_amount',
+            'cess_amount',
+            'is_inter_state_tax',
+            'invoice_number',
+            'restaurant_gstin_snapshot',
+            'platform_gstin_snapshot',
+            'restaurant_tax_amount',
+            'restaurant_cgst_amount',
+            'restaurant_sgst_amount',
+            'restaurant_igst_amount',
+            'platform_tax_amount',
+            'platform_cgst_amount',
+            'platform_sgst_amount',
+            'platform_igst_amount',
             'total_amount',
             'payment_method',
             'payment_status',
@@ -415,8 +435,26 @@ class KioskOrderResponseSerializer(serializers.ModelSerializer):
             'estimated_ready_at',
             'order_source',
             'items_count',
+            'items',
             'created_at',
         )
 
     def get_items_count(self, obj):
         return obj.items.count()
+
+    def get_items(self, obj):
+        return [
+            {
+                'menu_item_name': i.menu_item_name,
+                'variant_name': i.variant_name,
+                'quantity': i.quantity,
+                'unit_price': str(i.unit_price),
+                'item_total': str(i.item_total),
+                'hsn_sac_code': i.hsn_sac_code,
+                'taxable_value': str(i.taxable_value) if i.taxable_value is not None else None,
+                'cgst_amount': str(i.cgst_amount) if i.cgst_amount is not None else None,
+                'sgst_amount': str(i.sgst_amount) if i.sgst_amount is not None else None,
+                'igst_amount': str(i.igst_amount) if i.igst_amount is not None else None,
+            }
+            for i in obj.items.all()
+        ]

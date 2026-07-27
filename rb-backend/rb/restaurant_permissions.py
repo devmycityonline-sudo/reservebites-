@@ -56,6 +56,109 @@ def staff_has_module_for_branch(user, restaurant_id, branch_id, module):
     return bool(staff.get_permissions().get(module))
 
 
+# Modules beyond the classic waiter preset (orders + tables).
+_FLOOR_MANAGER_MODULES = (
+    'menu',
+    'reservations',
+    'takeaway',
+    'pos',
+    'kds',
+    'inventory',
+)
+
+
+def get_active_staff_for_branch(user, restaurant_id, branch_id):
+    """Resolve RestaurantStaff for this user at the restaurant/branch (JWT user, not client id)."""
+    if not user or not user.is_authenticated:
+        return None
+    return (
+        RestaurantStaff.objects.filter(
+            user=user,
+            restaurant_id=restaurant_id,
+            is_active=True,
+        )
+        .filter(Q(branch_id=branch_id) | Q(branch__isnull=True))
+        .order_by('id')
+        .first()
+    )
+
+
+def user_is_floor_manager(user, restaurant_id, branch_id) -> bool:
+    """
+    Floor managers may run any table service action.
+    True for restaurant owners, StaffRole.MANAGER, or staff with any elevated module
+    beyond the waiter preset (orders + tables).
+
+    Empty/unset permissions JSON is never treated as elevated — use the raw stored
+    dict, not get_permissions() expansion, so legacy blank rows stay waiter-level.
+    """
+    if user_owns_branch(user, restaurant_id, branch_id):
+        return True
+    staff = get_active_staff_for_branch(user, restaurant_id, branch_id)
+    if staff is None:
+        return False
+    if staff.role == RestaurantStaff.StaffRole.MANAGER:
+        return True
+    raw = staff.permissions
+    if not raw:
+        return False
+    return any(bool(raw.get(module)) for module in _FLOOR_MANAGER_MODULES)
+
+
+def staff_row_is_floor_manager(staff: RestaurantStaff) -> bool:
+    """
+    Whether this RestaurantStaff row is floor-manager level (not the requesting user).
+    Same elevated-module / role rules as user_is_floor_manager, without owner check.
+    """
+    if staff.role == RestaurantStaff.StaffRole.MANAGER:
+        return True
+    raw = staff.permissions
+    if not raw:
+        return False
+    return any(bool(raw.get(module)) for module in _FLOOR_MANAGER_MODULES)
+
+
+def staff_is_assignable_as_table_waiter(staff: RestaurantStaff) -> bool:
+    """
+    Waiter-level staff who may be assigned to a table:
+    active, not kitchen/manager role, has tables module, and is not floor-manager
+    by elevated permissions.
+    """
+    if not staff.is_active:
+        return False
+    if staff.role == RestaurantStaff.StaffRole.KITCHEN:
+        return False
+    if staff.role == RestaurantStaff.StaffRole.MANAGER:
+        return False
+    if not bool(staff.get_permissions().get('tables')):
+        return False
+    if staff_row_is_floor_manager(staff):
+        return False
+    return True
+
+
+def deny_unless_floor_manager(user, restaurant_id, branch_id, *, action: str):
+    """Return an error message if the user is waiter-level; None if allowed."""
+    if user_is_floor_manager(user, restaurant_id, branch_id):
+        return None
+    return f'Only managers can {action}.'
+
+
+def deny_unless_can_service_table(user, restaurant_id, branch_id, table):
+    """
+    Status / guest-count: managers any table; waiters only tables assigned to them.
+    Returns an error message or None if allowed.
+    """
+    if user_is_floor_manager(user, restaurant_id, branch_id):
+        return None
+    staff = get_active_staff_for_branch(user, restaurant_id, branch_id)
+    if staff is None:
+        return 'You do not have permission to update this table.'
+    if table.assigned_waiter_id != staff.id:
+        return 'You can only update status and guest count on tables assigned to you.'
+    return None
+
+
 class IsBranchStaffOrOwner(BasePermission):
     message = 'You do not have permission to access this branch.'
 

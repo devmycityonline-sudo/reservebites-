@@ -25,3 +25,19 @@ def restaurant_cheque_upload_to(instance, filename):
 
 def restaurant_aadhar_upload_to(instance, filename):
     return f'{restaurant_folder(instance)}/documents/aadhar/{filename}'
+
+
+def customer_profile_photo_upload_to(instance, filename):
+    """Store under customers/profile/<user_id>/<safe_filename>."""
+    import os
+    import uuid
+
+    user_id = getattr(instance, 'user_id', None) or 'unknown'
+    base = os.path.basename(filename or 'photo')
+    name, ext = os.path.splitext(base)
+    safe = slugify(name) or 'photo'
+    ext = (ext or '').lower()
+    if ext not in {'.jpg', '.jpeg', '.png', '.webp'}:
+        ext = '.jpg'
+    unique = uuid.uuid4().hex[:8]
+    return f'customers/profile/{user_id}/{safe}_{unique}{ext}'

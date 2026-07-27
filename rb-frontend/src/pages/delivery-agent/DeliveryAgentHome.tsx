@@ -25,6 +25,7 @@ import {
   type DeclinedOrderEntry,
 } from "@/lib/agentOrderHistory";
 import { cn } from "@/lib/utils";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { deliveryAgentApi } from "@/services/customerApi";
 import { deliveryEarningsApi } from "@/services/deliveryEarningsApi";
 import type { DeliveryAgentProfile, DeliveryOrder } from "@/types/customer";
@@ -410,9 +411,15 @@ const DeliveryAgentHome = () => {
                   <Button className="rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={onAdvance} disabled={isDelivered}>
                     {nextLabel}
                   </Button>
-                  <Button variant="outline" className="rounded-xl" onClick={() => activeOrder.customer_phone && window.open(`tel:${activeOrder.customer_phone}`)}>
-                    <PhoneCall className="mr-2 h-4 w-4" /> Call
-                  </Button>
+                  {activeOrder.customer_phone ? (
+                    <Button
+                      variant="outline"
+                      className="rounded-xl"
+                      onClick={() => window.open(`tel:${activeOrder.customer_phone}`)}
+                    >
+                      <PhoneCall className="mr-2 h-4 w-4" /> Call
+                    </Button>
+                  ) : null}
                   <Button variant="outline" className="rounded-xl">
                     <Navigation2 className="mr-2 h-4 w-4" /> Maps
                   </Button>
@@ -640,7 +647,7 @@ const DeliveryAgentHome = () => {
                           <span className="font-bold">{item.quantity}×</span> {item.menu_item_name}
                           {item.variant_name ? ` · ${item.variant_name}` : ""}
                         </span>
-                        <span className="text-slate-400">₹{item.item_total}</span>
+                        <span className="text-slate-400">₹{formatMoneyAmount(item.item_total)}</span>
                       </li>
                     ))}
                   </ul>

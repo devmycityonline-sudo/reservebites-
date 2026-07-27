@@ -155,7 +155,16 @@ const AddressList = () => {
                   </span>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900">{meta.title}</span>
+                      <span className="text-sm font-semibold text-slate-900">
+                        {address.label === 'other' && address.nickname?.trim()
+                          ? address.nickname.trim()
+                          : meta.title}
+                      </span>
+                      {address.label === 'other' && address.nickname?.trim() ? (
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                          Other
+                        </span>
+                      ) : null}
                       {address.is_default ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
                           <Star className="h-2.5 w-2.5 fill-current" />
@@ -233,6 +242,7 @@ const AddressList = () => {
           </DialogHeader>
           <AddressForm
             existingAddress={editingAddress}
+            existingAddresses={addresses}
             defaultChecked={addresses.length === 0}
             onSuccess={handleSuccess}
             onCancel={() => setFormOpen(false)}

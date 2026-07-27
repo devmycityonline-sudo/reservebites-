@@ -368,6 +368,9 @@ class TakeawayOrderCancelView(APIView):
         log_order_status_change(
             order, old_status, Order.Status.CANCELLED, changed_by=request.user
         )
+        from rb.tax_refund_services import record_tax_refund_after_cancel
+
+        record_tax_refund_after_cancel(order, reason=order.cancelled_reason)
 
         order = Order.objects.prefetch_related('items').select_related(
             'user', 'restaurant', 'branch'
@@ -535,6 +538,10 @@ class OwnerTakeawayOrderCancelView(APIView):
 
             if getattr(order, 'queue_entry', None):
                 sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+
+        from rb.tax_refund_services import record_tax_refund_after_cancel
+
+        record_tax_refund_after_cancel(order, reason=order.cancelled_reason)
 
         order = Order.objects.prefetch_related('items', 'status_logs').select_related(
             'user', 'restaurant', 'branch'
@@ -709,6 +716,10 @@ class CustomerMyOrderCancelView(APIView):
 
             if getattr(order, 'queue_entry', None):
                 sync_queue_status_from_order(order, DriveThroughQueue.Status.COLLECTED)
+
+        from rb.tax_refund_services import record_tax_refund_after_cancel
+
+        record_tax_refund_after_cancel(order, reason=order.cancelled_reason)
 
         order = Order.objects.prefetch_related('items', 'status_logs').select_related(
             'user', 'restaurant', 'branch'

@@ -41,6 +41,23 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ('id', 'item')
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        item = self.context.get('item') or getattr(self.instance, 'item', None)
+        if 'tax_category' not in attrs:
+            return attrs
+        tax_category = attrs.get('tax_category')
+        if item is not None and item.tax_category_locked and tax_category is not None:
+            raise serializers.ValidationError(
+                {
+                    'tax_category': (
+                        'Parent menu item tax category is locked; '
+                        'variant must inherit (leave tax_category empty).'
+                    )
+                }
+            )
+        return attrs
+
 
 class MenuComboComponentReadSerializer(serializers.ModelSerializer):
     component_name = serializers.CharField(source='component_item.name', read_only=True)
@@ -92,11 +109,49 @@ class MenuItemSerializer(serializers.ModelSerializer):
     base_price = serializers.SerializerMethodField()
     discounted_price = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
+    tax_display = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
         fields = '__all__'
-        read_only_fields = ('id', 'branch', 'slug', 'created_at', 'updated_at')
+        read_only_fields = (
+            'id',
+            'branch',
+            'slug',
+            'created_at',
+            'updated_at',
+            'tax_category',
+            'tax_category_locked',
+        )
+
+    def get_tax_display(self, obj):
+        from rb.tax_engine import get_active_tax_version
+
+        if not obj.tax_category_id:
+            return {
+                'tax_category_id': None,
+                'tax_category_name': None,
+                'locked': obj.tax_category_locked,
+                'warning': 'No tax category assigned — contact platform support before selling this item.',
+                'rate_label': None,
+            }
+        version = get_active_tax_version(obj.tax_category_id)
+        rate_label = None
+        if version:
+            rate_label = (
+                f'CGST {version.cgst_percent}% + SGST {version.sgst_percent}% '
+                f'(IGST {version.igst_percent}%)'
+            )
+        return {
+            'tax_category_id': obj.tax_category_id,
+            'tax_category_name': obj.tax_category.name if obj.tax_category_id else None,
+            'hsn_sac_code': obj.tax_category.hsn_sac_code if obj.tax_category_id else '',
+            'locked': obj.tax_category_locked,
+            'warning': None
+            if obj.tax_category_locked
+            else 'Tax category is unlocked — contact support; do not sell until remapped.',
+            'rate_label': rate_label,
+        }
 
     def get_image(self, obj):
         return build_media_absolute_url(self.context.get('request'), obj.image) or ''
@@ -181,7 +236,29 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
         if item_type == MenuItem.ItemType.COMBO:
             validated_data['base_price'] = Decimal('0')
 
-        item = MenuItem.objects.create(branch=branch, **validated_data)
+        # Platform-managed tax: inherit from FoodCategory.default_tax_category
+        category = validated_data.get('category')
+        tax_category_id = None
+        if category is not None:
+            fc = getattr(category, 'food_category', None)
+            if fc is None and getattr(category, 'food_category_id', None):
+                from rb.models import FoodCategory
+
+                fc = FoodCategory.objects.filter(pk=category.food_category_id).first()
+            if fc and fc.default_tax_category_id:
+                tax_category_id = fc.default_tax_category_id
+        if tax_category_id is None:
+            from rb.tax_models import TaxCategory
+
+            fallback = TaxCategory.objects.filter(applies_to='food', is_active=True).order_by('id').first()
+            tax_category_id = fallback.id if fallback else None
+
+        item = MenuItem.objects.create(
+            branch=branch,
+            tax_category_id=tax_category_id,
+            tax_category_locked=True,
+            **validated_data,
+        )
 
         if item_type == MenuItem.ItemType.COMBO and validated_components is not None:
             sync_combo_components(combo_item=item, components_data=validated_components)

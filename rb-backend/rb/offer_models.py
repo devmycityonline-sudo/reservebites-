@@ -31,6 +31,16 @@ class Offer(models.Model):
         default=DiscountType.PERCENTAGE,
     )
     discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Only restaurant-funded discounts reduce GST taxable value (seller discount).
+    discount_funded_by = models.CharField(
+        max_length=20,
+        choices=[
+            ('restaurant', 'Restaurant (seller)'),
+            ('platform', 'Platform'),
+        ],
+        default='restaurant',
+        help_text='Who funds this offer — platform-funded must not reduce restaurant taxable value.',
+    )
     min_order_value = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     max_discount_cap = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     applicable_to = models.JSONField(default=list, blank=True)

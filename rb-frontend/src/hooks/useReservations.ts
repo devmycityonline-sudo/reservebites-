@@ -39,13 +39,27 @@ export const useAvailableTables = (
     staleTime: 30_000,
   });
 
-export const useBranchTimeSlots = (branchId: number, date: string, partySize?: number) =>
+export const useBranchTimeSlots = (
+  branchId: number,
+  date: string,
+  partySize?: number,
+  enabled = true,
+) =>
   useQuery({
     queryKey: ['branch-time-slots', branchId, date, partySize],
     queryFn: () => api.getBranchTimeSlots(branchId, date, partySize),
-    enabled: !!branchId && !!date,
+    enabled: enabled && !!branchId && !!date,
     retry: 1,
     staleTime: 15_000,
+  });
+
+export const useBranchReservationSetup = (branchId: number) =>
+  useQuery({
+    queryKey: ['branch-reservation-setup', branchId],
+    queryFn: () => api.getBranchReservationSetup(branchId),
+    enabled: branchId > 0,
+    retry: 1,
+    staleTime: 60_000,
   });
 
 export const useCreateReservation = () => {

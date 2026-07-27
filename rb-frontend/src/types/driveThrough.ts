@@ -83,12 +83,46 @@ export function parseFee(value: string | number | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+export type DriveThroughBillSummary = {
+  itemSubtotal: number;
+  taxAmount: number;
+  laneFee: number;
+  platformFee: number;
+  total: number;
+  taxUnavailable?: boolean;
+  taxPending?: boolean;
+  taxError?: string | null;
+};
+
+/**
+ * Build DT bill display. Pass engine tax from /api/tax/preview/
+ * (with delivery_fee=laneFee, platform_fee=platformFee) — never invent flat 5%.
+ */
 export function computeDriveThroughBillSummary(
   itemSubtotal: number,
   laneFee: number,
   platformFee: number,
-) {
-  const taxAmount = Math.round(itemSubtotal * 0.05 * 100) / 100;
-  const total = itemSubtotal + taxAmount + laneFee + platformFee;
-  return { itemSubtotal, taxAmount, laneFee, platformFee, total };
+  taxAmount = 0,
+  opts?: {
+    taxUnavailable?: boolean;
+    taxPending?: boolean;
+    taxError?: string | null;
+    /** When set, prefer engine total (includes fee tax) over local sum. */
+    engineTotal?: number | null;
+  },
+): DriveThroughBillSummary {
+  const total =
+    opts?.engineTotal != null && Number.isFinite(opts.engineTotal)
+      ? opts.engineTotal
+      : itemSubtotal + taxAmount + laneFee + platformFee;
+  return {
+    itemSubtotal,
+    taxAmount,
+    laneFee,
+    platformFee,
+    total,
+    taxUnavailable: opts?.taxUnavailable,
+    taxPending: opts?.taxPending,
+    taxError: opts?.taxError ?? null,
+  };
 }

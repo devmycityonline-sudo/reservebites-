@@ -91,6 +91,8 @@ class Order(models.Model):
 
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_funded_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_funded_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     offer = models.ForeignKey(
         'rb.Offer',
         null=True,
@@ -102,7 +104,33 @@ class Order(models.Model):
     loyalty_points_redeemed = models.PositiveIntegerField(default=0)
     loyalty_discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     delivery_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    packaging_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # GST snapshot totals (immutable after checkout for invoice/refund fidelity)
+    taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    sgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    igst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cess_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    is_inter_state_tax = models.BooleanField(default=False)
+    tax_computed_at = models.DateTimeField(null=True, blank=True)
+    restaurant_gstin_snapshot = models.CharField(max_length=20, blank=True, default='')
+    platform_gstin_snapshot = models.CharField(max_length=20, blank=True, default='')
+    # Dual-GSTIN split: restaurant-liable vs platform-liable (never merge for filing)
+    restaurant_taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_cgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_sgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_igst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_cess_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    restaurant_tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_cgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_sgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_igst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_cess_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    platform_tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    invoice_number = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    invoice_financial_year = models.CharField(max_length=9, blank=True, default='')
     total_amount = models.DecimalField(max_digits=10, decimal_places=2)
 
     delivery_address = models.ForeignKey(
@@ -270,6 +298,53 @@ class OrderItem(models.Model):
     components_snapshot = models.JSONField(null=True, blank=True, default=None)
     item_total = models.DecimalField(max_digits=10, decimal_places=2)
     special_instructions = models.TextField(blank=True, default='')
+    # Per-line GST snapshot (frozen at order time)
+    tax_category = models.ForeignKey(
+        'rb.TaxCategory',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='order_items',
+    )
+    tax_category_version = models.ForeignKey(
+        'rb.TaxCategoryVersion',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='order_items',
+    )
+    hsn_sac_code = models.CharField(max_length=16, blank=True, default='')
+    taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Pre-discount GST base (full line amount); taxable_value may be lower after restaurant-funded discount
+    undiscounted_taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    line_discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    tax_reducing_discount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        help_text='Restaurant-funded portion that reduced taxable_value.',
+    )
+    discount_funded_by = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        help_text="restaurant | platform | mixed — who funded this line's discount.",
+    )
+    cgst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    sgst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    igst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    cess_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    cgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    sgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    igst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cess_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    tax_liable_entity = models.CharField(
+        max_length=20,
+        choices=[('restaurant', 'Restaurant'), ('platform', 'Platform')],
+        default='restaurant',
+        help_text='Which GSTIN this line is filed under.',
+    )
     kitchen_status = models.CharField(
         max_length=20,
         choices=KitchenStatus.choices,

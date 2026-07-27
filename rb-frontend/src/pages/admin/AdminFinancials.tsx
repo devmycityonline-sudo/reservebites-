@@ -4,17 +4,22 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
-import StatusPill from "@/components/panel/StatusPill";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   adminPlatformApi,
   type AdminFinancialsResponse,
 } from "@/services/adminPlatformService";
+import api from "@/lib/axios";
 
 const AdminFinancials = () => {
   const [data, setData] = useState<AdminFinancialsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [refundOrderId, setRefundOrderId] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundBusy, setRefundBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -31,6 +36,36 @@ const AdminFinancials = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const submitTaxRefund = async () => {
+    const id = Number(refundOrderId);
+    if (!id) {
+      toast.error("Enter a valid order id");
+      return;
+    }
+    setRefundBusy(true);
+    try {
+      const res = await api.post(`/api/admin/orders/${id}/tax-refund/`, {
+        mode: "full",
+        reason: refundReason || "Admin tax refund",
+      });
+      const payload = res.data?.data;
+      toast.success(
+        `Full refund recorded. Invoice ${payload?.invoice_number || "—"} preserved.`,
+      );
+      setRefundOrderId("");
+      setRefundReason("");
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string; detail?: string } } })?.response?.data
+          ?.message ||
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        "Tax refund failed";
+      toast.error(String(msg));
+    } finally {
+      setRefundBusy(false);
+    }
+  };
 
   const gross = parseFloat(data?.summary.gross_revenue || "0");
   const commission = parseFloat(data?.summary.commission || "0");
@@ -62,8 +97,45 @@ const AdminFinancials = () => {
             <Button variant="outline" asChild>
               <Link to="/admin/settlements">Weekly settlements</Link>
             </Button>
+            <Button variant="outline" asChild>
+              <Link to="/admin/tax">GST Tax</Link>
+            </Button>
           </div>
         </div>
+
+        <section className="rounded-2xl border bg-white p-4 shadow-sm">
+          <h2 className="mb-2 text-lg font-bold">Tax refund / reverse</h2>
+          <p className="mb-3 text-sm text-gray-500">
+            Reverses snapshotted GST (never live rates). Invoice numbers are preserved and logged —
+            never reused.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label>Order ID</Label>
+              <Input
+                value={refundOrderId}
+                onChange={(e) => setRefundOrderId(e.target.value)}
+                placeholder="e.g. 1234"
+                className="w-36"
+              />
+            </div>
+            <div className="min-w-[220px] flex-1 space-y-1">
+              <Label>Reason</Label>
+              <Input
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="Admin full tax refund"
+              />
+            </div>
+            <Button
+              disabled={refundBusy}
+              onClick={() => void submitTaxRefund()}
+              className="bg-[#f05a28] hover:bg-[#d94f21]"
+            >
+              Full cancel + tax reverse
+            </Button>
+          </div>
+        </section>
 
         {loading ? (
           <div className="flex min-h-[30vh] items-center justify-center">
@@ -101,16 +173,12 @@ const AdminFinancials = () => {
                         <th className="px-3 py-2">Orders</th>
                         <th className="px-3 py-2">Revenue</th>
                         <th className="px-3 py-2">Commission</th>
-                        <th className="px-3 py-2">Net Payout</th>
-                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Net</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.rows.map((row, idx) => (
-                        <tr
-                          key={row.restaurant_id}
-                          className={`border-b ${idx % 2 === 0 ? "bg-gray-50" : "bg-white"} hover:bg-orange-50/40`}
-                        >
+                      {data.rows.map((row) => (
+                        <tr key={row.restaurant_id} className="border-b last:border-0">
                           <td className="px-3 py-2 font-medium">{row.restaurant}</td>
                           <td className="px-3 py-2">{row.orders}</td>
                           <td className="px-3 py-2">
@@ -120,13 +188,10 @@ const AdminFinancials = () => {
                             ₹{parseFloat(row.commission).toLocaleString("en-IN")}
                           </td>
                           <td className="px-3 py-2">
-                            ₹{parseFloat(row.net_payout).toLocaleString("en-IN")}
-                          </td>
-                          <td className="px-3 py-2">
-                            <StatusPill
-                              label={row.payout}
-                              tone={row.payout === "paid" ? "green" : "amber"}
-                            />
+                            ₹
+                            {(
+                              parseFloat(row.revenue) - parseFloat(row.commission)
+                            ).toLocaleString("en-IN")}
                           </td>
                         </tr>
                       ))}

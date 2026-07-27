@@ -391,6 +391,30 @@ const OwnerMenuItemDialog = ({
                           </SelectContent>
                         </Select>
                       </Field>
+                      <Field
+                        label="Tax category"
+                        hint="Platform-managed GST. Owners cannot change this rate."
+                      >
+                        <Input
+                          readOnly
+                          className="h-11 rounded-xl bg-slate-50"
+                          value={
+                            editingItem?.tax_display?.tax_category_name
+                              ? `${editingItem.tax_display.tax_category_name}${
+                                  editingItem.tax_display.rate_label
+                                    ? ` · ${editingItem.tax_display.rate_label}`
+                                    : ""
+                                }`
+                              : "Assigned from platform category on save"
+                          }
+                          title="Tax rates are controlled by the platform admin"
+                        />
+                        {editingItem?.tax_display?.warning ? (
+                          <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                            {editingItem.tax_display.warning}
+                          </p>
+                        ) : null}
+                      </Field>
                     </div>
 
                     <Field label="Food type" hint="Shown to customers as veg / non-veg indicator">

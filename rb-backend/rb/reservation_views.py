@@ -150,6 +150,33 @@ class PublicAvailableTablesView(APIView):
         )
 
 
+class PublicBranchReservationSetupView(APIView):
+    """GET /api/reservations/branches/<branch_id>/reservation-setup/"""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, branch_id):
+        branch = get_object_or_404(
+            Branch.objects.select_related('restaurant'),
+            pk=branch_id,
+            is_active=True,
+            is_warehouse=False,
+        )
+        from rb.reservation_utils import branch_has_online_reservation_slots
+
+        configured = branch_has_online_reservation_slots(branch)
+        return success_response(
+            {
+                'online_reservations_configured': configured,
+                'message': (
+                    None
+                    if configured
+                    else "This restaurant hasn't set up online reservations yet."
+                ),
+            }
+        )
+
+
 class PublicBranchTimeSlotsView(APIView):
     """GET /api/reservations/branches/<branch_id>/time-slots/"""
 
@@ -172,34 +199,58 @@ class PublicBranchTimeSlotsView(APIView):
 
         from rb.reservation_utils import (
             annotate_slots_with_capacity,
+            branch_has_online_reservation_slots,
             expand_configured_time_slots,
-            generate_virtual_time_slots,
         )
+        from rb.reservation_services import reservation_local_now
 
         party_size = request.query_params.get('party_size')
-        try:
-            slots = TimeSlot.objects.filter(branch=branch, day_of_week=weekday, is_active=True)
-            if slots.exists():
-                expanded = expand_configured_time_slots(slots, reservation_date)
-                return success_response(
-                    annotate_slots_with_capacity(
-                        branch,
-                        reservation_date,
-                        expanded,
-                        party_size=party_size,
-                    )
-                )
-        except Exception:
-            pass
-
-        virtual = generate_virtual_time_slots(branch, reservation_date)
-        return success_response(
-            annotate_slots_with_capacity(
-                branch,
-                reservation_date,
-                virtual,
-                party_size=party_size,
+        online_configured = branch_has_online_reservation_slots(branch)
+        day_slots = TimeSlot.objects.filter(
+            branch=branch,
+            day_of_week=weekday,
+            is_active=True,
+        )
+        if not day_slots.exists():
+            return success_response(
+                {
+                    'slots': [],
+                    'online_reservations_configured': online_configured,
+                    'message': (
+                        'No reservation times available on this date — try another day.'
+                        if online_configured
+                        else "This restaurant hasn't set up online reservations yet."
+                    ),
+                }
             )
+
+        expanded_all = expand_configured_time_slots(
+            day_slots,
+            reservation_date,
+            apply_lead_filter=False,
+        )
+        expanded = expand_configured_time_slots(day_slots, reservation_date)
+        annotated = annotate_slots_with_capacity(
+            branch,
+            reservation_date,
+            expanded,
+            party_size=party_size,
+        )
+        message = None
+        if not annotated:
+            if (
+                reservation_date == reservation_local_now().date()
+                and expanded_all
+            ):
+                message = 'No reservation times remain for today.'
+            else:
+                message = 'No reservation times available on this date — try another day.'
+        return success_response(
+            {
+                'slots': annotated,
+                'online_reservations_configured': True,
+                'message': message,
+            }
         )
 
 
@@ -379,7 +430,12 @@ class BranchReservationListView(APIView):
         if serializer.validated_data['branch'].id != branch_id:
             return error_response('Branch mismatch.', status.HTTP_400_BAD_REQUEST)
         try:
-            reservation = create_reservation_atomically(**serializer.validated_data, customer=None)
+            reservation = create_reservation_atomically(
+                **serializer.validated_data,
+                customer=None,
+                min_lead_minutes=0,
+                allow_without_tables=True,
+            )
         except Exception as exc:
             from rest_framework.exceptions import ValidationError as DRFValidationError
 

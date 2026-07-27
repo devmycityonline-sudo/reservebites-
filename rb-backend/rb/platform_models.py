@@ -13,6 +13,14 @@ class PlatformSettings(models.Model):
     default_delivery_fee = models.DecimalField(max_digits=8, decimal_places=2, default=39)
     min_order_amount = models.DecimalField(max_digits=8, decimal_places=2, default=149)
     gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=5)
+    # ReserveBites GSTIN for platform/convenience fee tax (not restaurant GSTIN)
+    platform_gstin = models.CharField(max_length=20, blank=True, default='')
+    platform_state = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        help_text='State for platform-fee IGST vs CGST+SGST (vs customer delivery state).',
+    )
     feature_flag_drive_through = models.BooleanField(default=True)
     feature_flag_dine_in = models.BooleanField(default=True)
     feature_flag_takeaway = models.BooleanField(default=True)
@@ -101,6 +109,15 @@ class PlatformCoupon(models.Model):
         default=DiscountType.PERCENT,
     )
     discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_funded_by = models.CharField(
+        max_length=20,
+        choices=[
+            ('restaurant', 'Restaurant (seller)'),
+            ('platform', 'Platform'),
+        ],
+        default='platform',
+        help_text='Platform coupons default to platform-funded (do not reduce restaurant GST base).',
+    )
     max_discount = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     min_order_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     valid_from = models.DateTimeField()

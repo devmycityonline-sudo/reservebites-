@@ -58,6 +58,43 @@ class CustomerProfilePreferencesTests(APITestCase):
         self.assertEqual(self.customer.full_name, 'Updated Name')
         self.assertEqual(self.customer.phone, '9123456789')
 
+    def test_profile_rejects_garbage_name_and_phone(self):
+        response = self.client.patch(
+            '/api/profile/',
+            {'full_name': '!!!', 'phone': '12345'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('full_name', response.data)
+        self.assertIn('phone', response.data)
+
+    def test_profile_rejects_future_and_unrealistic_dob(self):
+        from datetime import date, timedelta
+
+        future = (date.today() + timedelta(days=1)).isoformat()
+        too_old = date(date.today().year - 150, 1, 1).isoformat()
+        for dob in (future, too_old):
+            response = self.client.patch(
+                '/api/profile/',
+                {'date_of_birth': dob},
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, dob)
+            self.assertIn('date_of_birth', response.data)
+
+    def test_profile_accepts_country_code_phone_and_blank_phone(self):
+        ok = self.client.patch(
+            '/api/profile/',
+            {'phone': '+919876543210'},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(ok.data['user']['phone'], '9876543210')
+
+        cleared = self.client.patch('/api/profile/', {'phone': ''}, format='json')
+        self.assertEqual(cleared.status_code, status.HTTP_200_OK)
+        self.assertEqual(cleared.data['user']['phone'], '')
+
     def test_profile_get_includes_preferences(self):
         profile = CustomerProfile.objects.create(
             user=self.customer,

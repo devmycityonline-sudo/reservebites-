@@ -7,6 +7,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { computeTakeawayBillSummary, parseCartSubtotal } from "@/lib/takeawayBillSummary";
 import { randomUUID } from "@/lib/uuid";
 import { useCartContext } from "@/components/cart/CartContext";
@@ -199,7 +200,7 @@ const RestaurantTakeaway = () => {
                     {item.quantity}× {item.menu_item_name}
                     {item.variant_name ? ` (${item.variant_name})` : ""}
                   </span>
-                  <span>INR {item.item_total}</span>
+                  <span>INR {formatMoneyAmount(item.item_total)}</span>
                 </div>
               ))}
               <div className="flex items-center justify-between border-t pt-2 text-gray-600">

@@ -22,6 +22,8 @@ import {
 } from "@/lib/itemCustomizationMemory";
 import type { APIMenuItem, AddToCartPayload } from "@/types/customer";
 
+const MAX_ITEM_QUANTITY = 20;
+
 type InitialCustomization = {
   variant_id?: number | null;
   selected_addons?: number[];
@@ -83,7 +85,7 @@ const MenuItemCustomizeSheet = ({
     if (isCombo) {
       setVariantId("");
       setSelectedAddons([]);
-      setQuantity(initialValues?.quantity ?? 1);
+      setQuantity(Math.min(MAX_ITEM_QUANTITY, Math.max(1, initialValues?.quantity ?? 1)));
       setInstructions(initialValues?.special_instructions ?? "");
       return;
     }
@@ -104,7 +106,7 @@ const MenuItemCustomizeSheet = ({
 
     setVariantId(defaultVariant ? String(defaultVariant.id) : "");
     setSelectedAddons(saved?.selected_addons ?? []);
-    setQuantity(initialValues?.quantity ?? 1);
+    setQuantity(Math.min(MAX_ITEM_QUANTITY, Math.max(1, initialValues?.quantity ?? 1)));
     setInstructions(saved?.special_instructions ?? "");
   }, [item, open, initialValues]);
 
@@ -359,29 +361,35 @@ const MenuItemCustomizeSheet = ({
             />
           </section>
 
-          <section className="flex items-center justify-between rounded-xl border bg-muted/40 p-3">
-            <span className="text-sm font-medium">Quantity</span>
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              >
-                <Minus className="h-4 w-4" />
-              </Button>
-              <span className="w-6 text-center font-bold">{quantity}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                onClick={() => setQuantity((q) => q + 1)}
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
+          <section className="rounded-xl border bg-muted/40 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">Quantity</span>
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                >
+                  <Minus className="h-4 w-4" />
+                </Button>
+                <span className="w-6 text-center font-bold">{quantity}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className={cn("h-8 w-8", quantity >= MAX_ITEM_QUANTITY && "cursor-not-allowed opacity-50")}
+                  disabled={quantity >= MAX_ITEM_QUANTITY}
+                  onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
+            {quantity >= MAX_ITEM_QUANTITY ? (
+              <p className="mt-1 text-xs text-muted-foreground">Maximum {MAX_ITEM_QUANTITY} per order</p>
+            ) : null}
           </section>
         </div>
 

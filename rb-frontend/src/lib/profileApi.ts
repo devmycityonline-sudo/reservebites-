@@ -12,6 +12,17 @@ export const profileApi = {
   update: (payload: ProfileUpdatePayload) =>
     api.patch<ProfileResponse>('/api/profile/', payload).then((res) => res.data),
 
+  uploadPhoto: (file: File) => {
+    const body = new FormData();
+    body.append('photo', file);
+    return api
+      .post<ProfileResponse>('/api/profile/photo/', body)
+      .then((res) => res.data);
+  },
+
+  deletePhoto: () =>
+    api.delete<ProfileResponse>('/api/profile/photo/').then((res) => res.data),
+
   listAddresses: () =>
     api.get<CustomerAddress[]>('/api/profile/addresses/').then((res) => res.data),
 

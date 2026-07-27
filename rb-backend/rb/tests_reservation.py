@@ -1,11 +1,21 @@
 import datetime
+import uuid
 
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from rb.models import Branch, Reservation, Restaurant, TimeSlot, User
+from rb.models import Branch, Reservation, Restaurant, Table, TimeSlot, User
+from rb.reservation_utils import annotate_slots_with_capacity, generate_virtual_time_slots
+
+
+def _public_time_slots(response):
+    """Normalize public time-slots API payload (object with slots[])."""
+    data = response.data['data']
+    if isinstance(data, dict):
+        return data.get('slots') or [], data
+    return data or [], {'slots': data or [], 'online_reservations_configured': True}
 
 
 class ReservationApiTests(TestCase):
@@ -44,6 +54,9 @@ class ReservationApiTests(TestCase):
             start_time=datetime.time(19, 0),
             end_time=datetime.time(22, 0),
         )
+        # Real floor inventory so create-path capacity checks have bookable units.
+        Table.objects.create(branch=self.branch, table_number='T1', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='T2', capacity=4)
         self.client = APIClient()
         self.super_admin = User.objects.create_user(
             username='super@example.com',
@@ -52,18 +65,92 @@ class ReservationApiTests(TestCase):
             role=User.Role.SUPER_ADMIN,
         )
 
-    def test_public_time_slots(self):
-        tomorrow = timezone.now().date() + datetime.timedelta(days=1)
+    def test_today_past_slots_hidden_and_create_rejected(self):
+        """Slots and creates use Asia/Kolkata — past IST times must not be bookable."""
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+
+        ist = ZoneInfo('Asia/Kolkata')
+        # Monday 27 Jul 2026 14:45 IST
+        frozen = datetime.datetime(2026, 7, 27, 14, 45, tzinfo=ist)
+        self.assertEqual(frozen.weekday(), 0)
+
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(12, 0),
+            end_time=datetime.time(22, 0),
+            slot_duration_minutes=60,
+            max_capacity=10,
+        )
+
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            slots_resp = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': '2026-07-27'},
+            )
+            self.assertEqual(slots_resp.status_code, 200)
+            slot_rows, meta = _public_time_slots(slots_resp)
+            starts = [row['start_time'][:5] for row in slot_rows]
+            self.assertNotIn('12:00', starts)
+            self.assertNotIn('14:00', starts)
+            # 15:00 is only 15 min away (< 30 min lead) — also hidden
+            self.assertNotIn('15:00', starts)
+            self.assertIn('16:00', starts)
+            self.assertIsNone(meta.get('message'))
+
+            self.client.force_authenticate(user=self.customer)
+            past_create = self.client.post(
+                '/api/reservations/create/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'Customer One',
+                    'guest_phone': '9999999999',
+                    'party_size': 2,
+                    'reservation_date': '2026-07-27',
+                    'reservation_time': '12:00:00',
+                },
+                format='json',
+            )
+            self.assertEqual(past_create.status_code, 400)
+
+            ok_create = self.client.post(
+                '/api/reservations/create/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'Customer One',
+                    'guest_phone': '9999999999',
+                    'party_size': 2,
+                    'reservation_date': '2026-07-27',
+                    'reservation_time': '16:00:00',
+                },
+                format='json',
+            )
+            self.assertEqual(ok_create.status_code, 201)
+
+        # Tomorrow: morning slots remain available regardless of current IST clock.
+        tomorrow = frozen.date() + datetime.timedelta(days=1)
         while tomorrow.weekday() != 0:
             tomorrow += datetime.timedelta(days=1)
-
-        response = self.client.get(
-            f'/api/reservations/branches/{self.branch.id}/time-slots/',
-            {'date': tomorrow.isoformat()},
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=tomorrow.weekday(),
+            start_time=datetime.time(12, 0),
+            end_time=datetime.time(14, 0),
+            slot_duration_minutes=60,
+            max_capacity=10,
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.data['success'])
-        self.assertGreaterEqual(len(response.data['data']), 1)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            future_slots = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': tomorrow.isoformat()},
+            )
+            self.assertEqual(future_slots.status_code, 200)
+            future_rows, future_meta = _public_time_slots(future_slots)
+            future_starts = [row['start_time'][:5] for row in future_rows]
+            self.assertIn('12:00', future_starts)
+            self.assertIsNone(future_meta.get('message'))
 
     def test_customer_create_reservation(self):
         self.client.force_authenticate(user=self.customer)
@@ -329,6 +416,64 @@ class ReservationApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_owner_cannot_assign_table_below_party_capacity(self):
+        small = Table.objects.get(branch=self.branch, table_number='T1')
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Large Party',
+            guest_phone='9999999997',
+            party_size=16,
+            reservation_date=self._booking_date(),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-CAP',
+            confirmation_code='CAP001',
+            status=Reservation.Status.CONFIRMED,
+        )
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+            {'table': small.id},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('accommodate', str(response.data).lower())
+
+    def test_reservation_serializer_shows_merge_table_label(self):
+        from rb.reservation_serializers import ReservationSerializer
+
+        group_id = uuid.uuid4()
+        t8 = Table.objects.create(
+            branch=self.branch,
+            table_number='T8',
+            capacity=10,
+            min_capacity=5,
+            merge_group_id=group_id,
+            is_merge_primary=True,
+        )
+        Table.objects.create(
+            branch=self.branch,
+            table_number='t9',
+            capacity=10,
+            min_capacity=5,
+            merge_group_id=group_id,
+        )
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            table=t8,
+            guest_name='Merged Guest',
+            guest_phone='9999999996',
+            party_size=16,
+            reservation_date=self._booking_date(),
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TEST-MERGE',
+            confirmation_code='MRG001',
+            status=Reservation.Status.CONFIRMED,
+        )
+        payload = ReservationSerializer(reservation).data
+        self.assertIn('T8', payload['table_number'])
+        self.assertIn('t9', payload['table_number'])
+        self.assertIn('(merged)', payload['table_number'])
+
     def test_invalid_status_transition_rejected(self):
         reservation = Reservation.objects.create(
             branch=self.branch,
@@ -395,6 +540,692 @@ class ReservationApiTests(TestCase):
             {'date': date.isoformat()},
         )
         self.assertEqual(response.status_code, 200)
-        first_slot = response.data['data'][0]
+        slot_rows, _meta = _public_time_slots(response)
+        first_slot = slot_rows[0]
         self.assertIn('remaining_capacity', first_slot)
         self.assertIn('is_full', first_slot)
+
+
+class TableBasedSlotCapacityStage1Tests(TestCase):
+    """Stage 1: remaining_capacity must reflect real table units — never fake 50."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='cap_owner',
+            email='cap_owner@test.com',
+            password='pass12345',
+            full_name='Capacity Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Capacity Bistro',
+            slug='capacity-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        self.client = APIClient()
+
+    def _monday(self):
+        day = timezone.now().date() + datetime.timedelta(days=1)
+        while day.weekday() != 0:
+            day += datetime.timedelta(days=1)
+        return day
+
+    def _slot(self, start='19:00:00', end='19:30:00', max_capacity=None):
+        return {
+            'id': -1,
+            'day_of_week': 0,
+            'day_name': 'Monday',
+            'start_time': start,
+            'end_time': end,
+            'slot_duration_minutes': 30,
+            'max_capacity': max_capacity,
+            'is_active': True,
+        }
+
+    def _annotate(self, slots, party_size=2):
+        return annotate_slots_with_capacity(
+            self.branch,
+            self._monday(),
+            slots,
+            party_size=party_size,
+        )
+
+    def _remaining_at(self, slots, start_time, party_size=2):
+        annotated = self._annotate(slots, party_size=party_size)
+        match = next(s for s in annotated if s['start_time'] == start_time)
+        return match['remaining_capacity'], match
+
+    def test_two_tables_empty_day_shows_two_left(self):
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        remaining, slot = self._remaining_at([self._slot()], '19:00:00', party_size=2)
+        self.assertEqual(remaining, 2)
+        self.assertEqual(slot['max_capacity'], 2)
+        self.assertNotEqual(remaining, 50)
+        self.assertFalse(slot['is_full'])
+
+    def test_assigned_table_booking_reduces_overlapping_slot_only(self):
+        table_a = Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        date = self._monday()
+        Reservation.objects.create(
+            branch=self.branch,
+            table=table_a,
+            guest_name='Assigned Guest',
+            guest_phone='9000000001',
+            party_size=2,
+            reservation_date=date,
+            reservation_time=datetime.time(19, 0),
+            duration_minutes=60,
+            status=Reservation.Status.CONFIRMED,
+        )
+        slots = [
+            self._slot('19:00:00', '19:30:00'),
+            self._slot('20:00:00', '20:30:00'),
+        ]
+        annotated = self._annotate(slots, party_size=2)
+        by_time = {s['start_time']: s['remaining_capacity'] for s in annotated}
+        self.assertEqual(by_time['19:00:00'], 1)
+        self.assertEqual(by_time['20:00:00'], 2)
+
+    def test_unassigned_booking_consumes_one_unit(self):
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        date = self._monday()
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Unassigned Guest',
+            guest_phone='9000000002',
+            party_size=2,
+            reservation_date=date,
+            reservation_time=datetime.time(19, 0),
+            status=Reservation.Status.CONFIRMED,
+        )
+        remaining, _ = self._remaining_at([self._slot()], '19:00:00', party_size=2)
+        self.assertEqual(remaining, 1)
+
+    def test_merge_group_counts_as_one_unit(self):
+        merge_id = uuid.uuid4()
+        Table.objects.create(
+            branch=self.branch,
+            table_number='T1',
+            capacity=3,
+            merge_group_id=merge_id,
+            is_merge_primary=True,
+        )
+        Table.objects.create(
+            branch=self.branch,
+            table_number='T2',
+            capacity=3,
+            merge_group_id=merge_id,
+            is_merge_primary=False,
+        )
+        Table.objects.create(branch=self.branch, table_number='Solo4', capacity=4)
+        remaining, slot = self._remaining_at(
+            [self._slot()],
+            '19:00:00',
+            party_size=5,
+        )
+        # Merge seats 6 (one unit); solo 4 does not fit party of 5.
+        self.assertEqual(remaining, 1)
+        self.assertEqual(slot['max_capacity'], 1)
+
+    def test_owner_timeslot_ceiling_caps_table_capacity(self):
+        for i in range(3):
+            Table.objects.create(branch=self.branch, table_number=f'T{i}', capacity=4)
+        remaining, slot = self._remaining_at(
+            [self._slot(max_capacity=1)],
+            '19:00:00',
+            party_size=2,
+        )
+        self.assertEqual(remaining, 1)
+        self.assertEqual(slot['max_capacity'], 1)
+
+    def test_virtual_hours_path_no_longer_used_for_public_slots(self):
+        """Without custom TimeSlot rows, public API returns empty + not configured."""
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        self.branch.operating_hours = {
+            day: {'open': '18:00', 'close': '22:00', 'is_open': True}
+            for day in (
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday',
+            )
+        }
+        self.branch.save(update_fields=['operating_hours'])
+
+        date = self._monday()
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': date.isoformat(), 'party_size': 2},
+        )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        self.assertEqual(slot_rows, [])
+        self.assertFalse(meta.get('online_reservations_configured'))
+        self.assertIn('online reservations', (meta.get('message') or '').lower())
+
+
+class TableBasedCreateCapacityStage2Tests(TestCase):
+    """Stage 2: create must reject when table-based remaining capacity is 0."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='s2_owner',
+            email='s2_owner@test.com',
+            password='pass12345',
+            full_name='Stage2 Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.customer = User.objects.create_user(
+            username='s2_cust',
+            email='s2_cust@test.com',
+            password='pass12345',
+            full_name='Stage2 Customer',
+            role=User.Role.CUSTOMER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Stage2 Bistro',
+            slug='stage2-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours={
+                day: {'open': '18:00', 'close': '22:00', 'is_open': True}
+                for day in (
+                    'monday',
+                    'tuesday',
+                    'wednesday',
+                    'thursday',
+                    'friday',
+                    'saturday',
+                    'sunday',
+                )
+            },
+        )
+        # Custom TimeSlots required for public slot list (no operating-hours fallback).
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(18, 0),
+            end_time=datetime.time(22, 0),
+            slot_duration_minutes=30,
+            max_capacity=20,
+        )
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        self.client = APIClient()
+
+    def _monday(self):
+        day = timezone.now().date() + datetime.timedelta(days=1)
+        while day.weekday() != 0:
+            day += datetime.timedelta(days=1)
+        return day
+
+    def _create(self, *, guest_name, phone, party_size=2, time='19:00:00', table=None):
+        self.client.force_authenticate(user=self.customer)
+        payload = {
+            'branch': self.branch.id,
+            'guest_name': guest_name,
+            'guest_phone': phone,
+            'party_size': party_size,
+            'reservation_date': self._monday().isoformat(),
+            'reservation_time': time,
+        }
+        if table is not None:
+            payload['table'] = table.id
+        return self.client.post('/api/reservations/create/', payload, format='json')
+
+    def test_two_bookings_succeed_third_rejected(self):
+        first = self._create(guest_name='Guest One', phone='9111111111')
+        second = self._create(guest_name='Guest Two', phone='9222222222')
+        third = self._create(guest_name='Guest Three', phone='9333333333')
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertEqual(third.status_code, 400, third.data)
+        self.assertIn('full', str(third.data).lower())
+
+        # Display agrees with enforcement: 0 left after two unassigned bookings.
+        slots = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {
+                'date': self._monday().isoformat(),
+                'party_size': 2,
+            },
+        )
+        self.assertEqual(slots.status_code, 200)
+        slot_rows, _meta = _public_time_slots(slots)
+        slot_1900 = next(s for s in slot_rows if s['start_time'].startswith('19:00'))
+        self.assertEqual(slot_1900['remaining_capacity'], 0)
+        self.assertTrue(slot_1900['is_full'])
+
+    def test_owner_ceiling_rejects_even_when_tables_remain(self):
+        TimeSlot.objects.filter(branch=self.branch).update(max_capacity=1)
+        first = self._create(guest_name='Ceiling One', phone='9444444444')
+        second = self._create(guest_name='Ceiling Two', phone='9555555555')
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 400, second.data)
+        self.assertIn('full', str(second.data).lower())
+
+    def test_selected_table_conflict_still_enforced(self):
+        table_a = Table.objects.get(branch=self.branch, table_number='A')
+        first = self._create(
+            guest_name='Table Guest',
+            phone='9666666666',
+            table=table_a,
+        )
+        conflict = self._create(
+            guest_name='Conflict Guest',
+            phone='9777777777',
+            table=table_a,
+        )
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(conflict.status_code, 400, conflict.data)
+        self.assertIn('already booked', str(conflict.data).lower())
+
+        # Other free table can still be booked (table path skips unit-capacity assert).
+        table_b = Table.objects.get(branch=self.branch, table_number='B')
+        other = self._create(
+            guest_name='Other Table',
+            phone='9888888888',
+            table=table_b,
+        )
+        self.assertEqual(other.status_code, 201, other.data)
+
+
+class ZeroTablesBlockStage3Tests(TestCase):
+    """Stage 3: zero configured tables blocks online create; staff/phone still allowed."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='s3_owner',
+            email='s3_owner@test.com',
+            password='pass12345',
+            full_name='Stage3 Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.customer = User.objects.create_user(
+            username='s3_cust',
+            email='s3_cust@test.com',
+            password='pass12345',
+            full_name='Stage3 Customer',
+            role=User.Role.CUSTOMER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Stage3 Bistro',
+            slug='stage3-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours={
+                day: {'open': '18:00', 'close': '22:00', 'is_open': True}
+                for day in (
+                    'monday',
+                    'tuesday',
+                    'wednesday',
+                    'thursday',
+                    'friday',
+                    'saturday',
+                    'sunday',
+                )
+            },
+        )
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(22, 0),
+        )
+        self.client = APIClient()
+
+    def _monday(self):
+        day = timezone.now().date() + datetime.timedelta(days=1)
+        while day.weekday() != 0:
+            day += datetime.timedelta(days=1)
+        return day
+
+    def test_customer_blocked_when_branch_has_no_tables(self):
+        self.assertFalse(Table.objects.filter(branch=self.branch).exists())
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.post(
+            '/api/reservations/create/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Customer One',
+                'guest_phone': '9000000001',
+                'party_size': 2,
+                'reservation_date': self._monday().isoformat(),
+                'reservation_time': '19:00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        message = str(response.data).lower()
+        self.assertIn('seating', message)
+        self.assertIn('call', message)
+        self.assertNotIn('full', message)
+        self.assertFalse(
+            Reservation.objects.filter(branch=self.branch, guest_phone='9000000001').exists()
+        )
+
+    def test_staff_phone_create_allowed_with_zero_tables(self):
+        self.assertFalse(Table.objects.filter(branch=self.branch).exists())
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Phone Guest',
+                'guest_phone': '9000000002',
+                'party_size': 2,
+                'reservation_date': self._monday().isoformat(),
+                'reservation_time': '19:00:00',
+                'source': 'phone',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['data']['source'], 'phone')
+        self.assertTrue(
+            Reservation.objects.filter(branch=self.branch, guest_phone='9000000002').exists()
+        )
+
+    def test_customer_create_still_works_when_tables_exist(self):
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        Table.objects.create(branch=self.branch, table_number='B', capacity=4)
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.post(
+            '/api/reservations/create/',
+            {
+                'branch': self.branch.id,
+                'guest_name': 'Customer Two',
+                'guest_phone': '9000000003',
+                'party_size': 2,
+                'reservation_date': self._monday().isoformat(),
+                'reservation_time': '19:00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(
+            Reservation.objects.filter(branch=self.branch, guest_phone='9000000003').exists()
+        )
+
+
+class OperatingHoursKeyAndNoSeatingCopyTests(TestCase):
+    """Follow-ups: abbrev hours keys + no_seating vs full distinction."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='hours_owner',
+            email='hours_owner@test.com',
+            password='pass12345',
+            full_name='Hours Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Hours Bistro',
+            slug='hours-bistro',
+            approval_status='approved',
+            is_active=True,
+            operating_hours={
+                day: {'open': '10:00', 'close': '23:00', 'is_open': True}
+                for day in (
+                    'monday',
+                    'tuesday',
+                    'wednesday',
+                    'thursday',
+                    'friday',
+                    'saturday',
+                    'sunday',
+                )
+            },
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Abbrev Hours',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours={
+                day: {'open': '10:00', 'close': '22:00', 'is_open': True}
+                for day in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+            },
+        )
+
+    def _monday(self):
+        day = timezone.now().date() + datetime.timedelta(days=1)
+        while day.weekday() != 0:
+            day += datetime.timedelta(days=1)
+        return day
+
+    def test_abbrev_operating_hours_keys_generate_monday_slots(self):
+        from rb.operating_hours_utils import resolve_day_hours
+        from rb.reservation_utils import generate_virtual_time_slots
+
+        date = self._monday()
+        resolved = resolve_day_hours(self.branch.operating_hours, date.weekday())
+        self.assertIsNotNone(resolved)
+        self.assertTrue(resolved.get('is_open'))
+
+        slots = generate_virtual_time_slots(self.branch, date)
+        self.assertGreater(len(slots), 0)
+        self.assertTrue(any(s['start_time'].startswith('10:00') for s in slots))
+
+    def test_zero_tables_marks_unavailable_reason_no_seating(self):
+        date = self._monday()
+        slots = generate_virtual_time_slots(self.branch, date)
+        annotated = annotate_slots_with_capacity(self.branch, date, slots, party_size=2)
+        self.assertTrue(annotated)
+        for slot in annotated:
+            self.assertEqual(slot['remaining_capacity'], 0)
+            self.assertTrue(slot['is_full'])
+            self.assertEqual(slot['unavailable_reason'], 'no_seating')
+            self.assertFalse(slot['seating_configured'])
+
+    def test_booked_out_branch_marks_unavailable_reason_full(self):
+        Table.objects.create(branch=self.branch, table_number='Only', capacity=4)
+        date = self._monday()
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Taken',
+            guest_phone='9000000099',
+            party_size=2,
+            reservation_date=date,
+            reservation_time=datetime.time(19, 0),
+            status=Reservation.Status.CONFIRMED,
+        )
+        slot = {
+            'id': -1,
+            'day_of_week': 0,
+            'day_name': 'Monday',
+            'start_time': '19:00:00',
+            'end_time': '19:30:00',
+            'slot_duration_minutes': 30,
+            'max_capacity': None,
+            'is_active': True,
+        }
+        annotated = annotate_slots_with_capacity(self.branch, date, [slot], party_size=2)
+        self.assertEqual(annotated[0]['unavailable_reason'], 'full')
+        self.assertTrue(annotated[0]['seating_configured'])
+
+    def test_custom_timeslots_still_returned_by_public_api(self):
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(22, 0),
+            slot_duration_minutes=30,
+            max_capacity=10,
+        )
+        date = self._monday()
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': date.isoformat(), 'party_size': 2},
+        )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        self.assertTrue(meta.get('online_reservations_configured'))
+        self.assertTrue(slot_rows)
+        self.assertTrue(any(s['start_time'].startswith('19:00') for s in slot_rows))
+
+
+class PublicBranchReservationSetupTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='setup_owner',
+            email='setup_owner@test.com',
+            password='pass12345',
+            full_name='Setup Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Setup Bistro',
+            slug='setup-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        self.client = APIClient()
+
+    def test_setup_false_when_no_timeslots(self):
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/reservation-setup/',
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.data['data']
+        self.assertFalse(data['online_reservations_configured'])
+        self.assertIn('online reservations', (data.get('message') or '').lower())
+
+    def test_setup_true_when_branch_has_timeslots(self):
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(22, 0),
+        )
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/reservation-setup/',
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.data['data']
+        self.assertTrue(data['online_reservations_configured'])
+        self.assertIsNone(data.get('message'))
+
+
+class PublicBranchTimeSlotMessageTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='msg_owner',
+            email='msg_owner@test.com',
+            password='pass12345',
+            full_name='Message Owner',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Message Bistro',
+            slug='message-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        self.client = APIClient()
+
+    def test_message_for_day_without_timeslot_rows(self):
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=1,
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(21, 0),
+            slot_duration_minutes=60,
+            max_capacity=10,
+        )
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': '2026-07-27'},
+        )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        self.assertEqual(slot_rows, [])
+        self.assertTrue(meta.get('online_reservations_configured'))
+        self.assertEqual(meta.get('message'), 'No reservation times available on this date — try another day.')
+
+    def test_message_for_today_when_all_slots_filtered_by_lead_buffer(self):
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+
+        ist = ZoneInfo('Asia/Kolkata')
+        frozen = datetime.datetime(2026, 7, 27, 12, 35, tzinfo=ist)
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(12, 0),
+            end_time=datetime.time(13, 0),
+            slot_duration_minutes=60,
+            max_capacity=20,
+        )
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(13, 0),
+            end_time=datetime.time(14, 0),
+            slot_duration_minutes=60,
+            max_capacity=20,
+        )
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': '2026-07-27'},
+            )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        self.assertEqual(slot_rows, [])
+        self.assertTrue(meta.get('online_reservations_configured'))
+        self.assertEqual(meta.get('message'), 'No reservation times remain for today.')
+

@@ -971,6 +971,36 @@ body {
   display: none;
 }
 
+@keyframes walkin-ready-flash {
+  0% {
+    background-color: #bbf7d0;
+  }
+  35% {
+    background-color: #4ade80;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes walkin-ready-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+.walkin-ready-flash {
+  animation: walkin-ready-flash 1.4s ease-out 2;
+}
+
+.walkin-ready-pulse {
+  animation: walkin-ready-pulse 0.7s ease-in-out 4;
+}
+
 @media print {
   body * {
     visibility: hidden !important;

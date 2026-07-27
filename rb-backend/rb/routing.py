@@ -4,6 +4,7 @@ from rb.consumers import (
     BranchKdsConsumer,
     BranchOrderStatusConsumer,
     OrderStatusConsumer,
+    StaffPersonalConsumer,
     SupportTicketChatConsumer,
 )
 
@@ -15,4 +16,5 @@ websocket_urlpatterns = [
         r'ws/restaurants/(?P<restaurant_id>\d+)/branches/(?P<branch_id>\d+)/kds/$',
         BranchKdsConsumer.as_asgi(),
     ),
+    re_path(r'ws/staff/me/$', StaffPersonalConsumer.as_asgi()),
 ]

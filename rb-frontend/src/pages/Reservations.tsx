@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { format } from 'date-fns';
 import { Calendar, Clock, Loader2, MapPin, RefreshCw, Users, X } from 'lucide-react';
 
 import AppLayout from '@/components/layout/AppLayout';
 import { ModeNavLink } from '@/hooks/useModeSwitchGuard';
 import { ORDER_MODE_HUB_PATHS } from '@/lib/orderMode';
 import { useCancelReservation, useMyReservations } from '@/hooks/useReservations';
+import { formatReservationTime } from '@/lib/reservationSlots';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -140,7 +142,7 @@ const Reservations = () => {
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Clock className="h-4 w-4" />
-                    {reservation.reservation_time.slice(0, 5)}
+                    {formatReservationTime(reservation.reservation_time)}
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Users className="h-4 w-4" />
@@ -149,10 +151,17 @@ const Reservations = () => {
                   {reservation.table_number && (
                     <div className="flex items-center gap-2 text-gray-600">
                       <MapPin className="h-4 w-4" />
-                      Table {reservation.table_number}
+                      {reservation.table_number.includes('(merged)')
+                        ? reservation.table_number
+                        : `Table ${reservation.table_number}`}
                     </div>
                   )}
                 </div>
+                {reservation.created_at ? (
+                  <p className="px-4 pb-2 text-xs text-muted-foreground">
+                    Booked on {format(new Date(reservation.created_at), 'dd MMM yyyy')}
+                  </p>
+                ) : null}
                 <div className="flex items-center justify-between px-4 pb-3">
                   <div>
                     <span className="text-xs text-gray-400">Ref: </span>

@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from rb.models import Table, WalkInQueue
 from rb.permissions import IsAdminOrAreaAdmin, get_branch_queryset_for_admin
+from rb.walkin_services import expire_stale_walkin_entries
 
 
 def _paginate(request, queryset, default_size=50):
@@ -33,6 +34,7 @@ class AdminWalkInQueueListView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrAreaAdmin]
 
     def get(self, request):
+        expire_stale_walkin_entries()
         branch_ids = list(_scoped_branches(request.user).values_list('id', flat=True))
         qs = (
             WalkInQueue.objects.filter(branch_id__in=branch_ids)

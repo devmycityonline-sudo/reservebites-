@@ -41,6 +41,17 @@ export interface TakeawayOrderItem {
   item_status?: 'active' | 'cancelled';
   is_combo?: boolean;
   component_sub_lines?: { name: string; quantity: number; variant_name?: string }[];
+  hsn_sac_code?: string;
+  taxable_value?: string;
+  cgst_percent?: string;
+  sgst_percent?: string;
+  igst_percent?: string;
+  cess_percent?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  cess_amount?: string;
+  tax_amount?: string;
 }
 
 export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
@@ -73,6 +84,29 @@ export interface TakeawayOrder {
   status: TakeawayOrderStatus;
   subtotal: string;
   tax_amount: string;
+  taxable_value?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  cess_amount?: string;
+  is_inter_state_tax?: boolean;
+  invoice_number?: string;
+  restaurant_gstin_snapshot?: string;
+  platform_gstin_snapshot?: string;
+  restaurant_taxable_value?: string;
+  restaurant_cgst_amount?: string;
+  restaurant_sgst_amount?: string;
+  restaurant_igst_amount?: string;
+  restaurant_cess_amount?: string;
+  restaurant_tax_amount?: string;
+  platform_taxable_value?: string;
+  platform_cgst_amount?: string;
+  platform_sgst_amount?: string;
+  platform_igst_amount?: string;
+  platform_cess_amount?: string;
+  platform_tax_amount?: string;
+  packaging_fee?: string;
+  platform_fee?: string;
   discount_amount: string;
   offer_code?: string;
   loyalty_points_redeemed?: number;
@@ -230,6 +264,8 @@ export interface OrderTrackData {
   subtotal?: string;
   discount_amount?: string;
   delivery_fee?: string;
+  packaging_fee?: string;
+  platform_fee?: string;
   tax_amount?: string;
   total_amount?: string;
   delivery_instructions?: string;

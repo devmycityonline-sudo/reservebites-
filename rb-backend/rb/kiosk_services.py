@@ -100,9 +100,11 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
     line_items = validated_data['line_items']
     offer = validated_data.get('offer')
     offer_discount = validated_data.get('offer_discount') or Decimal('0')
-    subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
-    if offer_discount > 0:
-        total_amount = max(total_amount - offer_discount, Decimal('0'))
+    subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
+        line_items,
+        discount_amount=offer_discount,
+        branch=branch,
+    )
     guest_user = get_or_create_kiosk_guest_user(branch)
     token_number = allocate_kiosk_token_number(branch)
     table_number = assign_kiosk_table_label() if service_type == Order.ServiceType.DINE_IN else ''
@@ -161,6 +163,13 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
                 components_snapshot=item_data.get('components_snapshot'),
                 item_total=item_data['item_total'],
             )
+
+        from rb.tax_services import apply_tax_result_to_order
+        from rb.takeaway_services import apply_line_tax_snapshots
+
+        apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+        order.save()
+        apply_line_tax_snapshots(order.items.all(), tax_result)
 
         log_order_status_change(order, '', initial_status, changed_by=None)
         if service_type == Order.ServiceType.TAKEAWAY:

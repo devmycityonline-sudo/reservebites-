@@ -10,9 +10,12 @@ from rb.models import Floor, RestaurantStaff, Table
 from rb.restaurant_permissions import (
     IsBranchOwnerTableStructure,
     IsBranchStaffOrOwnerForTables,
+    deny_unless_can_service_table,
+    deny_unless_floor_manager,
     get_branch_for_user,
     get_branch_table_or_404,
     get_owner_branch_or_404,
+    staff_is_assignable_as_table_waiter,
     user_owns_branch,
 )
 from rb.table_serializers import (
@@ -141,13 +144,39 @@ def _matching_merge_group_ids(queryset, party_size):
     )
 
 
-def _apply_table_list_filters(queryset, request):
+def _apply_table_list_filters(queryset, request, *, branch=None):
     floor_id = request.query_params.get('floor_id')
     if floor_id is not None:
         if floor_id in ('none', 'null', ''):
             queryset = queryset.filter(floor__isnull=True)
         else:
             queryset = queryset.filter(floor_id=floor_id)
+
+    assigned_to_me = request.query_params.get('assigned_to_me')
+    if assigned_to_me is not None and str(assigned_to_me).lower() in ('1', 'true', 'yes'):
+        # Resolve RestaurantStaff from JWT user — never trust a client staff_id.
+        staff = None
+        user = getattr(request, 'user', None)
+        user_id = getattr(user, 'pk', None) or getattr(user, 'id', None)
+        if (
+            branch is not None
+            and user is not None
+            and getattr(user, 'is_authenticated', False)
+            and user_id is not None
+        ):
+            staff = (
+                RestaurantStaff.objects.filter(
+                    user_id=user_id,
+                    restaurant_id=branch.restaurant_id,
+                    is_active=True,
+                )
+                .order_by('id')
+                .first()
+            )
+        if staff is None:
+            queryset = queryset.none()
+        else:
+            queryset = queryset.filter(assigned_waiter_id=staff.id)
 
     available_for = request.query_params.get('available_for')
     if available_for is not None:
@@ -203,7 +232,9 @@ class TableListCreateView(APIView):
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
         tables_qs = _table_queryset(branch)
-        tables_qs = _apply_table_list_filters(tables_qs, request).order_by('table_number')
+        tables_qs = _apply_table_list_filters(tables_qs, request, branch=branch).order_by(
+            'table_number'
+        )
         table_list = list(tables_qs)
         serializer = TableSerializer(
             table_list,
@@ -247,6 +278,14 @@ class TableDetailView(APIView):
 
         is_owner = user_owns_branch(request.user, restaurant_id, branch_id)
         if not is_owner:
+            manager_deny = deny_unless_floor_manager(
+                request.user,
+                restaurant_id,
+                branch_id,
+                action='reposition tables on the floor plan',
+            )
+            if manager_deny:
+                return error_response(manager_deny, status=status.HTTP_403_FORBIDDEN)
             allowed_keys = {'position_x', 'position_y'}
             extra = set(request.data.keys()) - allowed_keys
             if extra:
@@ -328,6 +367,12 @@ class TableStatusUpdateView(APIView):
                     'Only the owner can mark a table inactive or reactivate it.',
                     status=status.HTTP_403_FORBIDDEN,
                 )
+
+        service_deny = deny_unless_can_service_table(
+            request.user, restaurant_id, branch_id, table
+        )
+        if service_deny:
+            return error_response(service_deny, status=status.HTTP_403_FORBIDDEN)
 
         allowed = STATUS_TRANSITIONS.get(table.status, set())
         if new_status not in allowed:
@@ -463,6 +508,11 @@ class TableMergeView(APIView):
     @transaction.atomic
     def post(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        manager_deny = deny_unless_floor_manager(
+            request.user, restaurant_id, branch_id, action='merge tables'
+        )
+        if manager_deny:
+            return error_response(manager_deny, status=status.HTTP_403_FORBIDDEN)
         serializer = TableMergeSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -494,6 +544,11 @@ class TableSplitView(APIView):
     @transaction.atomic
     def post(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        manager_deny = deny_unless_floor_manager(
+            request.user, restaurant_id, branch_id, action='split merged tables'
+        )
+        if manager_deny:
+            return error_response(manager_deny, status=status.HTTP_403_FORBIDDEN)
         table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
         if not table.merge_group_id:
             return error_response('This table is not part of a merge group.', status=400)
@@ -543,6 +598,11 @@ class TableAssignWaiterView(APIView):
 
     def patch(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        manager_deny = deny_unless_floor_manager(
+            request.user, restaurant_id, branch_id, action='assign waiters to tables'
+        )
+        if manager_deny:
+            return error_response(manager_deny, status=status.HTTP_403_FORBIDDEN)
         table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
         serializer = TableAssignWaiterSerializer(data=request.data)
         if not serializer.is_valid():
@@ -562,6 +622,11 @@ class TableAssignWaiterView(APIView):
                     'This staff member does not belong to this branch.',
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            if not staff_is_assignable_as_table_waiter(waiter):
+                return error_response(
+                    'Only waiter-level staff can be assigned to a table.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             table.assigned_waiter = waiter
         table.save(update_fields=['assigned_waiter', 'updated_at'])
         return success_response(
@@ -576,6 +641,11 @@ class TableGuestCountView(APIView):
     def patch(self, request, restaurant_id, branch_id, pk):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
         table = get_object_or_404(Table, id=pk, branch=branch, is_active=True)
+        service_deny = deny_unless_can_service_table(
+            request.user, restaurant_id, branch_id, table
+        )
+        if service_deny:
+            return error_response(service_deny, status=status.HTTP_403_FORBIDDEN)
         serializer = TableGuestCountSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -622,6 +692,7 @@ class BranchStaffListView(APIView):
                 'role': member.role,
             }
             for member in staff_members
+            if staff_is_assignable_as_table_waiter(member)
         ]
         return success_list_response(BranchStaffMemberSerializer(payload, many=True).data)
 
@@ -650,3 +721,44 @@ class PublicTableResolveView(APIView):
             if primary:
                 table = primary
         return success_response(PublicTableSerializer(table).data)
+
+
+class PublicTableCallWaiterView(APIView):
+    """POST /api/table/<uuid:token>/call-waiter/ — guest requests assistance."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, token):
+        from rest_framework.response import Response
+
+        from rb.call_waiter_services import (
+            CALL_WAITER_COOLDOWN_SECONDS,
+            call_waiter_for_table,
+            cooldown_remaining_seconds,
+            resolve_public_table_for_token,
+        )
+
+        table = resolve_public_table_for_token(token)
+        if table is None:
+            return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+
+        remaining = cooldown_remaining_seconds(table.id)
+        if remaining > 0:
+            message = (
+                f'Waiter was already called. Please wait {remaining} seconds before calling again.'
+            )
+            return Response(
+                {
+                    'success': False,
+                    'error': message,
+                    'message': message,
+                    'data': {
+                        'retry_after_seconds': remaining,
+                        'cooldown_seconds': CALL_WAITER_COOLDOWN_SECONDS,
+                    },
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        payload = call_waiter_for_table(table)
+        return success_response(payload, message='Waiter has been called')

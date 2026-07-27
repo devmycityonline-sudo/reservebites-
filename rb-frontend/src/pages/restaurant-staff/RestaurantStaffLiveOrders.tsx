@@ -93,7 +93,7 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 
 import { cn } from "@/lib/utils";
-
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { kdsApi } from "@/services/kdsApi";
 
 import type { KdsQueueOrder } from "@/types/order";
@@ -581,7 +581,7 @@ const StaffKdsWorkspace = ({
 
                     </span>
 
-                    <span>{item.item_total}</span>
+                    <span>{formatMoneyAmount(item.item_total)}</span>
 
                   </li>
 

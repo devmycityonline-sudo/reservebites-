@@ -3,7 +3,6 @@ import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
 const GUEST_CART_KEY = 'rb_guest_cart';
 // Fallback until guest cart resolves branch-specific fee from API
 const DEFAULT_DELIVERY_FEE = 40;
-const GST_RATE = 0.05;
 
 export type GuestCartLine = {
   localId: number;
@@ -43,6 +42,18 @@ export type AddToCartDisplayMeta = {
   };
 };
 
+export type GuestTaxOverlay = {
+  tax_amount: string;
+  total_amount: string;
+  delivery_fee?: string;
+  packaging_fee?: string;
+  platform_fee?: string;
+  tax_unavailable?: boolean;
+  tax_error?: string | null;
+  /** True until /api/tax/preview/ returns (never show flat 5% as exact). */
+  tax_pending?: boolean;
+};
+
 function nextLocalId(items: GuestCartLine[]) {
   const min = items.reduce((m, item) => Math.min(m, item.localId), 0);
   return min <= 0 ? min - 1 : -1;
@@ -53,16 +64,40 @@ function lineTotal(line: GuestCartLine) {
   return (unit * line.payload.quantity).toFixed(2);
 }
 
-function computeTotals(items: GuestCartLine[], serviceType: AddToCartPayload['service_type']) {
-  const subtotal = items.reduce((sum, line) => sum + parseFloat(lineTotal(line)), 0);
-  const deliveryFee = serviceType === 'delivery' ? DEFAULT_DELIVERY_FEE : 0;
-  const taxAmount = subtotal * GST_RATE;
-  const total = subtotal + deliveryFee + taxAmount;
+function computeSubtotal(items: GuestCartLine[]) {
+  return items.reduce((sum, line) => sum + parseFloat(lineTotal(line)), 0);
+}
+
+/** Local totals without inventing GST — tax filled by taxPreviewApi overlay. */
+function computeTotals(
+  items: GuestCartLine[],
+  serviceType: AddToCartPayload['service_type'],
+  taxOverlay?: GuestTaxOverlay | null,
+) {
+  const subtotal = computeSubtotal(items);
+  const deliveryFee =
+    taxOverlay?.delivery_fee != null
+      ? parseFloat(taxOverlay.delivery_fee)
+      : serviceType === 'delivery'
+        ? DEFAULT_DELIVERY_FEE
+        : 0;
+  const taxAmount = taxOverlay ? parseFloat(taxOverlay.tax_amount || '0') : 0;
+  const packagingFee = taxOverlay?.packaging_fee != null ? parseFloat(taxOverlay.packaging_fee) : 0;
+  const platformFee = taxOverlay?.platform_fee != null ? parseFloat(taxOverlay.platform_fee) : 0;
+  const total =
+    taxOverlay?.total_amount != null
+      ? parseFloat(taxOverlay.total_amount)
+      : subtotal + deliveryFee + packagingFee + platformFee + taxAmount;
   return {
     subtotal: subtotal.toFixed(2),
     delivery_fee: deliveryFee.toFixed(2),
+    packaging_fee: packagingFee.toFixed(2),
+    platform_fee: platformFee.toFixed(2),
     tax_amount: taxAmount.toFixed(2),
     total_amount: total.toFixed(2),
+    tax_unavailable: taxOverlay?.tax_unavailable ?? false,
+    tax_error: taxOverlay?.tax_error ?? null,
+    tax_pending: taxOverlay?.tax_pending ?? !taxOverlay,
   };
 }
 
@@ -84,8 +119,11 @@ function toCartItem(line: GuestCartLine): CartItemAPI {
   };
 }
 
-export function guestCartToApi(store: GuestCartStore): CartAPI {
-  const totals = computeTotals(store.items, store.service_type);
+export function guestCartToApi(
+  store: GuestCartStore,
+  taxOverlay?: GuestTaxOverlay | null,
+): CartAPI {
+  const totals = computeTotals(store.items, store.service_type, taxOverlay);
   return {
     id: 0,
     branch: store.branch_id,
@@ -93,9 +131,26 @@ export function guestCartToApi(store: GuestCartStore): CartAPI {
     restaurant: store.restaurant,
     items: store.items.map(toCartItem),
     item_count: store.items.length,
-    ...totals,
+    subtotal: totals.subtotal,
+    delivery_fee: totals.delivery_fee,
+    packaging_fee: totals.packaging_fee,
+    platform_fee: totals.platform_fee,
+    tax_amount: totals.tax_amount,
+    total_amount: totals.total_amount,
+    tax_unavailable: totals.tax_unavailable,
+    tax_error: totals.tax_error,
+    tax_pending: totals.tax_pending,
     updated_at: new Date().toISOString(),
   };
+}
+
+export function guestCartPreviewItems(store: GuestCartStore) {
+  return store.items.map((line) => ({
+    menu_item_id: line.payload.menu_item_id,
+    variant_id: line.payload.variant_id ?? null,
+    quantity: line.payload.quantity,
+    addon_ids: line.payload.selected_addons ?? [],
+  }));
 }
 
 export function loadGuestCart(): GuestCartStore | null {

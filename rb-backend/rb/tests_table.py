@@ -109,7 +109,7 @@ class TableManagementTests(TestCase):
         url = f'{self.base_url}{table.id}/status/'
         response = self.client.patch(
             url,
-            {'status': Table.Status.OCCUPIED, 'version': table.version},
+            {'status': Table.Status.CLEANING, 'version': table.version},
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -155,3 +155,339 @@ class TableManagementTests(TestCase):
         table.refresh_from_db()
         self.assertEqual(table.status, Table.Status.RESERVED)
         self.assertEqual(table.version, 1)
+
+
+WAITER_PERMISSIONS = {
+    'orders': True,
+    'menu': False,
+    'tables': True,
+    'reservations': False,
+    'takeaway': False,
+    'pos': False,
+    'kds': False,
+    'inventory': False,
+}
+
+MANAGER_PERMISSIONS = {
+    'orders': True,
+    'menu': True,
+    'tables': True,
+    'reservations': True,
+    'takeaway': True,
+    'pos': True,
+    'kds': True,
+    'inventory': True,
+}
+
+
+class TableFloorAccessControlTests(TestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='floor_owner',
+            email='floor_owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='Floor Access Restaurant',
+            slug='floor-access-restaurant',
+            owner=self.owner,
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='floor-branch',
+            name='Main',
+            is_active=True,
+        )
+
+        self.waiter_user = UserModel.objects.create_user(
+            username='floor_waiter',
+            email='floor_waiter@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Floor Waiter',
+        )
+        self.other_waiter_user = UserModel.objects.create_user(
+            username='other_floor_waiter',
+            email='other_floor_waiter@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Other Waiter',
+        )
+        self.manager_user = UserModel.objects.create_user(
+            username='floor_manager',
+            email='floor_manager@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Floor Manager',
+        )
+
+        from rb.models import RestaurantStaff
+
+        self.waiter = RestaurantStaff.objects.create(
+            user=self.waiter_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.STAFF,
+            permissions=WAITER_PERMISSIONS,
+            is_active=True,
+        )
+        self.other_waiter = RestaurantStaff.objects.create(
+            user=self.other_waiter_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.STAFF,
+            permissions=WAITER_PERMISSIONS,
+            is_active=True,
+        )
+        self.manager = RestaurantStaff.objects.create(
+            user=self.manager_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.STAFF,
+            permissions=MANAGER_PERMISSIONS,
+            is_active=True,
+        )
+
+        self.own_table = Table.objects.create(
+            branch=self.branch,
+            table_number='W1',
+            capacity=4,
+            status=Table.Status.OCCUPIED,
+            assigned_waiter=self.waiter,
+            guest_count=2,
+        )
+        self.other_table = Table.objects.create(
+            branch=self.branch,
+            table_number='W2',
+            capacity=4,
+            status=Table.Status.OCCUPIED,
+            assigned_waiter=self.other_waiter,
+            guest_count=3,
+        )
+
+        self.base_url = (
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/tables/'
+        )
+        self.waiter_client = APIClient()
+        self.waiter_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.waiter_user).access_token}'
+        )
+        self.manager_client = APIClient()
+        self.manager_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.manager_user).access_token}'
+        )
+        self.owner_client = APIClient()
+        self.owner_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.owner).access_token}'
+        )
+
+    def test_waiter_can_update_status_on_own_table_without_clearing_assignment(self):
+        url = f'{self.base_url}{self.own_table.id}/status/'
+        response = self.waiter_client.patch(
+            url,
+            {'status': Table.Status.AVAILABLE, 'version': self.own_table.version},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.own_table.refresh_from_db()
+        self.assertEqual(self.own_table.status, Table.Status.AVAILABLE)
+        self.assertEqual(self.own_table.assigned_waiter_id, self.waiter.id)
+        self.assertEqual(self.own_table.guest_count, 0)
+
+    def test_waiter_cannot_update_status_on_other_table(self):
+        url = f'{self.base_url}{self.other_table.id}/status/'
+        response = self.waiter_client.patch(
+            url,
+            {'status': Table.Status.AVAILABLE, 'version': self.other_table.version},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_waiter_can_update_guest_count_on_own_table_only(self):
+        own_url = f'{self.base_url}{self.own_table.id}/guest-count/'
+        other_url = f'{self.base_url}{self.other_table.id}/guest-count/'
+        ok = self.waiter_client.patch(own_url, {'guest_count': 4}, format='json')
+        denied = self.waiter_client.patch(other_url, {'guest_count': 1}, format='json')
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+        self.own_table.refresh_from_db()
+        self.assertEqual(self.own_table.guest_count, 4)
+
+    def test_waiter_cannot_assign_waiter_merge_or_reposition(self):
+        assign = self.waiter_client.patch(
+            f'{self.base_url}{self.own_table.id}/assign-waiter/',
+            {'waiter_id': self.other_waiter.id},
+            format='json',
+        )
+        merge = self.waiter_client.post(
+            f'{self.base_url}merge/',
+            {
+                'table_ids': [self.own_table.id, self.other_table.id],
+                'primary_table_id': self.own_table.id,
+            },
+            format='json',
+        )
+        reposition = self.waiter_client.patch(
+            f'{self.base_url}{self.own_table.id}/',
+            {'position_x': 120, 'position_y': 80},
+            format='json',
+        )
+        self.assertEqual(assign.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(merge.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(reposition.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_manager_and_owner_retain_full_control(self):
+        for client in (self.manager_client, self.owner_client):
+            self.other_table.status = Table.Status.OCCUPIED
+            self.other_table.version = 0
+            self.other_table.assigned_waiter = self.other_waiter
+            self.other_table.save(
+                update_fields=['status', 'version', 'assigned_waiter', 'updated_at']
+            )
+            status_resp = client.patch(
+                f'{self.base_url}{self.other_table.id}/status/',
+                {'status': Table.Status.CLEANING, 'version': self.other_table.version},
+                format='json',
+            )
+            self.assertEqual(status_resp.status_code, status.HTTP_200_OK)
+            assign = client.patch(
+                f'{self.base_url}{self.other_table.id}/assign-waiter/',
+                {'waiter_id': self.waiter.id},
+                format='json',
+            )
+            self.assertEqual(assign.status_code, status.HTTP_200_OK)
+            reposition = client.patch(
+                f'{self.base_url}{self.other_table.id}/',
+                {'position_x': 40, 'position_y': 60},
+                format='json',
+            )
+            self.assertEqual(reposition.status_code, status.HTTP_200_OK)
+
+    def test_empty_permissions_are_waiter_level_not_floor_manager(self):
+        from rb.models import RestaurantStaff
+        from rb.restaurant_permissions import user_is_floor_manager
+
+        bare_user = UserModel.objects.create_user(
+            username='bare_perms_waiter',
+            email='bare_perms@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Bare Perms',
+        )
+        bare_staff = RestaurantStaff.objects.create(
+            user=bare_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.STAFF,
+            permissions={},
+            is_active=True,
+        )
+        self.assertFalse(
+            user_is_floor_manager(bare_user, self.restaurant.id, self.branch.id)
+        )
+        # Still gets waiter-safe module defaults (orders + tables).
+        self.assertTrue(bare_staff.get_permissions()['tables'])
+        self.assertFalse(bare_staff.get_permissions()['kds'])
+        self.assertFalse(bare_staff.get_permissions()['reservations'])
+
+        own = Table.objects.create(
+            branch=self.branch,
+            table_number='BARE1',
+            capacity=2,
+            status=Table.Status.OCCUPIED,
+            assigned_waiter=bare_staff,
+            guest_count=1,
+        )
+        other = Table.objects.create(
+            branch=self.branch,
+            table_number='BARE2',
+            capacity=2,
+            status=Table.Status.OCCUPIED,
+            assigned_waiter=self.other_waiter,
+            guest_count=1,
+        )
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(bare_user).access_token}'
+        )
+        ok = client.patch(
+            f'{self.base_url}{own.id}/status/',
+            {'status': Table.Status.AVAILABLE, 'version': own.version},
+            format='json',
+        )
+        denied_other = client.patch(
+            f'{self.base_url}{other.id}/status/',
+            {'status': Table.Status.AVAILABLE, 'version': other.version},
+            format='json',
+        )
+        denied_assign = client.patch(
+            f'{self.base_url}{own.id}/assign-waiter/',
+            {'waiter_id': None},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(denied_other.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(denied_assign.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_explicit_waiter_and_manager_presets_unchanged(self):
+        from rb.restaurant_permissions import user_is_floor_manager
+
+        self.assertFalse(
+            user_is_floor_manager(self.waiter_user, self.restaurant.id, self.branch.id)
+        )
+        self.assertTrue(
+            user_is_floor_manager(self.manager_user, self.restaurant.id, self.branch.id)
+        )
+        self.assertTrue(
+            user_is_floor_manager(self.owner, self.restaurant.id, self.branch.id)
+        )
+
+    def test_staff_members_list_only_waiter_level(self):
+        from rb.models import RestaurantStaff
+
+        kitchen_user = UserModel.objects.create_user(
+            username='kitchen_assign',
+            email='kitchen_assign@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Kitchen Person',
+        )
+        RestaurantStaff.objects.create(
+            user=kitchen_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.KITCHEN,
+            permissions={'orders': False, 'tables': False, 'kds': True},
+            is_active=True,
+        )
+        response = self.manager_client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-members/'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row['waiter_id'] for row in response.data['data']}
+        self.assertIn(self.waiter.id, ids)
+        self.assertIn(self.other_waiter.id, ids)
+        self.assertNotIn(self.manager.id, ids)
+        self.assertEqual(len(ids), 2)
+
+    def test_assign_rejects_manager_level_staff(self):
+        response = self.manager_client.patch(
+            f'{self.base_url}{self.own_table.id}/assign-waiter/',
+            {'waiter_id': self.manager.id},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.own_table.refresh_from_db()
+        self.assertEqual(self.own_table.assigned_waiter_id, self.waiter.id)
+
+    def test_assign_accepts_waiter_level_staff(self):
+        response = self.manager_client.patch(
+            f'{self.base_url}{self.own_table.id}/assign-waiter/',
+            {'waiter_id': self.other_waiter.id},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.own_table.refresh_from_db()
+        self.assertEqual(self.own_table.assigned_waiter_id, self.other_waiter.id)

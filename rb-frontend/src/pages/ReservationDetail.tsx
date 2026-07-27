@@ -1,9 +1,11 @@
 import { Link, useParams } from 'react-router-dom';
-import { Calendar, Clock, Hash, MapPin, Phone, Users, ChevronLeft } from 'lucide-react';
+import { format } from 'date-fns';
+import { Calendar, Clock, MapPin, Phone, User, Users, ChevronLeft } from 'lucide-react';
 
 import AppLayout from '@/components/layout/AppLayout';
 import { Button } from '@/components/ui/button';
 import { useCancelReservation, useReservationDetail } from '@/hooks/useReservations';
+import { formatReservationTime } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 
 const statusBadge: Record<string, string> = {
@@ -74,7 +76,7 @@ const ReservationDetailPage = () => {
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-700">
                 <Clock className="h-4 w-4 text-gray-400" />
-                {reservation.reservation_time.slice(0, 5)}
+                {formatReservationTime(reservation.reservation_time)}
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-700">
                 <Users className="h-4 w-4 text-gray-400" />
@@ -83,10 +85,18 @@ const ReservationDetailPage = () => {
               {reservation.table_number ? (
                 <div className="flex items-center gap-2 text-sm text-gray-700">
                   <MapPin className="h-4 w-4 text-gray-400" />
-                  Table {reservation.table_number}
+                  {reservation.table_number.includes('(merged)')
+                    ? reservation.table_number
+                    : `Table ${reservation.table_number}`}
                 </div>
               ) : null}
             </div>
+
+            {reservation.created_at ? (
+              <p className="text-sm text-muted-foreground">
+                Booked on {format(new Date(reservation.created_at), 'dd MMM yyyy, h:mm a')}
+              </p>
+            ) : null}
 
             {reservation.confirmation_code ? (
               <div className="rounded-2xl border border-dashed border-[#f8ddd3] bg-[#fff7f4] p-4 text-center">
@@ -100,7 +110,7 @@ const ReservationDetailPage = () => {
             <div className="rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
               <p className="font-semibold text-gray-900">Guest details</p>
               <p className="mt-2 flex items-center gap-2">
-                <Hash className="h-3.5 w-3.5" />
+                <User className="h-3.5 w-3.5" />
                 {reservation.guest_name}
               </p>
               <p className="mt-1 flex items-center gap-2">

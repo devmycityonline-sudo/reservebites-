@@ -52,6 +52,7 @@ import {
   updateTableStatus,
 } from "@/services/tablesService";
 import type { BranchStaffMember, Table, TableStatus } from "@/types/table";
+import { getStaffId, isStaffFloorManager } from "@/lib/staffAuth";
 import { cn } from "@/lib/utils";
 
 const ALL_FLOORS = "all" as const;
@@ -92,7 +93,10 @@ const RestaurantStaffTables = () => {
   const panel = useStaffPanelProps("Table Management");
   const queryClient = useQueryClient();
   const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
+  const isFloorManager = isStaffFloorManager();
+  const myStaffId = getStaffId();
   const [activeFloor, setActiveFloor] = useState<FloorFilter>(ALL_FLOORS);
+  const [myTablesOnly, setMyTablesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [guestDraft, setGuestDraft] = useState("");
   const [mergeMode, setMergeMode] = useState(false);
@@ -101,6 +105,14 @@ const RestaurantStaffTables = () => {
   const [qrTable, setQrTable] = useState<Table | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const positionSaveTimers = useRef<Record<number, number>>({});
+  const serviceControlRowRefs = useRef(new Map<number, HTMLLIElement>());
+  const prevExpandedServiceRowId = useRef<number | null>(null);
+  const [serviceRowFlashId, setServiceRowFlashId] = useState<number | null>(null);
+
+  const tablesQueryKey = useMemo(
+    () => ["staff-tables", restaurantId, branchId, myTablesOnly] as const,
+    [restaurantId, branchId, myTablesOnly],
+  );
 
   const floorsQuery = useQuery({
     queryKey: ["staff-floors", restaurantId, branchId],
@@ -110,8 +122,9 @@ const RestaurantStaffTables = () => {
   });
 
   const tablesQuery = useQuery({
-    queryKey: ["staff-tables", restaurantId, branchId],
-    queryFn: () => listTables(restaurantId!, branchId!),
+    queryKey: tablesQueryKey,
+    queryFn: () =>
+      listTables(restaurantId!, branchId!, myTablesOnly ? { assigned_to_me: true } : undefined),
     enabled: isReady && Boolean(restaurantId && branchId),
     refetchInterval: 15_000,
   });
@@ -187,15 +200,35 @@ const RestaurantStaffTables = () => {
     ]);
   }, [branchId, queryClient, restaurantId]);
 
+  const canServiceTable = useCallback(
+    (table: Table) => {
+      if (isFloorManager) return true;
+      return myStaffId != null && table.waiter_id === myStaffId;
+    },
+    [isFloorManager, myStaffId],
+  );
+
   const applyTableUpdate = (updated: Table) => {
-    queryClient.setQueryData<Table[]>(["staff-tables", restaurantId, branchId], (prev) =>
-      (prev ?? []).map((row) => (row.id === updated.id ? updated : row)),
-    );
+    queryClient.setQueryData<Table[]>(tablesQueryKey, (prev) => {
+      const rows = prev ?? [];
+      if (myTablesOnly && updated.waiter_id == null) {
+        return rows.filter((row) => row.id !== updated.id);
+      }
+      const exists = rows.some((row) => row.id === updated.id);
+      if (!exists) {
+        return myTablesOnly ? rows : [...rows, updated];
+      }
+      return rows.map((row) => (row.id === updated.id ? updated : row));
+    });
   };
 
   const applyStatusChange = async (table: Table, next: TableStatus) => {
     if (!restaurantId || !branchId) return;
     if (table.status === next) return;
+    if (!canServiceTable(table)) {
+      toast.error("You can only update tables assigned to you.");
+      return;
+    }
     setActionLoading(true);
     try {
       const updated = await updateTableStatus(restaurantId, branchId, table.id, {
@@ -226,7 +259,7 @@ const RestaurantStaffTables = () => {
     setActionLoading(true);
     try {
       const result = await splitTable(restaurantId, branchId, table.id);
-      queryClient.setQueryData<Table[]>(["staff-tables", restaurantId, branchId], (prev) =>
+      queryClient.setQueryData<Table[]>(tablesQueryKey, (prev) =>
         (prev ?? []).map((row) => {
           const updated = result.split_tables.find((splitRow) => splitRow.id === row.id);
           if (!updated) return row;
@@ -281,7 +314,12 @@ const RestaurantStaffTables = () => {
     try {
       const waiter_id = waiterId === "none" ? null : Number(waiterId);
       const updated = await assignTableWaiter(restaurantId, branchId, table.id, waiter_id);
-      applyTableUpdate(updated);
+      if (myTablesOnly) {
+        // Server is source of truth for "mine" — refetch so reassignment drops from this view.
+        await refreshAll();
+      } else {
+        applyTableUpdate(updated);
+      }
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to assign waiter");
     } finally {
@@ -291,6 +329,10 @@ const RestaurantStaffTables = () => {
 
   const saveGuestCount = async (table: Table) => {
     if (!restaurantId || !branchId) return;
+    if (!canServiceTable(table)) {
+      toast.error("You can only update tables assigned to you.");
+      return;
+    }
     const guest_count = Number(guestDraft);
     if (!Number.isFinite(guest_count) || guest_count < 0) {
       toast.error("Enter a valid guest count");
@@ -370,13 +412,13 @@ const RestaurantStaffTables = () => {
 
   const onFloorDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (mergeMode || !restaurantId || !branchId) return;
+    if (!isFloorManager || mergeMode || !restaurantId || !branchId) return;
     const id = Number(event.dataTransfer.getData("text/plain"));
     if (!Number.isFinite(id)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const position_x = Math.max(10, event.clientX - rect.left - TABLE_CARD_WIDTH / 2);
     const position_y = Math.max(10, event.clientY - rect.top - TABLE_CARD_HEIGHT / 2);
-    queryClient.setQueryData<Table[]>(["staff-tables", restaurantId, branchId], (prev) =>
+    queryClient.setQueryData<Table[]>(tablesQueryKey, (prev) =>
       (prev ?? []).map((table) => (table.id === id ? { ...table, position_x, position_y } : table)),
     );
     schedulePositionSave(id, position_x, position_y);
@@ -385,6 +427,42 @@ const RestaurantStaffTables = () => {
   useEffect(() => {
     if (selectedTable) setGuestDraft(String(selectedTable.guest_count ?? 0));
   }, [selectedTable]);
+
+  /** Bring the newly expanded Service controls row into view; skip on collapse. */
+  useEffect(() => {
+    const expandedRowId = selectedTable?.id ?? null;
+    const previousId = prevExpandedServiceRowId.current;
+    prevExpandedServiceRowId.current = expandedRowId;
+
+    if (expandedRowId == null) {
+      setServiceRowFlashId(null);
+      return;
+    }
+    if (expandedRowId === previousId) return;
+
+    let cancelled = false;
+    let innerFrame = 0;
+    setServiceRowFlashId(expandedRowId);
+
+    // Wait for expanded panel height to lay out before scrolling.
+    const outerFrame = window.requestAnimationFrame(() => {
+      innerFrame = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        const row = serviceControlRowRefs.current.get(expandedRowId);
+        row?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      });
+    });
+    const clearFlash = window.setTimeout(() => {
+      if (!cancelled) setServiceRowFlashId(null);
+    }, 700);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(outerFrame);
+      window.cancelAnimationFrame(innerFrame);
+      window.clearTimeout(clearFlash);
+    };
+  }, [selectedTable?.id]);
 
   useEffect(() => {
     const timers = positionSaveTimers.current;
@@ -414,7 +492,9 @@ const RestaurantStaffTables = () => {
               <div>
                 <h1 className="text-xl font-semibold text-slate-900">Table management</h1>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  Update status, assign waiters, and merge tables for large parties.
+                  {isFloorManager
+                    ? "Update status, assign waiters, and merge tables for large parties."
+                    : "Update status and guest count on tables assigned to you."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -427,35 +507,70 @@ const RestaurantStaffTables = () => {
                   <RefreshCw className={cn("mr-1 h-4 w-4", loading && "animate-spin")} />
                   Refresh
                 </Button>
-                <Button
-                  variant={mergeMode ? "default" : "outline"}
-                  className={cn("rounded-xl", mergeMode && "bg-violet-600 hover:bg-violet-700")}
-                  disabled={activeFloor === ALL_FLOORS}
-                  title={
-                    activeFloor === ALL_FLOORS ? "Select a specific floor to merge tables" : undefined
-                  }
-                  onClick={() => {
-                    if (mergeMode) {
-                      setMergeMode(false);
-                      setMergeSelection([]);
-                    } else setMergeMode(true);
-                  }}
-                >
-                  <Link2 className="mr-1 h-4 w-4" />
-                  {mergeMode ? "Cancel merge" : "Merge tables"}
-                </Button>
-                {mergeMode && mergeSelection.length >= 2 ? (
-                  <Button
-                    className="rounded-xl bg-violet-600 hover:bg-violet-700"
-                    disabled={actionLoading}
-                    onClick={() => void confirmMerge()}
-                  >
-                    Confirm merge ({mergeSelection.length})
-                  </Button>
+                {isFloorManager ? (
+                  <>
+                    <Button
+                      variant={mergeMode ? "default" : "outline"}
+                      className={cn("rounded-xl", mergeMode && "bg-violet-600 hover:bg-violet-700")}
+                      disabled={activeFloor === ALL_FLOORS}
+                      title={
+                        activeFloor === ALL_FLOORS
+                          ? "Select a specific floor to merge tables"
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (mergeMode) {
+                          setMergeMode(false);
+                          setMergeSelection([]);
+                        } else setMergeMode(true);
+                      }}
+                    >
+                      <Link2 className="mr-1 h-4 w-4" />
+                      {mergeMode ? "Cancel merge" : "Merge tables"}
+                    </Button>
+                    {mergeMode && mergeSelection.length >= 2 ? (
+                      <Button
+                        className="rounded-xl bg-violet-600 hover:bg-violet-700"
+                        disabled={actionLoading}
+                        onClick={() => void confirmMerge()}
+                      >
+                        Confirm merge ({mergeSelection.length})
+                      </Button>
+                    ) : null}
+                  </>
                 ) : null}
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMyTablesOnly(false);
+                  setSelectedId(null);
+                }}
+                className={cn(
+                  "rounded-full px-3.5 py-1.5 text-sm font-medium",
+                  !myTablesOnly ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-600",
+                )}
+              >
+                All tables
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMyTablesOnly(true);
+                  setSelectedId(null);
+                  setMergeMode(false);
+                  setMergeSelection([]);
+                }}
+                className={cn(
+                  "rounded-full px-3.5 py-1.5 text-sm font-medium",
+                  myTablesOnly ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600",
+                )}
+              >
+                My tables
+              </button>
+              <span className="mx-1 hidden h-5 w-px bg-slate-200 sm:inline-block" aria-hidden />
               <button
                 type="button"
                 onClick={() => setActiveFloor(ALL_FLOORS)}
@@ -580,7 +695,7 @@ const RestaurantStaffTables = () => {
                           title={`${table.table_number} · ${STATUS_LABELS[table.status]} · ${table.capacity} seats${
                             table.waiter_name ? ` · ${table.waiter_name}` : ""
                           }`}
-                          draggable={!mergeMode}
+                          draggable={isFloorManager && !mergeMode}
                           onDragStart={(event) => onDragStart(event, table.id)}
                           onClick={() => {
                             if (mergeMode) toggleMergePick(table);
@@ -603,7 +718,9 @@ const RestaurantStaffTables = () => {
               <div className="min-h-0 flex-1 overflow-y-auto p-2">
                 {visibleTables.filter((t) => !t.merge_group_id || t.is_merge_primary).length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">
-                    No tables on this floor.
+                    {myTablesOnly
+                      ? "No tables assigned to you. Switch to All tables, or ask a manager to assign you."
+                      : "No tables on this floor."}
                   </p>
                 ) : (
                   <ul className="space-y-1">
@@ -623,15 +740,22 @@ const RestaurantStaffTables = () => {
                         const displayTable = expanded && selectedTable ? selectedTable : table;
                         const capacity = expanded ? selectedCapacity : seats;
                         const mergeMembers = expanded ? selectedMergeMembers : members;
+                        const canEditService = canServiceTable(displayTable);
 
                         return (
                           <li
                             key={table.id}
+                            ref={(node) => {
+                              if (node) serviceControlRowRefs.current.set(table.id, node);
+                              else serviceControlRowRefs.current.delete(table.id);
+                            }}
                             className={cn(
-                              "rounded-xl border transition-colors",
+                              "rounded-xl border transition-[colors,box-shadow,background-color] duration-300",
                               expanded
                                 ? "border-orange-300 bg-orange-50/40"
                                 : "border-slate-200 bg-white hover:border-slate-300",
+                              serviceRowFlashId === table.id &&
+                                "border-orange-500 bg-orange-100 ring-2 ring-orange-400 ring-offset-1",
                             )}
                           >
                             <button
@@ -671,7 +795,9 @@ const RestaurantStaffTables = () => {
                               >
                                 {isMerged ? (
                                   <p className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-2 text-xs text-violet-900">
-                                    This is a merged table. Manage it as one unit, or split it below.
+                                    {isFloorManager
+                                      ? "This is a merged table. Manage it as one unit, or split it below."
+                                      : "This is a merged table. Manage status and guests as one unit."}
                                   </p>
                                 ) : null}
 
@@ -679,11 +805,18 @@ const RestaurantStaffTables = () => {
                                   {displayTable.floor_name || "No floor"} · {capacity} seats total
                                 </p>
 
+                                {!isFloorManager && !canEditService ? (
+                                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                                    Assigned to {displayTable.waiter_name || "another waiter"}. You
+                                    can view this table but only update tables assigned to you.
+                                  </p>
+                                ) : null}
+
                                 {displayTable.status === "inactive" ? (
                                   <p className="text-xs text-slate-500">
                                     Inactive — only the owner can reactivate.
                                   </p>
-                                ) : (
+                                ) : canEditService ? (
                                   <div className="space-y-1.5">
                                     <Label className="text-xs text-slate-600">Status</Label>
                                     <Select
@@ -709,66 +842,83 @@ const RestaurantStaffTables = () => {
                                       </SelectContent>
                                     </Select>
                                   </div>
+                                ) : (
+                                  <p className="text-xs text-slate-500">
+                                    Status: {STATUS_LABELS[displayTable.status]}
+                                  </p>
                                 )}
 
-                                <div className="space-y-1.5">
-                                  <Label className="text-xs text-slate-600">Waiter</Label>
-                                  <Select
-                                    value={
-                                      displayTable.waiter_id
-                                        ? String(displayTable.waiter_id)
-                                        : "none"
-                                    }
-                                    disabled={actionLoading}
-                                    onValueChange={(value) =>
-                                      void handleAssignWaiter(displayTable, value)
-                                    }
-                                  >
-                                    <SelectTrigger className="h-9 rounded-lg bg-white text-sm">
-                                      <SelectValue placeholder="No waiter assigned" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="none">No waiter assigned</SelectItem>
-                                      {staffMembers.map((member) => (
-                                        <SelectItem
-                                          key={member.id}
-                                          value={String(member.waiter_id)}
-                                        >
-                                          {member.name}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                  <Label className="text-xs text-slate-600">
-                                    Guest count (max {capacity})
-                                  </Label>
-                                  <div className="flex gap-2">
-                                    <Input
-                                      type="number"
-                                      min={0}
-                                      max={capacity}
-                                      value={guestDraft}
-                                      onChange={(e) =>
-                                        setGuestDraft(e.target.value.replace(/[^\d]/g, ""))
+                                {isFloorManager ? (
+                                  <div className="space-y-1.5">
+                                    <Label className="text-xs text-slate-600">Waiter</Label>
+                                    <Select
+                                      value={
+                                        displayTable.waiter_id
+                                          ? String(displayTable.waiter_id)
+                                          : "none"
                                       }
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") void saveGuestCount(displayTable);
-                                      }}
-                                      className="h-9 rounded-lg bg-white text-sm"
-                                    />
-                                    <Button
-                                      size="sm"
-                                      className="h-9 shrink-0 rounded-lg px-3"
                                       disabled={actionLoading}
-                                      onClick={() => void saveGuestCount(displayTable)}
+                                      onValueChange={(value) =>
+                                        void handleAssignWaiter(displayTable, value)
+                                      }
                                     >
-                                      Save
-                                    </Button>
+                                      <SelectTrigger className="h-9 rounded-lg bg-white text-sm">
+                                        <SelectValue placeholder="No waiter assigned" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="none">No waiter assigned</SelectItem>
+                                        {staffMembers.map((member) => (
+                                          <SelectItem
+                                            key={member.id}
+                                            value={String(member.waiter_id)}
+                                          >
+                                            {member.name}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
                                   </div>
-                                </div>
+                                ) : (
+                                  <p className="text-xs text-slate-500">
+                                    Waiter: {displayTable.waiter_name || "Unassigned"}
+                                  </p>
+                                )}
+
+                                {canEditService ? (
+                                  <div className="space-y-1.5">
+                                    <Label className="text-xs text-slate-600">
+                                      Guest count (max {capacity})
+                                    </Label>
+                                    <div className="flex gap-2">
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        max={capacity}
+                                        value={guestDraft}
+                                        disabled={actionLoading}
+                                        onChange={(e) =>
+                                          setGuestDraft(e.target.value.replace(/[^\d]/g, ""))
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") void saveGuestCount(displayTable);
+                                        }}
+                                        className="h-9 rounded-lg bg-white text-sm"
+                                      />
+                                      <Button
+                                        size="sm"
+                                        className="h-9 shrink-0 rounded-lg px-3"
+                                        disabled={actionLoading}
+                                        onClick={() => void saveGuestCount(displayTable)}
+                                      >
+                                        Save
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <p className="text-xs text-slate-500">
+                                    Guests: {displayTable.guest_count ?? 0}/{capacity}
+                                  </p>
+                                )}
 
                                 {isMerged ? (
                                   <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
@@ -812,7 +962,7 @@ const RestaurantStaffTables = () => {
                                     </Button>
                                   ) : null}
 
-                                  {isMerged ? (
+                                  {isFloorManager && isMerged ? (
                                     <Button
                                       type="button"
                                       variant="outline"
@@ -827,21 +977,23 @@ const RestaurantStaffTables = () => {
                                     </Button>
                                   ) : null}
 
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="h-9 justify-start rounded-lg text-sm"
-                                    disabled={actionLoading || displayTable.status === "inactive"}
-                                    onClick={() =>
-                                      setConfirmAction({
-                                        type: "clear",
-                                        table: displayTable,
-                                        members: mergeMembers,
-                                      })
-                                    }
-                                  >
-                                    Clear table
-                                  </Button>
+                                  {isFloorManager ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="h-9 justify-start rounded-lg text-sm"
+                                      disabled={actionLoading || displayTable.status === "inactive"}
+                                      onClick={() =>
+                                        setConfirmAction({
+                                          type: "clear",
+                                          table: displayTable,
+                                          members: mergeMembers,
+                                        })
+                                      }
+                                    >
+                                      Clear table
+                                    </Button>
+                                  ) : null}
                                 </div>
                               </div>
                             ) : null}

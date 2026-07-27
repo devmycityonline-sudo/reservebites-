@@ -1,20 +1,14 @@
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from rb.order_models import Order
+from rb.live_order_services import LIVE_SERVICE_TYPES, expire_stale_pending_orders
+from rb.order_models import Order, OrderItem
 from rb.restaurant_permissions import IsBranchStaffOrOwnerForOrders, get_branch_for_user
 from rb.takeaway_serializers import TakeawayOrderSerializer
 from rb.utils import success_response
 
-
-LIVE_SERVICE_TYPES = (
-    Order.ServiceType.DELIVERY,
-    Order.ServiceType.TAKEAWAY,
-    Order.ServiceType.DRIVE_THROUGH,
-    Order.ServiceType.DINE_IN,
-)
 
 COMPLETED_QUEUE_STATUSES = (
     Order.Status.OUT_FOR_DELIVERY,
@@ -37,7 +31,13 @@ def _live_orders_for_branch(branch):
             'delivery_agent',
             'queue_entry',
         )
-        .prefetch_related('items', 'status_logs')
+        .prefetch_related(
+            Prefetch(
+                'items',
+                queryset=OrderItem.objects.select_related('menu_item', 'variant'),
+            ),
+            'status_logs',
+        )
         .order_by('-created_at')
     )
 
@@ -69,6 +69,10 @@ class BranchLiveOrdersListView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        # Opportunistic cleanup so 14-day-old pending test orders don't linger in New
+        # even if the scheduled management command has not run yet.
+        expire_stale_pending_orders(branch=branch)
+
         qs = _live_orders_for_branch(branch)
 
         if status_filter := request.query_params.get('status'):

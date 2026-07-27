@@ -243,7 +243,9 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
             attrs['vehicle_color'] = vehicle.color
             attrs['vehicle_nickname'] = vehicle.nickname
 
-        subtotal, _, lane_fee, _, _ = compute_drive_through_totals(line_items, settings_obj)
+        subtotal, _, lane_fee, _, _, _ = compute_drive_through_totals(
+            line_items, settings_obj, branch=branch
+        )
         offer_code = (attrs.get('offer_code') or '').strip()
         attrs['offer'] = None
         attrs['offer_discount'] = Decimal('0')
@@ -274,15 +276,23 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
     def compute_total_amount(self, validated_data) -> Decimal:
         settings_obj = validated_data['settings']
         line_items = validated_data['line_items']
-        subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
-            line_items, settings_obj
-        )
+        branch = validated_data['branch']
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        if validated_data.get('offer_free_delivery'):
-            lane_fee = Decimal('0')
-        total_amount = subtotal + tax_amount + lane_fee + platform_fee - discount_amount
-        if total_amount < 0:
-            total_amount = Decimal('0')
+        lane_fee = Decimal('0') if validated_data.get('offer_free_delivery') else None
+        kwargs = {'branch': branch, 'discount_amount': discount_amount}
+        # Temporary zero lane fee for free-delivery offers: patch settings copy via override
+        if lane_fee is not None and lane_fee == 0:
+            class _FeeOverride:
+                lane_fee = Decimal('0')
+                platform_fee = settings_obj.platform_fee
+                branch = branch
+
+            settings_for_tax = _FeeOverride()
+        else:
+            settings_for_tax = settings_obj
+        _, _, _, _, total_amount, _ = compute_drive_through_totals(
+            line_items, settings_for_tax, **kwargs
+        )
         return total_amount
 
     def create(self, validated_data):
@@ -294,15 +304,21 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         settings_obj = validated_data['settings']
         line_items = validated_data['line_items']
         pickup_minutes = validated_data['pickup_minutes']
-        subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
-            line_items, settings_obj
-        )
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        if validated_data.get('offer_free_delivery'):
-            lane_fee = Decimal('0')
-        total_amount = subtotal + tax_amount + lane_fee + platform_fee - discount_amount
-        if total_amount < 0:
-            total_amount = Decimal('0')
+
+        class _FeeOverride:
+            lane_fee = Decimal('0') if validated_data.get('offer_free_delivery') else settings_obj.lane_fee
+            platform_fee = settings_obj.platform_fee
+            branch = branch
+
+        subtotal, tax_amount, lane_fee, platform_fee, total_amount, tax_result = (
+            compute_drive_through_totals(
+                line_items,
+                _FeeOverride(),
+                branch=branch,
+                discount_amount=discount_amount,
+            )
+        )
         offer = validated_data.get('offer')
         ready_at = pickup_time_for_minutes(pickup_minutes)
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
@@ -310,6 +326,9 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
 
         order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
+            from rb.tax_services import apply_tax_result_to_order
+            from rb.takeaway_services import apply_line_tax_snapshots
+
             order = Order.objects.create(
                 order_number=order_number,
                 user=user,
@@ -339,20 +358,26 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 payment_status=payment_status,
                 version=0,
             )
+            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            order.save()
+            created_items = []
             for item_data in line_items:
-                OrderItem.objects.create(
-                    order=order,
-                    menu_item=item_data['menu_item'],
-                    variant=item_data['variant'],
-                    menu_item_name=item_data['menu_item_name'],
-                    variant_name=item_data['variant_name'],
-                    quantity=item_data['quantity'],
-                    unit_price=item_data['unit_price'],
-                    addons_snapshot=item_data['addons_snapshot'],
-                    addons_total=item_data['addons_total'],
-                    components_snapshot=item_data.get('components_snapshot'),
-                    item_total=item_data['item_total'],
+                created_items.append(
+                    OrderItem.objects.create(
+                        order=order,
+                        menu_item=item_data['menu_item'],
+                        variant=item_data['variant'],
+                        menu_item_name=item_data['menu_item_name'],
+                        variant_name=item_data['variant_name'],
+                        quantity=item_data['quantity'],
+                        unit_price=item_data['unit_price'],
+                        addons_snapshot=item_data['addons_snapshot'],
+                        addons_total=item_data['addons_total'],
+                        components_snapshot=item_data.get('components_snapshot'),
+                        item_total=item_data['item_total'],
+                    )
                 )
+            apply_line_tax_snapshots(created_items, tax_result)
 
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_queue_entry(order, settings_obj)

@@ -145,7 +145,7 @@ class ReservationSerializer(serializers.ModelSerializer):
         return None
 
     def get_table_number(self, obj):
-        return obj.table.table_number if obj.table else None
+        return _table_display_label(obj.table)
 
 
 def _reservation_overlaps(existing, reservation_date, reservation_time, duration_minutes):
@@ -163,7 +163,34 @@ def _table_capacity_bounds(table):
     return sum(member.capacity for member in members), sum(member.min_capacity for member in members)
 
 
+def _table_display_label(table):
+    if not table:
+        return None
+    if not table.merge_group_id:
+        return table.table_number
+    members = list(
+        Table.objects.filter(merge_group_id=table.merge_group_id, is_active=True).order_by(
+            'table_number'
+        )
+    )
+    if len(members) <= 1:
+        return table.table_number
+    numbers = ' + '.join(member.table_number for member in members)
+    return f'{numbers} (merged)'
+
+
 class ReservationCreateSerializer(serializers.ModelSerializer):
+    guest_name = serializers.CharField(
+        max_length=100,
+        min_length=2,
+        error_messages={'min_length': 'Please enter your full name.'},
+    )
+    special_requests = serializers.CharField(
+        allow_blank=True,
+        max_length=500,
+        required=False,
+    )
+
     class Meta:
         model = Reservation
         fields = (
@@ -191,15 +218,24 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         branch = data['branch']
         validate_reservation_booking_allowed(
-            branch, data['reservation_date'], data['reservation_time']
+            branch,
+            data['reservation_date'],
+            data['reservation_time'],
+            min_lead_minutes=getattr(self, 'min_lead_minutes', 30),
         )
-        assert_slot_has_capacity(
-            branch, data['reservation_date'], data['reservation_time']
-        )
-
         table = data.get('table')
         party_size = data['party_size']
         duration = data.get('duration_minutes', 60)
+
+        assert_slot_has_capacity(
+            branch,
+            data['reservation_date'],
+            data['reservation_time'],
+            party_size=party_size,
+            duration_minutes=duration,
+            table=table,
+            allow_without_tables=getattr(self, 'allow_without_tables', False),
+        )
 
         if table:
             if table.branch_id != data['branch'].id:
@@ -251,6 +287,12 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
 
 
 class StaffReservationCreateSerializer(ReservationCreateSerializer):
+    """Staff/phone/walk-in bookings may use the current slot (no customer lead buffer)."""
+
+    min_lead_minutes = 0
+    # Phone/staff may book even when Table Management has no rows yet.
+    allow_without_tables = True
+
     source = serializers.ChoiceField(
         choices=[
             Reservation.Source.PHONE,
@@ -339,7 +381,34 @@ class OwnerReservationUpdateSerializer(serializers.ModelSerializer):
                 branch,
                 new_date,
                 new_time,
+                party_size=attrs.get('party_size', instance.party_size),
+                duration_minutes=attrs.get('duration_minutes', instance.duration_minutes),
                 exclude_id=instance.pk,
+                table=attrs.get('table', instance.table),
+                allow_without_tables=True,
             )
+
+        table = attrs['table'] if 'table' in attrs else instance.table
+        party_size = attrs.get('party_size', instance.party_size)
+        if table is not None and party_size is not None:
+            max_cap, min_cap = _table_capacity_bounds(table)
+            if party_size > max_cap:
+                raise serializers.ValidationError(
+                    {
+                        'table': (
+                            f'Table {table.table_number} cannot accommodate '
+                            f'{party_size} guests (max {max_cap}).'
+                        )
+                    }
+                )
+            if party_size < min_cap:
+                raise serializers.ValidationError(
+                    {
+                        'table': (
+                            f'Table {table.table_number} requires a minimum '
+                            f'of {min_cap} guests.'
+                        )
+                    }
+                )
 
         return attrs

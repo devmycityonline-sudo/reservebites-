@@ -15,6 +15,12 @@ class OfferSerializer(serializers.ModelSerializer):
     restaurantId = serializers.IntegerField(source='restaurant_id', read_only=True)
     discountType = serializers.CharField(source='discount_type')
     discountValue = serializers.DecimalField(source='discount_value', max_digits=10, decimal_places=2)
+    discountFundedBy = serializers.ChoiceField(
+        source='discount_funded_by',
+        choices=[('restaurant', 'Restaurant'), ('platform', 'Platform')],
+        required=False,
+        default='restaurant',
+    )
     minOrderValue = serializers.DecimalField(
         source='min_order_value', max_digits=10, decimal_places=2, required=False, allow_null=True,
     )
@@ -55,6 +61,7 @@ class OfferSerializer(serializers.ModelSerializer):
             'type',
             'discountType',
             'discountValue',
+            'discountFundedBy',
             'minOrderValue',
             'maxDiscountCap',
             'applicableTo',

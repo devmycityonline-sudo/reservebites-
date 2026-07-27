@@ -16,10 +16,12 @@ from rb.walkin_serializers import (
 )
 from rb.walkin_services import (
     estimate_wait_minutes,
+    expire_stale_walkin_entries,
     get_available_tables_for_party,
     renumber_waiting_queue,
     release_assigned_table,
     set_assigned_table_status,
+    walkin_history_cutoff,
 )
 
 
@@ -60,6 +62,7 @@ class PublicWalkInJoinView(APIView):
     @transaction.atomic
     def post(self, request, branch_id):
         branch = get_object_or_404(Branch, pk=branch_id, is_active=True, is_warehouse=False)
+        expire_stale_walkin_entries(branch=branch)
         serializer = PublicWalkInJoinSerializer(data=request.data)
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -155,6 +158,7 @@ class BranchWalkInQueueView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        expire_stale_walkin_entries(branch=branch)
         status_filter = request.query_params.get('status', 'active')
 
         qs = WalkInQueue.objects.filter(branch=branch).select_related(
@@ -172,7 +176,8 @@ class BranchWalkInQueueView(APIView):
                     WalkInQueue.Status.SEATED,
                     WalkInQueue.Status.CANCELLED,
                     WalkInQueue.Status.NO_SHOW,
-                )
+                ),
+                joined_at__gte=walkin_history_cutoff(),
             ).order_by('-joined_at')[:50]
             return success_response(WalkInQueueSerializer(qs, many=True).data)
         else:

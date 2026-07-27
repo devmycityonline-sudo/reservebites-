@@ -46,6 +46,20 @@ export interface TimeSlot {
   booked_count?: number;
   remaining_capacity?: number;
   is_full?: boolean;
+  /** 'no_seating' = branch has no tables; 'full' = real inventory exhausted */
+  unavailable_reason?: 'no_seating' | 'full' | null;
+  seating_configured?: boolean;
+}
+
+export interface BranchTimeSlotsResponse {
+  slots: TimeSlot[];
+  online_reservations_configured: boolean;
+  message?: string | null;
+}
+
+export interface BranchReservationSetupResponse {
+  online_reservations_configured: boolean;
+  message?: string | null;
 }
 
 export interface Reservation {

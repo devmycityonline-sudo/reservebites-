@@ -24,6 +24,7 @@ import PosAccessGuard from "@/components/auth/PosAccessGuard";
 import SaasLiveOpsGuard from "@/components/auth/SaasLiveOpsGuard";
 import SaasFeatureGuard from "@/components/auth/SaasFeatureGuard";
 import SiteAccessGate from "@/components/auth/SiteAccessGate";
+import ScrollToTop from "@/components/layout/ScrollToTop";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
 
@@ -53,6 +54,7 @@ import RestaurantTakeaway from "./pages/RestaurantTakeaway";
 import RestaurantDriveThrough from "./pages/RestaurantDriveThrough";
 import SearchPage from "./pages/SearchPage";
 import CategoryPage from "./pages/CategoryPage";
+import StaticPlaceholderPage from "./components/StaticPlaceholderPage";
 
 // Delivery agent panel
 import DeliveryAgentHome from "./pages/delivery-agent/DeliveryAgentHome";
@@ -77,6 +79,7 @@ import StaffLoginInvalid from "./pages/staff/StaffLoginInvalid";
 import StaffRequireAuth from "./components/guards/StaffRequireAuth";
 import StaffModuleRouteGuard from "./components/guards/StaffModuleRouteGuard";
 import { StaffPermissionProvider } from "./contexts/StaffPermissionContext";
+import { StaffRealtimeProvider } from "./contexts/StaffRealtimeContext";
 
 // Restaurant owner panel
 import OwnerDashboard from "./pages/restaurant-panel/OwnerDashboard";
@@ -152,6 +155,7 @@ import AdminAddRestaurant from "./pages/admin/AdminAddRestaurant";
 import AdminRoles from "./pages/admin/AdminRoles";
 import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
 import AdminCategories from "@/pages/admin/AdminCategories";
+import AdminTax from "@/pages/admin/AdminTax";
 import AdminBranchMenus from "@/pages/admin/AdminBranchMenus";
 import AdminCatalogRestaurants from "@/pages/admin/AdminCatalogRestaurants";
 import AdminFoodItems from "@/pages/admin/AdminFoodItems";
@@ -203,6 +207,7 @@ const App = () => {
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <ScrollToTop />
           <SiteAccessGate>
           <AuthProvider>
           <AuthModalProvider>
@@ -274,6 +279,13 @@ const App = () => {
               <Route path="/dine-in" element={<DineIn />} />
               <Route path="/dine-in/collections/:collectionId" element={<DineCollection />} />
               <Route path="/drive-through" element={<DriveThrough />} />
+              <Route path="/about" element={<StaticPlaceholderPage title="About Us" />} />
+              <Route path="/careers" element={<StaticPlaceholderPage title="Careers" />} />
+              <Route path="/blog" element={<StaticPlaceholderPage title="Blog" />} />
+              <Route path="/help" element={<StaticPlaceholderPage title="Help Center" />} />
+              <Route path="/sitemap" element={<StaticPlaceholderPage title="Sitemap" />} />
+              <Route path="/privacy" element={<StaticPlaceholderPage title="Privacy Policy" />} />
+              <Route path="/terms" element={<StaticPlaceholderPage title="Terms of Service" />} />
               <Route path="/search" element={<SearchPage />} />
               <Route path="/category/:slug" element={<CategoryPage />} />
               <Route path="/checkout" element={<Checkout />} />
@@ -301,7 +313,7 @@ const App = () => {
                   </StaffPermissionProvider>
                 }
               >
-
+                <Route element={<StaffRealtimeProvider />}>
                 <Route element={<StaffModuleRouteGuard />}>
                   <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
                   <Route path="/restaurant-staff/live-orders" element={<SaasLiveOpsGuard><SaasFeatureGuard feature="kds"><RestaurantStaffLiveOrders /></SaasFeatureGuard></SaasLiveOpsGuard>} />
@@ -312,6 +324,7 @@ const App = () => {
                   <Route path="/restaurant-staff/takeaway" element={<RestaurantStaffTakeaway />} />
                   <Route path="/restaurant-staff/orders" element={<RestaurantStaffOrders />} />
                   <Route path="/restaurant-staff/inventory" element={<StaffInventoryPage />} />
+                </Route>
                 </Route>
               </Route>
 
@@ -410,6 +423,7 @@ const App = () => {
                   <Route path="/admin/loyalty" element={<AdminLoyalty />} />
                   <Route path="/admin/area-admins" element={<AdminAreaAdmins />} />
                   <Route path="/admin/categories" element={<AdminCategories />} />
+                  <Route path="/admin/tax" element={<AdminTax />} />
                   <Route path="/admin/branch-menus" element={<AdminBranchMenus />} />
                   <Route path="/admin/catalog/restaurants" element={<AdminCatalogRestaurants />} />
                   <Route path="/admin/catalog/food-items" element={<AdminFoodItems />} />

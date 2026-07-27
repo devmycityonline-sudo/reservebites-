@@ -9,6 +9,8 @@ import type {
   ReservationSummary,
   ReservationTable,
   TimeSlot,
+  BranchTimeSlotsResponse,
+  BranchReservationSetupResponse,
 } from '@/types/reservation';
 
 type ApiEnvelope<T> = {
@@ -52,12 +54,36 @@ export const getAvailableTables = (
 
 export const getBranchTimeSlots = (branchId: number, date: string, partySize?: number) =>
   api
-    .get<ApiEnvelope<TimeSlot[]>>(`/api/reservations/branches/${branchId}/time-slots/`, {
-      params: {
-        date,
-        ...(partySize != null && partySize > 0 ? { party_size: partySize } : {}),
+    .get<ApiEnvelope<BranchTimeSlotsResponse | TimeSlot[]>>(
+      `/api/reservations/branches/${branchId}/time-slots/`,
+      {
+        params: {
+          date,
+          ...(partySize != null && partySize > 0 ? { party_size: partySize } : {}),
+        },
       },
-    })
+    )
+    .then((response) => {
+      const data = unwrap(response);
+      if (Array.isArray(data)) {
+        return {
+          slots: data,
+          online_reservations_configured: true,
+          message: null,
+        } satisfies BranchTimeSlotsResponse;
+      }
+      return {
+        slots: data.slots ?? [],
+        online_reservations_configured: Boolean(data.online_reservations_configured),
+        message: data.message ?? null,
+      } satisfies BranchTimeSlotsResponse;
+    });
+
+export const getBranchReservationSetup = (branchId: number) =>
+  api
+    .get<ApiEnvelope<BranchReservationSetupResponse>>(
+      `/api/reservations/branches/${branchId}/reservation-setup/`,
+    )
     .then(unwrap);
 
 export const createReservation = (payload: CreateReservationPayload) =>

@@ -31,6 +31,7 @@ type PosOrderPanelProps = {
   serviceChargePercent?: number;
   gstPercent?: number | null;
   gstNotConfigured?: boolean;
+  taxPreviewMessage?: string | null;
   deliveryFee?: number;
   deliveryFeeNotConfigured?: boolean;
   checkoutBlocked?: boolean;
@@ -100,6 +101,7 @@ const PosOrderPanel = ({
   serviceChargePercent = 0,
   gstPercent = null,
   gstNotConfigured = false,
+  taxPreviewMessage = null,
   deliveryFee = 0,
   deliveryFeeNotConfigured = false,
   checkoutBlocked = false,
@@ -716,13 +718,13 @@ const PosOrderPanel = ({
                 ? `GST (${billGstPercent}%)`
                 : gstNotConfigured
                   ? 'GST'
-                  : `GST (${gstPercent ?? 0}%)`}
+                  : 'GST'}
             </span>
             <span>{formatRupee(showBillBreakdown ? billGst : tax)}</span>
           </div>
-          {gstNotConfigured && !showBillBreakdown ? (
+          {(taxPreviewMessage || gstNotConfigured) && !showBillBreakdown ? (
             <p className="text-[11px] font-medium text-amber-700">
-              GST not configured for this branch
+              {taxPreviewMessage || 'GST not available for this draft'}
             </p>
           ) : null}
           {(showBillBreakdown ? billDeliveryFee : deliveryFee) >= 0 &&

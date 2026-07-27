@@ -6,7 +6,6 @@ from django.utils import timezone
 from inventory.services import restock_order_item_ingredients
 from menu.combo_services import format_components_snapshot_sub_lines
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
-from rb.order_totals_services import compute_pos_order_totals_from_order
 from rb.pos_services import build_pos_line_items
 from rb.takeaway_services import log_order_status_change
 
@@ -37,14 +36,33 @@ def _active_items(order: Order):
 
 
 def _recalculate_order_totals(order: Order) -> Order:
-    totals = compute_pos_order_totals_from_order(order)
-    order.subtotal = totals.subtotal
-    order.tax_amount = totals.gst_amount
-    order.total_amount = totals.total
-    order.version += 1
-    order.save(
-        update_fields=['subtotal', 'tax_amount', 'total_amount', 'version', 'updated_at'],
+    """Re-run shared GST engine on active lines (rates as of now — pre-kitchen amend)."""
+    from rb.tax_services import compute_and_apply_order_tax
+    from rb.takeaway_services import apply_line_tax_snapshots
+
+    items = list(_active_items(order).select_related('menu_item', 'variant'))
+    line_dicts = [
+        {
+            'menu_item': i.menu_item,
+            'variant': i.variant,
+            'menu_item_name': i.menu_item_name,
+            'item_total': i.item_total,
+            'quantity': i.quantity,
+        }
+        for i in items
+    ]
+    tax_result = compute_and_apply_order_tax(
+        order=order,
+        line_dicts=line_dicts,
+        discount_amount=order.discount_amount or Decimal('0'),
+        delivery_fee=order.delivery_fee or Decimal('0'),
+        packaging_fee=getattr(order, 'packaging_fee', None) or Decimal('0'),
+        platform_fee=order.platform_fee or Decimal('0'),
+        assign_invoice=False,
     )
+    apply_line_tax_snapshots(items, tax_result)
+    order.version += 1
+    order.save()
     return order
 
 
@@ -209,14 +227,17 @@ def amend_pos_order(
                 order_has_stock_been_deducted,
             )
 
-            if order_eligible_for_stock_deduction(order) or order_has_stock_been_deducted(order):
+            kitchen_committed = (
+                order.order_source == Order.OrderSource.POS
+                and order.status == Order.Status.PENDING
+            )
+            # Use full-order net-delta deduction (no order_items=). Passing only
+            # new lines applies absolute qty and double-counts after
+            # _recalculate_order_totals → Order post_save already synced stock.
+            if kitchen_committed or order_eligible_for_stock_deduction(order) or order_has_stock_been_deducted(order):
                 deduct_stock_for_order(
                     order,
-                    order_items=new_order_items,
-                    kitchen_committed=(
-                        order.order_source == Order.OrderSource.POS
-                        and order.status == Order.Status.PENDING
-                    ),
+                    kitchen_committed=kitchen_committed,
                     created_by_id=user.id,
                 )
 

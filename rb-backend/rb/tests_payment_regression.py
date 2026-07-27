@@ -40,6 +40,7 @@ class PaymentRegressionTests(APITestCase):
             email='reg_customer@test.com',
             password='pass12345',
             role='customer',
+            phone='9876543210',
         )
         self.restaurant = Restaurant.objects.create(
             owner=self.owner,

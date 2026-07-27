@@ -123,4 +123,6 @@ export type PublicTable = {
 export type ListTablesParams = {
   floor_id?: number | 'none';
   available_for?: number;
+  /** When true, only tables assigned to the authenticated staff member (server-resolved). */
+  assigned_to_me?: boolean;
 };

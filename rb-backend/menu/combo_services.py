@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from menu.models import MenuComboComponent, MenuItem, MenuItemVariant
+
+TWOPLACES = Decimal('0.01')
+
+
+def money(value: Decimal | int | float | str) -> Decimal:
+    """Round to paisa — same policy as rb.tax_engine.q2 (ROUND_HALF_UP)."""
+    return Decimal(str(value)).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
 def is_combo_item(menu_item: MenuItem | None) -> bool:
@@ -35,8 +42,8 @@ def compute_combo_base_price(combo_item: MenuItem) -> Decimal:
 
 def apply_menu_item_discount(price: Decimal, discount_percent: Decimal | int) -> Decimal:
     if discount_percent:
-        return price * (Decimal('1') - (Decimal(discount_percent) / Decimal('100')))
-    return price
+        return money(price * (Decimal('1') - (Decimal(discount_percent) / Decimal('100'))))
+    return money(price)
 
 
 def get_combo_unit_price(combo_item: MenuItem) -> Decimal:
@@ -49,7 +56,7 @@ def get_combo_unit_price(combo_item: MenuItem) -> Decimal:
 def get_menu_item_unit_price(menu_item: MenuItem) -> Decimal:
     if is_combo_item(menu_item):
         return get_combo_unit_price(menu_item)
-    return menu_item.discounted_price
+    return money(menu_item.discounted_price)
 
 
 def get_unavailable_combo_component_names(combo_item: MenuItem) -> list[str]:

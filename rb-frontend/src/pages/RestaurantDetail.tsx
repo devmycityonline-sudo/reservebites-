@@ -34,6 +34,7 @@ import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
 import { setPendingOffer, clearPendingOffer } from "@/lib/offerNavigation";
 import { STALE_DEAL_MESSAGE, validateAndStageDealOffer } from "@/lib/dealOfferApply";
+import { formatOfferApplyError } from "@/lib/offerEligibility";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
@@ -324,6 +325,35 @@ const RestaurantDetail = () => {
     }
   };
 
+  const handleShare = async () => {
+    if (!restaurant?.name) return;
+
+    const shareUrl = window.location.href;
+    const shareData = {
+      title: restaurant.name,
+      text: `Check out ${restaurant.name} on ReserveBites`,
+      url: shareUrl,
+    };
+
+    if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+      try {
+        await navigator.share(shareData);
+      } catch (err: unknown) {
+        const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+        if (name !== 'AbortError') {
+          toast.error('Could not share. Try copying the link instead.');
+        }
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success('Link copied to clipboard!');
+      } catch {
+        toast.error('Could not copy link. Please copy the URL manually.');
+      }
+    }
+  };
+
   const [activeCategory, setActiveCategory] = useState(ALL_CATEGORY_ID);
   const [foodFilter, setFoodFilter] = useState<DishFoodFilter>("all");
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
@@ -469,7 +499,9 @@ const RestaurantDetail = () => {
         clearPendingOffer();
         toast.success(`${offer.code} applied! Open cart to continue.`);
       } else {
-        toast.error(result.error ?? "This offer doesn't apply to your current cart");
+        toast.error(
+          formatOfferApplyError(result.error, "This offer doesn't apply to your current cart"),
+        );
       }
       return;
     }
@@ -712,7 +744,13 @@ const RestaurantDetail = () => {
                   </Button>
                 </ModeNavLink>
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="icon" className={rdHeroBtn}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={rdHeroBtn}
+                    onClick={() => void handleShare()}
+                    aria-label="Share restaurant"
+                  >
                     <Share2 className="h-5 w-5" />
                   </Button>
                   <Button
@@ -895,27 +933,35 @@ const RestaurantDetail = () => {
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-8 xl:gap-10">
             <div className="min-w-0">
           {currentMode === "dine-in" ? (
-            <div className="mb-28 space-y-6">
+            <div className="space-y-6 pb-48 lg:pb-8">
               <section className="rounded-2xl border bg-white p-4 shadow-sm">
                 <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
-                <div className="flex justify-start">
+                <div className="grid grid-cols-3 gap-2">
                   <Button
-                    className="h-12 w-full max-w-sm justify-start gap-3 rounded-2xl bg-gradient-to-r from-[#f05a28] via-[#ff6537] to-[#ff8a4c] px-4 text-white shadow-lg shadow-orange-500/20 ring-1 ring-orange-200/60 transition hover:brightness-105 disabled:opacity-60 sm:w-auto sm:min-w-[240px]"
+                    className="h-11 min-w-0 gap-1 rounded-xl bg-[#f05a28] px-2 text-xs font-medium text-white hover:bg-[#d94f21] disabled:opacity-60 sm:gap-2 sm:px-3 sm:text-sm"
                     disabled={bookingDisabled}
                     onClick={() => openReservationPage()}
                   >
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/18">
-                      <CalendarDays className="h-4 w-4" />
-                    </span>
-                    <span className="text-sm font-semibold tracking-tight">
-                      {bookingDisabled ? bookingDisabledLabel : 'Book table'}
+                    <CalendarDays className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                     </span>
                   </Button>
-                  <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
-                    <Users className="mr-1 h-4 w-4" />Direct Queue
+                  <Button
+                    variant="outline"
+                    className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
+                    onClick={() => setIsMobileAppModalOpen(true)}
+                  >
+                    <Users className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Join Queue</span>
                   </Button>
-                  <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
-                    <Camera className="mr-1 h-4 w-4" />Scan QR
+                  <Button
+                    variant="outline"
+                    className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
+                    onClick={() => setIsMobileAppModalOpen(true)}
+                  >
+                    <Camera className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Scan QR</span>
                   </Button>
                 </div>
               </section>
@@ -1300,15 +1346,19 @@ const RestaurantDetail = () => {
                     <p className="mt-1 text-sm text-gray-500">Book a table in advance.</p>
                     <div className="mt-4 space-y-2">
                       <Button
-                        className="h-11 w-full rounded-xl bg-[#f05a28] text-white shadow-sm shadow-orange-500/20 hover:bg-[#d94f21] disabled:opacity-60"
+                        className="h-11 w-full gap-2 rounded-xl bg-[#f05a28] font-medium text-white shadow-sm shadow-orange-500/20 hover:bg-[#d94f21] disabled:opacity-60"
                         disabled={bookingDisabled}
                         onClick={() => openReservationPage()}
                       >
-                        <CalendarDays className="mr-2 h-4 w-4" />
+                        <CalendarDays className="h-4 w-4" />
                         {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
                       </Button>
-                      <Button variant="outline" className="h-11 w-full rounded-xl" onClick={() => setIsMobileAppModalOpen(true)}>
-                        <Users className="mr-2 h-4 w-4" />
+                      <Button
+                        variant="outline"
+                        className="h-11 w-full gap-2 rounded-xl font-medium"
+                        onClick={() => setIsMobileAppModalOpen(true)}
+                      >
+                        <Users className="h-4 w-4" />
                         Join Queue
                       </Button>
                     </div>
@@ -1389,18 +1439,28 @@ const RestaurantDetail = () => {
             >
               <div className="grid grid-cols-3 gap-2">
                 <Button
-                  className="bg-[#f05a28] text-white hover:bg-[#d94f21] disabled:opacity-60"
+                  className="h-11 gap-1 rounded-xl bg-[#f05a28] px-2 font-medium text-white hover:bg-[#d94f21] disabled:opacity-60"
                   disabled={bookingDisabled}
                   onClick={() => openReservationPage()}
                 >
-                  <CalendarDays className="mr-1 h-4 w-4" />
+                  <CalendarDays className="h-4 w-4 shrink-0" />
                   {bookingDisabled ? 'Closed' : 'Book Table'}
                 </Button>
-                <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
-                  <Users className="mr-1 h-4 w-4" />Direct Queue
+                <Button
+                  variant="outline"
+                  className="h-11 gap-1 rounded-xl px-2 font-medium"
+                  onClick={() => setIsMobileAppModalOpen(true)}
+                >
+                  <Users className="h-4 w-4 shrink-0" />
+                  Join Queue
                 </Button>
-                <Button variant="outline" onClick={() => setIsMobileAppModalOpen(true)}>
-                  <Camera className="mr-1 h-4 w-4" />Scan QR
+                <Button
+                  variant="outline"
+                  className="h-11 gap-1 rounded-xl px-2 font-medium"
+                  onClick={() => setIsMobileAppModalOpen(true)}
+                >
+                  <Camera className="h-4 w-4 shrink-0" />
+                  Scan QR
                 </Button>
               </div>
             </motion.div>

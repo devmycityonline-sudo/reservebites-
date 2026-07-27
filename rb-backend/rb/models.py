@@ -9,6 +9,7 @@ from django.utils.text import slugify
 
 from rb.media_url_utils import normalize_media_storage_path
 from rb.storage_paths import (
+    customer_profile_photo_upload_to,
     restaurant_cheque_upload_to,
     restaurant_aadhar_upload_to,
     restaurant_fssai_upload_to,
@@ -788,14 +789,16 @@ class RestaurantStaff(models.Model):
         STAFF = 'staff', 'Staff'
         KITCHEN = 'kitchen', 'Kitchen'
 
+    # Fallback when permissions JSON is empty/unset. Prefer the waiter preset
+    # (orders + tables only) so unconfigured accounts are not treated as managers.
     DEFAULT_PERMISSIONS = {
         'orders': True,
         'menu': False,
         'tables': True,
-        'reservations': True,
-        'takeaway': True,
+        'reservations': False,
+        'takeaway': False,
         'pos': False,
-        'kds': True,
+        'kds': False,
         'inventory': False,
     }
 
@@ -861,6 +864,11 @@ class CustomerProfile(models.Model):
     date_of_birth = models.DateField(null=True, blank=True)
     preferred_city = models.CharField(max_length=100, blank=True, default='')
     cuisine_preferences = models.JSONField(default=list)
+    profile_photo = models.ImageField(
+        upload_to=customer_profile_photo_upload_to,
+        null=True,
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -895,6 +903,12 @@ class CustomerAddress(models.Model):
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='addresses')
     label = models.CharField(max_length=10, choices=ADDRESS_TYPES, default='home')
+    nickname = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        help_text='Custom name for "Other" addresses (e.g. Mom\'s House).',
+    )
     house_no = models.CharField(max_length=100)
     floor = models.CharField(max_length=50, blank=True, default='')
     building = models.CharField(max_length=200, blank=True, default='')
@@ -973,6 +987,7 @@ class Notification(models.Model):
         LOYALTY_ADMIN_ADJUSTMENT = 'loyalty_admin_adjustment', 'Loyalty Admin Adjustment'
         LOYALTY_BIRTHDAY_BONUS = 'loyalty_birthday_bonus', 'Loyalty Birthday Bonus'
         SAAS_TRIAL_REMINDER = 'saas_trial_reminder', 'SaaS Trial Reminder'
+        WAITER_CALLED = 'waiter_called', 'Waiter Called'
 
     user = models.ForeignKey(
         User,
@@ -998,6 +1013,14 @@ class FoodCategory(models.Model):
     name = models.CharField(max_length=100, unique=True)
     image = models.ImageField(upload_to='food_categories/', blank=True, null=True)
     is_disabled = models.BooleanField(default=False)
+    default_tax_category = models.ForeignKey(
+        'rb.TaxCategory',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='food_categories',
+        help_text='Default tax category applied to new menu items in this platform category.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1116,4 +1139,12 @@ from rb.saas_billing_models import (  # noqa: E402, F401
     RestaurantSubscription,
     SaaSBillingConfig,
     SubscriptionPlan,
+)
+from rb.tax_models import (  # noqa: E402, F401
+    BranchInvoiceSequence,
+    CancelledInvoiceNumber,
+    OrderFeeTaxLine,
+    TaxCategory,
+    TaxCategoryAuditLog,
+    TaxCategoryVersion,
 )

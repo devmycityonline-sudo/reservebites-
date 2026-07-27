@@ -416,7 +416,7 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomerAddress
         fields = [
-            'id', 'label', 'house_no', 'floor', 'building',
+            'id', 'label', 'nickname', 'house_no', 'floor', 'building',
             'landmark', 'area', 'city', 'state', 'pincode',
             'latitude', 'longitude', 'is_default',
             'full_address', 'created_at', 'updated_at',
@@ -439,10 +439,96 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
     def validate_longitude(self, value):
         return self._round_coordinate(value, -180, 180, 'longitude')
 
+    def validate_house_no(self, value):
+        from rb.address_validation import clean_required_text
+
+        try:
+            return clean_required_text(
+                value,
+                field_label='House / flat number',
+                min_length=1,
+                max_length=100,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_building(self, value):
+        from rb.address_validation import clean_required_text
+
+        try:
+            return clean_required_text(
+                value,
+                field_label='Building / street',
+                min_length=2,
+                max_length=200,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_area(self, value):
+        from rb.address_validation import clean_required_text
+
+        try:
+            return clean_required_text(
+                value,
+                field_label='Area / locality',
+                min_length=2,
+                max_length=200,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_city(self, value):
+        from rb.address_validation import clean_required_text
+
+        try:
+            return clean_required_text(
+                value,
+                field_label='City',
+                min_length=2,
+                max_length=100,
+                require_letter=True,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_state(self, value):
+        from rb.address_validation import clean_required_text
+
+        try:
+            return clean_required_text(
+                value,
+                field_label='State',
+                min_length=2,
+                max_length=100,
+                require_letter=True,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_floor(self, value):
+        from rb.address_validation import clean_optional_text
+
+        try:
+            return clean_optional_text(value, max_length=50, field_label='Floor')
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_landmark(self, value):
+        from rb.address_validation import clean_optional_text
+
+        try:
+            return clean_optional_text(value, max_length=200, field_label='Landmark')
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_pincode(self, value):
-        if not value.isdigit() or len(value) != 6:
-            raise serializers.ValidationError('Pincode must be exactly 6 digits.')
-        return value
+        from rb.address_validation import clean_pincode
+
+        try:
+            return clean_pincode(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_label(self, value):
         allowed = {choice[0] for choice in CustomerAddress.ADDRESS_TYPES}
@@ -450,7 +536,18 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Label must be home, work, or other.')
         return value
 
+    def validate_nickname(self, value):
+        from rb.address_validation import clean_optional_text
+
+        if value in (None, ''):
+            return ''
+        try:
+            return clean_optional_text(value, max_length=50, field_label='Address nickname')
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate(self, attrs):
+        """Cross-field required check for create + partial update."""
         instance = self.instance
 
         def field_value(name):
@@ -463,7 +560,7 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
         required_fields = {
             'house_no': 'House / flat number is required.',
             'building': 'Building / street is required.',
-            'area': 'Area is required.',
+            'area': 'Area / locality is required.',
             'city': 'City is required.',
             'state': 'State is required.',
             'pincode': 'Pincode is required.',
@@ -472,6 +569,36 @@ class CustomerAddressSerializer(serializers.ModelSerializer):
         for field, message in required_fields.items():
             if not str(field_value(field)).strip():
                 errors[field] = message
+
+        label = str(field_value('label') or 'home').strip().lower()
+        nickname = str(field_value('nickname') or '').strip()
+
+        if label == 'other':
+            if len(nickname) < 2:
+                errors['nickname'] = 'Enter a nickname for this address (e.g. Mom\'s House).'
+            elif len(nickname) > 50:
+                errors['nickname'] = 'Address nickname cannot exceed 50 characters.'
+            else:
+                attrs['nickname'] = nickname
+        else:
+            # Home/Work do not use nicknames.
+            attrs['nickname'] = ''
+
+        request = self.context.get('request')
+        user = getattr(request, 'user', None) if request else None
+        if user and getattr(user, 'is_authenticated', False) and label in ('home', 'work'):
+            qs = CustomerAddress.objects.filter(user=user, label=label)
+            if instance is not None:
+                qs = qs.exclude(pk=instance.pk)
+            # Grandfather: allow editing an existing Home/Work even if duplicates already exist.
+            # Only block creating a new one, or switching another address into Home/Work.
+            changing_into_type = instance is None or instance.label != label
+            if changing_into_type and qs.exists():
+                pretty = 'Home' if label == 'home' else 'Work'
+                errors['label'] = (
+                    f'You already have a {pretty} address. Edit that one instead of adding another.'
+                )
+
         if errors:
             raise serializers.ValidationError(errors)
         return attrs
@@ -532,10 +659,48 @@ class ProfileUpdateSerializer(serializers.Serializer):
         required=False,
     )
 
+    def validate_full_name(self, value):
+        name = (value or '').strip()
+        if len(name) < 2:
+            raise serializers.ValidationError('Full name must be at least 2 characters.')
+        if len(name) > 150:
+            raise serializers.ValidationError('Full name cannot exceed 150 characters.')
+        if not any(ch.isalpha() for ch in name):
+            raise serializers.ValidationError(
+                'Enter a valid name (letters required, not numbers/symbols only).'
+            )
+        return name
+
     def validate_phone(self, value):
         if value is None:
             return ''
-        return value.strip()
+        digits = re.sub(r'\D', '', str(value))
+        if not digits:
+            return ''
+        # Signup may store +91XXXXXXXXXX — normalize to local 10 digits.
+        if len(digits) > 10:
+            digits = digits[-10:]
+        if len(digits) != 10 or digits[0] not in '6789':
+            raise serializers.ValidationError(
+                'Enter a valid 10-digit Indian mobile number (starting with 6–9).'
+            )
+        return digits
+
+    def validate_date_of_birth(self, value):
+        if value is None:
+            return None
+        from datetime import date
+
+        today = timezone.localdate()
+        if value > today:
+            raise serializers.ValidationError('Date of birth cannot be in the future.')
+        try:
+            earliest = date(today.year - 120, today.month, today.day)
+        except ValueError:
+            earliest = date(today.year - 120, 2, 28)
+        if value < earliest:
+            raise serializers.ValidationError('Enter a realistic date of birth.')
+        return value
 
     def save(self, **kwargs):
         user = kwargs['user']
@@ -575,6 +740,7 @@ class ProfileSerializer(serializers.Serializer):
     preferred_city = serializers.SerializerMethodField()
     cuisine_preferences = serializers.SerializerMethodField()
     date_of_birth = serializers.SerializerMethodField()
+    profile_photo_url = serializers.SerializerMethodField()
 
     def get_user(self, obj):
         return build_auth_user_response(obj['user'])
@@ -588,6 +754,20 @@ class ProfileSerializer(serializers.Serializer):
     def get_date_of_birth(self, obj):
         dob = obj['profile'].date_of_birth
         return dob.isoformat() if dob else None
+
+    def get_profile_photo_url(self, obj):
+        from rb.media_url_utils import build_media_absolute_url_from_field
+
+        profile = obj['profile']
+        url = build_media_absolute_url_from_field(self.context.get('request'), profile.profile_photo)
+        if not url:
+            return None
+        updated = getattr(profile, 'updated_at', None)
+        if updated:
+            ts = int(updated.timestamp())
+            sep = '&' if '?' in url else '?'
+            return f'{url}{sep}v={ts}'
+        return url
 
     def get_loyalty(self, obj):
         from rb.loyalty_services import resolve_tier_for_lifetime_points

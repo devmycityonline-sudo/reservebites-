@@ -1,9 +1,8 @@
 import datetime
 
 from django.db.models import Q, Sum
-from django.utils import timezone
 
-from rb.models import Floor, Reservation, Table
+from rb.models import Floor, Reservation, Table, TimeSlot
 
 WEEKDAY_KEYS = [
     'monday',
@@ -25,6 +24,11 @@ WEEKDAY_LABELS = [
 ]
 
 
+def branch_has_online_reservation_slots(branch) -> bool:
+    """True when the branch has at least one active owner-configured TimeSlot row."""
+    return TimeSlot.objects.filter(branch=branch, is_active=True).exists()
+
+
 def _parse_time(value):
     if not value:
         return None
@@ -39,16 +43,16 @@ def _parse_time(value):
 
 def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
     """Build bookable slots from branch/restaurant operating_hours when no TimeSlot rows exist."""
-    from rb.operating_hours_utils import iter_day_intervals
+    from rb.operating_hours_utils import iter_day_intervals, resolve_day_hours
 
     weekday = reservation_date.weekday()
-    day_key = WEEKDAY_KEYS[weekday]
 
     hours_map = branch.operating_hours or {}
-    if not hours_map and getattr(branch, 'restaurant', None):
-        hours_map = branch.restaurant.operating_hours or {}
+    day_hours = resolve_day_hours(hours_map, weekday)
+    if day_hours is None and getattr(branch, 'restaurant', None):
+        day_hours = resolve_day_hours(branch.restaurant.operating_hours or {}, weekday)
+    day_hours = day_hours or {}
 
-    day_hours = hours_map.get(day_key) or {}
     intervals = iter_day_intervals(day_hours, reservation_date, interval_minutes)
 
     slots = []
@@ -61,23 +65,27 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
                 'start_time': start_t.strftime('%H:%M:%S'),
                 'end_time': end_t.strftime('%H:%M:%S'),
                 'slot_duration_minutes': interval_minutes,
-                'max_capacity': 50,
+                # No owner ceiling on virtual slots — capacity comes from tables only.
+                'max_capacity': None,
                 'is_active': True,
             }
         )
 
-    now = timezone.localtime()
-    if reservation_date == now.date():
-        slots = [
-            slot
-            for slot in slots
-            if datetime.time.fromisoformat(slot['start_time']) > now.time()
-        ]
+    from rb.reservation_services import is_reservation_slot_bookable
+
+    slots = [
+        slot
+        for slot in slots
+        if is_reservation_slot_bookable(
+            reservation_date,
+            datetime.time.fromisoformat(slot['start_time']),
+        )
+    ]
 
     return slots
 
 
-def expand_configured_time_slots(slot_rows, reservation_date):
+def expand_configured_time_slots(slot_rows, reservation_date, *, apply_lead_filter=True):
     """Expand owner-configured TimeSlot windows into bookable intervals."""
     slots = []
     virtual_id = -1
@@ -106,75 +114,152 @@ def expand_configured_time_slots(slot_rows, reservation_date):
             virtual_id -= 1
             cursor = slot_end
 
-    now = timezone.localtime()
-    if reservation_date == now.date():
+    if apply_lead_filter:
+        from rb.reservation_services import is_reservation_slot_bookable
+
         slots = [
             slot
             for slot in slots
-            if datetime.time.fromisoformat(slot['start_time']) > now.time()
+            if is_reservation_slot_bookable(
+                reservation_date,
+                datetime.time.fromisoformat(slot['start_time']),
+            )
         ]
 
     return slots
 
 
-def annotate_slots_with_capacity(branch, reservation_date, slots, party_size=None):
+def _parse_party_size(party_size, *, default=1):
+    if party_size is None:
+        return default
+    try:
+        parsed = int(party_size)
+        if parsed > 0:
+            return parsed
+    except (TypeError, ValueError):
+        pass
+    return default
+
+
+def _parse_owner_ceiling(value):
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def compute_slot_capacity(
+    branch,
+    reservation_date,
+    reservation_time,
+    party_size=None,
+    *,
+    owner_ceiling=None,
+    exclude_id=None,
+    duration_minutes=60,
+):
+    """
+    Shared table-based capacity for one date/time (display + create enforcement).
+
+    - Matching uses the same strict→relaxed rules as get_reservation_available_tables.
+    - Merge groups count as one bookable unit.
+    - Overlapping assigned reservations remove tables; unassigned reservations consume
+      one unit each at that slot start time.
+    - Optional owner TimeSlot.max_capacity is an additional ceiling only when present
+      (never invent a fake 50).
+    """
     from rb.reservation_services import CAPACITY_STATUSES, count_slot_bookings
-    from rb.models import Reservation
 
-    parsed_party_size = None
-    max_tables_for_party = None
-    if party_size is not None:
-        try:
-            parsed_party_size = int(party_size)
-            if parsed_party_size > 0:
-                max_tables_for_party = len(
-                    _dedupe_merge_group_tables(
-                        list(
-                            _tables_for_party_size(branch, parsed_party_size).select_related('floor')
-                        )
-                    )
-                )
-        except (TypeError, ValueError):
-            parsed_party_size = None
+    effective_party = _parse_party_size(party_size, default=1)
+    ceiling = _parse_owner_ceiling(owner_ceiling)
 
+    inventory = get_reservation_available_tables(
+        branch,
+        reservation_date,
+        effective_party,
+        reservation_time=None,
+    )
+    inventory_count = len(inventory)
+
+    available_tables = get_reservation_available_tables(
+        branch,
+        reservation_date,
+        effective_party,
+        reservation_time,
+        duration_minutes=duration_minutes,
+        exclude_id=exclude_id,
+    )
+    table_remaining = len(available_tables)
+
+    unassigned_qs = Reservation.objects.filter(
+        branch_id=branch.id,
+        reservation_date=reservation_date,
+        reservation_time=reservation_time,
+        status__in=CAPACITY_STATUSES,
+        table__isnull=True,
+    )
+    if exclude_id:
+        unassigned_qs = unassigned_qs.exclude(pk=exclude_id)
+    table_remaining = max(0, table_remaining - unassigned_qs.count())
+
+    booked = count_slot_bookings(
+        branch.id,
+        reservation_date,
+        reservation_time,
+        exclude_id=exclude_id,
+    )
+    if ceiling is not None:
+        reservation_remaining = max(0, ceiling - booked)
+        remaining = min(table_remaining, reservation_remaining)
+        max_capacity = min(inventory_count, ceiling)
+    else:
+        remaining = table_remaining
+        max_capacity = inventory_count
+
+    return {
+        'remaining_capacity': remaining,
+        'max_capacity': max_capacity,
+        'inventory_count': inventory_count,
+        'table_remaining': table_remaining,
+        'booked_count': max(0, max_capacity - remaining),
+        'is_full': remaining <= 0,
+        # annotate_slots_with_capacity may upgrade 'full' → 'no_seating' when no tables exist.
+        'unavailable_reason': None if remaining > 0 else 'full',
+    }
+
+
+def annotate_slots_with_capacity(branch, reservation_date, slots, party_size=None):
+    """Attach remaining_capacity via compute_slot_capacity (same math as create)."""
+    seating_configured = Table.objects.filter(branch=branch, is_active=True).exists()
     annotated = []
     for slot in slots:
         start_time = datetime.time.fromisoformat(slot['start_time'])
-        booked = count_slot_bookings(branch.id, reservation_date, start_time)
-        config_max = int(slot.get('max_capacity') or 50)
-        reservation_remaining = max(0, config_max - booked)
-
-        if parsed_party_size and max_tables_for_party:
-            available_tables = get_reservation_available_tables(
-                branch,
-                reservation_date,
-                parsed_party_size,
-                start_time,
-            )
-            table_remaining = len(available_tables)
-            unassigned = Reservation.objects.filter(
-                branch_id=branch.id,
-                reservation_date=reservation_date,
-                reservation_time=start_time,
-                status__in=CAPACITY_STATUSES,
-                table__isnull=True,
-            ).count()
-            table_remaining = max(0, table_remaining - unassigned)
-            max_capacity = min(max_tables_for_party, config_max)
-            remaining = min(table_remaining, reservation_remaining)
-            booked_count = max(0, max_capacity - remaining)
+        capacity = compute_slot_capacity(
+            branch,
+            reservation_date,
+            start_time,
+            party_size,
+            owner_ceiling=slot.get('max_capacity', None),
+            duration_minutes=slot.get('slot_duration_minutes') or 60,
+        )
+        remaining = capacity['remaining_capacity']
+        if remaining > 0:
+            reason = None
+        elif not seating_configured:
+            reason = 'no_seating'
         else:
-            max_capacity = config_max
-            remaining = reservation_remaining
-            booked_count = booked
-
+            reason = 'full'
         annotated.append(
             {
                 **slot,
-                'booked_count': booked_count,
+                'booked_count': capacity['booked_count'],
                 'remaining_capacity': remaining,
-                'is_full': remaining <= 0,
-                'max_capacity': max_capacity,
+                'is_full': capacity['is_full'],
+                'max_capacity': capacity['max_capacity'],
+                'unavailable_reason': reason,
+                'seating_configured': seating_configured,
             }
         )
     return annotated
@@ -270,7 +355,15 @@ def _dedupe_merge_group_tables(tables):
     return standalone + list(by_group.values())
 
 
-def _apply_reservation_conflicts(branch, deduped, reservation_date, reservation_time, duration_minutes):
+def _apply_reservation_conflicts(
+    branch,
+    deduped,
+    reservation_date,
+    reservation_time,
+    duration_minutes,
+    *,
+    exclude_id=None,
+):
     try:
         from rb.reservation_serializers import _reservation_overlaps
 
@@ -285,6 +378,8 @@ def _apply_reservation_conflicts(branch, deduped, reservation_date, reservation_
             status__in=active_statuses,
             table__isnull=False,
         ).select_related('table')
+        if exclude_id:
+            reservations = reservations.exclude(pk=exclude_id)
 
         conflicting_ids = []
         for reservation in reservations:
@@ -306,6 +401,8 @@ def get_reservation_available_tables(
     party_size,
     reservation_time=None,
     duration_minutes=60,
+    *,
+    exclude_id=None,
 ):
     """
     Tables bookable for a future reservation.
@@ -325,7 +422,12 @@ def get_reservation_available_tables(
 
     if reservation_time is not None:
         deduped = _apply_reservation_conflicts(
-            branch, deduped, reservation_date, reservation_time, duration_minutes
+            branch,
+            deduped,
+            reservation_date,
+            reservation_time,
+            duration_minutes,
+            exclude_id=exclude_id,
         )
 
     return deduped

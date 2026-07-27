@@ -46,6 +46,7 @@ class CheckoutPaymentTests(APITestCase):
             password='pass12345',
             role='customer',
             full_name='Checkout Customer',
+            phone='9876543210',
         )
         self.restaurant = Restaurant.objects.create(
             owner=self.owner,

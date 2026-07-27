@@ -63,7 +63,7 @@ const LiveOrderActionBar = ({
     const prepMinutes = resolveAcceptPrepMinutes(order.id, prepState);
 
     return (
-      <div className={cn("space-y-2", compact && "space-y-1.5")} onClick={stop}>
+      <div className={cn("min-w-0 space-y-2", compact && "space-y-1.5")} onClick={stop}>
         {!compact ? (
           <OrderAcceptPrepSelector
             orderId={order.id}
@@ -73,11 +73,11 @@ const LiveOrderActionBar = ({
             onCustomChange={onPrepCustomChange}
           />
         ) : null}
-        <div className="flex gap-1.5">
+        <div className="flex min-w-0 gap-1.5">
           <Button
             size="sm"
             className={cn(
-              "flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]",
+              "min-w-0 flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21]",
               compact && "h-7 text-xs",
             )}
             disabled={isUpdating || !prepMinutes}

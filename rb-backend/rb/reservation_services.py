@@ -2,9 +2,9 @@
 
 import datetime
 import re
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.utils import timezone
 from rest_framework import serializers
 
 from rb.models import Branch, Reservation, TimeSlot
@@ -16,7 +16,10 @@ CAPACITY_STATUSES = (
     Reservation.Status.SEATED,
 )
 
-VIRTUAL_SLOT_MAX_CAPACITY = 50
+# Reservation times / operating hours are India-local; Django TIME_ZONE is UTC.
+RESERVATION_TZ = ZoneInfo('Asia/Kolkata')
+# Customer bookings must start at least this far in the future (prep / arrival buffer).
+MIN_BOOKING_LEAD_MINUTES = 30
 
 ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
     Reservation.Status.PENDING: {
@@ -34,10 +37,42 @@ ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+def reservation_local_now():
+    from django.utils import timezone
+
+    return timezone.now().astimezone(RESERVATION_TZ)
+
+
+def reservation_datetime(reservation_date, reservation_time):
+    """Interpret a calendar date + clock time as Asia/Kolkata (not UTC)."""
+    return datetime.datetime.combine(
+        reservation_date,
+        reservation_time,
+        tzinfo=RESERVATION_TZ,
+    )
+
+
+def is_reservation_slot_bookable(
+    reservation_date,
+    reservation_time,
+    *,
+    now=None,
+    min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
+) -> bool:
+    """True when the slot starts after now + lead buffer in restaurant-local time."""
+    now = now or reservation_local_now()
+    start = reservation_datetime(reservation_date, reservation_time)
+    return start > now + datetime.timedelta(minutes=min_lead_minutes)
+
+
 def normalize_guest_phone(value: str) -> str:
     digits = re.sub(r'\D', '', value or '')
     if len(digits) != 10:
         raise serializers.ValidationError('Phone must be exactly 10 digits.')
+    if not re.match(r'^[6-9]', digits):
+        raise serializers.ValidationError(
+            'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.'
+        )
     return digits
 
 
@@ -58,7 +93,13 @@ def restaurant_accepts_dine_in(restaurant) -> bool:
     return 'dine_in' in service_types
 
 
-def validate_reservation_booking_allowed(branch: Branch, reservation_date, reservation_time):
+def validate_reservation_booking_allowed(
+    branch: Branch,
+    reservation_date,
+    reservation_time,
+    *,
+    min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
+):
     restaurant = branch.restaurant
     if not branch.is_active:
         raise serializers.ValidationError('Branch is not accepting reservations.')
@@ -74,23 +115,35 @@ def validate_reservation_booking_allowed(branch: Branch, reservation_date, reser
     if not restaurant_accepts_dine_in(restaurant):
         raise serializers.ValidationError('Dine-in reservations are not enabled for this restaurant.')
 
-    reservation_dt = timezone.make_aware(datetime.datetime.combine(reservation_date, reservation_time))
-    if reservation_dt <= timezone.now():
+    if not is_reservation_slot_bookable(
+        reservation_date,
+        reservation_time,
+        min_lead_minutes=min_lead_minutes,
+    ):
+        if min_lead_minutes > 0:
+            raise serializers.ValidationError(
+                f'Reservation must be at least {min_lead_minutes} minutes in the future.'
+            )
         raise serializers.ValidationError('Reservation must be in the future.')
 
 
-def get_max_capacity_for_time(branch: Branch, reservation_date, reservation_time) -> int:
+def get_owner_capacity_ceiling(branch: Branch, reservation_date, reservation_time):
+    """
+    Optional owner TimeSlot.max_capacity for the given time, or None.
+
+    Virtual/hours-generated paths (no matching TimeSlot) return None — never invent 50.
+    """
     weekday = reservation_date.weekday()
     configured = TimeSlot.objects.filter(branch=branch, day_of_week=weekday, is_active=True)
     if not configured.exists():
-        return VIRTUAL_SLOT_MAX_CAPACITY
+        return None
 
     for row in configured:
         start = _parse_time(row.start_time)
         end = _parse_time(row.end_time)
         if start and end and start <= reservation_time < end:
             return row.max_capacity
-    return VIRTUAL_SLOT_MAX_CAPACITY
+    return None
 
 
 def count_slot_bookings(branch_id: int, reservation_date, reservation_time, *, exclude_id=None) -> int:
@@ -105,10 +158,50 @@ def count_slot_bookings(branch_id: int, reservation_date, reservation_time, *, e
     return qs.count()
 
 
-def assert_slot_has_capacity(branch: Branch, reservation_date, reservation_time, *, exclude_id=None):
-    max_capacity = get_max_capacity_for_time(branch, reservation_date, reservation_time)
-    booked = count_slot_bookings(branch.id, reservation_date, reservation_time, exclude_id=exclude_id)
-    if booked >= max_capacity:
+def assert_slot_has_capacity(
+    branch: Branch,
+    reservation_date,
+    reservation_time,
+    *,
+    party_size=None,
+    duration_minutes=60,
+    exclude_id=None,
+    table=None,
+    allow_without_tables=False,
+):
+    """
+    Enforce the same table-based remaining capacity as slot-list display.
+
+    When a specific table is selected, skip this check — table conflict validation
+    is the source of truth for that path.
+
+    Branches with no active tables: online customers get a clear seating message;
+    staff/phone (allow_without_tables=True) may still book.
+    """
+    if table is not None:
+        return
+
+    from rb.models import Table
+
+    if not Table.objects.filter(branch=branch, is_active=True).exists():
+        if allow_without_tables:
+            return
+        raise serializers.ValidationError(
+            "This restaurant hasn't set up table seating yet — please call to reserve."
+        )
+
+    from rb.reservation_utils import compute_slot_capacity
+
+    capacity = compute_slot_capacity(
+        branch,
+        reservation_date,
+        reservation_time,
+        party_size,
+        owner_ceiling=get_owner_capacity_ceiling(branch, reservation_date, reservation_time),
+        exclude_id=exclude_id,
+        duration_minutes=duration_minutes or 60,
+    )
+    if capacity['remaining_capacity'] <= 0:
         raise serializers.ValidationError('This time slot is full.')
 
 
@@ -123,12 +216,30 @@ def assert_valid_status_transition(current_status: str, new_status: str):
 
 
 @transaction.atomic
-def create_reservation_atomically(**reservation_kwargs) -> Reservation:
+def create_reservation_atomically(
+    *,
+    min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
+    allow_without_tables=False,
+    **reservation_kwargs,
+) -> Reservation:
     branch = reservation_kwargs['branch']
     reservation_date = reservation_kwargs['reservation_date']
     reservation_time = reservation_kwargs['reservation_time']
 
     Branch.objects.select_for_update().filter(pk=branch.pk).first()
-    validate_reservation_booking_allowed(branch, reservation_date, reservation_time)
-    assert_slot_has_capacity(branch, reservation_date, reservation_time)
+    validate_reservation_booking_allowed(
+        branch,
+        reservation_date,
+        reservation_time,
+        min_lead_minutes=min_lead_minutes,
+    )
+    assert_slot_has_capacity(
+        branch,
+        reservation_date,
+        reservation_time,
+        party_size=reservation_kwargs.get('party_size'),
+        duration_minutes=reservation_kwargs.get('duration_minutes', 60),
+        table=reservation_kwargs.get('table'),
+        allow_without_tables=allow_without_tables,
+    )
     return Reservation.objects.create(**reservation_kwargs)

@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { formatMoneyAmount } from '@/lib/formatMoney';
 
 type AgentNotification = {
   id: number;
@@ -659,7 +660,7 @@ const DeliveryAgentDashboardPage = () => {
                               {order.items.map((item) => (
                                 <li key={`${item.menu_item_name}-${item.quantity}`} className="flex justify-between text-gray-700">
                                   <span>{item.quantity}× {item.menu_item_name}</span>
-                                  <span className="font-semibold">₹{item.item_total}</span>
+                                  <span className="font-semibold">₹{formatMoneyAmount(item.item_total)}</span>
                                 </li>
                               ))}
                             </ul>

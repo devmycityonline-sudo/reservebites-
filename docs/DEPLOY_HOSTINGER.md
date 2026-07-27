@@ -246,5 +246,26 @@ Better long-term: push to GitHub and `git pull` on the VPS.
 
 In [Google Cloud Console](https://console.cloud.google.com/):
 
-- **OAuth redirect URI:** `https://yourdomain.com/auth/google/callback`
 - **Maps API key:** restrict HTTP referrers to `https://yourdomain.com/*`
+
+```
+Google OAuth — required Console configuration
+---------------------------------------------
+Every origin + redirect URI you run the app on must be registered in Google Cloud Console.
+
+Authorized JavaScript origins (no trailing slash, no path):
+  http://localhost:8080
+  https://yourdomain.com
+
+Authorized redirect URIs (exact match):
+  http://localhost:8080/auth/google/callback
+  https://yourdomain.com/auth/google/callback
+
+Set VITE_GOOGLE_REDIRECT_URI in each environment's .env file to match
+the exact URI registered above for that environment.
+
+Common cause of Error 400 redirect_uri_mismatch:
+  - Opening the app on 127.0.0.1 instead of localhost (different string to Google)
+  - Deploying to a new domain without adding it to Console
+  - Changing the Vite port without updating Console
+```

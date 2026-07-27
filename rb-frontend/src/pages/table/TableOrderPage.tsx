@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
+  Bell,
   CheckCircle2,
   Flame,
   Loader2,
@@ -33,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { orderApi, publicApi } from "@/services/customerApi";
+import { callWaiterForTable, TablesApiError } from "@/services/tablesService";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -127,6 +129,37 @@ function TableOrderContent() {
   const [placedOrderNumber, setPlacedOrderNumber] = useState<string | null>(null);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const [callWaiterLoading, setCallWaiterLoading] = useState(false);
+  const [callCooldownSec, setCallCooldownSec] = useState(0);
+  const token = tableCtx.token;
+
+  useEffect(() => {
+    if (callCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setCallCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [callCooldownSec]);
+
+  const handleCallWaiter = async () => {
+    if (!token || callWaiterLoading || callCooldownSec > 0) return;
+    setCallWaiterLoading(true);
+    try {
+      const result = await callWaiterForTable(token);
+      toast.success("Waiter has been called");
+      setCallCooldownSec(result.cooldown_seconds || 60);
+    } catch (err) {
+      if (err instanceof TablesApiError && err.status === 429) {
+        const wait = err.retryAfterSeconds && err.retryAfterSeconds > 0 ? err.retryAfterSeconds : 60;
+        setCallCooldownSec(wait);
+        toast.message(err.message || `Please wait ${wait}s before calling again`);
+      } else {
+        toast.error(err instanceof Error ? err.message : "Could not call waiter");
+      }
+    } finally {
+      setCallWaiterLoading(false);
+    }
+  };
 
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
@@ -194,9 +227,16 @@ function TableOrderContent() {
     return map;
   }, [branchCartItems]);
 
-  const { subtotal, taxAmount, total } = getOrderTotals();
+  const { subtotal, taxAmount, total, taxUnavailable, taxPending, taxError } = getOrderTotals();
   const displayTotal = branchCartItems.length > 0 ? total : 0;
   const displayItemCount = branchCartItems.reduce((sum, line) => sum + line.quantity, 0);
+
+  // Avoid empty "Your order" shell: close when last item is removed while open.
+  useEffect(() => {
+    if (cartOpen && branchCartItems.length === 0) {
+      setCartOpen(false);
+    }
+  }, [cartOpen, branchCartItems.length]);
 
   useEffect(() => {
     if (menuCategories.length === 0) return;
@@ -442,10 +482,27 @@ function TableOrderContent() {
               <p className="truncate text-xs text-slate-500">{tableCtx.branchName}</p>
             </div>
           </div>
-          <Badge className="shrink-0 rounded-full border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50">
-            Table {tableCtx.tableNumber}
-            {tableCtx.floorName ? ` · ${tableCtx.floorName}` : ""}
-          </Badge>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-full border-orange-200 bg-orange-50 px-3 text-xs font-semibold text-orange-800 hover:bg-orange-100"
+              disabled={callWaiterLoading || callCooldownSec > 0}
+              onClick={() => void handleCallWaiter()}
+            >
+              {callWaiterLoading ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Bell className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {callCooldownSec > 0 ? `Called · ${callCooldownSec}s` : "Call Waiter"}
+            </Button>
+            <Badge className="shrink-0 rounded-full border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50">
+              Table {tableCtx.tableNumber}
+              {tableCtx.floorName ? ` · ${tableCtx.floorName}` : ""}
+            </Badge>
+          </div>
         </div>
 
         {menuReady && menuCategories.length > 0 ? (
@@ -619,7 +676,7 @@ function TableOrderContent() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-slate-900">{line.menu_item_name}</p>
                   {line.variant_name ? <p className="text-xs text-slate-500">{line.variant_name}</p> : null}
-                  <p className="mt-1 text-sm font-medium text-orange-600">₹{line.item_total}</p>
+                  <p className="mt-1 text-sm font-medium text-orange-600">₹{formatMoneyAmount(line.item_total)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -648,15 +705,24 @@ function TableOrderContent() {
                 <span className="text-slate-600">Subtotal</span>
                 <span className="font-medium">₹{subtotal.toFixed(2)}</span>
               </div>
-              {taxAmount > 0 ? (
+              {taxAmount > 0 || taxUnavailable || taxPending ? (
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Taxes</span>
-                  <span className="font-medium">₹{taxAmount.toFixed(2)}</span>
+                  <span className="text-slate-600">
+                    {taxPending || taxUnavailable ? 'Estimated tax' : 'Taxes'}
+                  </span>
+                  <span className="font-medium">
+                    {taxPending ? '…' : taxUnavailable ? '—' : `₹${taxAmount.toFixed(2)}`}
+                  </span>
                 </div>
+              ) : null}
+              {taxUnavailable && taxError ? (
+                <p className="text-xs text-amber-700">{taxError}</p>
               ) : null}
               <div className="flex justify-between border-t pt-2 text-base font-bold">
                 <span>Total</span>
-                <span className="text-orange-600">₹{total.toFixed(2)}</span>
+                <span className="text-orange-600">
+                  {taxUnavailable ? '—' : `₹${total.toFixed(2)}`}
+                </span>
               </div>
             </div>
 

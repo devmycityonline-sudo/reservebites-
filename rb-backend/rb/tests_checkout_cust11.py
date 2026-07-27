@@ -36,6 +36,7 @@ class PlaceOrderCust11Tests(APITestCase):
             email='cust11_customer@test.com',
             password='pass12345',
             role='customer',
+            phone='9876543210',
         )
         self.restaurant = Restaurant.objects.create(
             owner=self.owner,
@@ -148,6 +149,7 @@ class CheckoutPriceDriftTests(APITestCase):
             email='drift_customer@test.com',
             password='pass12345',
             role='customer',
+            phone='9876543210',
         )
         self.restaurant = Restaurant.objects.create(
             owner=self.owner,

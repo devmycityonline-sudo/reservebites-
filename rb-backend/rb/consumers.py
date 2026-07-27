@@ -7,6 +7,7 @@ from django.db.models import Q
 
 from rb.kds_realtime import branch_kds_group_name
 from rb.order_models import Order
+from rb.staff_realtime import staff_user_group_name
 
 
 @database_sync_to_async
@@ -226,6 +227,55 @@ class BranchKdsConsumer(AsyncWebsocketConsumer):
             self._kds_session_released = True
 
     async def kds_branch_update(self, event):
+        await self.send(text_data=json.dumps(event['payload']))
+
+
+@database_sync_to_async
+def _user_can_subscribe_staff_personal(user_id):
+    """Active restaurant/kitchen staff with a RestaurantStaff profile."""
+    from rb.models import RestaurantStaff, User
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return False
+    if user.role not in (User.Role.RESTAURANT_STAFF, User.Role.KITCHEN_STAFF):
+        return False
+    return RestaurantStaff.objects.filter(user_id=user_id, is_active=True).exists()
+
+
+class StaffPersonalConsumer(AsyncWebsocketConsumer):
+    """
+    Per-user staff socket for shell-level alerts (Call Waiter, etc.).
+    Client connects to ws/staff/me/?token=… once at the staff app layout.
+    """
+
+    async def connect(self):
+        user = self.scope.get('user')
+        if not user or isinstance(user, AnonymousUser) or not user.is_authenticated:
+            await self.close(code=4001)
+            return
+
+        if not await _user_can_subscribe_staff_personal(user.id):
+            await self.close(code=4003)
+            return
+
+        self.group_name = staff_user_group_name(user.id)
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+        await self.send(
+            text_data=json.dumps(
+                {
+                    'type': 'staff.connected',
+                    'user_id': user.id,
+                }
+            )
+        )
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def staff_personal_event(self, event):
         await self.send(text_data=json.dumps(event['payload']))
 
 

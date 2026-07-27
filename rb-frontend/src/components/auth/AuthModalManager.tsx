@@ -38,14 +38,14 @@ export const AuthModalManager = ({
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="mx-4 w-[calc(100%-2rem)] max-w-md rounded-2xl border-primary/10 bg-card p-6 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)] data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:slide-out-to-bottom-0 sm:mx-0 sm:w-full"
+        className="left-4 right-4 top-[50%] w-auto max-w-md translate-x-0 translate-y-[-50%] gap-4 overflow-x-hidden rounded-2xl border-primary/10 bg-card p-4 shadow-[0_24px_60px_-28px_rgba(229,57,53,0.42)] data-[state=open]:slide-in-from-bottom-0 data-[state=closed]:slide-out-to-bottom-0 sm:left-[50%] sm:right-auto sm:w-full sm:translate-x-[-50%] sm:p-6"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           window.setTimeout(() => focusFirstField(event.currentTarget), 0);
         }}
       >
-        <DialogHeader className="space-y-3">
-          <DialogTitle className="font-heading text-2xl">
+        <DialogHeader className="space-y-2 pr-6 text-left sm:space-y-3">
+          <DialogTitle className="font-heading text-xl leading-snug sm:text-2xl">
             {activeTab === "signup" ? "Create your account" : "Log in to ReserveBites"}
           </DialogTitle>
           <DialogDescription>

@@ -1,5 +1,16 @@
 from django.urls import path
 
+from rb.tax_admin_views import (
+    FoodCategoryTaxMappingView,
+    PlatformGstinConfigView,
+    TaxCategoryDetailView,
+    TaxCategoryListCreateView,
+    TaxCategoryVersionDetailView,
+    TaxCategoryVersionListCreateView,
+    TaxCollectedReportView,
+)
+from rb.tax_admin_refund_views import AdminOrderTaxRefundView
+from rb.tax_preview_views import TaxPreviewView
 from rb.deal_views import OwnerDealDetailView, OwnerDealListCreateView, PublicRestaurantDealListView
 from rb.admin_bulk_views import AdminRestaurantBulkStatusView, AdminUserBulkUpdateView
 from rb.admin_platform_views import (
@@ -121,6 +132,7 @@ from rb.reservation_views import (
     CustomerReservationDetailView,
     CustomerReservationListView,
     PublicAvailableTablesView,
+    PublicBranchReservationSetupView,
     PublicBranchTimeSlotsView,
 )
 from rb.delivery_order_views import BranchDeliveryOrdersListView, DeliveryOrderStatusUpdateView
@@ -316,6 +328,7 @@ from rb.walkin_views import (
 from rb.floor_views import FloorDetailView, FloorListCreateView, FloorReorderView
 from rb.table_views import (
     BranchStaffListView,
+    PublicTableCallWaiterView,
     PublicTableResolveView,
     TableAssignWaiterView,
     TableBulkCreateView,
@@ -346,6 +359,7 @@ from rb.views import (
     PermissionDetailView,
     PermissionListCreateView,
     ProfileView,
+    ProfilePhotoView,
     RestaurantLoginView,
     StaffLoginInfoView,
     StaffPortalLoginView,
@@ -387,6 +401,7 @@ from rb.staff_views import (
     RestaurantStaffResetPasswordView,
     StaffBranchListView,
     StaffDashboardView,
+    StaffRealtimePingView,
     StaffSaasAccessView,
     BranchStaffOrdersListView,
 )
@@ -439,6 +454,7 @@ urlpatterns = [
     path('staff/branches/', StaffBranchListView.as_view(), name='staff-branches'),
     path('staff/dashboard/', StaffDashboardView.as_view(), name='staff-dashboard'),
     path('staff/saas-access/', StaffSaasAccessView.as_view(), name='staff-saas-access'),
+    path('staff/realtime/ping/', StaffRealtimePingView.as_view(), name='staff-realtime-ping'),
     path(
         'auth/staff-login-info/<slug:restaurant_slug>/<slug:branch_code>/',
         StaffLoginInfoView.as_view(),
@@ -622,6 +638,10 @@ urlpatterns = [
         PublicAvailableTablesView.as_view(),
     ),
     path(
+        'reservations/branches/<int:branch_id>/reservation-setup/',
+        PublicBranchReservationSetupView.as_view(),
+    ),
+    path(
         'reservations/branches/<int:branch_id>/time-slots/',
         PublicBranchTimeSlotsView.as_view(),
     ),
@@ -652,6 +672,7 @@ urlpatterns = [
     ),
 
     path('profile/', ProfileView.as_view()),
+    path('profile/photo/', ProfilePhotoView.as_view()),
     path('profile/addresses/', CustomerAddressListCreateView.as_view()),
     path('profile/addresses/<int:pk>/', CustomerAddressDetailView.as_view()),
     path('profile/addresses/<int:pk>/set-default/', CustomerAddressSetDefaultView.as_view()),
@@ -937,6 +958,7 @@ urlpatterns = [
     ),
 
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
+    path('table/<uuid:token>/call-waiter/', PublicTableCallWaiterView.as_view()),
     path('public/qr/resolve/', PublicQrResolveView.as_view()),
 
     path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),
@@ -952,6 +974,18 @@ urlpatterns = [
     # Catalog: platform categories, food items, curated restaurants
     path('categories/', FoodCategoryListCreateView.as_view()),
     path('categories/<int:pk>/', FoodCategoryDetailView.as_view()),
+
+    # Platform GST tax engine (admin)
+    path('admin/tax-categories/', TaxCategoryListCreateView.as_view()),
+    path('admin/tax-categories/<int:pk>/', TaxCategoryDetailView.as_view()),
+    path('admin/tax-categories/<int:category_id>/versions/', TaxCategoryVersionListCreateView.as_view()),
+    path('admin/tax-versions/<int:pk>/', TaxCategoryVersionDetailView.as_view()),
+    path('admin/food-category-tax-mappings/', FoodCategoryTaxMappingView.as_view()),
+    path('admin/food-category-tax-mappings/<int:pk>/', FoodCategoryTaxMappingView.as_view()),
+    path('admin/tax-report/', TaxCollectedReportView.as_view()),
+    path('admin/platform-gstin/', PlatformGstinConfigView.as_view()),
+    path('admin/orders/<int:order_id>/tax-refund/', AdminOrderTaxRefundView.as_view()),
+
     path('food-items/manage/', FoodItemAdminListView.as_view()),
     path('food-items/<int:pk>/', FoodItemDetailView.as_view()),
     path('food-items/', FoodItemListCreateView.as_view()),
@@ -992,6 +1026,7 @@ urlpatterns = [
     path('cart/add/', CartAddView.as_view()),
     path('cart/items/<int:item_id>/', CartItemUpdateView.as_view()),
     path('cart/clear/', CartClearView.as_view()),
+    path('tax/preview/', TaxPreviewView.as_view()),
 
     # Customer: Favorites
     path('favorites/', RestaurantFavoriteListCreateView.as_view()),

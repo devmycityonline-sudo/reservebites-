@@ -189,8 +189,15 @@ export interface CartAPI {
   item_count: number;
   subtotal: string;
   delivery_fee: string;
+  packaging_fee?: string;
+  platform_fee?: string;
   tax_amount: string;
   total_amount: string;
+  /** True when an item lacks an active tax category — do not guess GST. */
+  tax_unavailable?: boolean;
+  tax_error?: string | null;
+  /** Guest carts only: waiting on /api/tax/preview/. */
+  tax_pending?: boolean;
   updated_at: string;
 }
 
@@ -225,6 +232,17 @@ export interface OrderItemAPI {
   addons_total: string;
   item_total: string;
   special_instructions: string;
+  hsn_sac_code?: string;
+  taxable_value?: string;
+  cgst_percent?: string;
+  sgst_percent?: string;
+  igst_percent?: string;
+  cess_percent?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  cess_amount?: string;
+  tax_amount?: string;
 }
 
 export interface OrderAPI {
@@ -244,6 +262,29 @@ export interface OrderAPI {
   discount_amount: string;
   delivery_fee: string;
   tax_amount: string;
+  taxable_value?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  cess_amount?: string;
+  is_inter_state_tax?: boolean;
+  invoice_number?: string;
+  restaurant_gstin_snapshot?: string;
+  platform_gstin_snapshot?: string;
+  restaurant_taxable_value?: string;
+  restaurant_cgst_amount?: string;
+  restaurant_sgst_amount?: string;
+  restaurant_igst_amount?: string;
+  restaurant_cess_amount?: string;
+  restaurant_tax_amount?: string;
+  platform_taxable_value?: string;
+  platform_cgst_amount?: string;
+  platform_sgst_amount?: string;
+  platform_igst_amount?: string;
+  platform_cess_amount?: string;
+  platform_tax_amount?: string;
+  packaging_fee?: string;
+  platform_fee?: string;
   total_amount: string;
   delivery_address: number | null;
   delivery_address_label?: string;

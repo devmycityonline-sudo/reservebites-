@@ -74,7 +74,7 @@ const DriveThrough = () => {
           <p className="text-xs text-slate-600 mt-1">Select your vehicle and pickup window before you arrive.</p>
         </div>
 
-        <div className="sticky top-[122px] z-20 bg-background/95 backdrop-blur border-b mt-4 py-3">
+        <div className="sticky top-[122px] z-30 bg-background/95 backdrop-blur border-b mt-4 py-3">
           <div className="overflow-x-auto scrollbar-hide">
             <div className="flex items-center gap-2 w-max">
               {filterChips.map((chip) => {

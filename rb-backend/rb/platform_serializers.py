@@ -88,6 +88,7 @@ class PlatformCouponSerializer(serializers.ModelSerializer):
             'code',
             'discount_type',
             'discount_value',
+            'discount_funded_by',
             'max_discount',
             'min_order_amount',
             'valid_from',

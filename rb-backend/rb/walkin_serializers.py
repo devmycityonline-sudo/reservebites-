@@ -2,7 +2,11 @@ from django.conf import settings
 from rest_framework import serializers
 
 from rb.models import Branch, WalkInQueue
+from rb.reservation_services import normalize_guest_phone
 from rb.walkin_services import get_available_tables_for_party, position_in_waiting_line
+
+WALKIN_MAX_PARTY_SIZE = 50
+WALKIN_MAX_NOTES_LENGTH = 300
 
 
 class PublicWalkInJoinSerializer(serializers.ModelSerializer):
@@ -30,15 +34,40 @@ class PublicWalkInJoinSerializer(serializers.ModelSerializer):
     def validate_party_size(self, value):
         if value < 1:
             raise serializers.ValidationError('Party size must be at least 1.')
-        if value > 50:
-            raise serializers.ValidationError('Party size cannot exceed 50.')
+        if value > WALKIN_MAX_PARTY_SIZE:
+            raise serializers.ValidationError(
+                f'Party size cannot exceed {WALKIN_MAX_PARTY_SIZE}.'
+            )
         return value
 
     def validate_guest_name(self, value):
         name = (value or '').strip()
         if len(name) < 2:
             raise serializers.ValidationError('Name must be at least 2 characters.')
+        if len(name) > 100:
+            raise serializers.ValidationError('Name cannot exceed 100 characters.')
+        if not any(ch.isalpha() for ch in name):
+            raise serializers.ValidationError(
+                'Enter a valid name (letters required, not numbers/symbols only).'
+            )
         return name
+
+    def validate_guest_phone(self, value):
+        # Shared length/digit normalize first, then walk-in-only mobile prefix rule.
+        digits = normalize_guest_phone(value)
+        if digits[0] not in '6789':
+            raise serializers.ValidationError(
+                'Enter a valid 10-digit Indian mobile number (starting with 6–9).'
+            )
+        return digits
+
+    def validate_notes(self, value):
+        notes = (value or '').strip()
+        if len(notes) > WALKIN_MAX_NOTES_LENGTH:
+            raise serializers.ValidationError(
+                f'Notes cannot exceed {WALKIN_MAX_NOTES_LENGTH} characters.'
+            )
+        return notes
 
 
 class WalkInAssignedTableSerializer(serializers.Serializer):

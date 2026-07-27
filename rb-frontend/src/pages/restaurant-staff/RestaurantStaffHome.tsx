@@ -16,7 +16,6 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useStaffSaasAccess } from "@/hooks/useStaffSaasAccess";
 import { getStaffBranchId } from "@/lib/staffAuth";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { cn } from "@/lib/utils";
 import { getStaffDashboard, syncStaffDashboardToStorage } from "@/services/staffDashboardApi";
 
 const MODULE_ACCENTS = {
@@ -78,9 +77,11 @@ const RestaurantStaffHome = () => {
                   {displayBranch ? ` · ${displayBranch}` : ""}
                 </p>
               </div>
-              <Button variant="outline" className="rounded-2xl" onClick={() => void logout()}>
-                Sign out
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" className="rounded-2xl" onClick={() => void logout()}>
+                  Sign out
+                </Button>
+              </div>
             </div>
           </section>
 

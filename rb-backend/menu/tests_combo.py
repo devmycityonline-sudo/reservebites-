@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
-from inventory.models import InventoryCategory, InventoryItem, MenuItemIngredient
+from inventory.models import BranchStock, InventoryCategory, InventoryItem, MenuItemIngredient
 from inventory.services import deduct_stock_for_order
 from menu.models import MenuCategory, MenuComboComponent, MenuItem
 from rb.customer_serializers import AddToCartSerializer, PlaceOrderSerializer
@@ -189,6 +189,12 @@ class ComboInventoryDeductionTests(ComboMenuTestMixin, APITestCase):
             reorder_qty=Decimal('2'),
             cost_per_unit=Decimal('10'),
         )
+        self.patty_branch_stock = BranchStock.objects.get(
+            branch=self.branch,
+            inventory_item=self.patty_stock,
+        )
+        self.patty_branch_stock.current_qty = Decimal('20')
+        self.patty_branch_stock.save(update_fields=['current_qty'])
         MenuItemIngredient.objects.create(
             menu_item=self.burger,
             inventory_item=self.patty_stock,
@@ -233,5 +239,5 @@ class ComboInventoryDeductionTests(ComboMenuTestMixin, APITestCase):
         )
 
         deduct_stock_for_order(order)
-        self.patty_stock.refresh_from_db()
-        self.assertEqual(self.patty_stock.current_qty, Decimal('18'))
+        self.patty_branch_stock.refresh_from_db()
+        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('18'))

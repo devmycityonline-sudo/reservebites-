@@ -17,6 +17,7 @@ class BillSerializer(serializers.ModelSerializer):
     sgst_amount = serializers.SerializerMethodField()
     igst_percent = serializers.SerializerMethodField()
     igst_amount = serializers.SerializerMethodField()
+    cess_amount = serializers.SerializerMethodField()
     gst_mode = serializers.SerializerMethodField()
 
     class Meta:
@@ -36,6 +37,7 @@ class BillSerializer(serializers.ModelSerializer):
             'sgst_amount',
             'igst_percent',
             'igst_amount',
+            'cess_amount',
             'discount_amount',
             'discount_type',
             'discount_value',
@@ -50,41 +52,54 @@ class BillSerializer(serializers.ModelSerializer):
             'created_at',
         ]
 
-    def _gst_mode(self, obj: Bill) -> str:
-        return getattr(obj.order.branch, 'pos_gst_mode', 'intra_state') or 'intra_state'
+    def _order(self, obj: Bill) -> Order:
+        return obj.order
 
     def get_gst_mode(self, obj: Bill) -> str:
-        return self._gst_mode(obj)
-
-    def get_cgst_percent(self, obj: Bill) -> str:
-        if self._gst_mode(obj) == 'inter_state':
-            return '0.00'
-        return str((obj.gst_percent / Decimal('2')).quantize(Decimal('0.01')))
-
-    def get_sgst_percent(self, obj: Bill) -> str:
-        if self._gst_mode(obj) == 'inter_state':
-            return '0.00'
-        return str((obj.gst_percent / Decimal('2')).quantize(Decimal('0.01')))
+        order = self._order(obj)
+        if (order.igst_amount or Decimal('0')) > 0:
+            return 'inter_state'
+        return 'intra_state'
 
     def get_cgst_amount(self, obj: Bill) -> str:
-        if self._gst_mode(obj) == 'inter_state':
-            return '0.00'
-        return str((obj.gst_amount / Decimal('2')).quantize(Decimal('0.01')))
+        return str((self._order(obj).cgst_amount or Decimal('0')).quantize(Decimal('0.01')))
 
     def get_sgst_amount(self, obj: Bill) -> str:
-        if self._gst_mode(obj) == 'inter_state':
-            return '0.00'
-        return str((obj.gst_amount / Decimal('2')).quantize(Decimal('0.01')))
-
-    def get_igst_percent(self, obj: Bill) -> str:
-        if self._gst_mode(obj) != 'inter_state':
-            return '0.00'
-        return str(obj.gst_percent)
+        return str((self._order(obj).sgst_amount or Decimal('0')).quantize(Decimal('0.01')))
 
     def get_igst_amount(self, obj: Bill) -> str:
-        if self._gst_mode(obj) != 'inter_state':
+        return str((self._order(obj).igst_amount or Decimal('0')).quantize(Decimal('0.01')))
+
+    def get_cess_amount(self, obj: Bill) -> str:
+        return str((self._order(obj).cess_amount or Decimal('0')).quantize(Decimal('0.01')))
+
+    def get_cgst_percent(self, obj: Bill) -> str:
+        """Blended display % from snapshot amounts (not flat branch rate)."""
+        order = self._order(obj)
+        taxable = order.taxable_value or Decimal('0')
+        if taxable <= 0:
             return '0.00'
-        return str(obj.gst_amount)
+        return str(
+            ((order.cgst_amount or Decimal('0')) / taxable * Decimal('100')).quantize(Decimal('0.01'))
+        )
+
+    def get_sgst_percent(self, obj: Bill) -> str:
+        order = self._order(obj)
+        taxable = order.taxable_value or Decimal('0')
+        if taxable <= 0:
+            return '0.00'
+        return str(
+            ((order.sgst_amount or Decimal('0')) / taxable * Decimal('100')).quantize(Decimal('0.01'))
+        )
+
+    def get_igst_percent(self, obj: Bill) -> str:
+        order = self._order(obj)
+        taxable = order.taxable_value or Decimal('0')
+        if taxable <= 0:
+            return '0.00'
+        return str(
+            ((order.igst_amount or Decimal('0')) / taxable * Decimal('100')).quantize(Decimal('0.01'))
+        )
 
     def get_delivery_fee(self, obj: Bill) -> str:
         if obj.delivery_fee is not None and obj.delivery_fee > 0:

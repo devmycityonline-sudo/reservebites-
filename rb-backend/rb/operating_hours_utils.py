@@ -7,6 +7,34 @@ from rb.reservation_utils import WEEKDAY_KEYS
 
 TIME_PATTERN = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
+# Legacy registration UI saved abbreviated keys (mon/tue/…); newer paths use full names.
+WEEKDAY_ABBREV_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+
+def resolve_day_hours(hours_map, weekday):
+    """
+    Return that weekday's hours dict from an operating_hours map, or None if missing.
+
+    Accepts both full keys (monday) and abbreviated keys (mon), case-insensitive.
+    """
+    if not hours_map or not isinstance(hours_map, dict):
+        return None
+    try:
+        weekday = int(weekday) % 7
+    except (TypeError, ValueError):
+        return None
+
+    candidates = (WEEKDAY_KEYS[weekday], WEEKDAY_ABBREV_KEYS[weekday])
+    for key in candidates:
+        if key in hours_map:
+            return hours_map[key]
+
+    lowered = {str(k).strip().lower(): v for k, v in hours_map.items()}
+    for key in candidates:
+        if key in lowered:
+            return lowered[key]
+    return None
+
 
 def _parse_time(value):
     if not value:
@@ -74,8 +102,7 @@ def is_open_now(hours_map, now=None):
     from django.utils import timezone
 
     local_now = now or timezone.localtime()
-    day_key = WEEKDAY_KEYS[local_now.weekday()]
-    day_hours = hours_map.get(day_key)
+    day_hours = resolve_day_hours(hours_map, local_now.weekday())
     if day_hours is None:
         return True
     if not _slot_windows(day_hours):

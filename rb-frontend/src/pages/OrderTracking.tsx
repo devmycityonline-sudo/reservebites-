@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ordersApi } from "@/services/ordersApi";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useOrderStatusLiveUpdates } from "@/hooks/useOrderStatusLiveUpdates";
@@ -484,7 +485,7 @@ const OrderSummary = ({ order }: { order: OrderTrackData }) => (
               <span className="text-gray-400"> ({item.variant_name})</span>
             ) : null}
           </span>
-          <span className="shrink-0 font-medium text-gray-900">₹{item.item_total}</span>
+          <span className="shrink-0 font-medium text-gray-900">₹{formatMoneyAmount(item.item_total)}</span>
         </div>
       ))}
     </div>
@@ -498,6 +499,18 @@ const OrderSummary = ({ order }: { order: OrderTrackData }) => (
         <div className="flex justify-between text-gray-500">
           <span>Delivery fee</span>
           <span>₹{order.delivery_fee}</span>
+        </div>
+      ) : null}
+      {parseFloat(order.packaging_fee ?? "0") > 0 ? (
+        <div className="flex justify-between text-gray-500">
+          <span>Packaging fee</span>
+          <span>₹{order.packaging_fee}</span>
+        </div>
+      ) : null}
+      {parseFloat(order.platform_fee ?? "0") > 0 ? (
+        <div className="flex justify-between text-gray-500">
+          <span>Platform fee</span>
+          <span>₹{order.platform_fee}</span>
         </div>
       ) : null}
       {parseFloat(order.tax_amount ?? "0") > 0 ? (

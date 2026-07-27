@@ -5,6 +5,7 @@ import logging
 from django_ratelimit.core import is_ratelimited
 from rest_framework import generics, status
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -331,18 +332,24 @@ def _get_or_create_customer_profile(user):
     return profile
 
 
+def _profile_response(request):
+    profile = _get_or_create_customer_profile(request.user)
+    addresses = CustomerAddress.objects.filter(user=request.user)
+    return ProfileSerializer(
+        {
+            'user': request.user,
+            'profile': profile,
+            'addresses': addresses,
+        },
+        context={'request': request},
+    ).data
+
+
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        profile = _get_or_create_customer_profile(request.user)
-        addresses = CustomerAddress.objects.filter(user=request.user)
-        serializer = ProfileSerializer({
-            'user': request.user,
-            'profile': profile,
-            'addresses': addresses,
-        })
-        return Response(serializer.data)
+        return Response(_profile_response(request))
 
     def patch(self, request):
         serializer = ProfileUpdateSerializer(
@@ -352,13 +359,53 @@ class ProfileView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         serializer.save(user=request.user)
+        return Response(_profile_response(request))
+
+
+class ProfilePhotoView(APIView):
+    """POST /api/profile/photo/ — upload; DELETE — clear."""
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from rb.customer_profile_photo import (
+            delete_profile_photo_file,
+            validate_customer_profile_photo,
+        )
+
+        upload = request.FILES.get('photo') or request.FILES.get('profile_photo')
+        if upload is None:
+            return Response(
+                {'photo': ['Profile photo is required.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            content = validate_customer_profile_photo(upload)
+        except ValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, list):
+                return Response({'photo': detail}, status=status.HTTP_400_BAD_REQUEST)
+            if isinstance(detail, dict):
+                return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'photo': [str(detail)]}, status=status.HTTP_400_BAD_REQUEST)
+
         profile = _get_or_create_customer_profile(request.user)
-        addresses = CustomerAddress.objects.filter(user=request.user)
-        return Response(ProfileSerializer({
-            'user': request.user,
-            'profile': profile,
-            'addresses': addresses,
-        }).data)
+        delete_profile_photo_file(profile)
+        profile.profile_photo.save(content.name, content, save=True)
+        return Response(_profile_response(request))
+
+    def delete(self, request):
+        from rb.customer_profile_photo import delete_profile_photo_file
+
+        profile = _get_or_create_customer_profile(request.user)
+        if not profile.profile_photo:
+            return Response(_profile_response(request))
+        delete_profile_photo_file(profile)
+        profile.profile_photo = None
+        profile.save(update_fields=['profile_photo', 'updated_at'])
+        return Response(_profile_response(request))
 
 
 class CustomerAddressListCreateView(APIView):
@@ -369,7 +416,10 @@ class CustomerAddressListCreateView(APIView):
         return Response(CustomerAddressSerializer(addresses, many=True).data)
 
     def post(self, request):
-        serializer = CustomerAddressSerializer(data=request.data)
+        serializer = CustomerAddressSerializer(
+            data=request.data,
+            context={'request': request},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         address = serializer.save(user=request.user)
@@ -387,7 +437,12 @@ class CustomerAddressDetailView(APIView):
 
     def patch(self, request, pk):
         address = self.get_object(request, pk)
-        serializer = CustomerAddressSerializer(address, data=request.data, partial=True)
+        serializer = CustomerAddressSerializer(
+            address,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()
@@ -612,7 +667,19 @@ class NotificationListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        notifications = request.user.notifications.all()[:20]
+        qs = request.user.notifications.all()
+        type_filter = (request.query_params.get('type') or '').strip()
+        if type_filter:
+            qs = qs.filter(type=type_filter)
+        unread = (request.query_params.get('unread') or '').strip().lower()
+        if unread in ('1', 'true', 'yes'):
+            qs = qs.filter(is_read=False)
+        try:
+            limit = int(request.query_params.get('limit') or 20)
+        except (TypeError, ValueError):
+            limit = 20
+        limit = max(1, min(limit, 100))
+        notifications = qs[:limit]
         unread_count = request.user.notifications.filter(is_read=False).count()
         serializer = NotificationSerializer(notifications, many=True)
         return Response({

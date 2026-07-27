@@ -150,7 +150,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             attrs.get('special_instructions', '')
         )
 
-        subtotal, _, _ = compute_takeaway_totals(line_items)
+        subtotal, _, _, _ = compute_takeaway_totals(line_items, branch=branch)
         offer_code = (attrs.get('offer_code') or '').strip()
         attrs['offer'] = None
         attrs['offer_discount'] = Decimal('0')
@@ -180,11 +180,13 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
     def compute_total_amount(self, validated_data) -> Decimal:
         line_items = validated_data['line_items']
-        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+        branch = validated_data['branch']
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        total_amount = subtotal + tax_amount - discount_amount
-        if total_amount < 0:
-            total_amount = Decimal('0')
+        _, _, total_amount, _ = compute_takeaway_totals(
+            line_items,
+            discount_amount=discount_amount,
+            branch=branch,
+        )
         return total_amount
 
     def create(self, validated_data):
@@ -195,12 +197,17 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         branch = validated_data['branch']
         settings_obj = validated_data['settings']
         line_items = validated_data['line_items']
-        subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
-        total_amount = subtotal + tax_amount - discount_amount
-        if total_amount < 0:
-            total_amount = Decimal('0')
         offer = validated_data.get('offer')
+        from rb.takeaway_services import discount_pools_from_offer
+
+        rest_disc, plat_disc = discount_pools_from_offer(offer, discount_amount)
+        subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
+            line_items,
+            restaurant_funded_discount=rest_disc,
+            platform_funded_discount=plat_disc,
+            branch=branch,
+        )
         scheduled = validated_data.get('scheduled_pickup_time')
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         initial_status = (
@@ -213,6 +220,9 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         order_number = generate_takeaway_order_number(branch)
         with transaction.atomic():
+            from rb.tax_services import apply_tax_result_to_order
+            from rb.takeaway_services import apply_line_tax_snapshots
+
             order = Order.objects.create(
                 order_number=order_number,
                 user=user,
@@ -234,20 +244,26 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 payment_status=payment_status,
                 version=0,
             )
+            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            order.save()
+            created_items = []
             for item_data in line_items:
-                OrderItem.objects.create(
-                    order=order,
-                    menu_item=item_data['menu_item'],
-                    variant=item_data['variant'],
-                    menu_item_name=item_data['menu_item_name'],
-                    variant_name=item_data['variant_name'],
-                    quantity=item_data['quantity'],
-                    unit_price=item_data['unit_price'],
-                    addons_snapshot=item_data['addons_snapshot'],
-                    addons_total=item_data['addons_total'],
-                    components_snapshot=item_data.get('components_snapshot'),
-                    item_total=item_data['item_total'],
+                created_items.append(
+                    OrderItem.objects.create(
+                        order=order,
+                        menu_item=item_data['menu_item'],
+                        variant=item_data['variant'],
+                        menu_item_name=item_data['menu_item_name'],
+                        variant_name=item_data['variant_name'],
+                        quantity=item_data['quantity'],
+                        unit_price=item_data['unit_price'],
+                        addons_snapshot=item_data['addons_snapshot'],
+                        addons_total=item_data['addons_total'],
+                        components_snapshot=item_data.get('components_snapshot'),
+                        item_total=item_data['item_total'],
+                    )
                 )
+            apply_line_tax_snapshots(created_items, tax_result)
 
             log_order_status_change(order, '', initial_status, changed_by=user)
             create_takeaway_order_notifications(order)
@@ -263,6 +279,7 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
     menu_item_image = serializers.SerializerMethodField()
     is_combo = serializers.SerializerMethodField()
     component_sub_lines = serializers.SerializerMethodField()
+    menu_item_name = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -284,7 +301,29 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'special_instructions',
             'kitchen_status',
             'item_status',
+            'hsn_sac_code',
+            'taxable_value',
+            'undiscounted_taxable_value',
+            'line_discount_amount',
+            'tax_reducing_discount',
+            'discount_funded_by',
+            'cgst_percent',
+            'sgst_percent',
+            'igst_percent',
+            'cess_percent',
+            'cgst_amount',
+            'sgst_amount',
+            'igst_amount',
+            'cess_amount',
+            'tax_amount',
+            'tax_liable_entity',
         ]
+
+    def get_menu_item_name(self, obj):
+        # Prefer live menu spelling when the FK still exists (fixes typo snapshots on the board).
+        if obj.menu_item_id and getattr(obj, 'menu_item', None) and obj.menu_item.name:
+            return obj.menu_item.name
+        return obj.menu_item_name
 
     def get_menu_item_image(self, obj):
         if obj.menu_item_id and getattr(obj, 'menu_item', None):
@@ -350,6 +389,29 @@ class TakeawayOrderSerializer(serializers.ModelSerializer):
             'status',
             'subtotal',
             'tax_amount',
+            'taxable_value',
+            'cgst_amount',
+            'sgst_amount',
+            'igst_amount',
+            'cess_amount',
+            'is_inter_state_tax',
+            'invoice_number',
+            'invoice_financial_year',
+            'restaurant_gstin_snapshot',
+            'platform_gstin_snapshot',
+            'restaurant_taxable_value',
+            'restaurant_cgst_amount',
+            'restaurant_sgst_amount',
+            'restaurant_igst_amount',
+            'restaurant_cess_amount',
+            'restaurant_tax_amount',
+            'platform_taxable_value',
+            'platform_cgst_amount',
+            'platform_sgst_amount',
+            'platform_igst_amount',
+            'platform_cess_amount',
+            'platform_tax_amount',
+            'packaging_fee',
             'discount_amount',
             'delivery_fee',
             'total_amount',
@@ -564,6 +626,8 @@ class OrderTrackSerializer(serializers.ModelSerializer):
             'subtotal',
             'discount_amount',
             'delivery_fee',
+            'packaging_fee',
+            'platform_fee',
             'tax_amount',
             'total_amount',
             'delivery_instructions',

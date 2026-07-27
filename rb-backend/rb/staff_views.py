@@ -206,6 +206,34 @@ class StaffSaasAccessView(APIView):
         )
 
 
+class StaffRealtimePingView(APIView):
+    """
+    POST /api/staff/realtime/ping/
+
+    Dev helper: push a staff.ping event to the caller's personal WS room.
+    Stage 1 UI was removed in Stage 3; endpoint kept for optional manual debugging.
+    """
+
+    permission_classes = [IsAuthenticated, IsStaffMember]
+
+    def post(self, request):
+        from django.utils import timezone
+
+        from rb.staff_realtime import notify_staff_user
+
+        payload = {
+            'type': 'staff.ping',
+            'message': 'Staff realtime ping (Stage 1 test)',
+            'sent_at': timezone.now().isoformat(),
+            'user_id': request.user.id,
+        }
+        sent = notify_staff_user(request.user.id, payload)
+        return success_response(
+            {'delivered_to_channel_layer': sent, 'payload': payload},
+            message='Ping sent to your staff WebSocket room',
+        )
+
+
 class BranchStaffOrdersListView(APIView):
     """GET /api/restaurants/my/<restaurant_id>/branches/<branch_id>/staff-orders/"""
 

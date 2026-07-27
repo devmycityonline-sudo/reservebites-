@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import {
   CalendarCheck,
+  Camera,
   Car,
   Crown,
   Gift,
@@ -15,6 +16,7 @@ import {
   Settings,
   Sparkles,
   Star,
+  Trash2,
   User,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -36,8 +38,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/context/AuthContext";
 import { getAccessToken, getRefreshToken, saveAuth } from "@/lib/auth";
+import { getApiErrorMessage } from "@/lib/apiErrors";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
 import { profileApi } from "@/lib/profileApi";
+import {
+  PROFILE_PHOTO_INPUT_ACCEPT,
+  validateProfilePhotoFile,
+} from "@/lib/profilePhotoValidation";
+import {
+  formatWalkInPhoneError,
+  isValidWalkInIndianMobile,
+  normalizeIndianMobileDigits,
+} from "@/lib/validatePhone";
 import type { ProfileResponse } from "@/types/profile";
 
 const QUICK_LINKS = [
@@ -49,13 +62,76 @@ const QUICK_LINKS = [
   { icon: Settings, label: "Preferences", hint: "Food & alerts", to: "/onboarding", tone: "bg-slate-100 text-slate-600" },
 ] as const;
 
+type ProfileFormState = { full_name: string; phone: string; date_of_birth: string };
+type ProfileFormErrors = Partial<Record<keyof ProfileFormState, string>>;
+
+function maxDobInputDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function minDobInputDate(): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - 120);
+  return d.toISOString().slice(0, 10);
+}
+
+function validateFullName(value: string): string {
+  const name = value.trim();
+  if (name.length < 2) return "Full name must be at least 2 characters";
+  if (name.length > 150) return "Full name is too long";
+  if (!/[A-Za-z\u00C0-\u024F]/.test(name)) {
+    return "Enter a valid name (letters required, not numbers/symbols only)";
+  }
+  return "";
+}
+
+function validatePhone(value: string): string {
+  const digits = normalizeIndianMobileDigits(value);
+  if (!digits) return "";
+  if (!isValidWalkInIndianMobile(digits)) return formatWalkInPhoneError();
+  return "";
+}
+
+function validateDateOfBirth(value: string): string {
+  if (!value.trim()) return "";
+  const dob = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(dob.getTime())) return "Enter a valid date of birth";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (dob > today) return "Date of birth cannot be in the future";
+  const earliest = new Date();
+  earliest.setHours(0, 0, 0, 0);
+  earliest.setFullYear(earliest.getFullYear() - 120);
+  if (dob < earliest) return "Enter a realistic date of birth";
+  return "";
+}
+
+function validateProfileForm(form: ProfileFormState): ProfileFormErrors {
+  const next: ProfileFormErrors = {};
+  const nameErr = validateFullName(form.full_name);
+  if (nameErr) next.full_name = nameErr;
+  const phoneErr = validatePhone(form.phone);
+  if (phoneErr) next.phone = phoneErr;
+  const dobErr = validateDateOfBirth(form.date_of_birth);
+  if (dobErr) next.date_of_birth = dobErr;
+  return next;
+}
+
 const Profile = () => {
   const { isAuthenticated, isLoading: authLoading, logout, setUser } = useAuth();
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [profileForm, setProfileForm] = useState({ full_name: "", phone: "", date_of_birth: "" });
+  const [profileForm, setProfileForm] = useState<ProfileFormState>({
+    full_name: "",
+    phone: "",
+    date_of_birth: "",
+  });
+  const [formErrors, setFormErrors] = useState<ProfileFormErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<keyof ProfileFormState, boolean>>>({});
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -64,7 +140,7 @@ const Profile = () => {
       setProfile(data);
       setProfileForm({
         full_name: data.user.full_name,
-        phone: data.user.phone || "",
+        phone: normalizeIndianMobileDigits(data.user.phone || ""),
         date_of_birth: data.date_of_birth || "",
       });
     } catch {
@@ -86,11 +162,86 @@ const Profile = () => {
     }
   }, [loading]);
 
+  const openEdit = () => {
+    if (!profile) return;
+    setProfileForm({
+      full_name: profile.user.full_name,
+      phone: normalizeIndianMobileDigits(profile.user.phone || ""),
+      date_of_birth: profile.date_of_birth || "",
+    });
+    setFormErrors({});
+    setTouched({});
+    setEditOpen(true);
+  };
+
+  const handlePhotoSelected = async (file: File | undefined) => {
+    if (!file) return;
+    const clientError = validateProfilePhotoFile(file);
+    if (clientError) {
+      toast.error(clientError);
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const data = await profileApi.uploadPhoto(file);
+      setProfile(data);
+      toast.success("Profile photo updated");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to upload photo"));
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!profile?.profile_photo_url || photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      const data = await profileApi.deletePhoto();
+      setProfile(data);
+      toast.success("Profile photo removed");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to remove photo"));
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const setField = <K extends keyof ProfileFormState>(key: K, value: ProfileFormState[K]) => {
+    setProfileForm((prev) => ({ ...prev, [key]: value }));
+    if (!touched[key]) return;
+    const msg =
+      key === "full_name"
+        ? validateFullName(String(value))
+        : key === "phone"
+          ? validatePhone(String(value))
+          : validateDateOfBirth(String(value));
+    setFormErrors((prev) => ({ ...prev, [key]: msg || undefined }));
+  };
+
+  const handleBlur = (key: keyof ProfileFormState) => {
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    const msg =
+      key === "full_name"
+        ? validateFullName(profileForm.full_name)
+        : key === "phone"
+          ? validatePhone(profileForm.phone)
+          : validateDateOfBirth(profileForm.date_of_birth);
+    setFormErrors((prev) => ({ ...prev, [key]: msg || undefined }));
+  };
+
   const handleSaveProfile = async () => {
+    const nextErrors = validateProfileForm(profileForm);
+    setFormErrors(nextErrors);
+    setTouched({ full_name: true, phone: true, date_of_birth: true });
+    if (Object.keys(nextErrors).length > 0) return;
+
     setSaving(true);
     try {
       const data = await profileApi.update({
-        ...profileForm,
+        full_name: profileForm.full_name.trim(),
+        phone: normalizeIndianMobileDigits(profileForm.phone),
         date_of_birth: profileForm.date_of_birth || null,
       });
       setProfile(data);
@@ -102,8 +253,8 @@ const Profile = () => {
       }
       toast.success("Profile updated");
       setEditOpen(false);
-    } catch {
-      toast.error("Failed to update profile");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to update profile"));
     } finally {
       setSaving(false);
     }
@@ -130,24 +281,72 @@ const Profile = () => {
 
   const { user: profileUser, loyalty } = profile!;
   const initial = (profileUser.full_name || profileUser.email || "U").charAt(0).toUpperCase();
+  const photoUrl = resolveMediaUrl(profile?.profile_photo_url);
+  const showError = (key: keyof ProfileFormState) =>
+    touched[key] && formErrors[key] ? formErrors[key] : "";
 
   return (
     <AppLayout>
       <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-orange-50/70 via-white to-slate-50">
         <div className="container max-w-3xl px-4 py-6 pb-24 sm:py-8">
-          {/* Hero — identity on white so fonts stay readable */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="h-16 bg-gradient-to-r from-[#ff7a18] via-[#f05a28] to-[#e8471a] sm:h-20" />
             <div className="px-4 pb-5 sm:px-6 sm:pb-6">
               <div className="-mt-8 flex items-start justify-between gap-3 sm:-mt-10">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-[3px] border-white bg-gradient-to-br from-[#ff8a3d] to-[#e8471a] text-2xl font-bold text-white shadow-md sm:h-20 sm:w-20 sm:text-3xl">
-                  {initial}
+                <div className="relative shrink-0">
+                  <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-[3px] border-white shadow-md sm:h-20 sm:w-20">
+                    {photoUrl ? (
+                      <img
+                        src={photoUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#ff8a3d] to-[#e8471a] text-2xl font-bold text-white sm:text-3xl">
+                        {initial}
+                      </div>
+                    )}
+                    {photoBusy ? (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                        <Loader2 className="h-5 w-5 animate-spin text-white" />
+                      </div>
+                    ) : null}
+                  </div>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept={PROFILE_PHOTO_INPUT_ACCEPT}
+                    className="sr-only"
+                    onChange={(e) => void handlePhotoSelected(e.target.files?.[0])}
+                  />
+                  <div className="absolute -bottom-1 -right-1 flex gap-1">
+                    <button
+                      type="button"
+                      title="Change photo"
+                      disabled={photoBusy}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-[#f05a28] text-white shadow-md transition hover:bg-[#d94f21] disabled:opacity-60"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                    </button>
+                    {photoUrl ? (
+                      <button
+                        type="button"
+                        title="Remove photo"
+                        disabled={photoBusy}
+                        onClick={() => void handleRemovePhoto()}
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-600 shadow-md transition hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
                   className="mt-10 h-9 rounded-lg border-slate-200 text-sm font-medium text-slate-700 hover:border-orange-200 hover:bg-orange-50 hover:text-[#f05a28] sm:mt-12"
-                  onClick={() => setEditOpen(true)}
+                  onClick={openEdit}
                 >
                   <Pencil className="mr-1.5 h-3.5 w-3.5" />
                   Edit
@@ -162,11 +361,16 @@ const Profile = () => {
                 {profileUser.phone ? (
                   <p className="text-sm text-slate-500">{profileUser.phone}</p>
                 ) : (
-                  <p className="text-sm font-medium text-[#f05a28]">Add a phone number for faster checkout</p>
+                  <button
+                    type="button"
+                    onClick={openEdit}
+                    className="text-left text-sm font-medium text-[#f05a28] hover:underline cursor-pointer"
+                  >
+                    Add a phone number for faster checkout
+                  </button>
                 )}
               </div>
 
-              {/* Loyalty */}
               <div className="mt-5 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-orange-100">
@@ -214,7 +418,6 @@ const Profile = () => {
             </div>
           </section>
 
-          {/* Quick links */}
           <section className="mt-6">
             <h2 className="mb-3 px-0.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
               Quick access
@@ -236,7 +439,6 @@ const Profile = () => {
             </div>
           </section>
 
-          {/* Addresses */}
           <section
             id="saved-addresses"
             className="mt-6 scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
@@ -253,7 +455,6 @@ const Profile = () => {
             <AddressList />
           </section>
 
-          {/* Vehicles */}
           <section
             id="saved-vehicles"
             className="mt-6 scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
@@ -281,7 +482,16 @@ const Profile = () => {
         </div>
       </div>
 
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+      <Dialog
+        open={editOpen}
+        onOpenChange={(open) => {
+          setEditOpen(open);
+          if (!open) {
+            setFormErrors({});
+            setTouched({});
+          }
+        }}
+      >
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -291,34 +501,63 @@ const Profile = () => {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="full_name">Full name</Label>
+              <Label htmlFor="full_name">
+                Full name <span className="text-red-500">*</span>
+              </Label>
               <Input
                 id="full_name"
-                className="rounded-xl"
+                className={cn("rounded-xl", showError("full_name") && "border-red-400 focus-visible:ring-red-200")}
                 value={profileForm.full_name}
-                onChange={(e) => setProfileForm((prev) => ({ ...prev, full_name: e.target.value }))}
+                aria-invalid={Boolean(showError("full_name"))}
+                onChange={(e) => setField("full_name", e.target.value)}
+                onBlur={() => handleBlur("full_name")}
               />
+              {showError("full_name") ? (
+                <p className="text-xs text-red-600">{showError("full_name")}</p>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="phone">Phone</Label>
               <Input
                 id="phone"
-                className="rounded-xl"
+                className={cn("rounded-xl", showError("phone") && "border-red-400 focus-visible:ring-red-200")}
                 value={profileForm.phone}
-                onChange={(e) => setProfileForm((prev) => ({ ...prev, phone: e.target.value }))}
-                placeholder="+91 9876543210"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="10-digit mobile"
+                aria-invalid={Boolean(showError("phone"))}
+                onChange={(e) =>
+                  setField("phone", normalizeIndianMobileDigits(e.target.value).slice(0, 10))
+                }
+                onBlur={() => handleBlur("phone")}
               />
+              {showError("phone") ? (
+                <p className="text-xs text-red-600">{showError("phone")}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Optional. Indian mobile starting with 6–9.</p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="date_of_birth">Date of birth</Label>
               <Input
                 id="date_of_birth"
                 type="date"
-                className="rounded-xl"
+                className={cn(
+                  "rounded-xl",
+                  showError("date_of_birth") && "border-red-400 focus-visible:ring-red-200",
+                )}
                 value={profileForm.date_of_birth}
-                onChange={(e) => setProfileForm((prev) => ({ ...prev, date_of_birth: e.target.value }))}
+                min={minDobInputDate()}
+                max={maxDobInputDate()}
+                aria-invalid={Boolean(showError("date_of_birth"))}
+                onChange={(e) => setField("date_of_birth", e.target.value)}
+                onBlur={() => handleBlur("date_of_birth")}
               />
-              <p className="text-xs text-muted-foreground">Used for birthday loyalty rewards.</p>
+              {showError("date_of_birth") ? (
+                <p className="text-xs text-red-600">{showError("date_of_birth")}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Optional. Used for birthday loyalty rewards.</p>
+              )}
             </div>
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
               Email: <span className="font-medium text-slate-700">{profileUser.email}</span>

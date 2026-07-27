@@ -191,3 +191,65 @@
 - **Impact:** Multi-keyword dish queries that skip middle words return empty dish results even when a relevant item exists.
 - **Note:** Not confirmed as the original QA bug (CUS-DISC-B03), which doesn't reproduce with single-word partials like `chicken` or `bbq` — recommend QA retest with those exact terms before treating this as urgent.
 - **Fix later:** Align dish search with restaurant FULLTEXT/per-token matching (or equivalent tokenized AND/OR) if product wants multi-word dish discovery.
+
+## Walk-in queue: "your turn" SMS deferred (not a quick stopgap)
+- **Status:** Intentionally deferred — logged 22-Jul-2026; do **not** spike as walk-in-only SMS.
+- **Decision:** Walk-in queue "your turn" SMS is intentionally deferred, not a quick stopgap. Code hook is small (~half day) but real India SMS requires DLT registration + approved sender/template + compliance setup (days-to-weeks), so it should be built as part of the full **Push & SMS Notifications** module rather than as a one-off walk-in-only spike.
+- **Current stopgaps (shipped):** status-page sound + visual flash + browser Notification API cover the "tab open but not watching" case.
+- **Still uncovered until real SMS/push:** guest fully closed the browser / left the site.
+- **Fix later:** Implement transactional "table ready" SMS (and/or push) inside the Push & SMS Notifications module, hooked at staff `call` / `merge_and_call`.
+
+## OrderTracking/OrderDetail restaurant image fallback polish
+- **Status:** Open — cosmetic only; logged 22-Jul-2026 after QA on `/order-tracking/:orderNumber`. **Not a bug, not urgent.**
+- **Symptom:** When a restaurant has no logo, `OrderTracking.tsx` / `OrderDetail.tsx` show a 🍽️ emoji in an orange box. Looks sparse/generic; QA mistook restaurant-hero + missing logo for a missing item image/name (item names correctly live in Order summary; same pattern as OrderDetail, unlike OrderHistory’s item-first cards).
+- **Fix later:** Consider a stronger visual fallback (e.g. restaurant initial letter on a branded background) if this comes up again in QA or user feedback.
+
+## Cart tax preview vs place-order discount
+- **Status:** Open — logged 22-Jul-2026 after order-summary pricing audit. **Not a charge bug, not urgent.**
+- **Symptom:** Cart tax preview doesn't include discount before place-order, so cart preview total can differ slightly from checkout confirmation until place-order completes — preview-vs-final display inconsistency.
+- **Fix later:** Clarify with better copy and/or recalculate preview tax with discount applied.
+
+## Order summary display rounding inconsistency
+- **Status:** Open — logged 22-Jul-2026 after order-summary pricing audit. Cosmetic only.
+- **Symptom:** Cart/Checkout/Tracking/Detail rounding is inconsistent between `.toFixed(0)` and `.toFixed(2)` / `formatMoneyAmount` depending on the surface.
+- **Fix later:** Standardize to one rounding convention across all order summary displays for visual consistency.
+
+## Waiter table routing (Phase B/C)
+- **Status:** Open — scoped future feature; logged 22-Jul-2026. **Not urgent.** Phase A (“My tables” floor filter) shipped separately.
+- **Blocked on product + data model:** requires (a) adding a real `Order.table` FK or snapshotting `assigned_waiter` at order placement instead of relying on `table_number` string matching, (b) a product decision on who sees/gets notified for orders on **UNASSIGNED** tables (all staff? managers only?), (c) then wiring new-order notifications to the specific waiter’s `User` via the existing in-app `Notification` model.
+- **True live push** (not just in-app bell) would need per-user WebSocket rooms or FCM — both greenfield.
+- **Estimate:** multi-day, not a quick add — don’t build until Order–Table FK exists and unassigned-table policy is decided.
+
+## Call Waiter (customer table QR → staff)
+- **Status:** **Done** (22-Jul-2026) — Stages 1–3 complete; no further stages. Public call API + customer button + staff shell toast/chime/persistent banner with ack + reconnect recovery. Ping API left as debug-only.
+- **Product rules:** tap Call Waiter → resolve `Table.assigned_waiter` → that staff user’s `User`; **unassigned** tables → floor managers + always Notification for restaurant **owner**. Real-time toast + sound + persistent-until-acknowledged banner on **any** staff-app page. Ack = mark Notification read. Cooldown 60s/table.
+- **Cooldown storage note:** Call Waiter cooldown uses FileBasedCache (`django_cache` on disk), which works correctly on the current single-host deployment but will NOT work correctly if ReserveBites ever moves to multi-instance/horizontally-scaled hosting (each instance would have its own disk cache, so cooldown wouldn't be shared). If deployment ever changes to multiple servers/containers, switch cooldown storage to a DB timestamp field or a shared cache backend (Redis, already configured for Channels, could be reused for this too) before that migration.
+- **Residual:** `notified_user_count: 0` is unreachable in practice (`Restaurant.owner` is a required FK) — defensive log only; no customer false-success handling needed.
+- **Known limitations (accepted, not open bugs):**
+  - Owner-only accounts get an in-app Notification for unassigned calls but no staff-shell toast/banner — owners use their own panel; out of scope for this feature.
+  - Browser autoplay may silence the **first** chime until the staff tab has had a user gesture (click/tap). Natural staff navigation usually unlocks audio; optional future mitigation is an early shell interaction, not urgent.
+
+## Phone number storage inconsistency (customer)
+- **Status:** Open — logged 23-Jul-2026 after Edit Profile validation (no fix yet).
+- **Phone number storage inconsistency:** signup stores phone with +91 prefix, but editing profile normalizes it to bare 10 digits — creates inconsistent format across customer records (some +91-prefixed, some bare, depending on whether they've ever edited their profile). Not currently breaking anything (auth is email-based, offer matching already normalizes to last-10-digits), but should be standardized before building real SMS infrastructure (Push & SMS Notifications module), since SMS providers typically expect consistent E.164 format. Fix: either always store bare 10-digit (simplest, matches current edit-save behavior) or always store +91-prefixed (E.164, better if SMS is coming) — decide before that module, then run a one-time migration to normalize all existing records to the chosen format.
+
+## Merged tables with mixed waiter assignments
+- **Status:** Open — logged 22-Jul-2026 after waiter floor-access STEP 1. **Edge case; defer.**
+- **What happens today:** Merge does **not** unify or clear `assigned_waiter`. Status updates on any member apply to the **whole group**, but waiter permission is checked only against the **table row being patched**. UI prefers the merge **primary**, so a waiter assigned only to a secondary often cannot act via UI; a waiter on the primary can change status for the whole group (including tables still assigned to someone else).
+- **Why edge-case:** Merge/split are manager-only; typical flow is merge free tables for a party then assign **one** waiter (or assign before seating). Mixed assignments after merge usually means incomplete manager cleanup, not a normal dual-waiter party model.
+- **Decided rule (not yet implemented):** **ANY-member** — a waiter assigned to **ANY** table in a merged group may service the whole group, not just the primary.
+- **When to implement:** Only if this is reported as an actual operational issue — **not proactively.** Low real-world likelihood (merge is manager-only; typically one party / one waiter).
+- **Fix later:** Update `deny_unless_can_service_table` (and FE `canServiceTable`) to allow service when `assigned_waiter` matches the actor on any member of the merge group.
+
+## Assign Waiter: waiter-level-only restriction
+- **Status:** Done — logged 22-Jul-2026. Dropdown + assign-waiter API now only allow waiter-level staff (managers / kitchen / owners excluded; FE list filtered via API, BE rejects non-waiter assigns).
+- **Residual note:** Any table **previously** assigned to a manager-level staff member before this fix **keeps** that assignment until a manager manually clears/reassigns it — **not** auto-cleaned. Low risk; likely only test/demo data.
+
+## Customer address: Home/Work uniqueness is app-level only
+- **Status:** Open (known limitation) — logged 23-Jul-2026 after Home/Work uniqueness + Other nickname work. No code change needed now.
+- **Home/Work address uniqueness** is enforced at the application/serializer level only, not with a DB unique constraint on `(user, label)`. Low risk at current scale, but a race condition (e.g. rapid double-submit or two simultaneous requests) could theoretically create two Home/Work addresses. Consider adding a DB-level unique constraint later for stronger guarantees, alongside a data-cleanup migration for any legacy duplicates that exist by then.
+- **Also:** legacy Other-type addresses saved before this fix still show generic "Other" text until the customer edits them to add a nickname — expected, not a bug, consistent with the grandfather approach used elsewhere.
+
+## Walk-in queue: "find my spot" phone recovery (deferred)
+- **Status:** Open — deferred; logged 27-Jul-2026. **NOT built.** Lower priority; not urgent.
+- **Walk-in queue "find my spot" recovery flow (phone number lookup):** NOT built, deferred. Scope: new public endpoint `POST /api/walkin/<branch_id>/find/` with exact phone match, branch-scoped, generic 404 (no existence leak), rate-limited (5–10/min per IP), returns token only for waiting/called status. Estimate ~0.5–1 day. Covers the edge case where a guest loses their status link (cleared browser data, different device, or past the 4-hour QR-resume window). The misleading "keep page open" copy has already been fixed, which resolves the main QA-reported confusion; this recovery flow is a smaller, lower-priority follow-up, not urgent.

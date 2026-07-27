@@ -1,7 +1,9 @@
 import datetime
+import re
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
@@ -17,11 +19,12 @@ from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
 from rb.review_display import read_avg_rating, read_review_count
 
 from rb.branch_settings_services import get_branch_delivery_fee
-GST_RATE = Decimal('0.05')
+
 IST = ZoneInfo('Asia/Kolkata')
 
 COD_PAYMENT_METHODS = {'cod', 'cash'}
 ONLINE_PAYMENT_METHODS = {'upi', 'card', 'online'}
+CART_MAX_ITEM_QUANTITY = getattr(settings, 'CART_MAX_ITEM_QUANTITY', 20)
 
 SERVICE_TYPE_ALIASES = {
     'dine-in': 'dine_in',
@@ -540,33 +543,38 @@ class CartItemReadSerializer(serializers.ModelSerializer):
         return public_combo_components_payload(obj.menu_item)
 
     def get_unit_price(self, obj):
-        from menu.combo_services import get_menu_item_unit_price
+        from menu.combo_services import get_menu_item_unit_price, money
 
         if obj.variant_id:
-            return str(obj.variant.price)
+            return str(money(obj.variant.price))
         return str(get_menu_item_unit_price(obj.menu_item))
 
     def get_item_total(self, obj):
-        from menu.combo_services import get_menu_item_unit_price
+        from menu.combo_services import get_menu_item_unit_price, money
 
         if obj.variant_id:
-            price = obj.variant.price
+            price = money(obj.variant.price)
         else:
             price = get_menu_item_unit_price(obj.menu_item)
         addons_total = Decimal('0')
         if obj.selected_addons:
             addons_total = sum(
-                opt.price for opt in AddOnOption.objects.filter(id__in=obj.selected_addons)
+                (opt.price for opt in AddOnOption.objects.filter(id__in=obj.selected_addons)),
+                Decimal('0'),
             )
-        return str((price + addons_total) * obj.quantity)
+        return str(money((price + money(addons_total)) * obj.quantity))
 
 
 class CartReadSerializer(serializers.ModelSerializer):
     items = CartItemReadSerializer(many=True, read_only=True)
     subtotal = serializers.SerializerMethodField()
     delivery_fee = serializers.SerializerMethodField()
+    packaging_fee = serializers.SerializerMethodField()
+    platform_fee = serializers.SerializerMethodField()
     tax_amount = serializers.SerializerMethodField()
     total_amount = serializers.SerializerMethodField()
+    tax_unavailable = serializers.SerializerMethodField()
+    tax_error = serializers.SerializerMethodField()
     item_count = serializers.SerializerMethodField()
     restaurant = serializers.SerializerMethodField()
 
@@ -575,7 +583,9 @@ class CartReadSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'branch', 'service_type', 'restaurant',
             'items', 'item_count',
-            'subtotal', 'delivery_fee', 'tax_amount', 'total_amount',
+            'subtotal', 'delivery_fee', 'packaging_fee', 'platform_fee',
+            'tax_amount', 'total_amount',
+            'tax_unavailable', 'tax_error',
             'updated_at',
         ]
 
@@ -592,21 +602,107 @@ class CartReadSerializer(serializers.ModelSerializer):
         return total
 
     def get_subtotal(self, obj):
-        return str(self._subtotal(obj))
+        from menu.combo_services import money
+
+        return str(money(self._subtotal(obj)))
 
     def get_delivery_fee(self, obj):
         if obj.service_type != 'delivery':
             return '0.00'
         return str(get_branch_delivery_fee(obj.branch))
 
+    def _engine_tax(self, obj):
+        """Cache engine preview on the serializer instance for this cart."""
+        cache_key = f'cart_tax_{obj.pk}_{obj.updated_at}'
+        if getattr(self, '_tax_preview_key', None) == cache_key:
+            return self._tax_preview_result
+
+        from rb.tax_engine import MissingTaxCategoryError, compute_order_tax
+        from rb.tax_services import build_tax_lines_from_order_item_dicts
+
+        result = {
+            'ok': True,
+            'tax_amount': Decimal('0'),
+            'total_amount': Decimal('0'),
+            'packaging_fee': Decimal('0'),
+            'platform_fee': Decimal('0'),
+            'error': None,
+        }
+        try:
+            lines = []
+            for item in obj.items.select_related('menu_item', 'variant').all():
+                from rb.takeaway_services import compute_takeaway_line_item
+
+                lines.append(
+                    compute_takeaway_line_item(
+                        item.menu_item,
+                        item.variant,
+                        list(item.selected_addons or []),
+                        item.quantity,
+                    )
+                )
+            delivery_fee = (
+                get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
+            )
+            branch_state = getattr(obj.branch, 'state', None) or getattr(
+                obj.branch.restaurant, 'state', None
+            )
+            tax = compute_order_tax(
+                lines=build_tax_lines_from_order_item_dicts(lines),
+                delivery_fee=delivery_fee,
+                branch_state=branch_state,
+                restaurant_gstin=getattr(obj.branch.restaurant, 'gst_number', '') or '',
+            )
+            result = {
+                'ok': True,
+                'tax_amount': tax.tax_amount,
+                'total_amount': tax.total_amount,
+                'packaging_fee': tax.packaging_fee,
+                'platform_fee': tax.platform_fee,
+                'error': None,
+            }
+        except MissingTaxCategoryError as exc:
+            result = {
+                'ok': False,
+                'tax_amount': Decimal('0'),
+                'total_amount': self._subtotal(obj) + (
+                    get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
+                ),
+                'packaging_fee': Decimal('0'),
+                'platform_fee': Decimal('0'),
+                'error': str(exc),
+            }
+
+        self._tax_preview_key = cache_key
+        self._tax_preview_result = result
+        return result
+
+    def get_packaging_fee(self, obj):
+        preview = self._engine_tax(obj)
+        return str(preview['packaging_fee'].quantize(Decimal('0.01')))
+
+    def get_platform_fee(self, obj):
+        preview = self._engine_tax(obj)
+        return str(preview['platform_fee'].quantize(Decimal('0.01')))
+
     def get_tax_amount(self, obj):
-        return str((self._subtotal(obj) * GST_RATE).quantize(Decimal('0.01')))
+        preview = self._engine_tax(obj)
+        return str(preview['tax_amount'].quantize(Decimal('0.01')))
 
     def get_total_amount(self, obj):
+        preview = self._engine_tax(obj)
+        if preview['ok']:
+            return str(preview['total_amount'].quantize(Decimal('0.01')))
+        # Tax unavailable: show subtotal + delivery only (never invent GST)
         sub = self._subtotal(obj)
         fee = get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
-        tax = (sub * GST_RATE).quantize(Decimal('0.01'))
-        return str(sub + fee + tax)
+        return str((sub + fee).quantize(Decimal('0.01')))
+
+    def get_tax_unavailable(self, obj):
+        return not self._engine_tax(obj)['ok']
+
+    def get_tax_error(self, obj):
+        return self._engine_tax(obj)['error']
 
     def get_item_count(self, obj):
         return obj.items.count()
@@ -638,7 +734,11 @@ class AddToCartSerializer(serializers.Serializer):
     branch_id = serializers.IntegerField()
     menu_item_id = serializers.IntegerField()
     variant_id = serializers.IntegerField(required=False, allow_null=True)
-    quantity = serializers.IntegerField(min_value=1, default=1)
+    quantity = serializers.IntegerField(
+        min_value=1,
+        max_value=CART_MAX_ITEM_QUANTITY,
+        default=1,
+    )
     selected_addons = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     special_instructions = serializers.CharField(required=False, allow_blank=True, default='')
     service_type = serializers.ChoiceField(
@@ -717,7 +817,16 @@ class AddToCartSerializer(serializers.Serializer):
                 break
 
         if existing:
-            existing.quantity += self.validated_data['quantity']
+            next_qty = existing.quantity + self.validated_data['quantity']
+            if next_qty > CART_MAX_ITEM_QUANTITY:
+                raise serializers.ValidationError(
+                    {
+                        'quantity': (
+                            f'Maximum {CART_MAX_ITEM_QUANTITY} of this item per order.'
+                        )
+                    }
+                )
+            existing.quantity = next_qty
             if self.validated_data.get('special_instructions'):
                 existing.special_instructions = self.validated_data['special_instructions']
             existing.save(update_fields=['quantity', 'special_instructions'])
@@ -740,6 +849,12 @@ class OrderItemSerializer(serializers.ModelSerializer):
             'id', 'menu_item', 'menu_item_name', 'variant_name',
             'quantity', 'unit_price', 'addons_snapshot', 'components_snapshot',
             'addons_total', 'item_total', 'special_instructions',
+            'hsn_sac_code', 'taxable_value',
+            'undiscounted_taxable_value', 'line_discount_amount',
+            'tax_reducing_discount', 'discount_funded_by',
+            'cgst_percent', 'sgst_percent', 'igst_percent', 'cess_percent',
+            'cgst_amount', 'sgst_amount', 'igst_amount', 'cess_amount', 'tax_amount',
+            'tax_liable_entity',
         ]
 
 
@@ -775,7 +890,15 @@ class OrderSerializer(serializers.ModelSerializer):
             'branch', 'branch_name', 'branch_address',
             'service_type', 'status', 'payment_status', 'payment_method',
             'subtotal', 'discount_amount', 'loyalty_points_redeemed', 'loyalty_discount_amount',
-            'delivery_fee', 'tax_amount', 'total_amount',
+            'delivery_fee', 'packaging_fee', 'platform_fee', 'tax_amount',
+            'taxable_value', 'cgst_amount', 'sgst_amount', 'igst_amount', 'cess_amount',
+            'is_inter_state_tax', 'invoice_number', 'invoice_financial_year',
+            'restaurant_gstin_snapshot', 'platform_gstin_snapshot',
+            'restaurant_taxable_value', 'restaurant_cgst_amount', 'restaurant_sgst_amount',
+            'restaurant_igst_amount', 'restaurant_cess_amount', 'restaurant_tax_amount',
+            'platform_taxable_value', 'platform_cgst_amount', 'platform_sgst_amount',
+            'platform_igst_amount', 'platform_cess_amount', 'platform_tax_amount',
+            'total_amount',
             'delivery_address', 'delivery_address_label', 'delivery_address_text',
             'delivery_instructions', 'estimated_delivery_minutes',
             'table_number', 'number_of_guests',
@@ -967,6 +1090,16 @@ class PlaceOrderSerializer(serializers.Serializer):
             raise serializers.ValidationError({'unavailable_items': unavailable})
 
         if attrs['service_type'] == 'delivery':
+            phone_digits = re.sub(r'\D', '', getattr(user, 'phone', None) or '')
+            if len(phone_digits) > 10:
+                phone_digits = phone_digits[-10:]
+            if len(phone_digits) != 10 or phone_digits[0] not in '6789':
+                raise serializers.ValidationError({
+                    'phone': (
+                        'A valid 10-digit Indian mobile number is required for delivery orders. '
+                        'Please add your phone number to continue.'
+                    ),
+                })
             if not attrs.get('delivery_address_id'):
                 raise serializers.ValidationError({'delivery_address_id': 'Required for delivery.'})
             try:
@@ -1045,14 +1178,38 @@ class PlaceOrderSerializer(serializers.Serializer):
             attrs['offer_discount'] = result['discount_amount']
             attrs['offer_free_delivery'] = result['free_delivery']
 
-        subtotal, _ = self._build_order_items_data(cart)
+        subtotal, order_items_data = self._build_order_items_data(cart)
         delivery_fee = (
             get_branch_delivery_fee(cart.branch)
             if attrs['service_type'] == 'delivery'
             else Decimal('0')
         )
-        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
-        payable = subtotal + delivery_fee + tax_amount - attrs['offer_discount']
+        from rb.tax_engine import MissingTaxCategoryError, compute_order_tax
+        from rb.tax_services import build_tax_lines_from_order_item_dicts
+
+        customer_state = None
+        addr = attrs.get('delivery_address')
+        if addr is not None:
+            customer_state = getattr(addr, 'state', None)
+        try:
+            from rb.takeaway_services import discount_pools_from_offer
+
+            rest_disc, plat_disc = discount_pools_from_offer(
+                attrs.get('offer'), attrs['offer_discount']
+            )
+            tax_preview = compute_order_tax(
+                lines=build_tax_lines_from_order_item_dicts(order_items_data),
+                restaurant_funded_discount=rest_disc,
+                platform_funded_discount=plat_disc,
+                delivery_fee=delivery_fee,
+                branch_state=getattr(cart.branch, 'state', None)
+                or getattr(cart.branch.restaurant, 'state', None),
+                customer_state=customer_state,
+                restaurant_gstin=getattr(cart.branch.restaurant, 'gst_number', '') or '',
+            )
+        except MissingTaxCategoryError as exc:
+            raise serializers.ValidationError({'tax': str(exc)}) from exc
+        payable = tax_preview.total_amount
         if payable < 0:
             payable = Decimal('0')
 
@@ -1103,12 +1260,15 @@ class PlaceOrderSerializer(serializers.Serializer):
 
         for cart_item in cart.items.select_related('menu_item', 'variant').all():
             if is_combo_item(cart_item.menu_item):
+                from menu.combo_services import money
+
                 unit_price = get_combo_unit_price(cart_item.menu_item)
                 components_snapshot = build_order_components_snapshot(cart_item.menu_item)
-                item_total = unit_price * cart_item.quantity
+                item_total = money(unit_price * cart_item.quantity)
                 subtotal += item_total
                 order_items_data.append({
                     'menu_item': cart_item.menu_item,
+                    'variant': None,
                     'menu_item_name': cart_item.menu_item.name,
                     'variant_name': '',
                     'quantity': cart_item.quantity,
@@ -1121,20 +1281,28 @@ class PlaceOrderSerializer(serializers.Serializer):
                 })
                 continue
 
-            unit_price = cart_item.variant.price if cart_item.variant else get_menu_item_unit_price(cart_item.menu_item)
+            from menu.combo_services import money
+
+            unit_price = (
+                money(cart_item.variant.price)
+                if cart_item.variant
+                else get_menu_item_unit_price(cart_item.menu_item)
+            )
             addons_total = Decimal('0')
             addons_snapshot = []
 
             if cart_item.selected_addons:
                 for opt in AddOnOption.objects.filter(id__in=cart_item.selected_addons):
                     addons_total += opt.price
-                    addons_snapshot.append({'name': opt.name, 'price': str(opt.price)})
+                    addons_snapshot.append({'name': opt.name, 'price': str(money(opt.price))})
 
-            item_total = (unit_price + addons_total) * cart_item.quantity
+            addons_total = money(addons_total)
+            item_total = money((unit_price + addons_total) * cart_item.quantity)
             subtotal += item_total
 
             order_items_data.append({
                 'menu_item': cart_item.menu_item,
+                'variant': cart_item.variant,
                 'menu_item_name': cart_item.menu_item.name,
                 'variant_name': cart_item.variant.name if cart_item.variant else '',
                 'quantity': cart_item.quantity,
@@ -1151,20 +1319,42 @@ class PlaceOrderSerializer(serializers.Serializer):
     def compute_total_amount(self, validated_data) -> Decimal:
         cart = validated_data['cart']
         service_type = validated_data['service_type']
-        subtotal, _ = self._build_order_items_data(cart)
+        _, order_items_data = self._build_order_items_data(cart)
         delivery_fee = (
             get_branch_delivery_fee(cart.branch)
             if service_type == 'delivery'
             else Decimal('0')
         )
-        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
         loyalty_discount = validated_data.get('loyalty_discount', Decimal('0'))
-        loyalty_points = validated_data.get('loyalty_points_to_redeem', 0)
-        total_amount = subtotal + delivery_fee + tax_amount - discount_amount - loyalty_discount
-        if total_amount < 0:
-            total_amount = Decimal('0')
-        return total_amount
+        from rb.tax_engine import MissingTaxCategoryError, compute_order_tax
+        from rb.tax_services import build_tax_lines_from_order_item_dicts
+
+        customer_state = None
+        addr = validated_data.get('delivery_address')
+        if addr is not None:
+            customer_state = getattr(addr, 'state', None)
+        try:
+            from rb.takeaway_services import discount_pools_from_offer
+
+            rest_disc, plat_disc = discount_pools_from_offer(
+                validated_data.get('offer'), discount_amount
+            )
+            # FLAG: loyalty has no funded_by — treat as platform-funded (does not reduce restaurant GST base)
+            plat_disc = plat_disc + loyalty_discount
+            tax = compute_order_tax(
+                lines=build_tax_lines_from_order_item_dicts(order_items_data),
+                restaurant_funded_discount=rest_disc,
+                platform_funded_discount=plat_disc,
+                delivery_fee=delivery_fee,
+                branch_state=getattr(cart.branch, 'state', None)
+                or getattr(cart.branch.restaurant, 'state', None),
+                customer_state=customer_state,
+                restaurant_gstin=getattr(cart.branch.restaurant, 'gst_number', '') or '',
+            )
+            return tax.total_amount
+        except MissingTaxCategoryError as exc:
+            raise serializers.ValidationError({'tax': str(exc)}) from exc
 
     def create(self, validated_data):
         from django.db import transaction
@@ -1183,13 +1373,49 @@ class PlaceOrderSerializer(serializers.Serializer):
             if service_type == 'delivery'
             else Decimal('0')
         )
-        tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
         loyalty_discount = validated_data.get('loyalty_discount', Decimal('0'))
         loyalty_points = validated_data.get('loyalty_points_to_redeem', 0)
-        total_amount = subtotal + delivery_fee + tax_amount - discount_amount - loyalty_discount
-        if total_amount < 0:
-            total_amount = Decimal('0')
+        offer = validated_data.get('offer')
+        from rb.takeaway_services import discount_pools_from_offer
+
+        # FLAG: loyalty discounts have no discount_funded_by upstream — treated as
+        # platform-funded so they do not silently reduce restaurant GST taxable value.
+        rest_disc, plat_disc = discount_pools_from_offer(offer, discount_amount)
+        plat_disc = plat_disc + loyalty_discount
+
+        from rb.tax_engine import MissingTaxCategoryError, compute_order_tax
+        from rb.tax_services import (
+            apply_tax_line_to_order_item,
+            apply_tax_result_to_order,
+            build_tax_lines_from_order_item_dicts,
+        )
+        from rb.tax_engine import mark_tax_versions_used
+
+        customer_state = None
+        delivery_address = validated_data.get('delivery_address')
+        if delivery_address is not None:
+            customer_state = getattr(delivery_address, 'state', None)
+        branch_state = getattr(cart.branch, 'state', None) or getattr(
+            cart.branch.restaurant, 'state', None
+        )
+        try:
+            tax_result = compute_order_tax(
+                lines=build_tax_lines_from_order_item_dicts(order_items_data),
+                restaurant_funded_discount=rest_disc,
+                platform_funded_discount=plat_disc,
+                delivery_fee=delivery_fee,
+                branch_state=branch_state,
+                customer_state=customer_state,
+                restaurant_gstin=getattr(cart.branch.restaurant, 'gst_number', '') or '',
+            )
+        except MissingTaxCategoryError as exc:
+            raise serializers.ValidationError({'tax': str(exc.messages[0] if getattr(exc, 'messages', None) else exc)}) from exc
+
+        tax_amount = tax_result.tax_amount
+        total_amount = tax_result.total_amount
+        subtotal = tax_result.subtotal
+        combined_discount = rest_disc + plat_disc
 
         offer = validated_data.get('offer')
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
@@ -1215,7 +1441,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                 branch=cart.branch,
                 service_type=service_type,
                 subtotal=subtotal,
-                discount_amount=discount_amount,
+                discount_amount=combined_discount,
                 offer=offer,
                 offer_code=offer.code if offer else '',
                 loyalty_points_redeemed=loyalty_points,
@@ -1223,18 +1449,53 @@ class PlaceOrderSerializer(serializers.Serializer):
                 delivery_fee=delivery_fee,
                 tax_amount=tax_amount,
                 total_amount=total_amount,
-                payment_method=validated_data.get('payment_method', 'cash'),
-                payment_status=payment_status,
-                delivery_address=validated_data.get('delivery_address'),
-                delivery_instructions=validated_data.get('delivery_instructions', ''),
-                table_number=validated_data.get('table_number', ''),
-                number_of_guests=validated_data.get('number_of_guests'),
-                special_instructions=validated_data.get('special_instructions', ''),
-                token_number=token_number,
-                idempotency_key=validated_data['idempotency_key'],
             )
-            for item_data in order_items_data:
-                OrderItem.objects.create(order=order, **item_data)
+            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            # Preserve loyalty split in discount fields
+            order.discount_amount = discount_amount
+            order.loyalty_discount_amount = loyalty_discount
+            order.loyalty_points_redeemed = loyalty_points
+            if delivery_address is not None:
+                order.delivery_address = delivery_address
+            order.payment_method = validated_data.get('payment_method', 'cash')
+            order.payment_status = payment_status
+            order.special_instructions = validated_data.get('special_instructions', '')
+            order.token_number = token_number
+            order.save()
+
+            created_items = []
+            item_tax_lines = [line for line in tax_result.lines if not line.is_fee]
+            for item_data, tax_line in zip(order_items_data, item_tax_lines):
+                oi = OrderItem.objects.create(
+                    order=order,
+                    menu_item=item_data['menu_item'],
+                    variant=item_data.get('variant'),
+                    menu_item_name=item_data['menu_item_name'],
+                    variant_name=item_data.get('variant_name', ''),
+                    quantity=item_data['quantity'],
+                    unit_price=item_data['unit_price'],
+                    addons_snapshot=item_data.get('addons_snapshot', []),
+                    addons_total=item_data.get('addons_total', 0),
+                    components_snapshot=item_data.get('components_snapshot'),
+                    item_total=item_data['item_total'],
+                    special_instructions=item_data.get('special_instructions', ''),
+                )
+                apply_tax_line_to_order_item(oi, tax_line)
+                oi.save()
+                created_items.append(oi)
+            mark_tax_versions_used([line.tax_version_id for line in tax_result.lines])
+
+            # Fields that were on the original create() but applied after tax snapshot
+            order.delivery_instructions = validated_data.get('delivery_instructions', '')
+            order.table_number = validated_data.get('table_number', '')
+            order.number_of_guests = validated_data.get('number_of_guests')
+            order.idempotency_key = validated_data['idempotency_key']
+            order.order_number = order.order_number or ''
+            if not order.order_number:
+                from rb.takeaway_services import generate_takeaway_order_number
+
+                order.order_number = generate_takeaway_order_number(cart.branch)
+            order.save()
 
             if offer:
                 from rb.offer_services import apply_offer_redemption_at_checkout

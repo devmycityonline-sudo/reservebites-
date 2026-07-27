@@ -4,6 +4,7 @@ import {
   buildCartEligibilityContext,
   checkOfferEligibility,
   formatAppliedOfferSummary,
+  formatOfferApplyError,
   formatOfferMechanicHeadline,
   formatOfferSavingsBadge,
   formatOfferScopeFallbackText,
@@ -289,5 +290,17 @@ describe('offerEligibility', () => {
 
   it('shows apply banner for unknown backend errors without offer context', () => {
     expect(shouldShowOfferApplyBanner('Offer usage limit reached', undefined, buildCartEligibilityContext([], 0))).toBe(true);
+  });
+});
+
+describe('formatOfferApplyError', () => {
+  it('adds a next-step hint for phone-required failures', () => {
+    expect(formatOfferApplyError('Phone number is required to apply this offer.')).toContain('Add one in Profile');
+  });
+
+  it('passes through other errors', () => {
+    expect(formatOfferApplyError('Minimum order value of ₹200 required.')).toBe(
+      'Minimum order value of ₹200 required.',
+    );
   });
 });

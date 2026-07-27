@@ -6,10 +6,14 @@ from django.utils import timezone
 
 from rb.bill_payment_services import finalize_order_after_bill_paid
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, SplitBill, SplitBillPayment
+from rb.tax_models import OrderFeeTaxLine
 
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(Decimal('0.01'))
+
+
+ZERO = Decimal('0.00')
 
 
 def _active_order_items(order: Order):
@@ -44,7 +48,14 @@ def order_has_stale_splits(order: Order) -> bool:
     return last_amend.amended_at > last_split.created_at
 
 
+def _line_share(item: OrderItem, qty: int) -> Decimal:
+    if item.quantity <= 0:
+        return ZERO
+    return Decimal(qty) / Decimal(item.quantity)
+
+
 def create_split_bills(*, order: Order, splits: list[dict]):
+    """Split bills by allocating snapshotted per-line tax — never flat pos_gst_percent."""
     if order.service_type != Order.ServiceType.DINE_IN:
         raise ValueError('Split bill is only available for dine-in orders.')
     if order.status == Order.Status.CANCELLED:
@@ -84,14 +95,18 @@ def create_split_bills(*, order: Order, splits: list[dict]):
                 f'({allocated[oid]} / {item.quantity}).',
             )
 
-    branch = order.branch
-    service_charge_percent = branch.pos_service_charge_percent or Decimal('0')
-    gst_percent = branch.pos_gst_percent or Decimal('5')
-    order_subtotal = _quantize(sum((i.item_total for i in items_by_id.values()), Decimal('0')))
-    order_service = _quantize(order_subtotal * service_charge_percent / Decimal('100'))
-    order_taxable = order_subtotal + order_service
-    order_gst = _quantize(order_taxable * gst_percent / Decimal('100'))
-    order_discount = _quantize(order.discount_amount or Decimal('0'))
+    order_subtotal = _quantize(sum((i.item_total for i in items_by_id.values()), ZERO))
+    fee_tax_total = _quantize(
+        sum(
+            (line.tax_amount for line in OrderFeeTaxLine.objects.filter(order_id=order.pk)),
+            ZERO,
+        )
+    )
+    order_discount = _quantize(order.discount_amount or ZERO)
+    # Service charge amount already baked into fee lines if present; display amount only
+    from rb.bill_snapshot_services import service_charge_amount_from_order
+
+    order_service = service_charge_amount_from_order(order)
 
     created_splits: list[SplitBill] = []
 
@@ -103,13 +118,17 @@ def create_split_bills(*, order: Order, splits: list[dict]):
 
         for index, split in enumerate(splits, start=1):
             split_subtotal = Decimal('0')
+            split_gst = Decimal('0')
             allocations = []
             for row in split['items']:
                 item = items_by_id[int(row['order_item_id'])]
                 qty = int(row['quantity'])
+                share = _line_share(item, qty)
                 unit_total = item.unit_price + (item.addons_total or Decimal('0'))
                 line_total = _quantize(unit_total * qty)
                 split_subtotal += line_total
+                # Proportional snapshotted tax from this line (CGST/SGST/IGST/cess included)
+                split_gst += _quantize((item.tax_amount or ZERO) * share)
                 allocations.append({
                     'order_item_id': item.pk,
                     'quantity_allocated': qty,
@@ -117,16 +136,22 @@ def create_split_bills(*, order: Order, splits: list[dict]):
                     'variant_name': item.variant_name or '',
                     'unit_price': str(item.unit_price),
                     'line_total': str(line_total),
+                    'cgst_amount': str(_quantize((item.cgst_amount or ZERO) * share)),
+                    'sgst_amount': str(_quantize((item.sgst_amount or ZERO) * share)),
+                    'igst_amount': str(_quantize((item.igst_amount or ZERO) * share)),
+                    'cess_amount': str(_quantize((item.cess_amount or ZERO) * share)),
+                    'tax_amount': str(_quantize((item.tax_amount or ZERO) * share)),
                 })
 
             split_subtotal = _quantize(split_subtotal)
-            ratio = (split_subtotal / order_subtotal) if order_subtotal > 0 else Decimal('0')
+            ratio = (split_subtotal / order_subtotal) if order_subtotal > 0 else ZERO
+            # Allocate order-level fee tax + discount by subtotal ratio
+            split_gst = _quantize(split_gst + fee_tax_total * ratio)
             split_service = _quantize(order_service * ratio)
-            split_gst = _quantize(order_gst * ratio)
             split_discount = _quantize(order_discount * ratio)
             split_total = _quantize(split_subtotal + split_service + split_gst - split_discount)
-            if split_total < Decimal('0'):
-                split_total = Decimal('0')
+            if split_total < ZERO:
+                split_total = ZERO
 
             sb = SplitBill.objects.create(
                 parent_order=order,

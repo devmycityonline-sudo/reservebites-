@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { parseCartSubtotal } from "@/lib/takeawayBillSummary";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
@@ -24,6 +25,7 @@ import { checkoutPaymentApi, type CheckoutPaymentVerifyPayload } from "@/service
 import { confirmCheckoutPaymentWithRecovery } from "@/lib/checkoutPaymentRecovery";
 import { setPendingCheckoutSession } from "@/lib/pendingCheckoutSession";
 import { driveThroughApi } from "@/services/driveThroughApi";
+import { taxPreviewApi } from "@/services/taxPreviewApi";
 import { TakeawayOrderError } from "@/services/ordersApi";
 import type { UnavailableItemError } from "@/types/order";
 import {
@@ -113,9 +115,83 @@ const RestaurantDriveThrough = () => {
   const itemSubtotal = useMemo(() => parseCartSubtotal(cart?.subtotal), [cart?.subtotal]);
   const laneFee = parseFee(optionsQuery.data?.lane_fee);
   const platformFee = parseFee(optionsQuery.data?.platform_fee);
+
+  const [dtTaxAmount, setDtTaxAmount] = useState(0);
+  const [dtEngineTotal, setDtEngineTotal] = useState<number | null>(null);
+  const [dtTaxPending, setDtTaxPending] = useState(false);
+  const [dtTaxUnavailable, setDtTaxUnavailable] = useState(false);
+  const [dtTaxError, setDtTaxError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!branchId || items.length === 0) {
+      setDtTaxAmount(0);
+      setDtEngineTotal(null);
+      setDtTaxPending(false);
+      setDtTaxUnavailable(false);
+      setDtTaxError(null);
+      return;
+    }
+    let cancelled = false;
+    setDtTaxPending(true);
+    void taxPreviewApi
+      .preview({
+        branch_id: branchId,
+        items: items.map((item) => ({
+          menu_item_id: item.menu_item,
+          variant_id: item.variant,
+          quantity: item.quantity,
+          addon_ids: item.selected_addons ?? [],
+        })),
+        delivery_fee: laneFee,
+        platform_fee: platformFee,
+        discount_amount: appliedOffer?.discountAmount ?? 0,
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setDtTaxAmount(parseFloat(data.tax_amount || '0') || 0);
+        setDtEngineTotal(parseFloat(data.total_amount || '0') || 0);
+        setDtTaxUnavailable(Boolean(data.tax_unavailable));
+        setDtTaxError(data.tax_error);
+        setDtTaxPending(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setDtTaxAmount(0);
+        setDtEngineTotal(null);
+        setDtTaxUnavailable(true);
+        setDtTaxError('Tax preview unavailable');
+        setDtTaxPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    branchId,
+    items,
+    laneFee,
+    platformFee,
+    appliedOffer?.discountAmount,
+    cart?.subtotal,
+  ]);
+
   const bill = useMemo(
-    () => computeDriveThroughBillSummary(itemSubtotal, laneFee, platformFee),
-    [itemSubtotal, laneFee, platformFee],
+    () =>
+      computeDriveThroughBillSummary(itemSubtotal, laneFee, platformFee, dtTaxAmount, {
+        taxUnavailable: dtTaxUnavailable,
+        taxPending: dtTaxPending,
+        taxError: dtTaxError,
+        engineTotal: dtEngineTotal,
+      }),
+    [
+      itemSubtotal,
+      laneFee,
+      platformFee,
+      dtTaxAmount,
+      dtTaxUnavailable,
+      dtTaxPending,
+      dtTaxError,
+      dtEngineTotal,
+    ],
   );
 
   const displayRestaurantName = restaurantName ?? cart?.restaurant?.name ?? "";
@@ -713,7 +789,7 @@ const RestaurantDriveThrough = () => {
                     {item.quantity}× {item.menu_item_name}
                     {item.variant_name ? ` (${item.variant_name})` : ""}
                   </span>
-                  <span>INR {item.item_total}</span>
+                  <span>INR {formatMoneyAmount(item.item_total)}</span>
                 </div>
               ))}
               <div className="flex items-center justify-between border-t pt-2 text-gray-600">
@@ -721,9 +797,18 @@ const RestaurantDriveThrough = () => {
                 <span>INR {bill.itemSubtotal.toFixed(2)}</span>
               </div>
               <div className="flex items-center justify-between text-gray-600">
-                <span>GST (5%)</span>
-                <span>INR {bill.taxAmount.toFixed(2)}</span>
+                <span>{bill.taxPending || bill.taxUnavailable ? 'Estimated GST' : 'GST'}</span>
+                <span>
+                  {bill.taxPending
+                    ? '…'
+                    : bill.taxUnavailable
+                      ? '—'
+                      : `INR ${bill.taxAmount.toFixed(2)}`}
+                </span>
               </div>
+              {bill.taxUnavailable && bill.taxError ? (
+                <p className="text-xs text-amber-700">{bill.taxError}</p>
+              ) : null}
               <div className="flex items-center justify-between text-gray-600">
                 <span>Drive-through lane fee</span>
                 <span>INR {bill.laneFee.toFixed(2)}</span>
@@ -734,7 +819,7 @@ const RestaurantDriveThrough = () => {
               </div>
               <div className="mt-2 flex items-center justify-between border-t pt-2 text-base font-bold text-gray-900">
                 <span>Total</span>
-                <span>INR {bill.total.toFixed(2)}</span>
+                <span>{bill.taxUnavailable ? '—' : `INR ${bill.total.toFixed(2)}`}</span>
               </div>
             </div>
           </section>
@@ -751,7 +836,7 @@ const RestaurantDriveThrough = () => {
             <Button
               className="h-11 min-w-0 flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21] sm:max-w-[220px]"
               onClick={handleProceedToPay}
-              disabled={placingOrder || !isAvailable}
+              disabled={placingOrder || !isAvailable || bill.taxUnavailable || bill.taxPending}
             >
               {placingOrder ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

@@ -8,6 +8,7 @@ import DeliveryAgentPanelLayout from "@/components/panel/DeliveryAgentPanelLayou
 import { Button } from "@/components/ui/button";
 import { useDeliveryAgentPanelData } from "@/hooks/useDeliveryAgentPanelData";
 import { cn } from "@/lib/utils";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import {
   deliveryDurationMinutes,
   filterHistoryOrders,
@@ -129,7 +130,7 @@ const DeliveryAgentHistory = () => {
                             <ul className="space-y-1">
                               {row.items.map((item) => (
                                 <li key={`${item.menu_item_name}-${item.quantity}`}>
-                                  {item.quantity}× {item.menu_item_name} — ₹{item.item_total}
+                                  {item.quantity}× {item.menu_item_name} — ₹{formatMoneyAmount(item.item_total)}
                                 </li>
                               ))}
                             </ul>

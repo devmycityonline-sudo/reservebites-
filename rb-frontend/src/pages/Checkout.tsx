@@ -6,11 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
+  Circle,
   Crown,
   Loader2,
   MapPin,
   PackageCheck,
+  Phone,
   Plus,
   Smartphone,
   Tag,
@@ -21,23 +24,32 @@ import PageContainer from "@/components/layout/PageContainer";
 import AddressPickerModal from "@/components/checkout/AddressPickerModal";
 import { useCartContext } from "@/components/cart/CartContext";
 import { randomUUID } from "@/lib/uuid";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { getApiErrorMessage } from "@/lib/apiErrors";
+import { cn } from "@/lib/utils";
 import { addressService } from "@/services/addressService";
 import { checkoutPaymentApi, type CheckoutPaymentVerifyPayload } from "@/services/checkoutPaymentApi";
 import { confirmCheckoutPaymentWithRecovery } from "@/lib/checkoutPaymentRecovery";
 import { setPendingCheckoutSession } from "@/lib/pendingCheckoutSession";
 import { orderApi } from "@/services/customerApi";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
+import { profileApi } from "@/lib/profileApi";
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
+import {
+  formatWalkInPhoneError,
+  isValidWalkInIndianMobile,
+  normalizeIndianMobileDigits,
+} from "@/lib/validatePhone";
 import type { PlaceOrderPayload } from "@/types/customer";
 import type { UnavailableItemError } from "@/types/order";
 import type { CustomerAddress } from "@/types/profile";
-import { cn } from "@/lib/utils";
 import { getTableSession } from "@/context/TableContext";
 import { resolveCartCheckoutPath, shouldRedirectCheckoutAway } from "@/lib/cartCheckoutRouting";
 import { addressInDeliveryZone, preferInZoneAddressId, type DeliveryZoneContext } from "@/lib/deliveryZone";
@@ -56,9 +68,13 @@ const paymentModes = [
   { id: "upi", label: "Pay online (UPI / Card)", icon: Smartphone },
 ] as const;
 
+function hasUsableDeliveryPhone(phone: string | null | undefined): boolean {
+  return isValidWalkInIndianMobile(phone || "");
+}
+
 const Checkout = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, setUser } = useAuth();
   const { openLogin } = useAuthModal();
   const {
     cart,
@@ -82,6 +98,9 @@ const Checkout = () => {
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
   const [redeemLoyalty, setRedeemLoyalty] = useState(false);
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(0);
+  const [checkoutPhone, setCheckoutPhone] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [phoneFieldError, setPhoneFieldError] = useState("");
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const { data: loyaltySummary } = useQuery({
@@ -107,8 +126,23 @@ const Checkout = () => {
     }
   }, [redemptionRules.isEnabled]);
 
-  const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
-  const payableBeforeLoyalty = Math.max(0, subtotal + deliveryFee + taxAmount - discount);
+  const {
+    subtotal,
+    deliveryFee,
+    packagingFee,
+    platformFee,
+    taxAmount,
+    discount,
+    total,
+    freeDelivery,
+    taxUnavailable,
+    taxPending,
+    taxError,
+  } = getOrderTotals();
+  const payableBeforeLoyalty = Math.max(
+    0,
+    subtotal + deliveryFee + packagingFee + platformFee + taxAmount - discount,
+  );
   const loyaltyDiscount = redeemLoyalty ? loyaltyPointsToRedeem * redemptionRules.pointValue : 0;
   const checkoutTotal = Math.max(0, payableBeforeLoyalty - loyaltyDiscount);
   const loyaltyEligible =
@@ -126,6 +160,25 @@ const Checkout = () => {
   }, [redeemLoyalty, maxLoyaltyPoints, payableBeforeLoyalty, availableLoyalty, redemptionRules.minPoints]);
 
   const needsAddress = mode !== "dine_in" && mode !== "takeaway" && mode !== "drive_through";
+  const needsDeliveryPhone =
+    mode === "delivery" && isAuthenticated && !hasUsableDeliveryPhone(user?.phone);
+  const checkoutPhoneError =
+    phoneFieldError ||
+    (phoneTouched && checkoutPhone && !isValidWalkInIndianMobile(checkoutPhone)
+      ? formatWalkInPhoneError()
+      : phoneTouched && !checkoutPhone
+        ? "Phone number is required for delivery"
+        : "");
+
+  useEffect(() => {
+    if (!needsDeliveryPhone) {
+      setCheckoutPhone("");
+      setPhoneTouched(false);
+      setPhoneFieldError("");
+      return;
+    }
+    setCheckoutPhone(normalizeIndianMobileDigits(user?.phone || ""));
+  }, [needsDeliveryPhone, user?.phone]);
 
   useEffect(() => {
     if (!shouldRedirectCheckoutAway(mode) || items.length === 0) return;
@@ -218,6 +271,11 @@ const Checkout = () => {
       toast.error("Your cart is empty");
       return;
     }
+    const totals = getOrderTotals();
+    if (totals.taxUnavailable || totals.taxPending) {
+      toast.error(totals.taxError || "Tax is not available for this cart yet");
+      return;
+    }
     if (!user) {
       openLogin(() => void handlePlaceOrder(addressOverride));
       return;
@@ -248,11 +306,37 @@ const Checkout = () => {
       }
     }
 
+    if (mode === "delivery" && !hasUsableDeliveryPhone(user.phone)) {
+      setPhoneTouched(true);
+      const digits = normalizeIndianMobileDigits(checkoutPhone);
+      if (!isValidWalkInIndianMobile(digits)) {
+        setPhoneFieldError(
+          digits ? formatWalkInPhoneError() : "Phone number is required for delivery",
+        );
+        toast.error("Add a valid phone number to place a delivery order");
+        return;
+      }
+    }
+
     let openedRazorpay = false;
 
     try {
       setPlacingOrder(true);
       setUnavailableItems([]);
+
+      if (mode === "delivery" && !hasUsableDeliveryPhone(user.phone)) {
+        const digits = normalizeIndianMobileDigits(checkoutPhone);
+        try {
+          const data = await profileApi.update({ phone: digits });
+          setUser(data.user);
+          setPhoneFieldError("");
+        } catch (err) {
+          const message = getApiErrorMessage(err, "Could not save phone number");
+          setPhoneFieldError(message);
+          toast.error(message);
+          return;
+        }
+      }
 
       if (mode === "takeaway") {
         if (!cart?.branch) {
@@ -440,7 +524,7 @@ const Checkout = () => {
         toast.error("Some items are no longer available");
         return;
       }
-      toast.error(err instanceof Error ? err.message : "Failed to place order");
+      toast.error(getApiErrorMessage(err, "Failed to place order"));
     } finally {
       if (!openedRazorpay) {
         setPlacingOrder(false);
@@ -529,7 +613,9 @@ const Checkout = () => {
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold capitalize">
-                          {selectedAddress.label}
+                          {selectedAddress.label === 'other' && selectedAddress.nickname?.trim()
+                            ? selectedAddress.nickname.trim()
+                            : selectedAddress.label}
                           {selectedAddress.is_default ? (
                             <span className="ml-2 text-[10px] font-normal text-muted-foreground">Default</span>
                           ) : null}
@@ -547,31 +633,53 @@ const Checkout = () => {
                       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                     </button>
                   ) : (
-                    addresses.map((address) => (
-                      <button
-                        key={address.id}
-                        type="button"
-                        onClick={() => setSelectedAddressId(address.id)}
-                        className={cn(
-                          "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition",
-                          selectedAddressId === address.id
-                            ? "border-[#f05a28] bg-orange-50 ring-1 ring-[#f05a28]/20"
-                            : "border-border hover:border-[#f05a28]/40",
-                        )}
-                      >
-                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#f05a28]" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold capitalize">
-                            {address.label}
-                            {address.is_default ? (
-                              <span className="ml-2 text-[10px] font-normal text-muted-foreground">Default</span>
-                            ) : null}
-                          </p>
-                          <p className="text-xs text-muted-foreground line-clamp-2">{address.full_address}</p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      </button>
-                    ))
+                    <div className="space-y-2" role="radiogroup" aria-label="Delivery addresses">
+                      {addresses.map((address) => {
+                        const selected = selectedAddressId === address.id;
+                        return (
+                          <button
+                            key={address.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => setSelectedAddressId(address.id)}
+                            className={cn(
+                              "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition",
+                              selected
+                                ? "border-[#f05a28] bg-orange-50 ring-1 ring-[#f05a28]/20"
+                                : "border-border hover:border-[#f05a28]/40",
+                            )}
+                          >
+                            {selected ? (
+                              <CheckCircle2
+                                className="mt-0.5 h-5 w-5 shrink-0 text-[#f05a28]"
+                                aria-hidden
+                              />
+                            ) : (
+                              <Circle className="mt-0.5 h-5 w-5 shrink-0 text-slate-300" aria-hidden />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold capitalize">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#f05a28]" />
+                                  {address.label === 'other' && address.nickname?.trim()
+                                    ? address.nickname.trim()
+                                    : address.label}
+                                </span>
+                                {address.is_default ? (
+                                  <span className="text-[10px] font-normal normal-case text-muted-foreground">
+                                    Default
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="text-xs text-muted-foreground line-clamp-2">
+                                {address.full_address}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
@@ -584,6 +692,52 @@ const Checkout = () => {
                   placeholder="Delivery instructions (optional)"
                 />
               ) : null}
+            </section>
+          ) : null}
+
+          {needsDeliveryPhone ? (
+            <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+              <div className="mb-2 flex items-start gap-2">
+                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <h2 className="text-sm font-semibold text-amber-950">Phone number required</h2>
+                  <p className="mt-0.5 text-xs text-amber-800/90">
+                    Delivery partners need your number to contact you about this order.
+                  </p>
+                </div>
+              </div>
+              <Label htmlFor="checkout-phone" className="sr-only">
+                Phone number
+              </Label>
+              <div className="mt-3 flex gap-2">
+                <span className="inline-flex h-10 items-center rounded-md border bg-background px-3 text-sm text-muted-foreground">
+                  +91
+                </span>
+                <Input
+                  id="checkout-phone"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  placeholder="10-digit mobile"
+                  className={cn(
+                    "bg-background",
+                    checkoutPhoneError && "border-red-400 focus-visible:ring-red-200",
+                  )}
+                  value={checkoutPhone}
+                  aria-invalid={Boolean(checkoutPhoneError)}
+                  onChange={(e) => {
+                    setPhoneFieldError("");
+                    setCheckoutPhone(normalizeIndianMobileDigits(e.target.value).slice(0, 10));
+                  }}
+                  onBlur={() => setPhoneTouched(true)}
+                />
+              </div>
+              {checkoutPhoneError ? (
+                <p className="mt-1.5 text-xs text-red-600">{checkoutPhoneError}</p>
+              ) : (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Saved to your profile when you place the order.
+                </p>
+              )}
             </section>
           ) : null}
 
@@ -606,7 +760,7 @@ const Checkout = () => {
                       <p className="text-xs text-muted-foreground">{cartItem.variant_name}</p>
                     ) : null}
                   </div>
-                  <p className="text-sm font-semibold shrink-0">₹{cartItem.item_total}</p>
+                  <p className="text-sm font-semibold shrink-0">₹{formatMoneyAmount(cartItem.item_total)}</p>
                 </div>
               ))}
             </div>
@@ -731,10 +885,29 @@ const Checkout = () => {
                   <span>{deliveryFee === 0 ? "FREE" : `₹${deliveryFee.toFixed(0)}`}</span>
                 </div>
               ) : null}
+              {packagingFee > 0 ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Packaging fee</span>
+                  <span>₹{packagingFee.toFixed(0)}</span>
+                </div>
+              ) : null}
+              {platformFee > 0 ? (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Platform fee</span>
+                  <span>₹{platformFee.toFixed(0)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Taxes</span>
-                <span>₹{taxAmount.toFixed(0)}</span>
+                <span className="text-muted-foreground">
+                  {taxPending || taxUnavailable ? 'Estimated tax' : 'Taxes'}
+                </span>
+                <span>
+                  {taxPending ? '…' : taxUnavailable ? '—' : `₹${taxAmount.toFixed(0)}`}
+                </span>
               </div>
+              {taxUnavailable && taxError ? (
+                <p className="text-xs text-amber-700">{taxError}</p>
+              ) : null}
               {discount > 0 ? (
                 <div className="flex justify-between text-green-600">
                   <span>Discount</span>
@@ -750,7 +923,11 @@ const Checkout = () => {
               <Separator />
               <div className="flex justify-between text-base font-bold">
                 <span>TO PAY</span>
-                <span>₹{(loyaltyEligible ? checkoutTotal : total).toFixed(0)}</span>
+                <span>
+                  {taxUnavailable
+                    ? '—'
+                    : `₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`}
+                </span>
               </div>
             </div>
           </section>
@@ -760,6 +937,8 @@ const Checkout = () => {
             onClick={() => void handlePlaceOrder()}
             disabled={
               placingOrder ||
+              taxUnavailable ||
+              taxPending ||
               (needsAddress &&
                 isAuthenticated &&
                 addresses.length > 0 &&
@@ -772,6 +951,8 @@ const Checkout = () => {
               "Login & Place Order"
             ) : needsAddress && addresses.length === 0 ? (
               "Add Address to Continue"
+            ) : needsDeliveryPhone && !isValidWalkInIndianMobile(checkoutPhone) ? (
+              "Add Phone to Continue"
             ) : mode === "takeaway" && paymentMode === "upi" ? (
               `Pay online · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
             ) : paymentMode === "upi" ? (

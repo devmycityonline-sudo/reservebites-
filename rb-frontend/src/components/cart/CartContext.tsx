@@ -11,12 +11,14 @@ import type { Offer } from '@/types/offer';
 import {
   addGuestCartItem,
   clearGuestCart,
+  guestCartPreviewItems,
   guestCartToApi,
   loadGuestCart,
   removeGuestCartItem,
   updateGuestCartQuantity,
   type AddToCartDisplayMeta,
 } from '@/lib/guestCart';
+import { taxPreviewApi } from '@/services/taxPreviewApi';
 
 export type OrderMode = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through' | null;
 
@@ -74,6 +76,9 @@ interface CartContextValue {
     discount: number;
     total: number;
     freeDelivery: boolean;
+    taxUnavailable: boolean;
+    taxPending: boolean;
+    taxError: string | null;
   };
 }
 
@@ -132,6 +137,66 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void fetchCart();
   }, [fetchCart]);
+
+  // Guest cart: live GST via /api/tax/preview/ (never flat 5%).
+  useEffect(() => {
+    if (canUseServerCart || onKioskRoute || onAdminRoute) return;
+    const store = loadGuestCart();
+    if (!store?.items.length) return;
+
+    let cancelled = false;
+    setCart(guestCartToApi(store, { tax_amount: '0.00', tax_pending: true }));
+
+    void taxPreviewApi
+      .preview({
+        branch_id: store.branch_id,
+        items: guestCartPreviewItems(store),
+        delivery_fee:
+          store.service_type === 'delivery' ? guestCartToApi(store).delivery_fee : '0',
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const latest = loadGuestCart();
+        if (!latest?.items.length) return;
+        setCart(
+          guestCartToApi(latest, {
+            tax_amount: data.tax_amount,
+            total_amount: data.total_amount,
+            delivery_fee: data.delivery_fee,
+            packaging_fee: data.packaging_fee,
+            platform_fee: data.platform_fee,
+            tax_unavailable: data.tax_unavailable,
+            tax_error: data.tax_error,
+            tax_pending: false,
+          }),
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const latest = loadGuestCart();
+        if (!latest?.items.length) return;
+        setCart(
+          guestCartToApi(latest, {
+            tax_amount: '0.00',
+            tax_unavailable: true,
+            tax_error: 'Tax preview unavailable. Try again before checkout.',
+            tax_pending: false,
+          }),
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canUseServerCart,
+    onKioskRoute,
+    onAdminRoute,
+    cart?.item_count,
+    cart?.subtotal,
+    cart?.branch,
+    cart?.service_type,
+  ]);
 
   const clearAppliedOffer = useCallback(() => {
     setAppliedOffer(null);
@@ -205,12 +270,32 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const getOrderTotals = useCallback(() => {
     const subtotal = parseFloat(cart?.subtotal ?? '0');
     const baseDeliveryFee = parseFloat(cart?.delivery_fee ?? '0');
+    const packagingFee = parseFloat(cart?.packaging_fee ?? '0');
+    const platformFee = parseFloat(cart?.platform_fee ?? '0');
     const taxAmount = parseFloat(cart?.tax_amount ?? '0');
     const discount = appliedOffer?.discountAmount ?? 0;
     const freeDelivery = appliedOffer?.freeDelivery ?? false;
     const deliveryFee = freeDelivery ? 0 : baseDeliveryFee;
-    const total = Math.max(0, subtotal + deliveryFee + taxAmount - discount);
-    return { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery };
+    const taxUnavailable = Boolean(cart?.tax_unavailable);
+    const taxPending = Boolean(cart?.tax_pending);
+    const taxError = cart?.tax_error ?? null;
+    const total = Math.max(
+      0,
+      subtotal + deliveryFee + packagingFee + platformFee + taxAmount - discount,
+    );
+    return {
+      subtotal,
+      deliveryFee,
+      packagingFee,
+      platformFee,
+      taxAmount,
+      discount,
+      total,
+      freeDelivery,
+      taxUnavailable,
+      taxPending,
+      taxError,
+    };
   }, [cart, appliedOffer]);
 
   const addItem = async (payload: AddToCartPayload, meta: AddToCartDisplayMeta) => {

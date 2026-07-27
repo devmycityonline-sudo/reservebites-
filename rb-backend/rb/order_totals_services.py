@@ -89,13 +89,60 @@ def compute_pos_order_totals_from_line_items(
     discount_amount: Decimal = Decimal('0'),
     delivery_fee: Decimal = Decimal('0'),
     platform_fee: Decimal = Decimal('0'),
+    packaging_fee: Decimal = Decimal('0'),
+    customer_state: str | None = None,
 ) -> OrderTotals:
-    return compute_pos_order_totals(
-        branch=branch,
-        subtotal=subtotal_from_line_items(line_items),
+    """POS line-item totals via shared category GST engine (+ branch service charge)."""
+    from rb.tax_engine import TaxableLineInput, compute_order_tax, q2
+    from rb.tax_models import TaxCategory
+    from rb.tax_services import build_tax_lines_from_order_item_dicts
+
+    service_charge_percent = Decimal(str(getattr(branch, 'pos_service_charge_percent', None) or 0))
+    subtotal = subtotal_from_line_items(line_items)
+    service_charge_amount = q2(subtotal * service_charge_percent / Decimal('100'))
+
+    lines = build_tax_lines_from_order_item_dicts(line_items)
+    if service_charge_amount > 0:
+        food = TaxCategory.objects.filter(applies_to='food', is_active=True).order_by('id').first()
+        lines.append(
+            TaxableLineInput(
+                key='fee:service',
+                description='Service charge',
+                tax_category_id=food.id if food else None,
+                amount=service_charge_amount,
+                quantity=1,
+                is_fee=True,
+                fee_type='service',
+            )
+        )
+
+    branch_state = getattr(branch, 'state', None) or getattr(
+        getattr(branch, 'restaurant', None), 'state', None
+    )
+    if customer_state is None and getattr(branch, 'pos_gst_mode', '') == 'inter_state':
+        customer_state = '__other__'
+
+    tax = compute_order_tax(
+        lines=lines,
         discount_amount=discount_amount,
         delivery_fee=delivery_fee,
+        packaging_fee=packaging_fee,
         platform_fee=platform_fee,
+        branch_state=branch_state,
+        customer_state=customer_state,
+        restaurant_gstin=getattr(getattr(branch, 'restaurant', None), 'gst_number', '') or '',
+    )
+    return OrderTotals(
+        subtotal=tax.subtotal,
+        service_charge_percent=service_charge_percent,
+        service_charge_amount=service_charge_amount,
+        gst_percent=Decimal('0'),
+        gst_amount=tax.tax_amount,
+        discount_amount=tax.discount_amount,
+        delivery_fee=tax.delivery_fee,
+        platform_fee=tax.platform_fee,
+        total=tax.total_amount,
+        gst_percent_is_default=False,
     )
 
 

@@ -234,11 +234,15 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
           <p className="mt-1 text-sm text-muted-foreground">Sent to {otpEmail}</p>
         </div>
 
-        <div className="flex justify-center">
+        <div className="flex justify-center overflow-x-auto">
           <InputOTP maxLength={6} value={otp} onChange={setOtp}>
-            <InputOTPGroup className="gap-2">
+            <InputOTPGroup className="gap-1.5 sm:gap-2">
               {Array.from({ length: 6 }).map((_, index) => (
-                <InputOTPSlot key={index} index={index} className="h-12 w-11 rounded-xl border border-border text-base font-bold" />
+                <InputOTPSlot
+                  key={index}
+                  index={index}
+                  className="h-11 w-9 rounded-xl border border-border text-base font-bold sm:h-12 sm:w-11"
+                />
               ))}
             </InputOTPGroup>
           </InputOTP>
@@ -376,7 +380,7 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
                   control={signupForm.control}
                   name="countryCode"
                   render={({ field: countryField }) => (
-                    <FormItem className="w-[132px]">
+                    <FormItem className="w-[7.5rem] shrink-0 sm:w-[132px]">
                       <FormControl>
                         <div className="relative">
                           <select
@@ -400,7 +404,7 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
                   control={signupForm.control}
                   name="phone"
                   render={({ field }) => (
-                    <FormItem className="flex-1">
+                    <FormItem className="min-w-0 flex-1">
                       <FormControl>
                         <div className="relative">
                           <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

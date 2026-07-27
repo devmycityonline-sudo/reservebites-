@@ -14,6 +14,7 @@ import {
 } from "@/hooks/useMarketplaceOffers";
 import { applyBasicRestaurantFilter, type BasicFilterId } from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import type { MarketplaceOffer } from "@/types/offer";
@@ -101,9 +102,12 @@ const Takeaway = () => {
                     className="flex-shrink-0 w-40 bg-white rounded-lg border border-gray-200 overflow-hidden hover:shadow-md transition-shadow text-left"
                   >
                     <img
-                      src={deal.imageUrl || getRestaurantCoverImage(null)}
+                      src={resolveMediaUrl(deal.imageUrl) || getRestaurantCoverImage(null)}
                       alt={deal.restaurantName}
                       className="w-full h-24 object-cover"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = getRestaurantCoverImage(null);
+                      }}
                     />
                     <div className="p-2">
                       <p className="text-xs font-semibold text-gray-900 truncate">{deal.restaurantName}</p>
@@ -123,7 +127,7 @@ const Takeaway = () => {
           </div>
         ) : null}
 
-        <div className="sticky top-[122px] z-20 bg-background/95 backdrop-blur border-b mt-4 py-3">
+        <div className="sticky top-[122px] z-30 bg-background/95 backdrop-blur border-b mt-4 py-3">
           <div className="overflow-x-auto scrollbar-hide">
             <div className="flex items-center gap-2 w-max">
               {filterChips.map((chip) => {

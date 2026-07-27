@@ -161,7 +161,8 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
         <div>
           <h2 className="text-lg font-semibold text-slate-800">Time slots</h2>
           <p className="text-sm text-muted-foreground">
-            Define bookable windows for online reservations. When empty, operating hours are used.
+            Add time slots to enable online reservations for this branch. Without custom slots,
+            customers cannot book online.
           </p>
         </div>
         <Button
@@ -257,7 +258,7 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
       ) : slots.length === 0 ? (
         <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           <Clock className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-          No custom time slots yet. Customers will see slots generated from branch hours.
+          No custom time slots yet. Add slots so customers can book online for this branch.
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">

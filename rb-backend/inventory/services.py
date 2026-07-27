@@ -129,30 +129,54 @@ def validate_line_items_stock(line_items, *, restaurant_id, branch_id) -> list[d
     return unavailable
 
 
+def _ingredient_demands_per_line_unit(order_item: OrderItem) -> list[tuple[int, Decimal]]:
+    """Return (inventory_item_id, qty per single order-line unit) pairs.
+
+    Combos expand via components_snapshot (component menu items × component qty);
+    non-combos use the line menu item's own BOM.
+    """
+    merged: dict[int, Decimal] = {}
+
+    if order_item.components_snapshot:
+        for component in order_item.components_snapshot:
+            menu_item_id = component.get('menu_item_id')
+            if not menu_item_id:
+                continue
+            component_qty = int(component.get('quantity') or 1)
+            ingredients = MenuItemIngredient.objects.filter(menu_item_id=menu_item_id).select_related(
+                'inventory_item'
+            )
+            for ingredient in ingredients:
+                inv_id = ingredient.inventory_item_id
+                qty = ingredient.quantity_used * Decimal(component_qty)
+                merged[inv_id] = merged.get(inv_id, Decimal('0')) + qty
+    elif order_item.menu_item_id:
+        ingredients = MenuItemIngredient.objects.filter(
+            menu_item_id=order_item.menu_item_id,
+        ).select_related('inventory_item')
+        for ingredient in ingredients:
+            merged[ingredient.inventory_item_id] = ingredient.quantity_used
+
+    return list(merged.items())
+
+
 def _aggregate_requirements(order_items, restaurant_id) -> dict[int, Decimal]:
+    """Sum branch BOM needs for order lines (combos expand via components_snapshot)."""
     requirements: dict[int, Decimal] = defaultdict(lambda: Decimal('0'))
-    menu_item_ids = {
-        oi.menu_item_id for oi in order_items if oi.menu_item_id is not None
-    }
-    if not menu_item_ids:
-        return requirements
-
-    ingredient_map: dict[int, list] = defaultdict(list)
-    for ingredient in MenuItemIngredient.objects.filter(
-        menu_item_id__in=menu_item_ids,
-    ).select_related('inventory_item'):
-        ingredient_map[ingredient.menu_item_id].append(ingredient)
-
     for order_item in order_items:
         if not order_item.menu_item_id:
             continue
-        for ingredient in ingredient_map.get(order_item.menu_item_id, []):
-            inventory_item = ingredient.inventory_item
+        line_qty = Decimal(int(order_item.quantity))
+        if line_qty <= 0:
+            continue
+        for inv_id, per_line_unit in _ingredient_demands_per_line_unit(order_item):
+            try:
+                inventory_item = InventoryItem.objects.get(pk=inv_id)
+            except InventoryItem.DoesNotExist:
+                continue
             if inventory_item.restaurant_id != restaurant_id:
                 continue
-            requirements[inventory_item.id] += (
-                ingredient.quantity_used * Decimal(order_item.quantity)
-            )
+            requirements[inv_id] += per_line_unit * line_qty
     return dict(requirements)
 
 
@@ -344,33 +368,6 @@ def check_and_create_low_stock_alert(branch_stock: BranchStock) -> None:
             branch_id=branch_stock.branch_id,
             is_resolved=False,
         ).delete()
-
-
-def _ingredient_demands_per_line_unit(order_item: OrderItem) -> list[tuple[int, Decimal]]:
-    """Return (inventory_item_id, qty per single order-line unit) pairs."""
-    merged: dict[int, Decimal] = {}
-
-    if order_item.components_snapshot:
-        for component in order_item.components_snapshot:
-            menu_item_id = component.get('menu_item_id')
-            if not menu_item_id:
-                continue
-            component_qty = int(component.get('quantity') or 1)
-            ingredients = MenuItemIngredient.objects.filter(menu_item_id=menu_item_id).select_related(
-                'inventory_item'
-            )
-            for ingredient in ingredients:
-                inv_id = ingredient.inventory_item_id
-                qty = ingredient.quantity_used * Decimal(component_qty)
-                merged[inv_id] = merged.get(inv_id, Decimal('0')) + qty
-    elif order_item.menu_item_id:
-        ingredients = MenuItemIngredient.objects.filter(
-            menu_item_id=order_item.menu_item_id,
-        ).select_related('inventory_item')
-        for ingredient in ingredients:
-            merged[ingredient.inventory_item_id] = ingredient.quantity_used
-
-    return list(merged.items())
 
 
 def _net_stock_for_order_item(order_item: OrderItem, inventory_item_id: int) -> Decimal:

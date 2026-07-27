@@ -3,24 +3,17 @@ from decimal import Decimal
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
 
+from rb.bill_services import sync_bill_from_order_snapshot
+from rb.bill_snapshot_services import active_line_dicts_for_order
 from rb.order_models import Bill, Order
-from rb.order_totals_services import compute_pos_order_totals, order_active_subtotal
+from rb.tax_engine import compute_order_tax
+from rb.tax_services import build_tax_lines_from_order_item_dicts, compute_and_apply_order_tax
 
 MANAGER_PIN_ERROR = 'Manager approval is required for this discount.'
 
 
 def _quantize(value: Decimal) -> Decimal:
     return value.quantize(Decimal('0.01'))
-
-
-def _pre_discount_total(totals) -> Decimal:
-    return _quantize(
-        totals.subtotal
-        + totals.service_charge_amount
-        + totals.gst_amount
-        + totals.delivery_fee
-        + totals.platform_fee,
-    )
 
 
 def _effective_discount_percent(*, discount_type: str, value: Decimal, subtotal: Decimal) -> Decimal:
@@ -66,6 +59,7 @@ def apply_pos_bill_discount(
     reason: str,
     manager_pin: str = '',
 ) -> Bill:
+    """Apply POS manual discount via shared GST engine (restaurant-funded)."""
     if bill.status != Bill.Status.UNPAID:
         raise ValueError('Cannot modify discount after payment.')
 
@@ -86,21 +80,36 @@ def apply_pos_bill_discount(
     normalized_value = _quantize(Decimal(value))
     normalized_reason = (reason or '').strip()
 
-    base_totals = compute_pos_order_totals(
-        branch=branch,
-        subtotal=order_active_subtotal(order),
-        discount_amount=Decimal('0'),
-        delivery_fee=order.delivery_fee or Decimal('0'),
-        platform_fee=order.platform_fee or Decimal('0'),
+    line_dicts = active_line_dicts_for_order(order)
+    if not line_dicts:
+        raise ValueError('Order has no active items.')
+
+    branch_state = getattr(branch, 'state', None) or getattr(
+        getattr(branch, 'restaurant', None), 'state', None
     )
-    pre_discount_total = _pre_discount_total(base_totals)
+    restaurant_gstin = getattr(getattr(branch, 'restaurant', None), 'gst_number', '') or ''
+    delivery_fee = order.delivery_fee or Decimal('0')
+    packaging_fee = getattr(order, 'packaging_fee', None) or Decimal('0')
+    platform_fee = order.platform_fee or Decimal('0')
+
+    baseline = compute_order_tax(
+        lines=build_tax_lines_from_order_item_dicts(line_dicts),
+        restaurant_funded_discount=Decimal('0'),
+        platform_funded_discount=Decimal('0'),
+        delivery_fee=delivery_fee,
+        packaging_fee=packaging_fee,
+        platform_fee=platform_fee,
+        branch_state=branch_state,
+        restaurant_gstin=restaurant_gstin,
+    )
+    pre_discount_total = baseline.total_amount
+    subtotal = baseline.subtotal
 
     if normalized_value <= Decimal('0'):
-        final_totals = base_totals
+        discount_amount = Decimal('0')
         stored_type = ''
         stored_value = Decimal('0')
         stored_reason = ''
-        stored_amount = Decimal('0')
     else:
         if normalized_type not in {'percent', 'flat'}:
             raise ValueError('Discount type must be percent or flat.')
@@ -120,48 +129,54 @@ def apply_pos_bill_discount(
         effective_percent = _effective_discount_percent(
             discount_type=normalized_type,
             value=normalized_value,
-            subtotal=base_totals.subtotal,
+            subtotal=subtotal,
         )
         if _manager_pin_required(branch=branch, effective_percent=effective_percent):
             _validate_manager_pin(branch=branch, manager_pin=manager_pin)
 
-        final_totals = compute_pos_order_totals(
-            branch=branch,
-            subtotal=base_totals.subtotal,
-            discount_amount=discount_amount,
-            delivery_fee=base_totals.delivery_fee,
-            platform_fee=base_totals.platform_fee,
-        )
-        if final_totals.total < Decimal('0'):
-            raise ValueError('Discount would make the bill total negative.')
-
         stored_type = normalized_type
         stored_value = normalized_value
         stored_reason = normalized_reason
-        stored_amount = discount_amount
 
     with transaction.atomic():
         bill = Bill.objects.select_for_update().select_related('order', 'order__branch').get(pk=bill.pk)
         order = Order.objects.select_for_update().get(pk=bill.order_id)
 
+        # POS manual discounts are restaurant-funded (reduce taxable value)
+        tax_result = compute_and_apply_order_tax(
+            order=order,
+            line_dicts=active_line_dicts_for_order(order),
+            restaurant_funded_discount=discount_amount,
+            platform_funded_discount=Decimal('0'),
+            delivery_fee=delivery_fee,
+            packaging_fee=packaging_fee,
+            platform_fee=platform_fee,
+            assign_invoice=False,
+        )
+        from rb.order_models import OrderItem
+        from rb.takeaway_services import apply_line_tax_snapshots
+
+        items = list(
+            order.items.filter(item_status=OrderItem.ItemStatus.ACTIVE).select_related(
+                'menu_item', 'variant'
+            )
+        )
+        apply_line_tax_snapshots(items, tax_result)
+        order.save()
+
         bill.discount_type = stored_type
         bill.discount_value = stored_value
         bill.discount_reason = stored_reason
-        bill.discount_amount = stored_amount
-        bill.total = final_totals.total
+        bill.discount_amount = discount_amount
         bill.save(
             update_fields=[
                 'discount_type',
                 'discount_value',
                 'discount_reason',
                 'discount_amount',
-                'total',
                 'updated_at',
             ],
         )
-
-        order.discount_amount = stored_amount
-        order.total_amount = final_totals.total
-        order.save(update_fields=['discount_amount', 'total_amount', 'updated_at'])
+        sync_bill_from_order_snapshot(bill, order)
 
     return Bill.objects.select_related('order', 'order__branch').get(pk=bill.pk)

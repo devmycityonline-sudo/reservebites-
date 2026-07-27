@@ -120,7 +120,7 @@ const PremiumOrderingExperience = ({
   const itemsCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.qty * item.price, 0);
   const deliveryFee = mode === "Delivery" ? (isOutsideRadius ? 99 : 39) : 0;
-  const taxes = Math.round(subtotal * 0.05);
+  const taxes = Math.round(subtotal * 0.05); // illustrative demo rate only — not live checkout
   const grandTotal = subtotal + deliveryFee + taxes;
 
   const upsertCart = (item: MenuItem, change: number) => {
@@ -215,7 +215,7 @@ const PremiumOrderingExperience = ({
         <div className="mt-5 space-y-1 border-t pt-3 text-sm">
           <div className="flex justify-between"><span>Subtotal</span><span>Rs {subtotal}</span></div>
           <div className="flex justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee}</span></div>
-          <div className="flex justify-between"><span>Taxes</span><span>Rs {taxes}</span></div>
+          <div className="flex justify-between"><span>Taxes (demo 5%)</span><span>Rs {taxes}</span></div>
           <div className="flex justify-between font-semibold"><span>Total</span><span>Rs {grandTotal}</span></div>
         </div>
         <Button
@@ -350,7 +350,7 @@ const PremiumOrderingExperience = ({
                 {cart.map((item) => <div key={item.id} className="flex justify-between"><span>{item.name} x {item.qty}</span><span>Rs {item.qty * item.price}</span></div>)}
                 <div className="border-t pt-2">
                   <div className="flex justify-between"><span>Delivery Fee</span><span>Rs {deliveryFee}</span></div>
-                  <div className="flex justify-between"><span>Taxes</span><span>Rs {taxes}</span></div>
+                  <div className="flex justify-between"><span>Taxes (demo 5%)</span><span>Rs {taxes}</span></div>
                   <div className="flex justify-between font-semibold"><span>Total</span><span>Rs {grandTotal}</span></div>
                 </div>
                 <Button className="w-full gradient-primary rounded-xl text-primary-foreground" onClick={() => setDeliveryStep(5)}>
@@ -502,7 +502,7 @@ const PremiumOrderingExperience = ({
                     <p>Guests: {guests} • Table: {selectedTable}</p>
                     <div className="mt-3 border-t pt-2">
                       <div className="flex justify-between"><span>Advance</span><span>Rs 800</span></div>
-                      <div className="flex justify-between"><span>Taxes</span><span>Rs 40</span></div>
+                      <div className="flex justify-between"><span>Taxes (demo)</span><span>Rs 40</span></div>
                       <div className="flex justify-between font-semibold"><span>Total</span><span>Rs 840</span></div>
                     </div>
                     <Button

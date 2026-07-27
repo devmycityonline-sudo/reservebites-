@@ -149,6 +149,14 @@ export interface KioskOrderResponse {
   status: string;
   subtotal: string;
   tax_amount: string;
+  taxable_value?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  cess_amount?: string;
+  is_inter_state_tax?: boolean;
+  invoice_number?: string;
+  restaurant_gstin_snapshot?: string;
   total_amount: string;
   payment_method: string;
   payment_status: string;
@@ -157,6 +165,18 @@ export interface KioskOrderResponse {
   estimated_ready_at: string | null;
   order_source: string;
   items_count: number;
+  items?: Array<{
+    menu_item_name: string;
+    variant_name?: string;
+    quantity: number;
+    unit_price: string;
+    item_total?: string;
+    hsn_sac_code?: string;
+    taxable_value?: string;
+    cgst_amount?: string;
+    sgst_amount?: string;
+    igst_amount?: string;
+  }>;
   created_at: string;
 }
 

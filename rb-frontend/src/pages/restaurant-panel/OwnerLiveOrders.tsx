@@ -15,6 +15,7 @@ import {
   Package,
   Search,
   Table2,
+  AlertTriangle,
   UserRound,
 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -28,6 +29,7 @@ import { filterActiveKdsOrders } from "@/components/kds-staff/staffKdsUtils";
 import {
   orderMatchesSearch,
   readOwnerLiveViewMode,
+  isStaleNewOrder,
   OWNER_LIVE_VIEW_STORAGE_KEY,
   type OwnerLiveViewMode,
   type TableStatusFilter,
@@ -65,6 +67,7 @@ import {
 } from "@/lib/takeawayQueue";
 import { formatDriveThroughVehicle } from "@/lib/driveThroughQueue";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { cn } from "@/lib/utils";
 import { deliveryOrdersApi } from "@/services/deliveryOrdersApi";
 import { driveThroughApi } from "@/services/driveThroughApi";
@@ -821,6 +824,7 @@ const OwnerLiveOrders = () => {
               const isDriveThrough =
                 serviceChannel === "drive_through" || order.service_type === "drive_through";
               const expanded = Boolean(expandedByOrder[order.id]);
+              const stale = isStaleNewOrder(order);
 
               return (
                 <article
@@ -835,8 +839,9 @@ const OwnerLiveOrders = () => {
                     }
                   }}
                   className={cn(
-                    "cursor-pointer overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:border-orange-200 hover:shadow-md",
-                    order.status === "pending" && "border-l-4 border-l-[#f05a28]",
+                    "box-border w-full min-w-0 cursor-pointer overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:border-orange-200 hover:shadow-md",
+                    order.status === "pending" && !stale && "border-l-4 border-l-[#f05a28]",
+                    stale && "border-l-4 border-l-red-600 ring-1 ring-red-100",
                   )}
                 >
                   <div className="p-4">
@@ -866,6 +871,12 @@ const OwnerLiveOrders = () => {
                       </button>
                     </div>
 
+                    {stale ? (
+                      <div className="mb-2.5 flex items-center gap-1.5 rounded-md bg-red-100/80 px-2 py-1 text-[11px] font-semibold text-red-800">
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                        Stale — needs attention
+                      </div>
+                    ) : null}
                     <ul className="space-y-1.5">
                       {itemLines.slice(0, 4).map((line) => (
                         <li
@@ -1105,7 +1116,7 @@ const OwnerLiveOrders = () => {
                           {item.menu_item_name}
                           {item.variant_name ? ` (${item.variant_name})` : ""}
                         </span>
-                        <span className="shrink-0">₹{item.item_total}</span>
+                        <span className="shrink-0">₹{formatMoneyAmount(item.item_total)}</span>
                       </div>
                     ))}
                   </div>

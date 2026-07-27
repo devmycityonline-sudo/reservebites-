@@ -184,6 +184,37 @@ export function isStaffManager(): boolean {
   return false;
 }
 
+export function getStaffId(): number | null {
+  const raw = localStorage.getItem(STAFF_KEYS.staffId);
+  if (!raw) return null;
+  const id = Number(raw);
+  return Number.isFinite(id) ? id : null;
+}
+
+/** Modules beyond the classic waiter preset (orders + tables). */
+const FLOOR_MANAGER_MODULES: (keyof StaffPermissions)[] = [
+  'menu',
+  'reservations',
+  'takeaway',
+  'pos',
+  'kds',
+  'inventory',
+];
+
+/**
+ * Floor managers (and owners on the restaurant panel) keep full table controls.
+ * Waiter-level = tables access without elevated modules / manager role.
+ */
+export function isStaffFloorManager(
+  perms?: StaffPermissions,
+  role?: StaffRoleType | null,
+): boolean {
+  const resolvedRole = role !== undefined ? role : getStaffRole();
+  if (resolvedRole === 'manager') return true;
+  const p = perms ?? getStaffPermissions();
+  return FLOOR_MANAGER_MODULES.some((key) => Boolean(p[key]));
+}
+
 export function getStaffName(): string | null {
   return localStorage.getItem(STAFF_KEYS.staffName);
 }

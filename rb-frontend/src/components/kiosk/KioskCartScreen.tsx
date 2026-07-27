@@ -17,6 +17,9 @@ type KioskCartScreenProps = {
   discount: number;
   gst: number;
   grandTotal: number;
+  taxPending?: boolean;
+  taxUnavailable?: boolean;
+  taxError?: string | null;
   promoCode: string;
   isPromoApplied: boolean;
   customerPhone?: string;
@@ -41,6 +44,9 @@ export function KioskCartScreen({
   discount,
   gst,
   grandTotal,
+  taxPending = false,
+  taxUnavailable = false,
+  taxError = null,
   promoCode,
   isPromoApplied,
   customerPhone = '',
@@ -244,13 +250,18 @@ export function KioskCartScreen({
                   </div>
                 ) : null}
                 <div className="flex justify-between text-sm font-semibold text-gray-500">
-                  <span>GST (5%)</span>
-                  <span className="text-gray-800">{formatCurrency(gst)}</span>
+                  <span>{taxPending || taxUnavailable ? 'Estimated GST' : 'GST'}</span>
+                  <span className="text-gray-800">
+                    {taxPending ? '…' : taxUnavailable ? '—' : formatCurrency(gst)}
+                  </span>
                 </div>
+                {taxUnavailable && taxError ? (
+                  <p className="text-xs font-medium text-amber-700">{taxError}</p>
+                ) : null}
                 <div className="border-t border-gray-200 pt-3 flex justify-between items-end">
                   <span className="text-base font-black text-gray-800">Grand Total</span>
                   <span className="text-3xl sm:text-4xl font-black text-[#E8612C] leading-none">
-                    {formatCurrency(grandTotal)}
+                    {taxUnavailable ? '—' : formatCurrency(grandTotal)}
                   </span>
                 </div>
               </div>
@@ -258,13 +269,14 @@ export function KioskCartScreen({
               <button
                 type="button"
                 onClick={onProceed}
+                disabled={taxPending || taxUnavailable || cartItems.length === 0}
                 className={cn(
-                  'flex w-full items-center justify-center gap-2 rounded-2xl py-4 sm:py-5 text-lg font-black',
+                  'flex w-full items-center justify-center gap-2 rounded-2xl py-4 sm:py-5 text-lg font-black disabled:opacity-50',
                   kioskBtnPrimary,
                 )}
               >
-                Proceed to Payment
-                <ArrowRight className="h-5 w-5" />
+                {taxUnavailable ? 'Tax unavailable' : taxPending ? 'Calculating tax…' : 'Proceed to Payment'}
+                {!taxUnavailable && !taxPending ? <ArrowRight className="h-5 w-5" /> : null}
               </button>
 
               <p className="text-center text-[11px] font-semibold uppercase tracking-wider text-gray-400">

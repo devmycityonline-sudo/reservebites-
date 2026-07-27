@@ -3,7 +3,6 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from rb.customer_serializers import GST_RATE
 from rb.order_models import DriveThroughSettings, DriveThroughQueue, Order
 
 DEFAULT_PICKUP_SLOTS = [
@@ -68,13 +67,34 @@ def validate_pickup_selection(settings_obj, pickup_slot, pickup_minutes):
     return 'Invalid pickup slot selected.'
 
 
-def compute_drive_through_totals(line_items, settings_obj):
-    subtotal = sum(item['item_total'] for item in line_items)
-    tax_amount = (subtotal * GST_RATE).quantize(Decimal('0.01'))
-    lane_fee = settings_obj.lane_fee
-    platform_fee = settings_obj.platform_fee
-    total_amount = subtotal + tax_amount + lane_fee + platform_fee
-    return subtotal, tax_amount, lane_fee, platform_fee, total_amount
+def compute_drive_through_totals(
+    line_items,
+    settings_obj,
+    *,
+    branch=None,
+    discount_amount: Decimal = Decimal('0'),
+    customer_state: str | None = None,
+    as_of=None,
+):
+    """Drive-through totals via shared GST engine.
+
+    Lane fee → delivery_fee (restaurant GSTIN). Platform fee → taxed under platform GSTIN.
+    """
+    from rb.takeaway_services import compute_takeaway_totals
+
+    lane_fee = Decimal(str(settings_obj.lane_fee or 0))
+    platform_fee = Decimal(str(settings_obj.platform_fee or 0))
+    resolved_branch = branch or getattr(settings_obj, 'branch', None)
+    subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
+        line_items,
+        discount_amount=discount_amount,
+        delivery_fee=lane_fee,
+        platform_fee=platform_fee,
+        branch=resolved_branch,
+        customer_state=customer_state,
+        as_of=as_of,
+    )
+    return subtotal, tax_amount, lane_fee, platform_fee, total_amount, tax_result
 
 
 def pickup_time_for_minutes(minutes):

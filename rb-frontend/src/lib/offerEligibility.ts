@@ -400,3 +400,15 @@ export function shouldShowOfferApplyBanner(
   const eligibility = checkOfferEligibility(offer, cart);
   return eligibility.eligible;
 }
+
+/** User-facing copy for explicit Apply failures (not for background auto-apply). */
+export function formatOfferApplyError(
+  error: string | null | undefined,
+  fallback = 'This offer does not apply to your cart',
+): string {
+  const message = error?.trim() || fallback;
+  if (/phone number is required to apply this offer/i.test(message)) {
+    return 'Phone number is required to apply this offer. Add one in Profile, or log in.';
+  }
+  return message;
+}

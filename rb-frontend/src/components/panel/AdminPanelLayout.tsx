@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
@@ -10,6 +10,7 @@ import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { fetchPendingRestaurants, getNotifications } from '@/services/ownerRegisterService';
 import { adminPlatformApi } from '@/services/adminPlatformService';
 import { saasBillingApi } from '@/services/saasBillingApi';
+import api from '@/lib/axios';
 
 type AdminPanelLayoutProps = {
   children: React.ReactNode;
@@ -33,6 +34,17 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
     queryKey: ['admin-saas-billing-config'],
     queryFn: () => saasBillingApi.adminGetBillingConfig(),
     enabled: isSuperAdmin,
+  });
+
+  const { data: platformGst } = useQuery({
+    queryKey: ['admin-platform-gstin'],
+    queryFn: async () => {
+      const res = await api.get('/api/admin/platform-gstin/');
+      return (res.data?.data ?? {}) as {
+        configured?: boolean;
+        warning?: string | null;
+      };
+    },
   });
 
   const loadNotifications = useCallback(async () => {
@@ -137,6 +149,28 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       </div>
     ) : null;
 
+  const platformGstBanner =
+    platformGst && platformGst.configured === false ? (
+      <div
+        role="alert"
+        className="mb-4 flex items-start gap-3 rounded-xl border-2 border-amber-500 bg-amber-50 px-4 py-3 text-amber-950 shadow-sm"
+      >
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">Platform GSTIN / state is blank</p>
+          <p className="mt-1 text-sm">
+            {platformGst.warning ||
+              'Platform-fee tax will silently use CGST+SGST (intra-state) until both are set.'}
+          </p>
+          <p className="mt-2 text-xs font-medium">
+            <Link to="/admin/tax" className="underline">
+              Set both under Admin → GST Tax
+            </Link>
+          </p>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <PanelLayout
       role="admin"
@@ -148,6 +182,7 @@ const AdminPanelLayout = ({ children }: AdminPanelLayoutProps) => {
       isAreaAdmin={isAreaAdmin}
       onLogout={handleLogout}
     >
+      {platformGstBanner}
       {offlineBillingBanner}
       {children}
     </PanelLayout>

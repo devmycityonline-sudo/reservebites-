@@ -17,6 +17,8 @@ import { computeKioskUnitPrice } from '@/lib/kioskCart';
 import { cn } from '@/lib/utils';
 import type { KioskMenuItem } from '@/utils/kioskMenuMapper';
 
+const MAX_ITEM_QUANTITY = 20;
+
 export type KioskCustomizeResult = {
   variantId: number | null;
   addonIds: number[];
@@ -255,28 +257,37 @@ const KioskItemCustomizeDialog = ({
             />
           </section>
 
-          <section className="flex items-center justify-between rounded-2xl border-2 border-gray-100 bg-gray-50 p-4">
-            <span className="text-sm font-bold text-gray-600">Quantity</span>
-            <div className="flex items-center gap-4">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-12 w-12 rounded-xl border-2"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              >
-                <Minus className="h-5 w-5" />
-              </Button>
-              <span className="w-8 text-center text-2xl font-black">{quantity}</span>
-              <Button
-                type="button"
-                size="icon"
-                className="h-12 w-12 rounded-xl bg-[#E8612C] hover:bg-orange-600"
-                onClick={() => setQuantity((q) => q + 1)}
-              >
-                <Plus className="h-5 w-5" />
-              </Button>
+          <section className="rounded-2xl border-2 border-gray-100 bg-gray-50 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-gray-600">Quantity</span>
+              <div className="flex items-center gap-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-12 w-12 rounded-xl border-2"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                >
+                  <Minus className="h-5 w-5" />
+                </Button>
+                <span className="w-8 text-center text-2xl font-black">{quantity}</span>
+                <Button
+                  type="button"
+                  size="icon"
+                  className={cn(
+                    'h-12 w-12 rounded-xl bg-[#E8612C] hover:bg-orange-600',
+                    quantity >= MAX_ITEM_QUANTITY && 'cursor-not-allowed opacity-50',
+                  )}
+                  disabled={quantity >= MAX_ITEM_QUANTITY}
+                  onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
+                >
+                  <Plus className="h-5 w-5" />
+                </Button>
+              </div>
             </div>
+            {quantity >= MAX_ITEM_QUANTITY ? (
+              <p className="mt-1 text-xs text-muted-foreground">Maximum {MAX_ITEM_QUANTITY} per order</p>
+            ) : null}
           </section>
 
           {error ? (

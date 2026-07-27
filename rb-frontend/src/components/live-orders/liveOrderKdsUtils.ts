@@ -199,3 +199,38 @@ export const getEstimatedReadyLabel = (order: TakeawayOrder) => {
   if (order.status === "pending") return "Set prep time when you accept";
   return null;
 };
+
+/** Pending/"New" orders older than this are flagged as needing attention. */
+export const STALE_NEW_ORDER_HOURS = 2;
+
+export function isStaleNewOrder(
+  order: Pick<TakeawayOrder, "status" | "created_at">,
+  now: Date = new Date(),
+  thresholdHours: number = STALE_NEW_ORDER_HOURS,
+): boolean {
+  if (order.status !== "pending") return false;
+  const created = new Date(order.created_at).getTime();
+  if (!Number.isFinite(created)) return false;
+  return now.getTime() - created >= thresholdHours * 60 * 60 * 1000;
+}
+
+export function serviceTypeStatusTone(
+  serviceType?: string,
+): "green" | "red" | "amber" | "blue" | "slate" {
+  if (serviceType === "drive_through") return "slate";
+  if (serviceType === "delivery") return "green";
+  if (serviceType === "dine_in") return "blue";
+  if (serviceType === "takeaway") return "blue";
+  return "slate";
+}
+
+export function orderStatusTone(
+  status: string,
+): "green" | "red" | "amber" | "blue" | "slate" {
+  if (status === "pending") return "amber";
+  if (["confirmed", "accepted"].includes(status)) return "blue";
+  if (status === "preparing") return "amber";
+  if (["ready", "ready_for_pickup"].includes(status)) return "green";
+  if (["cancelled", "rejected"].includes(status)) return "red";
+  return "slate";
+}

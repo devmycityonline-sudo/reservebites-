@@ -13,6 +13,7 @@ export type AddressLabel = 'home' | 'work' | 'other';
 export type CustomerAddress = {
   id: number;
   label: AddressLabel;
+  nickname: string;
   house_no: string;
   floor: string;
   building: string;
@@ -36,6 +37,7 @@ export type ProfileResponse = {
   preferred_city: string;
   cuisine_preferences: string[];
   date_of_birth: string | null;
+  profile_photo_url?: string | null;
 };
 
 export type ProfileUpdatePayload = {
@@ -48,6 +50,7 @@ export type ProfileUpdatePayload = {
 
 export type AddressPayload = {
   label: AddressLabel;
+  nickname?: string;
   house_no: string;
   floor?: string;
   building: string;

@@ -41,6 +41,7 @@ const LiveOrderBar = () => {
   if (
     pathname.startsWith('/order-tracking/') ||
     pathname.startsWith('/pickup-tracking/') ||
+    pathname.startsWith('/restaurant/') ||
     /^\/orders\/[^/]+/.test(pathname)
   ) {
     return null;

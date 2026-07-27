@@ -27,12 +27,19 @@ type ApiEnvelope<T> = {
 export class TablesApiError extends Error {
   status?: number;
   fieldErrors?: Record<string, string[] | string>;
+  retryAfterSeconds?: number;
 
-  constructor(message: string, status?: number, fieldErrors?: Record<string, string[] | string>) {
+  constructor(
+    message: string,
+    status?: number,
+    fieldErrors?: Record<string, string[] | string>,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = 'TablesApiError';
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -52,11 +59,20 @@ function unwrapList<T>(response: AxiosResponse<ApiEnvelope<T[]>>): T[] {
 
 function toTablesApiError(err: unknown): TablesApiError {
   if (err instanceof TablesApiError) return err;
-  const axiosErr = err as AxiosError<ApiEnvelope<unknown>>;
+  const axiosErr = err as AxiosError<ApiEnvelope<unknown> & { data?: { retry_after_seconds?: number } }>;
   const status = axiosErr.response?.status;
   const data = axiosErr.response?.data;
   const message = String(data?.message || data?.error || axiosErr.message || 'Request failed');
-  return new TablesApiError(message, status, data?.errors);
+  const retryAfter =
+    data && typeof data === 'object' && data.data && typeof data.data === 'object'
+      ? Number((data.data as { retry_after_seconds?: number }).retry_after_seconds)
+      : undefined;
+  return new TablesApiError(
+    message,
+    status,
+    data?.errors,
+    Number.isFinite(retryAfter) ? retryAfter : undefined,
+  );
 }
 
 function tablesBase(restaurantId: number, branchId: number) {
@@ -70,6 +86,9 @@ function buildListParams(params?: ListTablesParams) {
   }
   if (params?.available_for !== undefined) {
     search.set('available_for', String(params.available_for));
+  }
+  if (params?.assigned_to_me) {
+    search.set('assigned_to_me', 'true');
   }
   const query = search.toString();
   return query ? `?${query}` : '';
@@ -210,6 +229,23 @@ export const listBranchStaffMembers = (restaurantId: number, branchId: number) =
 export const resolvePublicTable = (token: string) =>
   api
     .get<ApiEnvelope<PublicTable>>(`/api/table/${token}/`)
+    .then(unwrap)
+    .catch((err) => {
+      throw toTablesApiError(err);
+    });
+
+export type CallWaiterResult = {
+  table_id: number;
+  table_number: string;
+  target_mode: 'assigned' | 'unassigned';
+  notified_user_count: number;
+  cooldown_seconds: number;
+  notification_ids: number[];
+};
+
+export const callWaiterForTable = (token: string) =>
+  api
+    .post<ApiEnvelope<CallWaiterResult>>(`/api/table/${token}/call-waiter/`, {})
     .then(unwrap)
     .catch((err) => {
       throw toTablesApiError(err);

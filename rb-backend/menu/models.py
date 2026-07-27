@@ -71,6 +71,17 @@ class MenuItem(models.Model):
 
     category = models.ForeignKey(MenuCategory, on_delete=models.CASCADE, related_name='items')
     branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='menu_items')
+    tax_category = models.ForeignKey(
+        'rb.TaxCategory',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='menu_items',
+    )
+    tax_category_locked = models.BooleanField(
+        default=True,
+        help_text='When true, restaurant owners cannot change the tax category (platform-managed).',
+    )
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220)
     description = models.TextField(blank=True, default='')
@@ -123,6 +134,15 @@ class MenuItemVariant(models.Model):
     item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, related_name='variants')
     name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=8, decimal_places=2)
+    tax_category = models.ForeignKey(
+        'rb.TaxCategory',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='menu_item_variants',
+        help_text='Null = inherit parent menu item tax category.',
+    )
+    tax_category_locked = models.BooleanField(default=True)
     is_default = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
@@ -131,7 +151,38 @@ class MenuItemVariant(models.Model):
         db_table = 'menu_item_variants'
         ordering = ['sort_order', 'name']
 
+    def clean(self):
+        super().clean()
+        parent = self.item if self.item_id else None
+        if parent is None:
+            return
+        # When parent item is locked, variant cannot set its own tax category
+        if parent.tax_category_locked and self.tax_category_id is not None:
+            raise ValidationError(
+                {
+                    'tax_category': (
+                        'Parent menu item tax category is locked; '
+                        'variant must inherit (leave tax_category empty).'
+                    )
+                }
+            )
+
     def save(self, *args, **kwargs):
+        parent = None
+        if self.item_id:
+            parent = MenuItem.objects.filter(pk=self.item_id).only('tax_category_locked').first()
+        if parent and parent.tax_category_locked:
+            # Force inherit when parent is locked — never silently keep a divergent override
+            if self.tax_category_id is not None:
+                raise ValidationError(
+                    {
+                        'tax_category': (
+                            'Parent menu item tax category is locked; '
+                            'variant must inherit (leave tax_category empty).'
+                        )
+                    }
+                )
+            self.tax_category_locked = True
         super().save(*args, **kwargs)
         if self.is_default:
             MenuItemVariant.objects.filter(item=self.item).exclude(pk=self.pk).update(is_default=False)

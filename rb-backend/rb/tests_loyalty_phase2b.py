@@ -48,6 +48,7 @@ class LoyaltyPhase2bTests(APITestCase):
             password='pass12345',
             role='customer',
             full_name='Phase2b Customer',
+            phone='9876543210',
         )
         self.profile = CustomerProfile.objects.create(user=self.customer)
         self.restaurant = Restaurant.objects.create(

@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { useAuth } from "@/context/AuthContext";
 import {
   adminPlatformApi,
@@ -706,7 +707,7 @@ const AdminUsers = () => {
                 <ul className="space-y-1 text-gray-600">
                   {orderDetail.items.map((item) => (
                     <li key={item.id}>
-                      {item.quantity}× {item.name} — ₹{item.item_total}
+                      {item.quantity}× {item.name} — ₹{formatMoneyAmount(item.item_total)}
                     </li>
                   ))}
                 </ul>

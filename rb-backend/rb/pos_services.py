@@ -235,16 +235,20 @@ def create_pos_order(
         settings_obj = get_drive_through_settings(branch)
         if not settings_obj.is_enabled:
             raise ValueError('Drive-through is not enabled for this branch.')
-        subtotal, tax_amount, lane_fee, platform_fee, total_amount = compute_drive_through_totals(
-            line_items, settings_obj
+
+        class _FeeOverride:
+            lane_fee = Decimal('0') if offer_free_delivery else settings_obj.lane_fee
+            platform_fee = settings_obj.platform_fee
+            branch = branch
+
+        subtotal, tax_amount, lane_fee, platform_fee, total_amount, _tax_result = (
+            compute_drive_through_totals(
+                line_items,
+                _FeeOverride(),
+                branch=branch,
+                discount_amount=offer_discount_amount,
+            )
         )
-        if offer_free_delivery:
-            lane_fee = Decimal('0')
-            total_amount = subtotal + tax_amount + lane_fee + platform_fee - offer_discount_amount
-            if total_amount < Decimal('0'):
-                total_amount = Decimal('0')
-        elif offer_discount_amount > 0:
-            total_amount = max(total_amount - offer_discount_amount, Decimal('0'))
         delivery_fee = lane_fee
         resolved_pickup_slot = (pickup_slot or 'asap').strip() or 'asap'
         resolved_pickup_minutes = pickup_minutes or settings_obj.asap_prep_minutes
@@ -354,6 +358,33 @@ def create_pos_order(
                 item_total=item_data['item_total'],
                 special_instructions=item_data.get('special_instructions', ''),
             )
+
+        # Fresh shared GST engine snapshot + invoice (all POS service types)
+        from rb.tax_services import compute_and_apply_order_tax
+        from rb.takeaway_services import apply_line_tax_snapshots
+
+        created_items = list(order.items.select_related('menu_item', 'variant').all())
+        line_dicts = [
+            {
+                'menu_item': i.menu_item,
+                'variant': i.variant,
+                'menu_item_name': i.menu_item_name,
+                'item_total': i.item_total,
+                'quantity': i.quantity,
+            }
+            for i in created_items
+        ]
+        tax_result = compute_and_apply_order_tax(
+            order=order,
+            line_dicts=line_dicts,
+            discount_amount=offer_discount_amount,
+            delivery_fee=delivery_fee,
+            packaging_fee=Decimal('0'),
+            platform_fee=platform_fee,
+            assign_invoice=True,
+        )
+        order.save()
+        apply_line_tax_snapshots(created_items, tax_result)
 
         log_order_status_change(order, '', initial_status, changed_by=user)
 
@@ -710,6 +741,9 @@ def cancel_pos_order(*, order: Order, user, reason: str = ''):
             order = Order.objects.select_related('queue_entry').get(pk=order.pk)
             sync_queue_status_from_order(order, DriveThroughQueue.Status.CANCELLED)
 
+    from rb.tax_refund_services import record_tax_refund_after_cancel
+
+    record_tax_refund_after_cancel(order, reason=order.cancelled_reason or 'POS cancel')
     return order
 
 

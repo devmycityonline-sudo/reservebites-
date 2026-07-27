@@ -283,6 +283,7 @@ const Header = () => {
       ) : activeRole === "customer" ? (
         <>
           <DropdownMenuItem onClick={() => navigate("/orders")}>My Orders</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate("/reservations")}>My Reservations</DropdownMenuItem>
           <DropdownMenuItem onClick={() => navigate("/profile")}>My Profile</DropdownMenuItem>
         </>
       ) : null}

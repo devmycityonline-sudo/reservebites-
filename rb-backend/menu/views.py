@@ -700,7 +700,7 @@ class MenuItemVariantListCreateView(APIView):
 
     def post(self, request, item_id):
         item = get_owner_item_by_id(request.user, item_id)
-        serializer = MenuItemVariantSerializer(data=request.data)
+        serializer = MenuItemVariantSerializer(data=request.data, context={'item': item})
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
         variant = serializer.save(item=item)
@@ -722,7 +722,9 @@ class MenuItemVariantDetailView(APIView):
     def put(self, request, item_id, pk):
         item = get_owner_item_by_id(request.user, item_id)
         variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
-        serializer = MenuItemVariantSerializer(variant, data=request.data)
+        serializer = MenuItemVariantSerializer(
+            variant, data=request.data, context={'item': item}
+        )
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
         variant = serializer.save()
@@ -731,7 +733,9 @@ class MenuItemVariantDetailView(APIView):
     def patch(self, request, item_id, pk):
         item = get_owner_item_by_id(request.user, item_id)
         variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
-        serializer = MenuItemVariantSerializer(variant, data=request.data, partial=True)
+        serializer = MenuItemVariantSerializer(
+            variant, data=request.data, partial=True, context={'item': item}
+        )
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
         variant = serializer.save()

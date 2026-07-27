@@ -8,6 +8,7 @@ import StatusPill from "@/components/panel/StatusPill";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import {
   adminPlatformApi,
   type AdminOrderDetail,
@@ -329,7 +330,7 @@ const AdminOrders = () => {
                   <ul className="space-y-1 text-gray-600">
                     {selected.items.map((item) => (
                       <li key={item.id}>
-                        {item.quantity}× {item.name} — ₹{item.item_total}
+                        {item.quantity}× {item.name} — ₹{formatMoneyAmount(item.item_total)}
                       </li>
                     ))}
                   </ul>

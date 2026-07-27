@@ -22,6 +22,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { canShowOrderReviewTrigger, canShowReviewedBadge } from "@/lib/orderReview";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { ordersApi } from "@/services/ordersApi";
@@ -654,7 +655,7 @@ const OrderDetail = () => {
                       ) : null}
                     </div>
                     <span className="shrink-0 font-semibold text-gray-900">
-                      ₹{parseFloat(item.item_total).toFixed(0)}
+                      ₹{formatMoneyAmount(item.item_total)}
                     </span>
                   </div>
                 ))}
@@ -663,7 +664,7 @@ const OrderDetail = () => {
               <div className="space-y-1.5 border-t border-gray-100 px-4 py-3 text-sm">
                 <div className="flex justify-between text-gray-500">
                   <span>Subtotal</span>
-                  <span>₹{parseFloat(order.subtotal).toFixed(0)}</span>
+                  <span>₹{parseFloat(order.subtotal).toFixed(2)}</span>
                 </div>
                 {isDelivery ? (
                   <div className="flex justify-between text-gray-500">
@@ -671,14 +672,113 @@ const OrderDetail = () => {
                     <span>
                       {parseFloat(order.delivery_fee ?? "0") === 0
                         ? "FREE"
-                        : `₹${parseFloat(order.delivery_fee ?? "0").toFixed(0)}`}
+                        : `₹${parseFloat(order.delivery_fee ?? "0").toFixed(2)}`}
                     </span>
                   </div>
                 ) : null}
-                <div className="flex justify-between text-gray-500">
-                  <span>Tax</span>
-                  <span>₹{parseFloat(order.tax_amount).toFixed(0)}</span>
-                </div>
+                {parseFloat(order.packaging_fee ?? "0") > 0 ? (
+                  <div className="flex justify-between text-gray-500">
+                    <span>Packaging fee</span>
+                    <span>₹{parseFloat(order.packaging_fee ?? "0").toFixed(2)}</span>
+                  </div>
+                ) : null}
+                {parseFloat(order.platform_fee ?? "0") > 0 ? (
+                  <div className="flex justify-between text-gray-500">
+                    <span>Platform fee</span>
+                    <span>₹{parseFloat(order.platform_fee ?? "0").toFixed(2)}</span>
+                  </div>
+                ) : null}
+                {order.is_inter_state_tax && !order.restaurant_tax_amount ? (
+                  <div className="flex justify-between text-gray-500">
+                    <span>IGST</span>
+                    <span>₹{parseFloat(order.igst_amount ?? order.tax_amount).toFixed(2)}</span>
+                  </div>
+                ) : order.restaurant_tax_amount != null ? (
+                  <>
+                    <div className="border-t border-gray-50 pt-1 text-xs font-medium text-gray-600">
+                      Restaurant (GSTIN {order.restaurant_gstin_snapshot || "—"})
+                    </div>
+                    {parseFloat(order.restaurant_igst_amount ?? "0") > 0 ? (
+                      <div className="flex justify-between text-gray-500">
+                        <span>IGST</span>
+                        <span>₹{parseFloat(order.restaurant_igst_amount ?? "0").toFixed(2)}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex justify-between text-gray-500">
+                          <span>CGST</span>
+                          <span>₹{parseFloat(order.restaurant_cgst_amount ?? "0").toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-gray-500">
+                          <span>SGST</span>
+                          <span>₹{parseFloat(order.restaurant_sgst_amount ?? "0").toFixed(2)}</span>
+                        </div>
+                      </>
+                    )}
+                    {parseFloat(order.restaurant_cess_amount ?? "0") > 0 ? (
+                      <div className="flex justify-between text-gray-500">
+                        <span>Cess</span>
+                        <span>₹{parseFloat(order.restaurant_cess_amount ?? "0").toFixed(2)}</span>
+                      </div>
+                    ) : null}
+                    {parseFloat(order.platform_tax_amount ?? "0") > 0 ? (
+                      <>
+                        <div className="border-t border-gray-50 pt-1 text-xs font-medium text-gray-600">
+                          Platform — ReserveBites (GSTIN {order.platform_gstin_snapshot || "—"})
+                        </div>
+                        {parseFloat(order.platform_igst_amount ?? "0") > 0 ? (
+                          <div className="flex justify-between text-gray-500">
+                            <span>IGST</span>
+                            <span>₹{parseFloat(order.platform_igst_amount ?? "0").toFixed(2)}</span>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex justify-between text-gray-500">
+                              <span>CGST</span>
+                              <span>₹{parseFloat(order.platform_cgst_amount ?? "0").toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between text-gray-500">
+                              <span>SGST</span>
+                              <span>₹{parseFloat(order.platform_sgst_amount ?? "0").toFixed(2)}</span>
+                            </div>
+                          </>
+                        )}
+                        {parseFloat(order.platform_cess_amount ?? "0") > 0 ? (
+                          <div className="flex justify-between text-gray-500">
+                            <span>Cess</span>
+                            <span>₹{parseFloat(order.platform_cess_amount ?? "0").toFixed(2)}</span>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {parseFloat(order.cgst_amount ?? "0") > 0 || parseFloat(order.sgst_amount ?? "0") > 0 ? (
+                      <>
+                        <div className="flex justify-between text-gray-500">
+                          <span>CGST</span>
+                          <span>₹{parseFloat(order.cgst_amount ?? "0").toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-gray-500">
+                          <span>SGST</span>
+                          <span>₹{parseFloat(order.sgst_amount ?? "0").toFixed(2)}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex justify-between text-gray-500">
+                        <span>Tax</span>
+                        <span>₹{parseFloat(order.tax_amount).toFixed(2)}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+                {order.invoice_number ? (
+                  <div className="flex justify-between text-xs text-gray-400">
+                    <span>Invoice</span>
+                    <span>{order.invoice_number}</span>
+                  </div>
+                ) : null}
                 {parseFloat(order.discount_amount) > 0 ? (
                   <div className="flex justify-between text-emerald-600">
                     <span>Discount</span>

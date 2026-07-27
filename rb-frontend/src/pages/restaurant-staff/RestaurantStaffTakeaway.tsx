@@ -29,6 +29,7 @@ import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { cn } from "@/lib/utils";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { takeawayApi } from "@/services/takeawayApi";
 import {
   getTakeawayQueueAction,
@@ -680,7 +681,7 @@ const RestaurantStaffTakeaway = () => {
                             {item.quantity}x {item.menu_item_name}
                             {item.variant_name ? ` (${item.variant_name})` : ""}
                           </span>
-                          <span className="font-medium">{item.item_total}</span>
+                          <span className="font-medium">{formatMoneyAmount(item.item_total)}</span>
                         </li>
                       ))}
                     </ul>

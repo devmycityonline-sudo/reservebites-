@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { useBranchTimeSlots } from '@/hooks/useReservations';
+import { filterBookableReservationSlots, formatSlotCapacityLabel } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 import type { TimeSlot } from '@/types/reservation';
 
@@ -36,20 +37,25 @@ export default function ReservationSlotPicker({
   includeTime,
 }: ReservationSlotPickerProps) {
   const {
-    data: slots = [],
+    data: timeSlotsPayload,
     isLoading,
     isError,
     refetch,
     error,
   } = useBranchTimeSlots(branchId, date, partySize);
+  const slots = timeSlotsPayload?.slots ?? [];
+  const onlineReservationsConfigured =
+    timeSlotsPayload?.online_reservations_configured ?? true;
 
   const displaySlots: TimeSlot[] = (() => {
-    if (!includeTime) return slots;
+    const filtered = filterBookableReservationSlots(slots, date);
+    if (!includeTime) return filtered;
     const normalized = normalizeTimeValue(includeTime);
-    const exists = slots.some((slot) => normalizeTimeValue(slot.start_time) === normalized);
-    if (exists) return slots;
+    const exists = filtered.some((slot) => normalizeTimeValue(slot.start_time) === normalized);
+    if (exists) return filtered;
+    // Keep the guest's current booking time visible when rescheduling, even if it is past lead.
     return [
-      ...slots,
+      ...filtered,
       {
         id: -1,
         day_of_week: 0,
@@ -93,7 +99,10 @@ export default function ReservationSlotPicker({
   if (displaySlots.length === 0) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        No slots on this date. Configure time slots or try another day.
+        {timeSlotsPayload?.message ||
+          (!onlineReservationsConfigured
+            ? "This restaurant hasn't set up online reservations yet."
+            : 'No reservation times available on this date — try another day.')}
       </div>
     );
   }
@@ -107,6 +116,9 @@ export default function ReservationSlotPicker({
           includeTime && normalizeTimeValue(includeTime) === slotTime,
         );
         const isDisabled = Boolean(slot.is_full && !isCurrentBookingSlot);
+        const capacityLabel = isCurrentBookingSlot
+          ? 'Current'
+          : formatSlotCapacityLabel(slot);
         return (
           <button
             key={`${slot.id}-${slot.start_time}`}
@@ -123,13 +135,9 @@ export default function ReservationSlotPicker({
             )}
           >
             {formatTimeLabel(slot.start_time)}
-            {typeof slot.remaining_capacity === 'number' ? (
-              <span className="mt-0.5 block text-[10px] font-normal opacity-70">
-                {isCurrentBookingSlot
-                  ? 'Current'
-                  : slot.is_full
-                    ? 'Full'
-                    : `${slot.remaining_capacity} left`}
+            {capacityLabel ? (
+              <span className="mt-0.5 block text-[10px] font-normal leading-tight opacity-70">
+                {capacityLabel}
               </span>
             ) : null}
           </button>

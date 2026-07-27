@@ -25,6 +25,7 @@ import { ORDER_MODE_HUB_PATHS } from '@/lib/orderMode';
 import { useAuth } from '@/context/AuthContext';
 import {
   useAvailableTables,
+  useBranchReservationSetup,
   useBranchTimeSlots,
   useCreateReservation,
 } from '@/hooks/useReservations';
@@ -41,10 +42,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getRestaurantDetailPath } from '@/lib/restaurantBranch';
+import { filterBookableReservationSlots, formatSlotCapacityLabel, slotsHaveNoSeatingConfigured } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 import { buildRestaurantDetailPath } from '@/lib/qrBookingRedirect';
-import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
-import { toast } from 'sonner';
+import { normalizePhoneDigits } from '@/lib/validatePhone';
 
 const STEPS = ['Date & guests', 'Pick a time', 'Table (optional)', 'Confirm'];
 
@@ -88,6 +89,11 @@ const RestaurantReserve = () => {
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    guestName?: string;
+    guestPhone?: string;
+    guestEmail?: string;
+  }>({});
   const [loginSheetOpen, setLoginSheetOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [success, setSuccess] = useState<{
@@ -157,17 +163,48 @@ const RestaurantReserve = () => {
     }
   }, [user]);
 
+  useEffect(() => {
+    setStep(0);
+    setSelectedTime('');
+    setSelectedTableId(null);
+  }, [branchId]);
+
   const bId = branchId ?? 0;
+  const {
+    data: reservationSetup,
+    isLoading: loadingReservationSetup,
+    isError: reservationSetupError,
+  } = useBranchReservationSetup(bId);
+  const onlineReservationsConfigured =
+    reservationSetup?.online_reservations_configured ?? false;
+
   const backToRestaurantPath = branchId
     ? getRestaurantDetailPath(slug ?? '', branchId, { mode: 'dine-in' })
     : '/dine-in';
   const {
-    data: timeSlots = [],
+    data: timeSlotsPayload,
     isLoading: loadingSlots,
     isError: timeSlotsError,
     error: timeSlotsErrorObj,
     refetch: refetchTimeSlots,
-  } = useBranchTimeSlots(bId, date, partySize);
+  } = useBranchTimeSlots(
+    bId,
+    date,
+    partySize,
+    onlineReservationsConfigured,
+  );
+  const timeSlots = timeSlotsPayload?.slots ?? [];
+  const bookableTimeSlots = useMemo(
+    () => filterBookableReservationSlots(timeSlots, date),
+    [timeSlots, date],
+  );
+
+  useEffect(() => {
+    if (!selectedTime) return;
+    const stillValid = bookableTimeSlots.some((slot) => slot.start_time === selectedTime);
+    if (!stillValid) setSelectedTime('');
+  }, [bookableTimeSlots, selectedTime]);
+
   const {
     data: tablesPayload,
     isLoading: loadingTables,
@@ -207,6 +244,30 @@ const RestaurantReserve = () => {
     );
   }, [tables, activeFloorId]);
 
+  const fitBuckets = useMemo(() => {
+    const sorted = [...visibleTables].sort((a, b) => {
+      const aCapacity = a.effective_capacity ?? a.capacity;
+      const bCapacity = b.effective_capacity ?? b.capacity;
+      const aOversize = aCapacity - partySize;
+      const bOversize = bCapacity - partySize;
+      if (aOversize !== bOversize) return aOversize - bOversize;
+      if (aCapacity !== bCapacity) return aCapacity - bCapacity;
+      const aFloor = a.floor ?? '';
+      const bFloor = b.floor ?? '';
+      if (aFloor !== bFloor) return aFloor.localeCompare(bFloor);
+      return (a.display_label || a.table_number).localeCompare(b.display_label || b.table_number);
+    });
+
+    const bestFit = sorted.filter((table) => (table.effective_capacity ?? table.capacity) <= partySize + 2);
+    const larger = sorted.filter((table) => (table.effective_capacity ?? table.capacity) > partySize + 2);
+
+    return {
+      bestFit,
+      larger,
+      showBestFit: bestFit.length > 0,
+    };
+  }, [visibleTables, partySize]);
+
   useEffect(() => {
     setSelectedTableId(null);
     setActiveFloorId('all');
@@ -221,11 +282,33 @@ const RestaurantReserve = () => {
       setLoginSheetOpen(true);
       return;
     }
-    if (!guestName || !guestPhone || !date || !selectedTime || !branchId) return;
-    if (!isValidIndianPhone(guestPhone)) {
-      toast.error(formatPhoneError());
+    if (!date || !selectedTime || !branchId) return;
+
+    const errors: typeof fieldErrors = {};
+
+    if (!guestName.trim() || guestName.trim().length < 2) {
+      errors.guestName = 'Please enter your full name.';
+    }
+
+    const digits = guestPhone.replace(/\D/g, '');
+    if (!digits) {
+      errors.guestPhone = 'Phone number is required.';
+    } else if (digits.length !== 10) {
+      errors.guestPhone = 'Phone must be exactly 10 digits.';
+    } else if (!/^[6-9]/.test(digits)) {
+      errors.guestPhone = 'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.';
+    }
+
+    if (guestEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+      errors.guestEmail = 'Enter a valid email address.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
       return;
     }
+
+    setFieldErrors({});
 
     const result = await createReservation.mutateAsync({
       branch: branchId,
@@ -244,7 +327,7 @@ const RestaurantReserve = () => {
     });
   };
 
-  if (loadingRestaurant) {
+  if (loadingRestaurant || (bId > 0 && loadingReservationSetup)) {
     return (
       <AppLayout>
         <div className="flex min-h-[60vh] items-center justify-center bg-[#f8f8f8]">
@@ -272,6 +355,65 @@ const RestaurantReserve = () => {
           <Button asChild variant="outline" className="mt-4">
             <ModeNavLink to={ORDER_MODE_HUB_PATHS.dine_in}>Browse restaurants</ModeNavLink>
           </Button>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (!onlineReservationsConfigured) {
+    return (
+      <AppLayout>
+        <div className="min-h-screen bg-[#faf6f1]">
+          <div className="border-b bg-white">
+            <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
+              <Button variant="ghost" size="icon" asChild className="shrink-0">
+                <ModeNavLink to={restaurantDetailBackPath}>
+                  <ChevronLeft className="h-5 w-5" />
+                </ModeNavLink>
+              </Button>
+              <div className="min-w-0">
+                <p className="text-xs font-medium uppercase tracking-wide text-[#f05a28]">
+                  Advance booking
+                </p>
+                <h1 className="truncate text-lg font-bold text-gray-900">{restaurantName}</h1>
+              </div>
+            </div>
+          </div>
+
+          <div className="mx-auto max-w-lg px-4 py-12">
+            {branches.length > 1 ? (
+              <div className="mb-6 rounded-2xl border bg-white p-4 shadow-sm">
+                <label className="mb-2 block text-sm font-semibold text-gray-900">Select branch</label>
+                <Select value={String(branchId)} onValueChange={(v) => setBranchId(Number(v))}>
+                  <SelectTrigger className="h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((branch) => (
+                      <SelectItem key={branch.id} value={String(branch.id)}>
+                        {branch.name} — {branch.city}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+              <CalendarDays className="mx-auto mb-3 h-10 w-10 text-amber-700" />
+              <p className="text-lg font-semibold text-amber-950">Online reservations unavailable</p>
+              <p className="mt-2 text-sm text-amber-900">
+                {reservationSetup?.message ||
+                  "This restaurant hasn't set up online reservations yet."}
+              </p>
+              {reservationSetupError ? (
+                <p className="mt-2 text-xs text-amber-800">Could not verify reservation setup. Please try again.</p>
+              ) : null}
+              <Button variant="outline" className="mt-6" asChild>
+                <ModeNavLink to={backToRestaurantPath}>Back to restaurant</ModeNavLink>
+              </Button>
+            </div>
+          </div>
         </div>
       </AppLayout>
     );
@@ -605,14 +747,25 @@ const RestaurantReserve = () => {
                     </div>
                   ) : null}
 
-                  {!loadingSlots && !timeSlotsError && timeSlots.length === 0 ? (
+                  {!loadingSlots && !timeSlotsError && bookableTimeSlots.length === 0 ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                      No slots on this date. The restaurant may be closed — try another day.
+                      {timeSlotsPayload?.message || 'No reservation times available on this date — try another day.'}
+                    </div>
+                  ) : null}
+
+                  {!loadingSlots &&
+                  !timeSlotsError &&
+                  bookableTimeSlots.length > 0 &&
+                  slotsHaveNoSeatingConfigured(bookableTimeSlots) ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      This restaurant hasn&apos;t set up table seating yet — please call to reserve.
                     </div>
                   ) : null}
 
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-                    {timeSlots.map((slot) => (
+                    {bookableTimeSlots.map((slot) => {
+                      const capacityLabel = formatSlotCapacityLabel(slot);
+                      return (
                       <button
                         key={`${slot.id}-${slot.start_time}`}
                         type="button"
@@ -628,13 +781,17 @@ const RestaurantReserve = () => {
                         )}
                       >
                         {formatTimeLabel(slot.start_time)}
-                        {typeof slot.remaining_capacity === 'number' ? (
-                          <span className="mt-0.5 block text-[10px] font-normal opacity-70">
-                            {slot.is_full ? 'Full' : `${slot.remaining_capacity} left`}
+                        {capacityLabel ? (
+                          <span
+                            className="mt-0.5 block text-[10px] font-normal leading-tight opacity-70"
+                            title="Available booking slots for your party size"
+                          >
+                            {capacityLabel}
                           </span>
                         ) : null}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="flex gap-3 pt-2">
@@ -720,31 +877,77 @@ const RestaurantReserve = () => {
                     </div>
                   ) : null}
 
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {visibleTables.map((table) => (
-                      <button
-                        key={table.id}
-                        type="button"
-                        onClick={() => setSelectedTableId(table.id)}
-                        className={cn(
-                          'rounded-2xl border-2 p-4 text-left transition',
-                          selectedTableId === table.id
-                            ? 'border-[#f05a28] bg-[#fff7f4] shadow-sm'
-                            : 'border-gray-200 hover:border-[#f8ddd3]',
-                        )}
-                      >
-                        <p className="font-bold text-gray-900">
-                          {table.display_label || table.table_number}
+                  {fitBuckets.showBestFit ? (
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">Best fit</p>
+                        <p className="text-xs text-gray-500">
+                          Closest-size tables for {partySize} guests.
                         </p>
-                        <p className="mt-1 text-xs text-gray-500">{table.floor || 'General floor'}</p>
-                        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-gray-600">
-                          <Users className="h-3 w-3" />
-                          {table.effective_min_capacity ?? table.min_capacity ?? 1}–
-                          {table.effective_capacity ?? table.capacity} seats
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {fitBuckets.bestFit.map((table) => (
+                          <button
+                            key={table.id}
+                            type="button"
+                            onClick={() => setSelectedTableId(table.id)}
+                            className={cn(
+                              'rounded-2xl border-2 p-4 text-left transition',
+                              selectedTableId === table.id
+                                ? 'border-[#f05a28] bg-[#fff7f4] shadow-sm'
+                                : 'border-gray-200 hover:border-[#f8ddd3]',
+                            )}
+                          >
+                            <p className="font-bold text-gray-900">
+                              {table.display_label || table.table_number}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">{table.floor || 'General floor'}</p>
+                            <p className="mt-2 flex items-center gap-1 text-xs font-medium text-gray-600">
+                              <Users className="h-3 w-3" />
+                              {table.effective_min_capacity ?? table.min_capacity ?? 1}–
+                              {table.effective_capacity ?? table.capacity} seats
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {fitBuckets.larger.length > 0 || !fitBuckets.showBestFit ? (
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">Larger tables</p>
+                        <p className="text-xs text-gray-500">
+                          Bigger tables that can still accommodate your party.
                         </p>
-                      </button>
-                    ))}
-                  </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {(fitBuckets.showBestFit ? fitBuckets.larger : fitBuckets.bestFit).map((table) => (
+                          <button
+                            key={table.id}
+                            type="button"
+                            onClick={() => setSelectedTableId(table.id)}
+                            className={cn(
+                              'rounded-2xl border-2 p-4 text-left transition',
+                              selectedTableId === table.id
+                                ? 'border-[#f05a28] bg-[#fff7f4] shadow-sm'
+                                : 'border-gray-200 hover:border-[#f8ddd3]',
+                            )}
+                          >
+                            <p className="font-bold text-gray-900">
+                              {table.display_label || table.table_number}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">{table.floor || 'General floor'}</p>
+                            <p className="mt-2 flex items-center gap-1 text-xs font-medium text-gray-600">
+                              <Users className="h-3 w-3" />
+                              {table.effective_min_capacity ?? table.min_capacity ?? 1}–
+                              {table.effective_capacity ?? table.capacity} seats
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
 
                   <button
                     type="button"
@@ -785,18 +988,34 @@ const RestaurantReserve = () => {
                       <Input
                         placeholder="Your name"
                         value={guestName}
-                        onChange={(e) => setGuestName(e.target.value)}
-                        className="h-11"
+                        onChange={(e) => {
+                          setGuestName(e.target.value);
+                          if (fieldErrors.guestName) {
+                            setFieldErrors((prev) => ({ ...prev, guestName: undefined }));
+                          }
+                        }}
+                        className={cn('h-11', fieldErrors.guestName && 'border-red-500')}
                       />
+                      {fieldErrors.guestName ? (
+                        <p className="mt-1 text-xs text-red-500">{fieldErrors.guestName}</p>
+                      ) : null}
                     </div>
                     <div>
                       <label className="mb-1.5 block text-sm font-semibold text-gray-900">Phone *</label>
                       <Input
                         placeholder="+91 98765 43210"
                         value={guestPhone}
-                        onChange={(e) => setGuestPhone(e.target.value)}
-                        className="h-11"
+                        onChange={(e) => {
+                          setGuestPhone(e.target.value);
+                          if (fieldErrors.guestPhone) {
+                            setFieldErrors((prev) => ({ ...prev, guestPhone: undefined }));
+                          }
+                        }}
+                        className={cn('h-11', fieldErrors.guestPhone && 'border-red-500')}
                       />
+                      {fieldErrors.guestPhone ? (
+                        <p className="mt-1 text-xs text-red-500">{fieldErrors.guestPhone}</p>
+                      ) : null}
                     </div>
                     <div>
                       <label className="mb-1.5 block text-sm font-semibold text-gray-900">Email</label>
@@ -804,9 +1023,17 @@ const RestaurantReserve = () => {
                         type="email"
                         placeholder="you@email.com"
                         value={guestEmail}
-                        onChange={(e) => setGuestEmail(e.target.value)}
-                        className="h-11"
+                        onChange={(e) => {
+                          setGuestEmail(e.target.value);
+                          if (fieldErrors.guestEmail) {
+                            setFieldErrors((prev) => ({ ...prev, guestEmail: undefined }));
+                          }
+                        }}
+                        className={cn('h-11', fieldErrors.guestEmail && 'border-red-500')}
                       />
+                      {fieldErrors.guestEmail ? (
+                        <p className="mt-1 text-xs text-red-500">{fieldErrors.guestEmail}</p>
+                      ) : null}
                     </div>
                     <div className="sm:col-span-2">
                       <label className="mb-1.5 block text-sm font-semibold text-gray-900">Special requests</label>
@@ -814,8 +1041,12 @@ const RestaurantReserve = () => {
                         placeholder="Birthday, dietary needs, window seat…"
                         value={specialRequests}
                         onChange={(e) => setSpecialRequests(e.target.value)}
+                        maxLength={500}
                         rows={3}
                       />
+                      <p className="mt-1 text-right text-xs text-muted-foreground">
+                        {specialRequests.length}/500
+                      </p>
                     </div>
                   </div>
 
@@ -826,7 +1057,11 @@ const RestaurantReserve = () => {
                     </Button>
                     <Button
                       className="h-11 flex-1 bg-[#f05a28] hover:bg-[#d94f21]"
-                      disabled={!guestName || !guestPhone || createReservation.isPending}
+                      disabled={
+                        !guestName.trim() ||
+                        guestPhone.replace(/\D/g, '').length !== 10 ||
+                        createReservation.isPending
+                      }
                       onClick={handleConfirm}
                     >
                       {createReservation.isPending ? (

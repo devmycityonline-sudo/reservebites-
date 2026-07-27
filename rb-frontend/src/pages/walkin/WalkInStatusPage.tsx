@@ -1,10 +1,19 @@
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { CheckCircle2, Loader2, UtensilsCrossed } from "lucide-react";
+import { Bell, CheckCircle2, Loader2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  getWalkInNotificationPermission,
+  hasFiredWalkInCalledAlert,
+  markWalkInCalledAlertFired,
+  notifyWalkInTableReady,
+  playWalkInChime,
+  requestWalkInNotificationPermission,
+} from "@/lib/walkinAlerts";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInStatusResponse } from "@/types/walkin";
 import { cn } from "@/lib/utils";
@@ -15,6 +24,9 @@ const WalkInStatusPage = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const guestNameFromState = (location.state as { guestName?: string } | null)?.guestName;
+  const prevStatusRef = useRef<WalkInStatusResponse["status"] | null>(null);
+  const [flashReady, setFlashReady] = useState(false);
+  const [notifPermission, setNotifPermission] = useState(() => getWalkInNotificationPermission());
 
   const statusQuery = useQuery({
     queryKey: ["walkin-status", token],
@@ -27,6 +39,45 @@ const WalkInStatusPage = () => {
       return false;
     },
   });
+
+  const entry = statusQuery.data;
+  const displayName = entry?.guest_name || guestNameFromState || "Guest";
+
+  useEffect(() => {
+    setNotifPermission(getWalkInNotificationPermission());
+  }, []);
+
+  // Clear persisted resume tokens when this queue entry ends.
+  useEffect(() => {
+    if (!entry) return;
+    if (!["seated", "cancelled", "no_show"].includes(entry.status)) return;
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("rb_walkin_token_"))
+      .forEach((k) => localStorage.removeItem(k));
+  }, [entry?.status]);
+
+  // waiting → called (or first load already-called): chime + flash + OS notification once
+  useEffect(() => {
+    if (!token || !entry) return;
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = entry.status;
+
+    if (entry.status !== "called" || hasFiredWalkInCalledAlert(token)) return;
+
+    const transitionedFromWaiting = prev === "waiting";
+    const landedAlreadyCalled = prev === null;
+    if (!transitionedFromWaiting && !landedAlreadyCalled) return;
+
+    markWalkInCalledAlertFired(token);
+    playWalkInChime({ double: true });
+    setFlashReady(true);
+    window.setTimeout(() => setFlashReady(false), 2800);
+    notifyWalkInTableReady({
+      restaurantName: entry.restaurant_name,
+      tableNumber: entry.assigned_table?.table_number,
+      tag: `walkin-called-${token}`,
+    });
+  }, [token, entry?.status, entry?.restaurant_name, entry?.assigned_table?.table_number]);
 
   const cancelMutation = useMutation({
     mutationFn: () => walkinApi.cancel(token!),
@@ -46,7 +97,15 @@ const WalkInStatusPage = () => {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const entry = statusQuery.data;
+  const enableBrowserAlerts = async () => {
+    const next = await requestWalkInNotificationPermission();
+    setNotifPermission(next);
+    if (next === "granted") {
+      toast.success("Alerts enabled — we'll notify you when your table is ready");
+    } else if (next === "denied") {
+      toast.error("Notifications blocked. You can enable them in browser settings.");
+    }
+  };
 
   if (!token) {
     return (
@@ -76,7 +135,12 @@ const WalkInStatusPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-orange-50 via-white to-white px-4 py-8">
+    <div
+      className={cn(
+        "min-h-screen bg-gradient-to-b from-orange-50 via-white to-white px-4 py-8 transition-colors duration-300",
+        flashReady && "walkin-ready-flash",
+      )}
+    >
       <div className="mx-auto max-w-md">
         <div className="mb-6 text-center">
           <p className="text-xs font-bold uppercase tracking-widest text-[#f05a28]">ReserveBites</p>
@@ -84,9 +148,26 @@ const WalkInStatusPage = () => {
           <p className="text-sm text-slate-600">{entry.branch_name}</p>
         </div>
 
+        {entry.status === "waiting" && notifPermission === "default" ? (
+          <button
+            type="button"
+            onClick={() => void enableBrowserAlerts()}
+            className="mb-4 flex w-full items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-left text-sm text-orange-950 transition hover:bg-orange-100"
+          >
+            <Bell className="h-5 w-5 shrink-0 text-[#f05a28]" />
+            <span>
+              <span className="font-semibold">Enable table-ready alerts</span>
+              <span className="mt-0.5 block text-xs text-orange-800/80">
+                Get a phone notification even if this tab is in the background.
+              </span>
+            </span>
+          </button>
+        ) : null}
+
         <StatusCard
           entry={entry}
-          guestLabel={guestNameFromState || entry.guest_name}
+          guestLabel={displayName}
+          flashReady={flashReady}
           onCancel={() => cancelMutation.mutate()}
           onConfirmSeat={() => seatMutation.mutate()}
           cancelling={cancelMutation.isPending}
@@ -105,6 +186,7 @@ const WalkInStatusPage = () => {
 type StatusCardProps = {
   entry: WalkInStatusResponse;
   guestLabel: string;
+  flashReady: boolean;
   onCancel: () => void;
   onConfirmSeat: () => void;
   cancelling: boolean;
@@ -115,6 +197,7 @@ type StatusCardProps = {
 const StatusCard = ({
   entry,
   guestLabel,
+  flashReady,
   onCancel,
   onConfirmSeat,
   cancelling,
@@ -132,10 +215,11 @@ const StatusCard = ({
           <span className="font-semibold">{entry.party_size}</span> guests
         </p>
         <WaitingDots />
-        <p className="mt-4 text-sm text-slate-500">
-          {entry.estimated_wait
-            ? `Estimated wait ~${entry.estimated_wait} min`
-            : "We'll notify you when your table is ready"}
+        {entry.estimated_wait ? (
+          <p className="mt-4 text-sm text-slate-500">Estimated wait ~{entry.estimated_wait} min</p>
+        ) : null}
+        <p className="mt-3 text-sm font-medium text-slate-600">
+          You can safely close this page. Re-scan the restaurant QR to resume, or ask staff to look you up by name. We&apos;ll update live status whenever you return.
         </p>
         <Button
           variant="outline"
@@ -152,7 +236,12 @@ const StatusCard = ({
   if (entry.status === "called") {
     const table = entry.assigned_table;
     return (
-      <div className="rounded-2xl border border-green-200 bg-green-50 p-6 text-center shadow-sm">
+      <div
+        className={cn(
+          "rounded-2xl border border-green-200 bg-green-50 p-6 text-center shadow-sm",
+          flashReady && "walkin-ready-pulse ring-4 ring-green-400 ring-offset-2",
+        )}
+      >
         <p className="text-lg font-bold text-green-800">Your table is ready!</p>
         <p className="mt-3 text-3xl font-black text-slate-900">
           Table {table?.table_number ?? "—"}

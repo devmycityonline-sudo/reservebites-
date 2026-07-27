@@ -3,8 +3,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from rb.bill_snapshot_services import bill_amounts_from_order_snapshot
 from rb.order_models import Bill, Order
-from rb.order_totals_services import compute_pos_order_totals_from_order
 
 
 def get_active_bill_for_order(order: Order) -> Bill | None:
@@ -14,7 +14,10 @@ def get_active_bill_for_order(order: Order) -> Bill | None:
 
 
 def generate_order_bill(order: Order) -> tuple[Bill, bool]:
-    """Create or return existing bill for an order. Returns (bill, created)."""
+    """Create or return existing bill for an order. Returns (bill, created).
+
+    Tax amounts come from the order's engine snapshot — never flat pos_gst_percent.
+    """
     existing = Bill.objects.filter(order_id=order.pk).exclude(
         status__in={Bill.Status.VOIDED, Bill.Status.CANCELLED},
     ).first()
@@ -24,22 +27,50 @@ def generate_order_bill(order: Order) -> tuple[Bill, bool]:
     if order.status == Order.Status.CANCELLED:
         raise ValueError('Cannot generate bill for a cancelled order.')
 
-    totals = compute_pos_order_totals_from_order(order)
+    amounts = bill_amounts_from_order_snapshot(order)
 
     with transaction.atomic():
         bill = Bill.objects.create(
             order=order,
-            subtotal=totals.subtotal,
-            service_charge_percent=totals.service_charge_percent,
-            service_charge_amount=totals.service_charge_amount,
-            gst_percent=totals.gst_percent,
-            gst_amount=totals.gst_amount,
-            discount_amount=totals.discount_amount,
-            delivery_fee=totals.delivery_fee,
-            total=totals.total,
+            subtotal=amounts['subtotal'],
+            service_charge_percent=amounts['service_charge_percent'],
+            service_charge_amount=amounts['service_charge_amount'],
+            gst_percent=amounts['gst_percent'],
+            gst_amount=amounts['gst_amount'],
+            discount_amount=amounts['discount_amount'],
+            delivery_fee=amounts['delivery_fee'],
+            total=amounts['total'],
             status=Bill.Status.UNPAID,
         )
     return bill, True
+
+
+def sync_bill_from_order_snapshot(bill: Bill, order: Order | None = None) -> Bill:
+    """Refresh bill money fields from the order snapshot after discount/amend."""
+    order = order or bill.order
+    amounts = bill_amounts_from_order_snapshot(order)
+    bill.subtotal = amounts['subtotal']
+    bill.service_charge_percent = amounts['service_charge_percent']
+    bill.service_charge_amount = amounts['service_charge_amount']
+    bill.gst_percent = amounts['gst_percent']
+    bill.gst_amount = amounts['gst_amount']
+    bill.discount_amount = amounts['discount_amount']
+    bill.delivery_fee = amounts['delivery_fee']
+    bill.total = amounts['total']
+    bill.save(
+        update_fields=[
+            'subtotal',
+            'service_charge_percent',
+            'service_charge_amount',
+            'gst_percent',
+            'gst_amount',
+            'discount_amount',
+            'delivery_fee',
+            'total',
+            'updated_at',
+        ]
+    )
+    return bill
 
 
 def mark_bill_paid(order: Order) -> None:

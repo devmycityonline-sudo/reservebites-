@@ -40,3 +40,25 @@ class CustomerNotificationApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         notification.refresh_from_db()
         self.assertTrue(notification.is_read)
+
+    def test_list_filters_by_type_and_unread(self):
+        Notification.objects.create(
+            user=self.customer,
+            type=Notification.NotificationType.WAITER_CALLED,
+            title='Table 1 needs a waiter',
+            message='Assistance requested',
+            redirect_url='/restaurant-staff/tables',
+        )
+        Notification.objects.create(
+            user=self.customer,
+            type=Notification.NotificationType.WAITER_CALLED,
+            title='Table 2 needs a waiter',
+            message='Assistance requested',
+            is_read=True,
+            redirect_url='/restaurant-staff/tables',
+        )
+        response = self.client.get('/api/notifications/?type=waiter_called&unread=1')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['notifications']), 1)
+        self.assertEqual(response.data['notifications'][0]['type'], 'waiter_called')
+        self.assertFalse(response.data['notifications'][0]['is_read'])

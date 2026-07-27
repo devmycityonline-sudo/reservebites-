@@ -20,8 +20,14 @@ import type { APIMenuItem, CartItemAPI, CartServiceType } from "@/types/customer
 import type { Offer } from "@/types/offer";
 import { toApiServiceType } from "@/types/offer";
 import { resolveCartCheckoutPath } from "@/lib/cartCheckoutRouting";
+import { formatMoneyAmount } from "@/lib/formatMoney";
 import { menuItemNeedsCustomization } from "@/lib/menuItemCart";
-import { formatAppliedOfferSummary, buildCartEligibilityContext, shouldShowOfferApplyBanner } from "@/lib/offerEligibility";
+import {
+  formatAppliedOfferSummary,
+  buildCartEligibilityContext,
+  formatOfferApplyError,
+  shouldShowOfferApplyBanner,
+} from "@/lib/offerEligibility";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
@@ -61,7 +67,19 @@ const Cart = () => {
   const prevAppliedOfferCodeRef = useRef<string | null>(null);
   const celebrateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { subtotal, deliveryFee, taxAmount, discount, total, freeDelivery } = getOrderTotals();
+  const {
+    subtotal,
+    deliveryFee,
+    packagingFee,
+    platformFee,
+    taxAmount,
+    discount,
+    total,
+    freeDelivery,
+    taxUnavailable,
+    taxPending,
+    taxError,
+  } = getOrderTotals();
 
   const cartMenuItemIds = useMemo(
     () => [...new Set(items.map((item) => item.menu_item))].sort((a, b) => a - b).join(","),
@@ -164,28 +182,23 @@ const Cart = () => {
     };
   }, []);
 
-  const reportOfferApplyFailure = (code: string, error?: string) => {
-    const message = error ?? "This offer does not apply to your cart";
+  /** Resolves explicit Apply error copy; does not toast (callers toast once). */
+  const resolveOfferApplyFailureMessage = (code: string, error?: string): string | null => {
+    const message = formatOfferApplyError(error);
     const offer = availableOffers.find((row) => row.code.toUpperCase() === code.trim().toUpperCase());
     const cartContext = buildCartEligibilityContext(items, subtotal);
-    if (shouldShowOfferApplyBanner(message, offer, cartContext)) {
-      toast.error(message);
-    }
+    if (!shouldShowOfferApplyBanner(message, offer, cartContext)) return null;
+    return message;
   };
 
   useEffect(() => {
     const pending = getPendingOffer();
     if (!pending || !restaurantId || appliedOffer) return;
     if (pending.restaurantId !== restaurantId || items.length === 0) return;
-    void applyOffer(pending.code).then((result) => {
-      if (result.ok) {
-        clearPendingOffer();
-        setCoupon(pending.code);
-        return;
-      }
+    void applyOffer(pending.code).then(() => {
       clearPendingOffer();
-      toast.error(result.error ?? `Could not apply offer ${pending.code}`);
-      reportOfferApplyFailure(pending.code, result.error);
+      // Prefill coupon so a failed auto-apply remains retryable via Apply — no error toast.
+      setCoupon(pending.code);
     });
   }, [restaurantId, items.length, appliedOffer, applyOffer]);
 
@@ -204,7 +217,8 @@ const Cart = () => {
     try {
       const result = await applyOffer(coupon.trim());
       if (!result.ok) {
-        reportOfferApplyFailure(coupon.trim(), result.error);
+        const message = resolveOfferApplyFailureMessage(coupon.trim(), result.error);
+        if (message) toast.error(message);
         return;
       }
     } finally {
@@ -218,7 +232,8 @@ const Cart = () => {
     try {
       const result = await applyOffer(code);
       if (!result.ok) {
-        reportOfferApplyFailure(code, result.error);
+        const message = resolveOfferApplyFailureMessage(code, result.error);
+        if (message) toast.error(message);
         return;
       }
     } finally {
@@ -396,7 +411,7 @@ const Cart = () => {
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-center">
-                        <p className="text-sm font-bold tabular-nums">₹{cartItem.item_total}</p>
+                        <p className="text-sm font-bold tabular-nums">₹{formatMoneyAmount(cartItem.item_total)}</p>
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-2 rounded-lg border bg-background px-2 py-1">
                             <button
@@ -547,10 +562,29 @@ const Cart = () => {
                       {deliveryFee === 0 ? <span className="text-green-600">FREE</span> : `₹${deliveryFee.toFixed(0)}`}
                     </span>
                   </div>
+                  {packagingFee > 0 ? (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Packaging fee</span>
+                      <span>₹{packagingFee.toFixed(0)}</span>
+                    </div>
+                  ) : null}
+                  {platformFee > 0 ? (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Platform fee</span>
+                      <span>₹{platformFee.toFixed(0)}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Taxes</span>
-                    <span>₹{taxAmount.toFixed(0)}</span>
+                    <span className="text-muted-foreground">
+                      {taxPending || taxUnavailable ? 'Estimated tax' : 'Taxes'}
+                    </span>
+                    <span>
+                      {taxPending ? '…' : taxUnavailable ? '—' : `₹${taxAmount.toFixed(0)}`}
+                    </span>
                   </div>
+                  {taxUnavailable && taxError ? (
+                    <p className="text-xs text-amber-700">{taxError}</p>
+                  ) : null}
                   <Separator />
                   <div className="flex justify-between font-heading font-bold text-base">
                     <span>Total</span>
@@ -563,7 +597,7 @@ const Cart = () => {
                       transition={{ duration: 0.75, ease: "easeOut" }}
                       className="tabular-nums"
                     >
-                      ₹{total.toFixed(0)}
+                      {taxUnavailable ? '—' : `₹${total.toFixed(0)}`}
                     </motion.span>
                   </div>
                 </div>
@@ -571,9 +605,13 @@ const Cart = () => {
                 <Button
                   className="w-full h-12 gradient-primary text-primary-foreground font-bold text-base"
                   onClick={handlePlaceOrder}
-                  disabled={loading}
+                  disabled={loading || taxUnavailable || taxPending}
                 >
-                  Checkout · ₹{total.toFixed(0)}
+                  {taxUnavailable
+                    ? 'Tax unavailable'
+                    : taxPending
+                      ? 'Calculating tax…'
+                      : `Checkout · ₹${total.toFixed(0)}`}
                 </Button>
               </div>
             </div>

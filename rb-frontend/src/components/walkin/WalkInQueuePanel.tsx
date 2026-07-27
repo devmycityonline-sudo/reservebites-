@@ -43,23 +43,8 @@ import { listTables } from "@/services/tablesService";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInEntry, WalkInQueueTab } from "@/types/walkin";
 import { normalizePublicUrl } from "@/lib/publicUrl";
+import { playWalkInChime } from "@/lib/walkinAlerts";
 import WalkInMergeTablesDialog from "@/components/walkin/WalkInMergeTablesDialog";
-
-const playChime = () => {
-  try {
-    const ctx = new AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.frequency.value = 660;
-    gain.gain.value = 0.03;
-    osc.start();
-    osc.stop(ctx.currentTime + 0.18);
-  } catch {
-    // ignore
-  }
-};
 
 const STATUS_META: Record<WalkInEntry["status"], { label: string; className: string }> = {
   waiting: { label: "Waiting", className: "bg-slate-100 text-slate-700" },
@@ -114,7 +99,7 @@ function QueueEmptyState({
       ? { title: "No guests waiting", body: "Guests appear here after scanning your entrance QR." }
       : tab === "called"
         ? { title: "No one called", body: "Assign a table to move guests from Waiting to Called." }
-        : { title: "No history", body: "Seated, cancelled, and no-show entries show here." };
+        : { title: "No history", body: "Seated, cancelled, and no-show from the last 7 days show here." };
 
   return (
     <div className="flex h-full min-h-[180px] flex-col">
@@ -247,7 +232,9 @@ const WalkInQueuePanel = () => {
       });
     },
     onSuccess: (_, vars) => {
-      if ((vars.action === "call" || vars.action === "merge_and_call") && soundOn) playChime();
+      if ((vars.action === "call" || vars.action === "merge_and_call") && soundOn) {
+        playWalkInChime({ double: false });
+      }
       toast.success(vars.action === "merge_and_call" ? "Tables merged — guest called" : "Queue updated");
       invalidateAll();
     },

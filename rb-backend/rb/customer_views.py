@@ -98,6 +98,8 @@ class CartItemUpdateView(APIView):
             return None
 
     def patch(self, request, item_id):
+        from django.conf import settings
+
         item = self._get_item(request, item_id)
         if not item:
             return Response({'detail': 'Item not found.'}, status=404)
@@ -105,8 +107,14 @@ class CartItemUpdateView(APIView):
         qty = request.data.get('quantity')
         if qty is not None:
             qty = int(qty)
+            max_qty = getattr(settings, 'CART_MAX_ITEM_QUANTITY', 20)
             if qty <= 0:
                 item.delete()
+            elif qty > max_qty:
+                return Response(
+                    {'quantity': [f'Maximum {max_qty} of this item per order.']},
+                    status=400,
+                )
             else:
                 item.quantity = qty
                 item.save(update_fields=['quantity'])
@@ -279,12 +287,18 @@ class CancelOrderView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        from django.utils import timezone
+
         from rb.takeaway_services import log_order_status_change
+        from rb.tax_refund_services import record_tax_refund_after_cancel
 
         old_status = order.status
         order.status = Order.Status.CANCELLED
-        order.save(update_fields=['status', 'updated_at'])
+        order.cancelled_at = timezone.now()
+        order.cancelled_reason = 'Cancelled by customer'
+        order.save(update_fields=['status', 'cancelled_at', 'cancelled_reason', 'updated_at'])
         log_order_status_change(order, old_status, order.status, changed_by=request.user)
+        record_tax_refund_after_cancel(order, reason=order.cancelled_reason)
         return Response(OrderSerializer(order).data)
 
 

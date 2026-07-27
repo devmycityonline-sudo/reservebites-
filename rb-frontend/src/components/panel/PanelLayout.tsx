@@ -36,6 +36,7 @@ import {
   BadgeCheck,
   ShieldCheck,
   Ticket,
+  ReceiptIndianRupee,
 } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -104,6 +105,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       end: true,
     },
     { label: "Categories", path: "/admin/categories", icon: SquareMenu, superadminOnly: true },
+    { label: "GST Tax", path: "/admin/tax", icon: ReceiptIndianRupee, superadminOnly: true },
     {
       label: "Branch Menus",
       path: "/admin/branch-menus",

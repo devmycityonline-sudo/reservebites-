@@ -282,3 +282,11 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ReserveBites platform GSTIN (convenience/platform fee tax). Prefer Admin → GST Tax;
+# env values seed blank DB rows on startup (see rb.platform_gst_config).
+PLATFORM_GSTIN = os.getenv('PLATFORM_GSTIN', '').strip()
+PLATFORM_STATE = os.getenv('PLATFORM_STATE', '').strip()
+
+# Max quantity allowed for a single cart line item (customer/kiosk add & update).
+CART_MAX_ITEM_QUANTITY = int(os.getenv('CART_MAX_ITEM_QUANTITY', '20'))

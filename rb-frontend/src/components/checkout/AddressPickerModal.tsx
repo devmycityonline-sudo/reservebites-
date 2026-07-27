@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, MapPin, Plus } from 'lucide-react';
+import { CheckCircle2, Circle, Loader2, MapPin, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import AddressForm from '@/components/address/AddressForm';
@@ -98,6 +98,7 @@ const AddressPickerModal = ({
           </div>
         ) : showAddForm ? (
           <AddressForm
+            existingAddresses={addresses}
             onSuccess={(address) => {
               onAddressAdded(address);
               if (addressInDeliveryZone(address, deliveryZone)) {
@@ -110,40 +111,63 @@ const AddressPickerModal = ({
             onCancel={() => setShowAddForm(false)}
           />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3" role="radiogroup" aria-label="Delivery addresses">
             {sortedAddresses.map((address) => {
               const inZone = addressInDeliveryZone(address, deliveryZone);
+              const selected = selectedId === address.id;
               return (
                 <button
                   key={address.id}
                   type="button"
+                  role="radio"
+                  aria-checked={selected}
                   onClick={() => trySelect(address)}
                   className={cn(
                     'flex w-full items-start gap-3 rounded-xl border p-3 text-left transition',
-                    selectedId === address.id
+                    selected
                       ? 'border-[#f05a28] bg-orange-50 ring-2 ring-[#f05a28]/30'
                       : inZone
                         ? 'border-border hover:border-[#f05a28]/40'
                         : 'border-border/60 bg-slate-50 opacity-70 hover:opacity-90',
                   )}
                 >
-                  <MapPin
-                    className={cn(
-                      'mt-0.5 h-4 w-4 shrink-0',
-                      inZone ? 'text-[#f05a28]' : 'text-slate-400',
-                    )}
-                  />
+                  {selected ? (
+                    <CheckCircle2
+                      className="mt-0.5 h-5 w-5 shrink-0 text-[#f05a28]"
+                      aria-hidden
+                    />
+                  ) : (
+                    <Circle
+                      className="mt-0.5 h-5 w-5 shrink-0 text-slate-300"
+                      aria-hidden
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <p
                       className={cn(
-                        'text-sm font-semibold capitalize',
+                        'flex flex-wrap items-center gap-2 text-sm font-semibold capitalize',
                         !inZone && 'text-slate-500',
                       )}
                     >
-                      {address.label}
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0',
+                            inZone ? 'text-[#f05a28]' : 'text-slate-400',
+                          )}
+                        />
+                        {address.label === 'other' && address.nickname?.trim()
+                          ? address.nickname.trim()
+                          : address.label}
+                      </span>
                       {address.is_default ? (
-                        <span className="ml-2 rounded-full bg-[#f05a28]/10 px-2 py-0.5 text-[10px] font-medium text-[#f05a28]">
+                        <span className="rounded-full bg-[#f05a28]/10 px-2 py-0.5 text-[10px] font-medium normal-case text-[#f05a28]">
                           Default
+                        </span>
+                      ) : null}
+                      {address.label === 'other' && address.nickname?.trim() ? (
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                          Other
                         </span>
                       ) : null}
                     </p>
