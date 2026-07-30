@@ -537,12 +537,18 @@ class TableMergeView(APIView):
 
         try:
             tables = lock_tables_for_merge(branch, table_ids)
-            # Manual merge only links tables; stay available until a booking/order is attached.
+            # Manual merge only links tables; stay available until a booking/order
+            # is attached. Preserve reserved if any member was already reserved.
             # Walk-in merge_and_call passes its own status (RESERVED) and is unchanged.
+            merge_status = (
+                Table.Status.RESERVED
+                if any(table.status == Table.Status.RESERVED for table in tables)
+                else Table.Status.AVAILABLE
+            )
             _merge_group_id, primary, payload = apply_table_merge(
                 tables,
                 primary_id,
-                status=Table.Status.AVAILABLE,
+                status=merge_status,
             )
         except ValueError as exc:
             return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)

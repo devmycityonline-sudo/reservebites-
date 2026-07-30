@@ -51,11 +51,14 @@ def apply_table_merge(
     tables,
     primary_table_id,
     *,
-    status=Table.Status.OCCUPIED,
+    status=Table.Status.AVAILABLE,
     guest_count=0,
 ):
     """
     Apply merge group fields to locked table rows.
+
+    Merge is layout-only by default (AVAILABLE). Callers that assign a guest
+    (e.g. walk-in merge_and_call) must pass RESERVED/OCCUPIED explicitly.
     Returns (merge_group_id, primary, payload_dict).
     """
     if primary_table_id not in {table.id for table in tables}:

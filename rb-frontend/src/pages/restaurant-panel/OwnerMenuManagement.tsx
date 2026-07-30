@@ -492,7 +492,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
   }, [globalCategories, categories]);
 
   const customCategories = useMemo(
-    () => categories.filter((c) => !c.food_category_id && !c.is_platform),
+    () => categories.filter((c) => c.food_category_id == null),
     [categories],
   );
 
@@ -688,18 +688,57 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
   };
 
   const bulkSetCategories = async (isActive: boolean) => {
-    if (!branchId || displayCategories.length === 0) return;
+    if (!branchId) return;
+
+    // Admin/platform categories (FoodCategory list) + restaurant-owned custom categories.
+    const platformToUpdate = displayCategories.filter((category) => category.enabled !== isActive);
+    const customToUpdate = categories.filter(
+      (category) => category.food_category_id == null && Boolean(category.is_active) !== isActive,
+    );
+
+    if (platformToUpdate.length === 0 && customToUpdate.length === 0) {
+      toast.success(isActive ? "All categories are already enabled" : "All categories are already disabled");
+      return;
+    }
+
+    // Flip every branch category switch immediately (admin-linked + restaurant custom).
+    setCategories((prev) => prev.map((category) => ({ ...category, is_active: isActive })));
+
     setSaving(true);
     try {
-      await Promise.all(
-        displayCategories.map((category) =>
+      const results = await Promise.allSettled([
+        ...platformToUpdate.map((category) =>
           toggleMenuGlobalCategory(branchId, category.foodCategoryId, isActive),
         ),
-      );
-      toast.success(isActive ? "All categories enabled" : "All categories disabled");
+        ...customToUpdate.map((category) =>
+          updateMenuCategory(branchId, category.id, { is_active: isActive }),
+        ),
+      ]);
+
+      const failed = results.filter((result) => result.status === "rejected");
       await loadCategories();
+
+      if (failed.length > 0) {
+        const firstError = failed[0];
+        const message =
+          firstError.status === "rejected" && firstError.reason instanceof Error
+            ? firstError.reason.message
+            : "Some categories could not be updated";
+        toast.error(message);
+        return;
+      }
+
+      if (!isActive) {
+        setActiveCategoryId(ALL_MENU_ITEMS_CATEGORY_ID);
+      }
+      toast.success(
+        isActive
+          ? `All categories enabled (${platformToUpdate.length + customToUpdate.length})`
+          : `All categories disabled (${platformToUpdate.length + customToUpdate.length})`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bulk update failed");
+      await loadCategories();
     } finally {
       setSaving(false);
     }
@@ -1989,7 +2028,9 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               size="sm"
               variant="outline"
               className="rounded-lg"
-              disabled={saving || displayCategories.length === 0}
+              disabled={
+                saving || (displayCategories.length === 0 && customCategories.length === 0)
+              }
               onClick={() => void bulkSetCategories(true)}
             >
               Enable all
@@ -1998,7 +2039,9 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               size="sm"
               variant="outline"
               className="rounded-lg"
-              disabled={saving || displayCategories.length === 0}
+              disabled={
+                saving || (displayCategories.length === 0 && customCategories.length === 0)
+              }
               onClick={() => void bulkSetCategories(false)}
             >
               Disable all
