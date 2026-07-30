@@ -1,1 +1,4 @@
 Found 835 test(s).
+Generating settlements for week 2026-07-20 … 2026-07-26
+Weekly settlements complete: week=2026-07-20..2026-07-26 processed=1 created=1 refreshed_or_unchanged=0 total_for_week=1
+  restaurant=433 branch=488 status=pending orders=1 net=450.00
