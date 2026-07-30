@@ -170,6 +170,45 @@ class TaxEngineTests(TestCase):
         with self.assertRaises(MissingTaxCategoryError):
             compute_order_tax(lines=lines, as_of=self.now, branch_state='KA', customer_state='KA')
 
+    def test_inactive_tax_category_fails_closed_even_with_valid_version(self):
+        """Deactivating a category must stop checkout despite a covering version."""
+        lines = [
+            TaxableLineInput(
+                key='1',
+                description='Thali',
+                tax_category_id=self.food.id,
+                amount=Decimal('100.00'),
+            )
+        ]
+        self.assertIsNotNone(get_active_tax_version(self.food.id, as_of=self.now))
+        self.food.is_active = False
+        self.food.save(update_fields=['is_active'])
+        self.assertIsNone(get_active_tax_version(self.food.id, as_of=self.now))
+        with self.assertRaises(MissingTaxCategoryError):
+            compute_order_tax(lines=lines, as_of=self.now, branch_state='KA', customer_state='KA')
+
+    def test_reactivating_tax_category_restores_checkout(self):
+        lines = [
+            TaxableLineInput(
+                key='1',
+                description='Thali',
+                tax_category_id=self.food.id,
+                amount=Decimal('100.00'),
+            )
+        ]
+        self.food.is_active = False
+        self.food.save(update_fields=['is_active'])
+        with self.assertRaises(MissingTaxCategoryError):
+            compute_order_tax(lines=lines, as_of=self.now, branch_state='KA', customer_state='KA')
+
+        self.food.is_active = True
+        self.food.save(update_fields=['is_active'])
+        result = compute_order_tax(
+            lines=lines, as_of=self.now, branch_state='KA', customer_state='KA'
+        )
+        self.assertEqual(result.tax_amount, Decimal('5.00'))
+        self.assertEqual(result.lines[0].tax_version_id, self.food_v1.id)
+
     def test_platform_fee_splits_tax_by_gstin(self):
         """Food + delivery (restaurant) vs platform fee (platform) stay separate for filing."""
         delivery = TaxCategory.objects.create(

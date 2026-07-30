@@ -32,6 +32,8 @@ export function restaurantOffersService(restaurant: RestaurantCard, serviceType:
 
 type UseServiceRestaurantsOptions = {
   listingParams?: Partial<RestaurantListParams>;
+  lat?: number;
+  lng?: number;
 };
 
 export function useServiceRestaurants(
@@ -44,7 +46,10 @@ export function useServiceRestaurants(
   const [cityFilterUsed, setCityFilterUsed] = useState<string | undefined>();
   const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
   const listingParams = options?.listingParams;
+  const lat = options?.lat;
+  const lng = options?.lng;
   const listingParamsKey = JSON.stringify(listingParams ?? {});
+  const coordsKey = `${lat ?? ""}:${lng ?? ""}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +61,7 @@ export function useServiceRestaurants(
         page_size: 100,
         ...listingParams,
         ...(cityParam ? { city: cityParam } : {}),
+        ...(lat != null && lng != null ? { lat, lng } : {}),
       });
 
     const load = async () => {
@@ -107,7 +113,7 @@ export function useServiceRestaurants(
     return () => {
       cancelled = true;
     };
-  }, [serviceType, city, listingParamsKey]);
+  }, [serviceType, city, listingParamsKey, coordsKey, lat, lng]);
 
   return { restaurants, loading, cityFilterUsed, cityFilterUnconfirmed };
 }

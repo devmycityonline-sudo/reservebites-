@@ -91,8 +91,10 @@ import {
   importMenuItemsCsv,
   toggleMenuGlobalCategory,
   toggleMenuItemAvailability,
+  updateAddOnOption,
   updateMenuCategory,
   updateMenuItem,
+  updateMenuItemVariant,
   uploadMenuItemImage,
   importMenuFromBranch,
 } from "@/services/menuService";
@@ -1116,6 +1118,47 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
     }
   };
 
+  const updateVariant = async (
+    variantKey: string,
+    data: { name: string; price: string; is_default: boolean },
+  ): Promise<boolean> => {
+    if (!data.name.trim() || !data.price) {
+      toast.error("Variant name and price are required");
+      return false;
+    }
+    if (!editingItem) {
+      setPendingVariants((prev) =>
+        prev.map((v) =>
+          v.tempId === variantKey
+            ? {
+                ...v,
+                name: data.name.trim(),
+                price: data.price,
+                is_default: data.is_default,
+              }
+            : data.is_default
+              ? { ...v, is_default: false }
+              : v,
+        ),
+      );
+      toast.success("Variant updated");
+      return true;
+    }
+    try {
+      await updateMenuItemVariant(editingItem.id, Number(variantKey), {
+        name: data.name.trim(),
+        price: data.price,
+        is_default: data.is_default,
+      });
+      await loadItemExtras(editingItem.id);
+      toast.success("Variant updated");
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update variant");
+      return false;
+    }
+  };
+
   const isExtrasGroupName = (name: string) => name.trim().toLowerCase() === "extras";
 
   const ensureExtrasGroup = async (): Promise<string> => {
@@ -1316,6 +1359,47 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       toast.success("Option deleted");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete option");
+    }
+  };
+
+  const updateAddonOption = async (
+    groupKey: string,
+    optionKey: string,
+    data: { name: string; price: string },
+  ): Promise<boolean> => {
+    if (!data.name.trim()) {
+      toast.error("Option name is required");
+      return false;
+    }
+    if (!editingItem) {
+      setPendingAddonGroups((prev) =>
+        prev.map((group) =>
+          group.tempId === groupKey
+            ? {
+                ...group,
+                options: group.options.map((opt) =>
+                  opt.tempId === optionKey
+                    ? { ...opt, name: data.name.trim(), price: data.price || "0" }
+                    : opt,
+                ),
+              }
+            : group,
+        ),
+      );
+      toast.success("Option updated");
+      return true;
+    }
+    try {
+      await updateAddOnOption(Number(groupKey), Number(optionKey), {
+        name: data.name.trim(),
+        price: data.price || "0",
+      });
+      await loadItemExtras(editingItem.id);
+      toast.success("Option updated");
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update option");
+      return false;
     }
   };
 
@@ -1580,6 +1664,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
         variantForm={variantForm}
         setVariantForm={setVariantForm}
         onAddVariant={() => void addVariant()}
+        onUpdateVariant={(key, data) => updateVariant(key, data)}
         onRemoveVariant={(key) => void removeVariant(key)}
         displayAddonGroups={displayAddonGroups}
         extraForm={extraForm}
@@ -1592,6 +1677,9 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
         optionForms={optionForms}
         setOptionForms={setOptionForms}
         onAddAddonOption={(key) => void addAddonOption(key)}
+        onUpdateAddonOption={(groupKey, optionKey, data) =>
+          updateAddonOption(groupKey, optionKey, data)
+        }
         onRemoveAddonOption={(groupKey, optionKey) => void removeAddonOption(groupKey, optionKey)}
         itemType={itemType}
         setItemType={setItemType}

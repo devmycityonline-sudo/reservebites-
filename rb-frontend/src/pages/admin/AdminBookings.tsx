@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { format } from 'date-fns';
 import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -15,12 +16,18 @@ import {
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import type { Reservation } from '@/types/reservation';
 
 const AdminBookings = () => {
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowStr = format(tomorrowDate, 'yyyy-MM-dd');
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(todayStr);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   const [statusEdits, setStatusEdits] = useState<Record<number, string>>({});
@@ -35,6 +42,31 @@ const AdminBookings = () => {
   const reservations: Reservation[] = data?.results ?? [];
   const totalPages = data?.total_pages ?? 1;
   const updateAdminReservation = useUpdateAdminReservation();
+
+  const hasActiveFilters =
+    statusFilter !== 'all' || dateFilter !== todayStr || search.trim().length > 0;
+
+  const clearAllFilters = () => {
+    setStatusFilter('all');
+    setDateFilter(todayStr);
+    setSearch('');
+    setPage(1);
+  };
+
+  const setQuickDate = (dateStr: string) => {
+    setDateFilter(dateStr);
+    setPage(1);
+  };
+
+  const clearDateFilter = () => {
+    setDateFilter('');
+    setPage(1);
+  };
+
+  const toggleStatusChip = (status: 'pending' | 'confirmed') => {
+    setStatusFilter((current) => (current === status ? 'all' : status));
+    setPage(1);
+  };
 
   const handleStatusUpdate = async (reservation: Reservation) => {
     const nextStatus = statusEdits[reservation.id];
@@ -68,6 +100,72 @@ const AdminBookings = () => {
             {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             Export CSV
           </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => toggleStatusChip('pending')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              statusFilter === 'pending'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'bg-amber-50 text-amber-800 hover:bg-amber-100',
+            )}
+          >
+            Pending
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleStatusChip('confirmed')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              statusFilter === 'confirmed'
+                ? 'bg-[#f05a28] text-white shadow-sm'
+                : 'bg-[#fff4ef] text-[#c44a20] hover:bg-[#ffe8de]',
+            )}
+          >
+            Confirmed
+          </button>
+
+          <div className="hidden h-5 w-px bg-slate-200 sm:block" />
+
+          <button
+            type="button"
+            onClick={() => setQuickDate(todayStr)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              dateFilter === todayStr
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+            )}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickDate(tomorrowStr)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              dateFilter === tomorrowStr
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+            )}
+          >
+            Tomorrow
+          </button>
+          <button
+            type="button"
+            onClick={clearDateFilter}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+              !dateFilter
+                ? 'bg-slate-700 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+            )}
+          >
+            All dates
+          </button>
         </div>
 
         <div className="flex flex-wrap gap-3">
@@ -116,6 +214,11 @@ const AdminBookings = () => {
               setPage(1);
             }}
           />
+          {hasActiveFilters ? (
+            <Button variant="ghost" size="sm" className="text-slate-500" onClick={clearAllFilters}>
+              Clear filters
+            </Button>
+          ) : null}
         </div>
 
         <Card className="rounded-2xl">

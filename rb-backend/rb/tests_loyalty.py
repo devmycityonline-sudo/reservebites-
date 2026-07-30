@@ -21,6 +21,7 @@ from rb.models import Branch, CustomerAddress, CustomerProfile, Notification, Re
 from rb.order_models import Cart, CartItem, Order
 from rb.loyalty_services import expire_loyalty_points, maybe_award_loyalty_points
 from rb.takeaway_services import log_order_status_change
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -63,7 +64,7 @@ class LoyaltyProgramTests(APITestCase):
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Loyalty Burger',

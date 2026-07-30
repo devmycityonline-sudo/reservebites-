@@ -87,15 +87,12 @@ class PublicAddOnOptionSerializer(serializers.ModelSerializer):
 
 
 class PublicAddOnGroupSerializer(serializers.ModelSerializer):
-    options = serializers.SerializerMethodField()
+    # Nested + Prefetch('options') — avoid SerializerMethodField .filter() (bypasses prefetch).
+    options = PublicAddOnOptionSerializer(many=True, read_only=True)
 
     class Meta:
         model = AddOnGroup
         fields = ['id', 'name', 'is_required', 'min_select', 'max_select', 'options']
-
-    def get_options(self, obj):
-        options = obj.options.filter(is_active=True).order_by('sort_order', 'id')
-        return PublicAddOnOptionSerializer(options, many=True).data
 
 
 class PublicMenuItemVariantSerializer(serializers.ModelSerializer):
@@ -105,8 +102,9 @@ class PublicMenuItemVariantSerializer(serializers.ModelSerializer):
 
 
 class PublicMenuItemSerializer(serializers.ModelSerializer):
-    variants = serializers.SerializerMethodField()
-    addon_groups = serializers.SerializerMethodField()
+    # Nested relations use the Prefetch cache from get_public_branch_menu.
+    variants = PublicMenuItemVariantSerializer(many=True, read_only=True)
+    addon_groups = PublicAddOnGroupSerializer(many=True, read_only=True)
     combo_components = serializers.SerializerMethodField()
     base_price = serializers.SerializerMethodField()
     discounted_price = serializers.SerializerMethodField()
@@ -157,17 +155,10 @@ class PublicMenuItemSerializer(serializers.ModelSerializer):
 
         return public_combo_components_payload(obj)
 
-    def get_variants(self, obj):
-        variants = obj.variants.filter(is_active=True).order_by('sort_order', 'id')
-        return PublicMenuItemVariantSerializer(variants, many=True).data
-
-    def get_addon_groups(self, obj):
-        groups = obj.addon_groups.filter(is_active=True).order_by('sort_order', 'id')
-        return PublicAddOnGroupSerializer(groups, many=True, context=self.context).data
-
 
 class PublicMenuCategorySerializer(serializers.ModelSerializer):
-    items = serializers.SerializerMethodField()
+    # Prefetch('items', …) supplies only active/available items — do not .filter() here.
+    items = PublicMenuItemSerializer(many=True, read_only=True)
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -176,14 +167,6 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image) or ''
-
-    def get_items(self, obj):
-        items = obj.items.filter(
-            is_active=True,
-            is_available=True,
-            branch_id=obj.branch_id,
-        ).order_by('sort_order', 'id')
-        return PublicMenuItemSerializer(items, many=True, context=self.context).data
 
 
 class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):

@@ -108,8 +108,16 @@ def sync_razorpay_order_status(session: KioskPaymentSession) -> KioskPaymentSess
 
 
 def verify_razorpay_webhook_signature(body: bytes, signature: str) -> bool:
-    secret = os.getenv('RAZORPAY_WEBHOOK_SECRET', '')
-    if not secret or not signature:
+    """Verify Razorpay webhook HMAC. Fail-closed when secret or signature is missing."""
+    import logging
+
+    secret = (os.getenv('RAZORPAY_WEBHOOK_SECRET') or '').strip()
+    if not secret:
+        logging.getLogger(__name__).warning(
+            'Rejecting Razorpay webhook: RAZORPAY_WEBHOOK_SECRET is unset (fail-closed).'
+        )
+        return False
+    if not signature:
         return False
     digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(digest, signature)

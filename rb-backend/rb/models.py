@@ -994,6 +994,8 @@ class Notification(models.Model):
         LOYALTY_BIRTHDAY_BONUS = 'loyalty_birthday_bonus', 'Loyalty Birthday Bonus'
         SAAS_TRIAL_REMINDER = 'saas_trial_reminder', 'SaaS Trial Reminder'
         WAITER_CALLED = 'waiter_called', 'Waiter Called'
+        ORDER_CANCELLED = 'order_cancelled', 'Order Cancelled'
+        ORDER_REJECTED = 'order_rejected', 'Order Rejected'
 
     user = models.ForeignKey(
         User,

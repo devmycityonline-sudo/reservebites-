@@ -1,4 +1,4 @@
-const POS_DEVICE_SESSION_KEY = 'pos_device_session';
+import { POS_DEVICE_SESSION_KEY } from '@/lib/authStorageKeys';
 
 export type StoredPosDeviceSession = {
   sessionId: string;

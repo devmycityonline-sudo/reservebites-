@@ -86,3 +86,20 @@ class CustomerAppOrderNotificationTests(TestCase):
         before = Notification.objects.count()
         create_customer_app_order_notifications(order)
         self.assertEqual(Notification.objects.count(), before)
+
+    def test_delivery_ready_notification_uses_order_tracking_url(self):
+        from rb.takeaway_services import notify_order_ready_to_customer
+
+        order = self._create_order(Order.ServiceType.DELIVERY)
+        notify_order_ready_to_customer(order)
+
+        note = Notification.objects.filter(user=self.customer).latest('id')
+        self.assertIn('/order-tracking', note.redirect_url)
+        self.assertNotIn('/pickup-tracking', note.redirect_url)
+        self.assertNotIn('Pickup', note.title)
+        self.assertEqual(note.title, 'Order being prepared')
+        self.assertEqual(
+            note.message,
+            'Your order is being prepared and will be dispatched soon.',
+        )
+        self.assertEqual(note.redirect_url, f'/order-tracking/{order.order_number}')

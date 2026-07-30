@@ -16,6 +16,7 @@ import {
   getTableStatusBadge,
   isCancelledOrder,
   matchesTableFilter,
+  WAITING_FOR_DELIVERY_AGENT_LABEL,
   type KdsQueueKey,
   type TableStatusFilter,
 } from "./liveOrderKdsUtils";
@@ -254,6 +255,10 @@ const LiveOrdersTableView = ({
                         >
                           Accept
                         </Button>
+                      ) : action === "waiting_agent" ? (
+                        <span className="block max-w-[7.5rem] px-1 text-center text-[11px] leading-tight text-slate-500">
+                          {WAITING_FOR_DELIVERY_AGENT_LABEL}
+                        </span>
                       ) : action ? (
                         <Button
                           variant="outline"

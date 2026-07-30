@@ -1,0 +1,38 @@
+# ReserveBites production crontab (system cron — not Celery).
+#
+# Install (as root) after deploy:
+#   bash deploy/scripts/install-crontab.sh
+# Or manually:
+#   sudo -u reservebites crontab /var/www/reservebites/deploy/crontab
+#
+# Assumes:
+#   APP_ROOT=/var/www/reservebites
+#   Python venv at $APP_ROOT/venv
+#   Backend at $APP_ROOT/rb-backend
+#   Logs under /var/log/reservebites (create once; see docs/DEPLOY_HOSTINGER.md)
+#
+# Times are server local time (use IST on the VPS / set TZ=Asia/Kolkata if needed).
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Daily renewal invoicing + SaaS reconciliation (02:00)
+0 2 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py run_daily_billing >> /var/log/reservebites/daily_billing.log 2>&1
+
+# Trial ending reminders (09:00 daily)
+0 9 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py send_trial_reminders >> /var/log/reservebites/trial_reminders.log 2>&1
+
+# Floor tables: mark RESERVED for confirmed reservations scheduled today (midnight)
+0 0 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py sync_todays_reservation_tables >> /var/log/reservebites/reservation_table_sync.log 2>&1
+
+# Expire stale walk-in queue entries (every 5 minutes)
+*/5 * * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py expire_stale_walkin_entries >> /var/log/reservebites/walkin_expire.log 2>&1
+
+# Checkout payment reconciliation — missed/delayed Razorpay webhooks (every 15 minutes)
+# Default min-age is 120s so browser verify usually wins first.
+*/15 * * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py reconcile_checkout_payments >> /var/log/reservebites/checkout_reconcile.log 2>&1
+
+# Weekly restaurant settlements for the completed Mon–Sun week (Monday 03:00)
+# Idempotent (get_or_create per restaurant/branch/week). Does not auto-payout —
+# admin still marks paid manually until Razorpay X exists.
+0 3 * * 1 cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py generate_weekly_settlements --previous-week >> /var/log/reservebites/weekly_settlements.log 2>&1

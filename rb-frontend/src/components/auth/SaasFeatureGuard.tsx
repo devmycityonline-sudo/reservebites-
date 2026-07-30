@@ -65,7 +65,22 @@ const SaasFeatureGuard = ({ feature, children, featureLabel }: SaasFeatureGuardP
     return <>{children}</>;
   }
 
-  if (!restaurantId) return <>{children}</>;
+  // Owner: never pass through without restaurant scope (same rule as SaasLiveOpsGuard).
+  if (!restaurantId) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-700">
+          <p className="text-lg font-semibold text-slate-900">Select a restaurant</p>
+          <p className="mt-2">
+            Choose a restaurant in the owner panel before using {label}.
+          </p>
+          <Button asChild className="mt-6 w-full rounded-xl" variant="outline">
+            <Link to="/restaurant-panel">Back to dashboard</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (ownerQuery.isLoading) {
     return (
@@ -88,7 +103,6 @@ const SaasFeatureGuard = ({ feature, children, featureLabel }: SaasFeatureGuardP
 
   return <>{children}</>;
 };
-
 function PurchaseRequiredModal({
   label,
   audience,

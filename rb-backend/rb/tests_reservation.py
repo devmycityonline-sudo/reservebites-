@@ -369,6 +369,146 @@ class ReservationApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('dine-in', str(response.data).lower())
 
+    def test_customer_booking_within_advance_window_succeeds(self):
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        self.restaurant.advance_booking_days = 14
+        self.restaurant.save(update_fields=['advance_booking_days'])
+        frozen = datetime.datetime(2026, 7, 27, 12, 0, tzinfo=ZoneInfo('Asia/Kolkata'))
+        # Exactly 14 days ahead (inclusive boundary).
+        target = frozen.date() + datetime.timedelta(days=14)
+        TimeSlot.objects.get_or_create(
+            branch=self.branch,
+            day_of_week=target.weekday(),
+            defaults={
+                'start_time': datetime.time(19, 0),
+                'end_time': datetime.time(22, 0),
+                'slot_duration_minutes': 60,
+                'max_capacity': 20,
+            },
+        )
+        self.client.force_authenticate(user=self.customer)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.post(
+                '/api/reservations/create/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'Customer One',
+                    'guest_phone': '9999999999',
+                    'party_size': 2,
+                    'reservation_date': target.isoformat(),
+                    'reservation_time': '19:00:00',
+                },
+                format='json',
+            )
+        self.assertEqual(response.status_code, 201)
+
+    def test_customer_booking_beyond_advance_window_rejected(self):
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        self.restaurant.advance_booking_days = 14
+        self.restaurant.save(update_fields=['advance_booking_days'])
+        frozen = datetime.datetime(2026, 7, 27, 12, 0, tzinfo=ZoneInfo('Asia/Kolkata'))
+        target = frozen.date() + datetime.timedelta(days=15)
+        TimeSlot.objects.get_or_create(
+            branch=self.branch,
+            day_of_week=target.weekday(),
+            defaults={
+                'start_time': datetime.time(19, 0),
+                'end_time': datetime.time(22, 0),
+                'slot_duration_minutes': 60,
+                'max_capacity': 20,
+            },
+        )
+        self.client.force_authenticate(user=self.customer)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.post(
+                '/api/reservations/create/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'Customer One',
+                    'guest_phone': '9999999999',
+                    'party_size': 2,
+                    'reservation_date': target.isoformat(),
+                    'reservation_time': '19:00:00',
+                },
+                format='json',
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('14 days', str(response.data).lower())
+
+    def test_advance_booking_days_zero_allows_far_future(self):
+        """0 = unlimited (owner cleared the window in settings)."""
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        self.restaurant.advance_booking_days = 0
+        self.restaurant.save(update_fields=['advance_booking_days'])
+        frozen = datetime.datetime(2026, 7, 27, 12, 0, tzinfo=ZoneInfo('Asia/Kolkata'))
+        target = frozen.date() + datetime.timedelta(days=120)
+        TimeSlot.objects.get_or_create(
+            branch=self.branch,
+            day_of_week=target.weekday(),
+            defaults={
+                'start_time': datetime.time(19, 0),
+                'end_time': datetime.time(22, 0),
+                'slot_duration_minutes': 60,
+                'max_capacity': 20,
+            },
+        )
+        self.client.force_authenticate(user=self.customer)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.post(
+                '/api/reservations/create/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'Customer One',
+                    'guest_phone': '9999999999',
+                    'party_size': 2,
+                    'reservation_date': target.isoformat(),
+                    'reservation_time': '19:00:00',
+                },
+                format='json',
+            )
+        self.assertEqual(response.status_code, 201)
+
+    def test_staff_create_bypasses_advance_booking_window(self):
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        self.restaurant.advance_booking_days = 7
+        self.restaurant.save(update_fields=['advance_booking_days'])
+        frozen = datetime.datetime(2026, 7, 27, 12, 0, tzinfo=ZoneInfo('Asia/Kolkata'))
+        target = frozen.date() + datetime.timedelta(days=60)
+        TimeSlot.objects.get_or_create(
+            branch=self.branch,
+            day_of_week=target.weekday(),
+            defaults={
+                'start_time': datetime.time(19, 0),
+                'end_time': datetime.time(22, 0),
+                'slot_duration_minutes': 60,
+                'max_capacity': 20,
+            },
+        )
+        self.client.force_authenticate(user=self.owner)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.post(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/',
+                {
+                    'branch': self.branch.id,
+                    'guest_name': 'VIP Guest',
+                    'guest_phone': '9876543210',
+                    'party_size': 2,
+                    'reservation_date': target.isoformat(),
+                    'reservation_time': '19:00:00',
+                    'source': 'phone',
+                },
+                format='json',
+            )
+        self.assertEqual(response.status_code, 201)
+
     def test_owner_can_edit_reservation_details(self):
         reservation = Reservation.objects.create(
             branch=self.branch,
@@ -395,6 +535,42 @@ class ReservationApiTests(TestCase):
         self.assertEqual(response.data['data']['guest_name'], 'Updated Guest')
         self.assertEqual(response.data['data']['party_size'], 4)
         self.assertEqual(response.data['data']['reservation_time'], '20:00:00')
+
+    def test_staff_reschedule_allows_within_30_min(self):
+        """Staff/owner may move a booking into the customer 30-minute lead window."""
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo('Asia/Kolkata')
+        booking_date = self._booking_date()
+        frozen = datetime.datetime(
+            booking_date.year,
+            booking_date.month,
+            booking_date.day,
+            18,
+            50,
+            tzinfo=ist,
+        )
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Guest',
+            guest_phone='9999999999',
+            party_size=2,
+            reservation_date=booking_date,
+            reservation_time=datetime.time(21, 0),
+            reservation_number='RB-TEST-LEAD',
+            confirmation_code='LEAD01',
+            status=Reservation.Status.PENDING,
+        )
+        self.client.force_authenticate(user=self.owner)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.patch(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+                {'reservation_time': '19:00:00'},
+                format='json',
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['data']['reservation_time'], '19:00:00')
 
     def test_owner_cannot_edit_seated_reservation_schedule(self):
         reservation = Reservation.objects.create(
@@ -513,6 +689,177 @@ class ReservationApiTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data['data']['source'], 'phone')
 
+    def test_branch_reservations_from_to_date_filter(self):
+        self.client.force_authenticate(user=self.owner)
+        early = self._booking_date()
+        late = early + datetime.timedelta(days=3)
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Early Guest',
+            guest_phone='9111111111',
+            party_size=2,
+            reservation_date=early,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-RANGE-EARLY',
+            confirmation_code='RGEAR1',
+            status=Reservation.Status.CONFIRMED,
+        )
+        Reservation.objects.create(
+            branch=self.branch,
+            guest_name='Late Guest',
+            guest_phone='9222222222',
+            party_size=2,
+            reservation_date=late,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-RANGE-LATE',
+            confirmation_code='RGLAT1',
+            status=Reservation.Status.CONFIRMED,
+        )
+        response = self.client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/',
+            {'from_date': early.isoformat(), 'to_date': early.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        numbers = {row['reservation_number'] for row in response.data['data']['results']}
+        self.assertIn('RB-RANGE-EARLY', numbers)
+        self.assertNotIn('RB-RANGE-LATE', numbers)
+
+    def test_owner_booking_load_uses_capacity_for_date(self):
+        self.client.force_authenticate(user=self.owner)
+        booking_date = self._booking_date()
+        t1 = Table.objects.filter(branch=self.branch, table_number='T1').first()
+        Reservation.objects.create(
+            branch=self.branch,
+            table=t1,
+            guest_name='Load Guest',
+            guest_phone='9444444444',
+            party_size=2,
+            reservation_date=booking_date,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-LOAD-1',
+            confirmation_code='LOAD01',
+            status=Reservation.Status.CONFIRMED,
+        )
+        response = self.client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/booking-load/',
+            {'date': booking_date.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.data['data']
+        self.assertEqual(payload['date'], booking_date.isoformat())
+        self.assertIn('day_rollup', payload)
+        self.assertIn('capacity_note', payload)
+        slot_1900 = next(
+            (s for s in payload['slots'] if str(s['start_time']).startswith('19:00')),
+            None,
+        )
+        self.assertIsNotNone(slot_1900)
+        self.assertGreaterEqual(slot_1900['booked_count'], 1)
+        self.assertEqual(
+            slot_1900['booked_count'] + slot_1900['remaining_capacity'],
+            slot_1900['max_capacity'],
+        )
+
+    def test_staff_time_slots_use_zero_lead(self):
+        """Staff picker must surface same-day slots inside the customer 30-min buffer."""
+        from unittest.mock import patch
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo('Asia/Kolkata')
+        # Monday with slots 19:00–22:00; freeze at 18:50 IST (within 30-min of 19:00).
+        booking_date = self._booking_date()
+        frozen = datetime.datetime(
+            booking_date.year,
+            booking_date.month,
+            booking_date.day,
+            18,
+            50,
+            tzinfo=ist,
+        )
+        self.client.force_authenticate(user=self.owner)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            public = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': booking_date.isoformat(), 'party_size': 2},
+            )
+            staff = self.client.get(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/time-slots/',
+                {'date': booking_date.isoformat(), 'party_size': 2},
+            )
+        self.assertEqual(public.status_code, 200)
+        self.assertEqual(staff.status_code, 200)
+        public_starts = [row['start_time'][:5] for row in public.data['data']['slots']]
+        staff_starts = [row['start_time'][:5] for row in staff.data['data']['slots']]
+        self.assertNotIn('19:00', public_starts)
+        self.assertIn('19:00', staff_starts)
+
+    def test_owner_booking_load_range_returns_seven_days(self):
+        self.client.force_authenticate(user=self.owner)
+        start = self._booking_date()
+        end = start + datetime.timedelta(days=6)
+        response = self.client.get(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/booking-load/',
+            {'from_date': start.isoformat(), 'to_date': end.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.data['data']
+        self.assertEqual(payload['from_date'], start.isoformat())
+        self.assertEqual(payload['to_date'], end.isoformat())
+        self.assertEqual(len(payload['days']), 7)
+        self.assertEqual(payload['days'][0]['date'], start.isoformat())
+        self.assertIn('day_rollup', payload['days'][0])
+        self.assertIn('slots', payload['days'][0])
+
+    def test_available_tables_exclude_id_and_include_unavailable(self):
+        booking_date = self._booking_date()
+        t1 = Table.objects.filter(branch=self.branch, table_number='T1').first()
+        t2 = Table.objects.filter(branch=self.branch, table_number='T2').first()
+        self.assertIsNotNone(t1)
+        self.assertIsNotNone(t2)
+
+        existing = Reservation.objects.create(
+            branch=self.branch,
+            table=t1,
+            guest_name='Booked Guest',
+            guest_phone='9333333333',
+            party_size=2,
+            reservation_date=booking_date,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-TBL-CONFLICT',
+            confirmation_code='TBLCF1',
+            status=Reservation.Status.CONFIRMED,
+        )
+
+        blocked = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/available-tables/',
+            {
+                'date': booking_date.isoformat(),
+                'party_size': 2,
+                'time': '19:00',
+                'include_unavailable': 1,
+            },
+        )
+        self.assertEqual(blocked.status_code, 200)
+        by_id = {row['id']: row for row in blocked.data['data']['tables']}
+        self.assertFalse(by_id[t1.id]['is_available'])
+        self.assertIn('booked', (by_id[t1.id]['unavailable_reason'] or '').lower())
+        self.assertTrue(by_id[t2.id]['is_available'])
+
+        reassign = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/available-tables/',
+            {
+                'date': booking_date.isoformat(),
+                'party_size': 2,
+                'time': '19:00',
+                'exclude_id': existing.id,
+                'include_unavailable': 1,
+            },
+        )
+        self.assertEqual(reassign.status_code, 200)
+        by_id = {row['id']: row for row in reassign.data['data']['tables']}
+        self.assertTrue(by_id[t1.id]['is_available'])
+        self.assertIsNone(by_id[t1.id]['unavailable_reason'])
+
     def test_invalid_phone_rejected(self):
         self.client.force_authenticate(user=self.customer)
         response = self.client.post(
@@ -544,6 +891,89 @@ class ReservationApiTests(TestCase):
         first_slot = slot_rows[0]
         self.assertIn('remaining_capacity', first_slot)
         self.assertIn('is_full', first_slot)
+
+    def test_customer_cancel_sends_email(self):
+        from unittest.mock import patch
+
+        from rb.models import Notification
+
+        booking_date = timezone.now().date() + datetime.timedelta(days=7)
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            customer=self.customer,
+            guest_name='Customer One',
+            guest_phone='9876543210',
+            guest_email='guest-cancel@test.com',
+            party_size=2,
+            reservation_date=booking_date,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-CANCEL-CUST',
+            confirmation_code='CCAN01',
+            status=Reservation.Status.CONFIRMED,
+        )
+        self.client.force_authenticate(user=self.customer)
+        with patch('rb.email_service.send_branded_email') as mock_send:
+            response = self.client.post(f'/api/reservations/{reservation.id}/cancel/')
+        self.assertEqual(response.status_code, 200)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        mock_send.assert_called_once()
+        kwargs = mock_send.call_args.kwargs
+        self.assertEqual(kwargs['template_name'], 'reservation_cancellation')
+        self.assertEqual(kwargs['recipient_list'], ['guest-cancel@test.com'])
+        self.assertEqual(kwargs['context']['cancelled_by'], 'customer')
+        guest_notices = Notification.objects.filter(
+            user=self.customer,
+            type=Notification.NotificationType.RESERVATION_UPDATE,
+        )
+        self.assertTrue(guest_notices.exists())
+        owner_notices = Notification.objects.filter(
+            user=self.owner,
+            type=Notification.NotificationType.RESERVATION_UPDATE,
+            message__icontains='cancelled by guest',
+        )
+        self.assertTrue(owner_notices.exists())
+
+    def test_owner_cancel_sends_email_to_guest(self):
+        from unittest.mock import patch
+
+        from rb.models import Notification
+
+        booking_date = timezone.now().date() + datetime.timedelta(days=7)
+        reservation = Reservation.objects.create(
+            branch=self.branch,
+            customer=self.customer,
+            guest_name='Customer One',
+            guest_phone='9876543210',
+            guest_email='guest-owner-cancel@test.com',
+            party_size=2,
+            reservation_date=booking_date,
+            reservation_time=datetime.time(19, 0),
+            reservation_number='RB-CANCEL-OWN',
+            confirmation_code='OCAN01',
+            status=Reservation.Status.CONFIRMED,
+        )
+        self.client.force_authenticate(user=self.owner)
+        with patch('rb.email_service.send_branded_email') as mock_send:
+            response = self.client.patch(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/reservations/{reservation.id}/',
+                {'status': 'cancelled'},
+                format='json',
+            )
+        self.assertEqual(response.status_code, 200)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        mock_send.assert_called_once()
+        kwargs = mock_send.call_args.kwargs
+        self.assertEqual(kwargs['template_name'], 'reservation_cancellation')
+        self.assertEqual(kwargs['recipient_list'], ['guest-owner-cancel@test.com'])
+        self.assertEqual(kwargs['context']['cancelled_by'], 'restaurant')
+        guest_notices = Notification.objects.filter(
+            user=self.customer,
+            type=Notification.NotificationType.RESERVATION_UPDATE,
+            message__icontains='was cancelled',
+        )
+        self.assertTrue(guest_notices.exists())
 
 
 class TableBasedSlotCapacityStage1Tests(TestCase):
@@ -1228,4 +1658,74 @@ class PublicBranchTimeSlotMessageTests(TestCase):
         self.assertEqual(slot_rows, [])
         self.assertTrue(meta.get('online_reservations_configured'))
         self.assertEqual(meta.get('message'), 'No reservation times remain for today.')
+
+
+class ReservationTableSyncDateTests(TestCase):
+    """Confirmed → RESERVED only locks tables on the reservation calendar day."""
+
+    def setUp(self):
+        owner = User.objects.create_user(
+            username='sync-owner',
+            email='sync-owner@test.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        restaurant = Restaurant.objects.create(
+            owner=owner,
+            name='Sync Bistro',
+            slug='sync-bistro',
+            approval_status='approved',
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=restaurant,
+            name='Main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        self.table = Table.objects.create(
+            branch=self.branch,
+            table_number='S1',
+            capacity=4,
+            status=Table.Status.AVAILABLE,
+        )
+
+    def _make_reservation(self, reservation_date):
+        return Reservation.objects.create(
+            branch=self.branch,
+            table=self.table,
+            guest_name='Sync Guest',
+            guest_phone='9999999999',
+            party_size=2,
+            reservation_date=reservation_date,
+            reservation_time=datetime.time(19, 0),
+            reservation_number=f'RB-SYNC-{reservation_date.isoformat()}',
+            confirmation_code='SYNC01',
+            status=Reservation.Status.PENDING,
+        )
+
+    def test_future_reservation_confirm_does_not_lock_table(self):
+        from rb.reservation_services import reservation_local_now
+        from rb.reservation_table_sync import sync_tables_for_reservation_status
+
+        tomorrow = reservation_local_now().date() + datetime.timedelta(days=1)
+        reservation = self._make_reservation(tomorrow)
+        self.assertEqual(self.table.status, Table.Status.AVAILABLE)
+
+        sync_tables_for_reservation_status(reservation, Reservation.Status.CONFIRMED)
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.status, Table.Status.AVAILABLE)
+
+    def test_today_reservation_confirm_locks_table(self):
+        from rb.reservation_services import reservation_local_now
+        from rb.reservation_table_sync import sync_tables_for_reservation_status
+
+        today = reservation_local_now().date()
+        reservation = self._make_reservation(today)
+        self.assertEqual(self.table.status, Table.Status.AVAILABLE)
+
+        sync_tables_for_reservation_status(reservation, Reservation.Status.CONFIRMED)
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.status, Table.Status.RESERVED)
 

@@ -347,7 +347,10 @@ export interface RestaurantListParams {
   has_offers?: boolean;
   has_free_delivery?: boolean;
   has_non_veg?: boolean;
-  sort?: "relevance" | "rating" | "fastest" | "cost_low";
+  sort?: "relevance" | "rating" | "fastest" | "cost_low" | "distance";
+  /** Customer coords for distance-aware relevance / browse defaults */
+  lat?: number;
+  lng?: number;
 }
 
 export interface PaginatedRestaurants<T> {

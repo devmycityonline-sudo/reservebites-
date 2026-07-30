@@ -36,6 +36,7 @@ import OrderAcceptPrepSelector, {
 } from "@/components/orders/OrderAcceptPrepSelector";
 import { cn } from "@/lib/utils";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import { invalidateLiveOrderCaches } from "@/lib/liveOrderCache";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { driveThroughApi } from "@/services/driveThroughApi";
 import type { TakeawayOrder } from "@/types/order";
@@ -152,6 +153,7 @@ const OwnerDriveThroughQueue = () => {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["owner-drive-through-queue"] });
+    invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
   };
 
   const actionMutation = useMutation({

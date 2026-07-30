@@ -75,6 +75,16 @@ class RestaurantSettlementTests(APITestCase):
         self.admin_client = APIClient()
         self.admin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {admin_token.access_token}')
 
+        self.area_admin = UserModel.objects.create_user(
+            username='settlement-area-admin',
+            email='settlement-area-admin@example.com',
+            password='pass12345',
+            role=User.Role.AREA_ADMIN,
+        )
+        area_token = RefreshToken.for_user(self.area_admin)
+        self.area_admin_client = APIClient()
+        self.area_admin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {area_token.access_token}')
+
     def test_owner_can_list_settlements(self):
         response = self.owner_client.get(
             self.owner_url,
@@ -177,3 +187,15 @@ class RestaurantSettlementTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         settlement.refresh_from_db()
         self.assertEqual(settlement.status, RestaurantSettlement.Status.ON_HOLD)
+
+    def test_area_admin_cannot_list_admin_settlements(self):
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        response = self.area_admin_client.get('/api/admin/settlements/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_super_admin_can_list_admin_settlements(self):
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
+        response = self.admin_client.get('/api/admin/settlements/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertGreaterEqual(len(response.data['data']), 1)

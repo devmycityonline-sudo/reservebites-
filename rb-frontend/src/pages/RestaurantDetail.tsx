@@ -106,6 +106,12 @@ const RestaurantDetail = () => {
   const query = new URLSearchParams(routerLocation.search);
   const modeParam = query.get("mode");
   const offerParam = query.get("offer");
+  const itemParamRaw = query.get("item");
+  const deepLinkItemId = (() => {
+    if (!itemParamRaw) return null;
+    const parsed = Number(itemParamRaw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  })();
   const currentMode: "delivery" | "dine-in" | "takeaway" | "drive-through" =
     modeParam === "dine-in" || modeParam === "takeaway" || modeParam === "drive-through"
       ? modeParam
@@ -363,9 +369,12 @@ const RestaurantDetail = () => {
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [highlightedItemId, setHighlightedItemId] = useState<number | null>(null);
 
   const menuTopRef = useRef<HTMLDivElement | null>(null);
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const menuItemRefs = useRef<Record<number, HTMLElement | null>>({});
+  const deepLinkHandledRef = useRef<number | null>(null);
 
   const flatMenu = useMemo(() => menuCategories.flatMap((c) => c.items), [menuCategories]);
 
@@ -384,6 +393,36 @@ const RestaurantDetail = () => {
         .filter((group) => group.items.length > 0),
     [menuCategories, foodFilter],
   );
+
+  // Deep-link from dish carousel / search: scroll to ?item= and briefly highlight.
+  useEffect(() => {
+    if (!deepLinkItemId || menuLoading || pageLoading || menuCategories.length === 0) return;
+    if (deepLinkHandledRef.current === deepLinkItemId) return;
+
+    const parentCategory = menuCategories.find((category) =>
+      category.items.some((item) => item.id === deepLinkItemId),
+    );
+    if (!parentCategory) return;
+
+    deepLinkHandledRef.current = deepLinkItemId;
+    setFoodFilter("all");
+    setActiveCategory(String(parentCategory.id));
+    setHighlightedItemId(deepLinkItemId);
+
+    const timer = window.setTimeout(() => {
+      const el = menuItemRefs.current[deepLinkItemId];
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 320);
+
+    const clearHighlight = window.setTimeout(() => {
+      setHighlightedItemId((current) => (current === deepLinkItemId ? null : current));
+    }, 4500);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(clearHighlight);
+    };
+  }, [deepLinkItemId, menuCategories, menuLoading, pageLoading]);
 
   const menuTabs = useMemo(
     () => [
@@ -1182,9 +1221,15 @@ const RestaurantDetail = () => {
                     <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-2">
                       {group.items.map((item) => {
                         const qty = quantityByItem[item.id] || 0;
+                        const isHighlighted = highlightedItemId === item.id;
                         return (
-                          <motion.div
+                          <div
                             key={item.id}
+                            ref={(el) => {
+                              menuItemRefs.current[item.id] = el;
+                            }}
+                          >
+                          <motion.div
                             initial={{ opacity: 0, y: 10 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
@@ -1192,7 +1237,9 @@ const RestaurantDetail = () => {
                               "group flex items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
                               orderingDisabled
                                 ? "border-gray-300 bg-gray-200/80"
-                                : "border-gray-100/90 bg-white hover:border-orange-100 hover:shadow-md hover:shadow-orange-500/5",
+                                : isHighlighted
+                                  ? "border-[#f05a28] bg-[#fff7f4] shadow-md ring-2 ring-[#f05a28]/30"
+                                  : "border-gray-100/90 bg-white hover:border-orange-100 hover:shadow-md hover:shadow-orange-500/5",
                             )}
                           >
                             <div className="min-w-0 flex-1">
@@ -1315,6 +1362,7 @@ const RestaurantDetail = () => {
                               </div>
                             </div>
                           </motion.div>
+                          </div>
                         );
                       })}
                     </div>

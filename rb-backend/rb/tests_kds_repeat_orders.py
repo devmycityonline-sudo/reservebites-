@@ -18,6 +18,7 @@ from rb.models import Branch, Restaurant, RestaurantStaff, Table
 from rb.order_amend_services import amend_pos_order
 from rb.order_models import Order, OrderItem
 from rb.pos_services import build_pos_line_items, create_pos_order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -81,7 +82,7 @@ class KdsRepeatOrderTests(APITestCase):
             status=Table.Status.OCCUPIED,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Butter Chicken',

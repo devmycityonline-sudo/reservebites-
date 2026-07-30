@@ -90,7 +90,7 @@ export const publicApi = {
       .then((res) => res.data),
 
   searchMenuItems: (
-    params: { q: string; city?: string; limit?: number },
+    params: { q: string; city?: string; limit?: number; pure_veg?: boolean },
     signal?: AbortSignal,
   ) =>
     api
@@ -176,8 +176,24 @@ export const orderApi = {
   place: (payload: PlaceOrderPayload) =>
     api.post<OrderAPI>('/api/orders/place/', payload),
 
-  list: (params?: { service_type?: string; status?: string }) =>
-    api.get<OrderAPI[]>('/api/orders/', { params }),
+  /** Legacy list — prefer ordersApi.myOrders (/api/orders/my/). Paginated. */
+  list: (params?: {
+    service_type?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+  }) =>
+    api.get<{
+      success: boolean;
+      data: {
+        results: OrderAPI[];
+        count: number;
+        page: number;
+        page_size: number;
+        total_pages: number;
+      };
+      message?: string;
+    }>('/api/orders/', { params }),
 
   detail: (orderNumber: string) =>
     api.get<OrderAPI>(`/api/orders/${orderNumber}/`),

@@ -7,7 +7,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from rb.order_models import Order, OrderStatusLog
+from rb.order_models import Order
 
 LIVE_SERVICE_TYPES = (
     Order.ServiceType.DELIVERY,
@@ -30,6 +30,8 @@ def expire_stale_pending_orders(
     Move long-unaccepted pending orders to rejected so they leave the New column.
     Returns the number of orders expired (or that would be, when dry_run=True).
     """
+    from rb.takeaway_services import log_order_status_change
+
     cutoff = timezone.now() - timedelta(hours=max(1, int(hours)))
     qs = Order.objects.filter(
         status=Order.Status.PENDING,
@@ -39,28 +41,25 @@ def expire_stale_pending_orders(
     if branch is not None:
         qs = qs.filter(branch=branch)
 
-    orders = list(qs.only('id', 'status'))
-    if not orders:
+    order_ids = list(qs.values_list('id', flat=True))
+    if not order_ids:
         return 0
     if dry_run:
-        return len(orders)
+        return len(order_ids)
 
     reason = f'Auto-rejected: unattended in New for over {hours} hours'
-    order_ids = [order.id for order in orders]
+    updated = 0
     with transaction.atomic():
-        updated = Order.objects.filter(id__in=order_ids, status=Order.Status.PENDING).update(
-            status=Order.Status.REJECTED,
-            rejection_reason=reason,
-        )
-        OrderStatusLog.objects.bulk_create(
-            [
-                OrderStatusLog(
-                    order_id=order_id,
-                    old_status=Order.Status.PENDING,
-                    new_status=Order.Status.REJECTED,
-                    changed_by=None,
-                )
-                for order_id in order_ids
-            ]
-        )
+        for order in (
+            Order.objects.select_for_update()
+            .filter(id__in=order_ids, status=Order.Status.PENDING)
+            .select_related('user', 'branch', 'restaurant')
+        ):
+            old_status = order.status
+            order.status = Order.Status.REJECTED
+            order.rejection_reason = reason
+            order.save(update_fields=['status', 'rejection_reason', 'updated_at'])
+            # Logs status, broadcasts WS, and notifies the customer (same as staff reject).
+            log_order_status_change(order, old_status, Order.Status.REJECTED)
+            updated += 1
     return updated

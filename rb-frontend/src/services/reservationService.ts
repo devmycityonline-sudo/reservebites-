@@ -3,6 +3,8 @@ import type { AxiosResponse } from 'axios';
 import api from '@/lib/axios';
 import type {
   AvailableTablesResponse,
+  BookingLoadResponse,
+  BookingLoadWeekResponse,
   CreateReservationPayload,
   PaginatedReservations,
   Reservation,
@@ -44,11 +46,20 @@ export const getAvailableTables = (
   date: string,
   partySize: number,
   time?: string,
+  options?: { excludeId?: number; includeUnavailable?: boolean },
 ) =>
   api
     .get<ApiEnvelope<AvailableTablesResponse | ReservationTable[]>>(
       `/api/reservations/branches/${branchId}/available-tables/`,
-      { params: { date, party_size: partySize, ...(time ? { time } : {}) } },
+      {
+        params: {
+          date,
+          party_size: partySize,
+          ...(time ? { time } : {}),
+          ...(options?.excludeId != null ? { exclude_id: options.excludeId } : {}),
+          ...(options?.includeUnavailable ? { include_unavailable: 1 } : {}),
+        },
+      },
     )
     .then((response) => normalizeAvailableTables(unwrap(response)));
 
@@ -69,12 +80,49 @@ export const getBranchTimeSlots = (branchId: number, date: string, partySize?: n
         return {
           slots: data,
           online_reservations_configured: true,
+          timezone: null,
           message: null,
         } satisfies BranchTimeSlotsResponse;
       }
       return {
         slots: data.slots ?? [],
         online_reservations_configured: Boolean(data.online_reservations_configured),
+        timezone: data.timezone ?? null,
+        message: data.message ?? null,
+      } satisfies BranchTimeSlotsResponse;
+    });
+
+/** Staff/owner manual booking — same slots as public, but min_lead_minutes=0. */
+export const getStaffBranchTimeSlots = (
+  restaurantId: number,
+  branchId: number,
+  date: string,
+  partySize?: number,
+) =>
+  api
+    .get<ApiEnvelope<BranchTimeSlotsResponse | TimeSlot[]>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/time-slots/`,
+      {
+        params: {
+          date,
+          ...(partySize != null && partySize > 0 ? { party_size: partySize } : {}),
+        },
+      },
+    )
+    .then((response) => {
+      const data = unwrap(response);
+      if (Array.isArray(data)) {
+        return {
+          slots: data,
+          online_reservations_configured: true,
+          timezone: null,
+          message: null,
+        } satisfies BranchTimeSlotsResponse;
+      }
+      return {
+        slots: data.slots ?? [],
+        online_reservations_configured: Boolean(data.online_reservations_configured),
+        timezone: data.timezone ?? null,
         message: data.message ?? null,
       } satisfies BranchTimeSlotsResponse;
     });
@@ -124,6 +172,27 @@ export const getBranchReservationSummary = (restaurantId: number, branchId: numb
     )
     .then(unwrap);
 
+export const getBranchBookingLoad = (restaurantId: number, branchId: number, date: string) =>
+  api
+    .get<ApiEnvelope<BookingLoadResponse>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/booking-load/`,
+      { params: { date } },
+    )
+    .then(unwrap);
+
+export const getBranchBookingLoadRange = (
+  restaurantId: number,
+  branchId: number,
+  fromDate: string,
+  toDate: string,
+) =>
+  api
+    .get<ApiEnvelope<BookingLoadWeekResponse>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/reservations/booking-load/`,
+      { params: { from_date: fromDate, to_date: toDate } },
+    )
+    .then(unwrap);
+
 export const updateAdminReservation = (
   id: number,
   payload: {
@@ -138,7 +207,13 @@ export const updateAdminReservation = (
 export const getBranchReservations = (
   restaurantId: number,
   branchId: number,
-  filters: { status?: string; date?: string; page?: number } = {},
+  filters: {
+    status?: string;
+    date?: string;
+    from_date?: string;
+    to_date?: string;
+    page?: number;
+  } = {},
 ) =>
   api
     .get<ApiEnvelope<PaginatedReservations>>(
@@ -149,7 +224,7 @@ export const getBranchReservations = (
 
 export type UpdateBranchReservationPayload = {
   status?: string;
-  table?: number;
+  table?: number | null;
   internal_notes?: string;
   rejection_reason?: string;
   guest_name?: string;
@@ -214,13 +289,22 @@ export const deleteTimeSlot = (restaurantId: number, branchId: number, slotId: n
     .then(unwrap);
 
 export const getAdminReservations = (
-  filters: { status?: string; date?: string; search?: string; page?: number } = {},
+  filters: {
+    status?: string;
+    date?: string;
+    from_date?: string;
+    to_date?: string;
+    search?: string;
+    page?: number;
+  } = {},
 ) =>
   api.get<ApiEnvelope<PaginatedReservations>>('/api/admin/reservations/', { params: filters }).then(unwrap);
 
 export type AdminReservationExportFilters = {
   status?: string;
   date?: string;
+  from_date?: string;
+  to_date?: string;
   search?: string;
 };
 
@@ -229,6 +313,8 @@ export const downloadAdminReservationsCsv = async (filters: AdminReservationExpo
     params: {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.date ? { date: filters.date } : {}),
+      ...(filters.from_date ? { from_date: filters.from_date } : {}),
+      ...(filters.to_date ? { to_date: filters.to_date } : {}),
       ...(filters.search ? { search: filters.search } : {}),
       export: 'csv',
     },

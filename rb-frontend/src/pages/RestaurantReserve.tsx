@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getRestaurantDetailPath } from '@/lib/restaurantBranch';
-import { filterBookableReservationSlots, formatSlotCapacityLabel, slotsHaveNoSeatingConfigured } from '@/lib/reservationSlots';
+import { filterBookableReservationSlots, formatSlotCapacityLabel, slotsHaveNoSeatingConfigured, DEFAULT_BUSINESS_TIMEZONE } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 import { buildRestaurantDetailPath } from '@/lib/qrBookingRedirect';
 import { normalizePhoneDigits } from '@/lib/validatePhone';
@@ -194,9 +194,10 @@ const RestaurantReserve = () => {
     onlineReservationsConfigured,
   );
   const timeSlots = timeSlotsPayload?.slots ?? [];
+  const branchTimezone = timeSlotsPayload?.timezone || DEFAULT_BUSINESS_TIMEZONE;
   const bookableTimeSlots = useMemo(
-    () => filterBookableReservationSlots(timeSlots, date),
-    [timeSlots, date],
+    () => filterBookableReservationSlots(timeSlots, date, undefined, branchTimezone),
+    [timeSlots, date, branchTimezone],
   );
 
   useEffect(() => {

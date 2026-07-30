@@ -11,14 +11,16 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, Restaurant, RestaurantStaff, User
 from rb.order_models import Order, OrderNumberSequence
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
 
 class TakeawayOrderTestMixin:
     def _create_menu_item(self, branch, name='Test Burger', price='100.00', is_available=True):
+        """Create a menu item with an active tax category (required by GST checkout)."""
         category = MenuCategory.objects.create(branch=branch, name='Mains')
-        return MenuItem.objects.create(
+        return create_menu_item_with_tax(
             category=category,
             branch=branch,
             name=name,
@@ -358,6 +360,123 @@ class TakeawayOrderNumberConcurrencyTests(TakeawayOrderTestMixin, TransactionTes
         self.assertEqual(OrderNumberSequence.objects.filter(branch=self.branch).count(), 1)
 
 
+class SharedTkwSequenceCrossChannelTests(TransactionTestCase):
+    """TKW numbers are shared across channels but allocated under row lock."""
+
+    reset_sequences = True
+
+    CHANNEL_TYPES = (
+        Order.ServiceType.TAKEAWAY,
+        Order.ServiceType.DINE_IN,
+        Order.ServiceType.DRIVE_THROUGH,
+        Order.ServiceType.DELIVERY,  # POS can place delivery; kiosk uses takeaway
+    )
+
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username='tkw-shared-owner',
+            email='tkw-shared-owner@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+            full_name='Owner',
+        )
+        self.customer = UserModel.objects.create_user(
+            username='tkw-shared-cust',
+            email='tkw-shared-cust@example.com',
+            password='pass12345',
+            role=User.Role.CUSTOMER,
+            full_name='Customer',
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='Shared TKW Restaurant',
+            slug='shared-tkw-restaurant',
+            owner=self.owner,
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='shared-tkw-branch',
+            name='Shared TKW Branch',
+            is_active=True,
+            accepts_takeaway=True,
+        )
+
+    def _allocate_and_persist(self, service_type: str, index: int) -> str:
+        from django.db import close_old_connections
+
+        from rb.takeaway_services import generate_takeaway_order_number
+
+        close_old_connections()
+        order_number = generate_takeaway_order_number(self.branch)
+        Order.objects.create(
+            order_number=order_number,
+            user=self.customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=service_type,
+            status=Order.Status.PENDING,
+            subtotal=Decimal('10.00'),
+            tax_amount=Decimal('0.00'),
+            discount_amount=Decimal('0.00'),
+            total_amount=Decimal('10.00'),
+            idempotency_key=f'tkw-shared-{service_type}-{index}-{uuid.uuid4().hex}',
+            payment_method='cash',
+            payment_status=Order.PaymentStatus.PENDING,
+            order_source=Order.OrderSource.POS,
+        )
+        return order_number
+
+    def test_sequential_allocations_are_monotonic_tkw(self):
+        from django.utils import timezone
+
+        from rb.takeaway_services import generate_takeaway_order_number
+
+        year = timezone.now().year
+        n1 = generate_takeaway_order_number(self.branch)
+        Order.objects.create(
+            order_number=n1,
+            user=self.customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+            status=Order.Status.PENDING,
+            subtotal=Decimal('10.00'),
+            tax_amount=Decimal('0.00'),
+            discount_amount=Decimal('0.00'),
+            total_amount=Decimal('10.00'),
+            idempotency_key=f'tkw-seq-1-{uuid.uuid4().hex}',
+            payment_method='cash',
+            payment_status=Order.PaymentStatus.PENDING,
+            order_source=Order.OrderSource.APP,
+        )
+        n2 = generate_takeaway_order_number(self.branch)
+        self.assertEqual(n1, f'TKW-{year}-00001')
+        self.assertEqual(n2, f'TKW-{year}-00002')
+
+    def test_concurrent_mixed_channel_allocations_never_collide(self):
+        """Simulate takeaway + dine-in + DT + POS allocating at once."""
+        jobs = [
+            (self.CHANNEL_TYPES[i % len(self.CHANNEL_TYPES)], i)
+            for i in range(12)
+        ]
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            futures = [
+                executor.submit(self._allocate_and_persist, service_type, index)
+                for service_type, index in jobs
+            ]
+            numbers = [f.result() for f in as_completed(futures)]
+
+        self.assertEqual(len(numbers), 12)
+        self.assertEqual(len(set(numbers)), 12)
+        self.assertEqual(Order.objects.filter(branch=self.branch).count(), 12)
+        self.assertEqual(
+            OrderNumberSequence.objects.filter(branch=self.branch).count(),
+            1,
+        )
+        year = numbers[0].split('-')[1]
+        self.assertTrue(all(n.startswith(f'TKW-{year}-') for n in numbers))
+
+
 class TakeawayModuleSpecTests(TakeawayOrderTestMixin, APITestCase):
     def setUp(self):
         self.owner = UserModel.objects.create_user(
@@ -518,13 +637,39 @@ class TakeawayModuleSpecTests(TakeawayOrderTestMixin, APITestCase):
         order.refresh_from_db()
         self.assertEqual(order.total_amount, original_total)
 
-    def test_tracking_endpoint_without_auth(self):
-        response = self._place_order()
-        order_number = response.data['data']['order_number']
+    def test_tracking_endpoint_requires_owner_auth(self):
+        order = Order.objects.create(
+            order_number='RBSPECTRK1',
+            user=self.customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+            status=Order.Status.PENDING,
+            subtotal=Decimal('200.00'),
+            tax_amount=Decimal('10.00'),
+            total_amount=Decimal('210.00'),
+        )
+
         public_client = APIClient()
-        track = public_client.get(f'/api/orders/track/{order_number}/')
+        anon = public_client.get(f'/api/orders/track/{order.order_number}/')
+        self.assertEqual(anon.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        track = self.client.get(f'/api/orders/track/{order.order_number}/')
         self.assertEqual(track.status_code, status.HTTP_200_OK)
-        self.assertEqual(track.data['data']['order_number'], order_number)
+        self.assertEqual(track.data['data']['order_number'], order.order_number)
         self.assertNotIn('customer_name', track.data['data'])
         self.assertIn('items', track.data['data'])
         self.assertIn('status_logs', track.data['data'])
+
+        other_customer = UserModel.objects.create_user(
+            username='spec-track-other-cust',
+            email='spec-track-other-cust@example.com',
+            password='pass12345',
+            role=User.Role.CUSTOMER,
+        )
+        other_cust_client = APIClient()
+        other_cust_client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(other_customer).access_token}'
+        )
+        foreign = other_cust_client.get(f'/api/orders/track/{order.order_number}/')
+        self.assertEqual(foreign.status_code, status.HTTP_404_NOT_FOUND)

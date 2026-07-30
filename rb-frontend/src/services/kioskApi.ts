@@ -63,6 +63,10 @@ export const kioskApi = {
   activate: (payload: { pin?: string; qr_secret?: string; branch_id?: number }) =>
     api.post<ApiEnvelope<KioskActivateResponse>>('/api/kiosk/activate/', payload),
 
+  /** Confirm device PIN before manual logout (same credential lookup as activate). */
+  verifyPin: (payload: { pin: string }) =>
+    api.post<ApiEnvelope<{ verified: boolean }>>('/api/kiosk/verify-pin/', payload),
+
   heartbeat: () => api.post<ApiEnvelope<{ last_sync: string }>>('/api/kiosk/heartbeat/', {}),
 
   context: () => api.get<ApiEnvelope<KioskActivateResponse>>('/api/kiosk/context/'),

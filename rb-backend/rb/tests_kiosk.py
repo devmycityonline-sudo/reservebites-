@@ -14,6 +14,7 @@ from menu.models import MenuCategory, MenuItem
 from rb.kiosk_auth import generate_qr_secret, issue_kiosk_token
 from rb.models import Branch, Kiosk, KioskPaymentSession, Restaurant, User
 from rb.order_models import Order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -36,7 +37,7 @@ def _webhook_signature(body: bytes, secret: str) -> str:
 class KioskPhase2Mixin:
     def _create_menu_item(self, branch, name='Kiosk Burger', price='150.00'):
         category = MenuCategory.objects.create(branch=branch, name='Mains', is_active=True)
-        return MenuItem.objects.create(
+        return create_menu_item_with_tax(
             category=category,
             branch=branch,
             name=name,
@@ -92,6 +93,30 @@ class KioskManagementTests(KioskPhase2Mixin, APITestCase):
             is_active=True,
             accepts_takeaway=True,
         )
+        # SaaS create-kiosk enforcement (check_can_add_active_kiosk) needs an entitled
+        # branch — AddonModule + active BranchAddonSubscription quantity.
+        from decimal import Decimal
+
+        from rb.saas_billing_models import AddonModule, BranchAddonSubscription
+
+        kiosk_addon, _ = AddonModule.objects.get_or_create(
+            code='kiosk',
+            defaults={
+                'name': 'Kiosk',
+                'billing_unit': AddonModule.BillingUnit.PER_DEVICE,
+                'price_monthly': Decimal('500.00'),
+                'price_annual': Decimal('5000.00'),
+                'is_active': True,
+            },
+        )
+        if not kiosk_addon.is_active:
+            kiosk_addon.is_active = True
+            kiosk_addon.save(update_fields=['is_active'])
+        BranchAddonSubscription.objects.update_or_create(
+            branch=self.branch,
+            addon=kiosk_addon,
+            defaults={'quantity': 2, 'is_active': True},
+        )
         owner_token = RefreshToken.for_user(self.owner)
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {owner_token.access_token}')
@@ -101,13 +126,31 @@ class KioskManagementTests(KioskPhase2Mixin, APITestCase):
 
     def test_owner_creates_kiosk(self):
         response = self.client.post(self.base_url, {'name': 'Entrance Kiosk'}, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            getattr(response, 'data', response.content),
+        )
         self.assertTrue(response.data['success'])
         data = response.data['data']
         self.assertEqual(data['name'], 'Entrance Kiosk')
         self.assertEqual(len(data['pin']), 6)
         self.assertTrue(data['qr_payload']['qr_secret'])
         self.assertTrue(Kiosk.objects.filter(branch=self.branch, name='Entrance Kiosk').exists())
+
+    def test_owner_create_blocked_without_kiosk_entitlement(self):
+        """Entitlement gate remains enforced when capacity is exhausted (0/0)."""
+        from rb.saas_billing_models import AddonModule, BranchAddonSubscription
+
+        addon = AddonModule.objects.get(code='kiosk')
+        BranchAddonSubscription.objects.filter(branch=self.branch, addon=addon).update(
+            quantity=0,
+            is_active=True,
+        )
+        response = self.client.post(self.base_url, {'name': 'Blocked Kiosk'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertIn('Kiosk limit reached', str(response.data))
+        self.assertFalse(Kiosk.objects.filter(branch=self.branch, name='Blocked Kiosk').exists())
 
     def test_owner_lists_kiosks(self):
         Kiosk.objects.create(
@@ -186,6 +229,40 @@ class KioskManagementTests(KioskPhase2Mixin, APITestCase):
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_verify_pin_succeeds_for_active_device(self):
+        kiosk = Kiosk.objects.create(
+            branch=self.branch,
+            name='Logout Gate',
+            pin='482910',
+            qr_secret=generate_qr_secret(),
+        )
+        device = APIClient()
+        device.credentials(HTTP_AUTHORIZATION=f'Bearer {issue_kiosk_token(kiosk)}')
+        response = device.post('/api/kiosk/verify-pin/', {'pin': '482910'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['data']['verified'])
+
+    def test_verify_pin_rejects_wrong_pin(self):
+        kiosk = Kiosk.objects.create(
+            branch=self.branch,
+            name='Logout Gate 2',
+            pin='482910',
+            qr_secret=generate_qr_secret(),
+        )
+        device = APIClient()
+        device.credentials(HTTP_AUTHORIZATION=f'Bearer {issue_kiosk_token(kiosk)}')
+        response = device.post('/api/kiosk/verify-pin/', {'pin': '000000'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_verify_pin_requires_kiosk_token(self):
+        anon = APIClient()
+        response = anon.post('/api/kiosk/verify-pin/', {'pin': '482910'}, format='json')
+        # Unauthenticated device requests are denied (403 from IsKioskDevice / DRF).
+        self.assertIn(
+            response.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
 
 
 class KioskMenuAndOrderTests(KioskPhase2Mixin, APITestCase):

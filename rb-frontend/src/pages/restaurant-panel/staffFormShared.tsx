@@ -88,6 +88,48 @@ export function countEnabledPermissions(perms: StaffPermissions): number {
   return permissionFields.filter(({ key }) => perms[key]).length;
 }
 
+/** Matches backend `validate_staff_password_strength` in rb/staff_password_validation.py */
+export const STAFF_PASSWORD_RULES = [
+  {
+    id: 'length',
+    label: 'At least 8 characters',
+    test: (value: string) => value.length >= 8,
+  },
+  {
+    id: 'upper',
+    label: 'At least one uppercase letter',
+    test: (value: string) => /[A-Z]/.test(value),
+  },
+  {
+    id: 'lower',
+    label: 'At least one lowercase letter',
+    test: (value: string) => /[a-z]/.test(value),
+  },
+  {
+    id: 'digit',
+    label: 'At least one number',
+    test: (value: string) => /\d/.test(value),
+  },
+  {
+    id: 'special',
+    label: 'At least one special character',
+    test: (value: string) => /[^A-Za-z0-9]/.test(value),
+  },
+] as const;
+
+export function getStaffPasswordRuleErrors(password: string): string[] {
+  return STAFF_PASSWORD_RULES.filter((rule) => !rule.test(password)).map((rule) => rule.label);
+}
+
+export function isStaffPasswordStrong(password: string): boolean {
+  return getStaffPasswordRuleErrors(password).length === 0;
+}
+
+export function getPasswordStrength(password: string): number {
+  if (!password) return 0;
+  return STAFF_PASSWORD_RULES.filter((rule) => rule.test(password)).length;
+}
+
 export function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2

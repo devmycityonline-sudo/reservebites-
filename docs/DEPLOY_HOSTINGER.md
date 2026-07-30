@@ -73,6 +73,25 @@ nano /var/www/reservebites/rb-backend/.env
 | `CORS_ALLOWED_ORIGINS` | same as CSRF origins |
 | `DB_PASSWORD` | MySQL password from step 3 |
 | `FRONTEND_URL` | `https://reservebites.com` |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` — **required before go-live** |
+
+### Redis (required for KDS + live orders)
+
+Provision Redis on the VPS and set `REDIS_URL` in `rb-backend/.env` **before go-live**.
+
+Without Redis, Django falls back to `InMemoryChannelLayer`, which only works inside a single process. Multi-device KDS and live-order WebSockets will **silently fail** across workers/devices (staff on one tablet will not see updates from another).
+
+WebSocket auth uses short-lived one-time tickets (`POST /api/ws-ticket/` → `?ticket=`). Tickets are stored in Django’s **cache**. With multiple Daphne/Gunicorn workers, configure a shared Redis cache backend (not per-process local memory/file cache) so a ticket issued by one worker can be resolved by another. See `rb-backend/docs/REDIS.md`.
+
+```bash
+# Confirm Redis is up
+redis-cli ping   # expect PONG
+
+# Confirm Django sees the URL
+grep REDIS_URL /var/www/reservebites/rb-backend/.env
+```
+
+See also `rb-backend/docs/REDIS.md`.
 
 ```bash
 chown reservebites:www-data /var/www/reservebites/rb-backend/.env
@@ -147,23 +166,84 @@ Open `https://yourdomain.com` in a browser.
 
 ---
 
-## 10. SaaS billing cron jobs
+## 10. Cron jobs (version-controlled)
 
-ReserveBites uses **system cron** (not Celery) for subscription billing tasks. Install as the `reservebites` user:
+ReserveBites uses **system cron** (not Celery). The canonical schedule lives in
+[`deploy/crontab`](../deploy/crontab) — do **not** hand-edit a one-off crontab that
+will drift from the repo.
+
+### Install / refresh crontab
+
+After code is on the VPS (and log dir exists):
 
 ```bash
-sudo -u reservebites crontab -e
+# Once:
+mkdir -p /var/log/reservebites
+chown reservebites:reservebites /var/log/reservebites
+
+# Install the checked-in crontab (replaces the reservebites user crontab):
+bash /var/www/reservebites/deploy/scripts/install-crontab.sh
+# Or:
+sudo -u reservebites crontab /var/www/reservebites/deploy/crontab
 ```
 
-Add:
+Verify:
+
+```bash
+sudo -u reservebites crontab -l
+```
+
+Included jobs (see `deploy/crontab` for exact lines):
+
+| Schedule | Command | Purpose |
+|---|---|---|
+| `0 2 * * *` | `run_daily_billing` | SaaS renewal invoicing + reconcile |
+| `0 9 * * *` | `send_trial_reminders` | Trial ending emails |
+| `0 0 * * *` | `sync_todays_reservation_tables` | Mark today’s tables RESERVED |
+| `*/5 * * * *` | `expire_stale_walkin_entries` | Walk-in queue expiry |
+| `*/15 * * * *` | `reconcile_checkout_payments` | Missed/delayed Razorpay checkout webhooks |
+| `0 3 * * 1` | `generate_weekly_settlements --previous-week` | Completed Mon–Sun restaurant settlements |
+
+Example lines (also in `deploy/crontab`):
 
 ```cron
-# Daily renewal invoicing + reconciliation (02:00 IST server time — adjust TZ as needed)
-0 2 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py run_daily_billing >> /var/log/reservebites/daily_billing.log 2>&1
+# Payment reconciliation — every 15 minutes
+*/15 * * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py reconcile_checkout_payments >> /var/log/reservebites/checkout_reconcile.log 2>&1
 
-# Trial ending reminders (09:00 daily)
-0 9 * * * cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py send_trial_reminders >> /var/log/reservebites/trial_reminders.log 2>&1
+# Weekly settlements — every Monday 03:00 (previous completed Mon–Sun week)
+0 3 * * 1 cd /var/www/reservebites/rb-backend && /var/www/reservebites/venv/bin/python manage.py generate_weekly_settlements --previous-week >> /var/log/reservebites/weekly_settlements.log 2>&1
 ```
+
+**Checkout reconcile:** `manage.py reconcile_checkout_payments` lives at
+`rb/management/commands/reconcile_checkout_payments.py`. It sweeps stuck
+`CustomerCheckoutPaymentSession` rows (PENDING, or PAID without an order), syncs
+status from Razorpay, fulfills orders, and logs each reconciled session. Requires
+`RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET`; if keys are missing the command logs a
+warning and skips (does not fail silently). Default min-age is 120s so the browser
+verify path usually wins first.
+
+**Weekly settlements:** Monday 03:00 generates the **previous** completed week
+(Monday–Sunday) via `manage.py generate_weekly_settlements --previous-week`
+(`rb/management/commands/generate_weekly_settlements.py` →
+`generate_weekly_settlements_for_all`). The command is idempotent
+(`get_or_create` per restaurant/branch/week). It builds the settlement **ledger**
+only — automated Razorpay X payouts are not implemented; super-admin still marks
+paid with a UTR. Owner settlement pages also lazy-sync recent weeks on view, so
+opening the owner UI can backfill if cron was missed.
+
+**Logging / alerting:** each job appends to `/var/log/reservebites/*.log`. There is
+**no** pager/Slack alert for failed cron runs yet — treat log review (or a future
+monitoring hook) as a follow-up. Cron stderr is not swallowed; it goes into those files.
+
+### Reservation table status cron (required)
+
+Confirming a future reservation no longer locks floor tables immediately. Production **must** run `sync_todays_reservation_tables` daily at midnight (server local / IST) so tables for today’s confirmed reservations become `RESERVED` before service:
+
+```bash
+/var/www/reservebites/rb-backend/manage.py sync_todays_reservation_tables --dry-run
+```
+
+Without this cron, same-day confirmed bookings may leave tables as `AVAILABLE` until someone reseats/confirms again that day.
 
 ### Razorpay SaaS webhook (required for renewals)
 
@@ -186,20 +266,14 @@ curl -sS -o /dev/null -w "%{http_code}\n" -X POST https://YOUR_DOMAIN/api/saas/p
 # Expect 400 (invalid signature) — proves the route is live, not 404.
 ```
 
-Create log directory once:
-
-```bash
-mkdir -p /var/log/reservebites
-chown reservebites:reservebites /var/log/reservebites
-```
-
-**Verify on the VPS:**
+**Verify billing dry-run on the VPS:**
 
 ```bash
 sudo -u reservebites crontab -l
-# Manual dry run:
 sudo -u reservebites /var/www/reservebites/venv/bin/python \
   /var/www/reservebites/rb-backend/manage.py run_daily_billing --dry-run
+sudo -u reservebites /var/www/reservebites/venv/bin/python \
+  /var/www/reservebites/rb-backend/manage.py generate_weekly_settlements --previous-week
 ```
 
 ---
@@ -263,6 +337,10 @@ Authorized redirect URIs (exact match):
 
 Set VITE_GOOGLE_REDIRECT_URI in each environment's .env file to match
 the exact URI registered above for that environment.
+
+Backend (authorization code + PKCE): set GOOGLE_CLIENT_ID,
+GOOGLE_CLIENT_SECRET, and optionally GOOGLE_REDIRECT_URI in
+rb-backend/.env (same redirect URI as the frontend callback).
 
 Common cause of Error 400 redirect_uri_mismatch:
   - Opening the app on 127.0.0.1 instead of localhost (different string to Google)

@@ -198,6 +198,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
             'assigned_table',
             'joined_at',
             'called_at',
+            'branch',
             'branch_walkin_token',
             'restaurant_name',
             'branch_name',

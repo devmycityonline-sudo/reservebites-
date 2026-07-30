@@ -26,16 +26,16 @@ class JwtLifetimeAndRotationTests(APITestCase):
         self.client = APIClient()
 
     def test_settings_match_hardened_defaults(self):
-        self.assertEqual(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'], timedelta(minutes=60))
+        self.assertEqual(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'], timedelta(minutes=15))
         self.assertEqual(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'], timedelta(days=30))
         self.assertTrue(settings.SIMPLE_JWT['ROTATE_REFRESH_TOKENS'])
         self.assertTrue(settings.SIMPLE_JWT['BLACKLIST_AFTER_ROTATION'])
 
-    def test_access_token_exp_claim_is_about_60_minutes(self):
+    def test_access_token_exp_claim_is_about_15_minutes(self):
         refresh = RefreshToken.for_user(self.user)
         access = refresh.access_token
         lifetime_seconds = int(access['exp']) - int(access['iat'])
-        self.assertAlmostEqual(lifetime_seconds, 60 * 60, delta=5)
+        self.assertAlmostEqual(lifetime_seconds, 15 * 60, delta=5)
 
     def test_refresh_rotation_blacklists_old_refresh_token(self):
         refresh = RefreshToken.for_user(self.user)

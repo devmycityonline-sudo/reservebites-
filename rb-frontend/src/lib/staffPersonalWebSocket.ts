@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getStaffAccessToken } from '@/lib/staffAuth';
+import { fetchWsTicket } from '@/lib/wsTicket';
 
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/$/, '');
@@ -22,9 +23,9 @@ export type StaffPersonalWsPayload =
   | { type: 'waiter_called'; [key: string]: unknown }
   | { type: string; [key: string]: unknown };
 
-export function buildStaffPersonalWebSocketUrl(token: string): string {
+export function buildStaffPersonalWebSocketUrl(ticket: string): string {
   const base = stripTrailingSlash(getWebSocketBaseUrl());
-  const params = new URLSearchParams({ token });
+  const params = new URLSearchParams({ ticket });
   return `${base}/ws/staff/me/?${params.toString()}`;
 }
 
@@ -73,8 +74,8 @@ export function subscribeStaffPersonalRealtime({
 
   const connect = () => {
     if (closed || !enabled) return;
-    const token = getStaffAccessToken();
-    if (!token) {
+    const accessToken = getStaffAccessToken();
+    if (!accessToken) {
       setStatus('closed');
       return;
     }
@@ -82,37 +83,45 @@ export function subscribeStaffPersonalRealtime({
     clearReconnect();
     setStatus('connecting');
 
-    try {
-      socket = new WebSocket(buildStaffPersonalWebSocketUrl(token));
-    } catch {
-      setStatus('error');
-      scheduleReconnect();
-      return;
-    }
-
-    socket.onopen = () => {
-      attempt = 0;
-      setStatus('open');
-    };
-
-    socket.onmessage = (event) => {
-      const payload = parseStaffPersonalWsMessage(String(event.data));
-      if (payload) onMessage(payload);
-    };
-
-    socket.onerror = () => {
-      setStatus('error');
-    };
-
-    socket.onclose = () => {
-      socket = null;
-      if (closed) {
-        setStatus('closed');
+    void (async () => {
+      try {
+        const ticket = await fetchWsTicket(accessToken);
+        if (!ticket || closed) {
+          setStatus('error');
+          scheduleReconnect();
+          return;
+        }
+        socket = new WebSocket(buildStaffPersonalWebSocketUrl(ticket));
+      } catch {
+        setStatus('error');
+        scheduleReconnect();
         return;
       }
-      setStatus('closed');
-      scheduleReconnect();
-    };
+
+      socket.onopen = () => {
+        attempt = 0;
+        setStatus('open');
+      };
+
+      socket.onmessage = (event) => {
+        const payload = parseStaffPersonalWsMessage(String(event.data));
+        if (payload) onMessage(payload);
+      };
+
+      socket.onerror = () => {
+        setStatus('error');
+      };
+
+      socket.onclose = () => {
+        socket = null;
+        if (closed) {
+          setStatus('closed');
+          return;
+        }
+        setStatus('closed');
+        scheduleReconnect();
+      };
+    })();
   };
 
   const scheduleReconnect = () => {

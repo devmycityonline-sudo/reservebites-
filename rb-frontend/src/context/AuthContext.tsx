@@ -8,8 +8,11 @@ import {
   getAdminRefreshToken,
   getAdminUser,
   getAdminAccessToken,
+  getCustomerAccessToken,
   getCustomerRefreshToken,
+  getDeliveryAgentAccessToken,
   getDeliveryAgentRefreshToken,
+  getOwnerAccessToken,
   getOwnerRefreshToken,
   isAdminPath,
   isAdminPanelRole,
@@ -21,6 +24,29 @@ import {
   saveAuth,
   type SessionRole,
 } from '@/lib/auth';
+
+/** Tokens for the portal bucket matching this user role (used when persisting setUser). */
+function getSessionTokensForUser(nextUser: AuthUser): {
+  access: string | null;
+  refresh: string | null;
+} {
+  if (isAdminPanelRole(nextUser.role)) {
+    return { access: getAdminAccessToken(), refresh: getAdminRefreshToken() };
+  }
+  if (nextUser.role === 'restaurant_owner') {
+    return { access: getOwnerAccessToken(), refresh: getOwnerRefreshToken() };
+  }
+  if (nextUser.role === 'delivery_agent') {
+    return {
+      access: getDeliveryAgentAccessToken(),
+      refresh: getDeliveryAgentRefreshToken(),
+    };
+  }
+  if (nextUser.role === 'customer') {
+    return { access: getCustomerAccessToken(), refresh: getCustomerRefreshToken() };
+  }
+  return { access: null, refresh: null };
+}
 import { clearAllBrowserSessions } from '@/lib/sessionReset';
 import { refreshAccessToken } from '@/lib/tokenRefresh';
 import { isKioskRoute } from '@/lib/kioskAuth';
@@ -40,8 +66,8 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** Refresh before access tokens expire (default access lifetime = 60m). */
-const ACCESS_REFRESH_INTERVAL_MS = 45 * 60 * 1000;
+/** Refresh before access tokens expire (default access lifetime = 15m). */
+const ACCESS_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
@@ -110,12 +136,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         return;
       }
 
-      if (isAdminPanelRole(nextUser.role)) {
-        const access = getAdminAccessToken();
-        const refresh = getAdminRefreshToken();
-        if (access && refresh) {
-          saveAuth(access, refresh, nextUser);
-        }
+      // Persist for every portal role (customer included). Auth user is read from
+      // localStorage via resolveIdentity — without saveAuth, updates appear lost.
+      const { access, refresh } = getSessionTokensForUser(nextUser);
+      if (access && refresh) {
+        saveAuth(access, refresh, nextUser);
       }
       setIdentityVersion((prev) => prev + 1);
     },

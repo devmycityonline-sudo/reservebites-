@@ -32,6 +32,9 @@ export interface ReservationTable {
   is_active: boolean;
   position_x: number | null;
   position_y: number | null;
+  /** Present when include_unavailable=1 on available-tables */
+  is_available?: boolean;
+  unavailable_reason?: string | null;
 }
 
 export interface TimeSlot {
@@ -54,6 +57,8 @@ export interface TimeSlot {
 export interface BranchTimeSlotsResponse {
   slots: TimeSlot[];
   online_reservations_configured: boolean;
+  /** IANA timezone from branch business timezone (defaults Asia/Kolkata). */
+  timezone?: string | null;
   message?: string | null;
 }
 
@@ -116,4 +121,42 @@ export interface PaginatedReservations {
   page: number;
   page_size?: number;
   total_pages: number;
+}
+
+export interface BookingLoadSlot {
+  start_time: string;
+  end_time?: string;
+  slot_duration_minutes?: number;
+  booked_count: number;
+  max_capacity: number;
+  remaining_capacity: number;
+  is_full: boolean;
+  unavailable_reason?: string | null;
+  seating_configured?: boolean;
+}
+
+export interface BookingLoadDayRollup {
+  booked_units: number;
+  max_units: number;
+  remaining_units: number;
+}
+
+export interface BookingLoadDay {
+  date: string;
+  slots: BookingLoadSlot[];
+  day_rollup: BookingLoadDayRollup;
+  message?: string | null;
+}
+
+export interface BookingLoadResponse extends BookingLoadDay {
+  online_reservations_configured: boolean;
+  capacity_note?: string | null;
+}
+
+export interface BookingLoadWeekResponse {
+  from_date: string;
+  to_date: string;
+  days: BookingLoadDay[];
+  online_reservations_configured: boolean;
+  capacity_note?: string | null;
 }

@@ -14,10 +14,9 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { computeKioskUnitPrice } from '@/lib/kioskCart';
+import { MAX_ITEM_QUANTITY } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import type { KioskMenuItem } from '@/utils/kioskMenuMapper';
-
-const MAX_ITEM_QUANTITY = 20;
 
 export type KioskCustomizeResult = {
   variantId: number | null;

@@ -89,6 +89,7 @@ import { useBranchOrderLiveUpdates } from "@/hooks/useBranchOrderLiveUpdates";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import type { KdsAggregateTile, KdsMenuItemAvailability } from "@/lib/branchKdsWebSocket";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
+import { invalidateLiveOrderCaches } from "@/lib/liveOrderCache";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 
@@ -698,8 +699,8 @@ const RestaurantStaffLiveOrders = () => {
   const pollingFallbackRef = useRef(true);
 
   const invalidateQueue = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queueQueryKey });
-  }, [queryClient, queueQueryKey]);
+    invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
+  }, [queryClient, restaurantId, branchId]);
 
   useBranchOrderLiveUpdates({
     branchId,
@@ -753,6 +754,8 @@ const RestaurantStaffLiveOrders = () => {
 
     lastPollRef.current = null;
 
+    invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
+
     await Promise.all([
 
       queryClient.invalidateQueries({ queryKey: queueQueryKey }),
@@ -763,7 +766,7 @@ const RestaurantStaffLiveOrders = () => {
 
     ]);
 
-  }, [queryClient, queueQueryKey, aggregateQueryKey, unavailableQueryKey]);
+  }, [queryClient, restaurantId, branchId, queueQueryKey, aggregateQueryKey, unavailableQueryKey]);
 
 
 

@@ -18,23 +18,17 @@ import {
   PermissionsDivider,
   ROLES,
   ROLE_PRESETS,
+  STAFF_PASSWORD_RULES,
   SectionTitle,
   countEnabledPermissions,
   detectRoleFromPermissions,
   fieldInputClass,
+  getPasswordStrength,
+  getStaffPasswordRuleErrors,
+  isStaffPasswordStrong,
   permissionFields,
   type StaffRole,
 } from './staffFormShared';
-
-function getPasswordStrength(password: string): number {
-  if (!password) return 0;
-  let score = 0;
-  if (password.length >= 6) score += 1;
-  if (password.length >= 8) score += 1;
-  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
-  if (/[0-9]/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1;
-  return score;
-}
 
 const OwnerAddStaff = () => {
   const navigate = useNavigate();
@@ -71,6 +65,7 @@ const OwnerAddStaff = () => {
   const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const passwordStrength = getPasswordStrength(password);
+  const passwordRuleErrors = getStaffPasswordRuleErrors(password);
 
   const branchLabel = useMemo(() => {
     if (!branchId) return 'Select branch';
@@ -90,8 +85,12 @@ const OwnerAddStaff = () => {
 
   const handleSubmit = async () => {
     if (!restaurantId) return;
-    if (!name.trim() || !username.trim() || password.length < 8) {
-      toast.error('Name, username, and password (8+ chars) are required');
+    if (!name.trim() || !username.trim()) {
+      toast.error('Name and username are required');
+      return;
+    }
+    if (!isStaffPasswordStrong(password)) {
+      toast.error(passwordRuleErrors[0] ?? 'Password does not meet requirements');
       return;
     }
     if (!branchId) {
@@ -202,7 +201,7 @@ const OwnerAddStaff = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className={cn(fieldInputClass, 'pr-10')}
-                  placeholder="Minimum 8 characters"
+                  placeholder="8+ chars, upper, lower, number, special"
                 />
                 <button
                   type="button"
@@ -214,9 +213,9 @@ const OwnerAddStaff = () => {
                 </button>
               </div>
               <div className="mt-2 flex gap-1.5">
-                {[0, 1, 2, 3].map((segment) => (
+                {STAFF_PASSWORD_RULES.map((rule, segment) => (
                   <div
-                    key={segment}
+                    key={rule.id}
                     className="h-1 flex-1 rounded-full transition-all duration-200 ease-in-out"
                     style={{
                       background:
@@ -227,6 +226,24 @@ const OwnerAddStaff = () => {
                   />
                 ))}
               </div>
+              {password.length > 0 ? (
+                <ul className="mt-2 space-y-1" aria-live="polite">
+                  {STAFF_PASSWORD_RULES.map((rule) => {
+                    const ok = rule.test(password);
+                    return (
+                      <li
+                        key={rule.id}
+                        className={cn(
+                          'text-[11px]',
+                          ok ? 'text-emerald-600' : 'text-red-600',
+                        )}
+                      >
+                        {ok ? '✓' : '✗'} {rule.label}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">

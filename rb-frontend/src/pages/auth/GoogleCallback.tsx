@@ -18,9 +18,9 @@ const GoogleCallback = () => {
     handledRef.current = true;
 
     const completeSignIn = async () => {
-      const { token, error } = parseGoogleCallbackParams();
+      const { code, codeVerifier, error } = parseGoogleCallbackParams();
 
-      if (!token) {
+      if (!code || !codeVerifier) {
         toast.error(error || "Google sign-in failed");
         navigate("/", { replace: true });
         return;
@@ -28,7 +28,7 @@ const GoogleCallback = () => {
 
       try {
         setStatus("Verifying your account...");
-        const data = await authenticateWithGoogle(token);
+        const data = await authenticateWithGoogle(code, codeVerifier);
         login(data.access, data.refresh, data.user);
         toast.success("Signed in with Google");
         if (shouldRouteToOnboarding(data.is_new_user)) {

@@ -2,11 +2,16 @@
 
 import datetime
 import re
-from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from rest_framework import serializers
 
+from rb.business_timezone import (
+    BUSINESS_TZ,
+    business_local_now_for,
+    business_tz_name,
+    combine_business_datetime,
+)
 from rb.models import Branch, Reservation, TimeSlot
 from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
 
@@ -16,8 +21,10 @@ CAPACITY_STATUSES = (
     Reservation.Status.SEATED,
 )
 
-# Reservation times / operating hours are India-local; Django TIME_ZONE is UTC.
-RESERVATION_TZ = ZoneInfo('Asia/Kolkata')
+# Back-compat alias — prefer resolve_business_tz / BUSINESS_TZ from business_timezone.
+# Availability windows use the branch record via business_timezone helpers, not a
+# reservation-only hard-coded IST constant.
+RESERVATION_TZ = BUSINESS_TZ
 # Customer bookings must start at least this far in the future (prep / arrival buffer).
 MIN_BOOKING_LEAD_MINUTES = 30
 
@@ -37,18 +44,18 @@ ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
-def reservation_local_now():
-    from django.utils import timezone
+def reservation_local_now(*, branch=None, restaurant=None, now=None):
+    """Restaurant-local 'now'. Timezone from branch/restaurant via business_timezone."""
+    return business_local_now_for(branch=branch, restaurant=restaurant, now=now)
 
-    return timezone.now().astimezone(RESERVATION_TZ)
 
-
-def reservation_datetime(reservation_date, reservation_time):
-    """Interpret a calendar date + clock time as Asia/Kolkata (not UTC)."""
-    return datetime.datetime.combine(
+def reservation_datetime(reservation_date, reservation_time, *, branch=None, restaurant=None):
+    """Interpret a calendar date + clock time in the branch business timezone (not UTC)."""
+    return combine_business_datetime(
         reservation_date,
         reservation_time,
-        tzinfo=RESERVATION_TZ,
+        branch=branch,
+        restaurant=restaurant,
     )
 
 
@@ -58,10 +65,21 @@ def is_reservation_slot_bookable(
     *,
     now=None,
     min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
+    branch=None,
+    restaurant=None,
 ) -> bool:
-    """True when the slot starts after now + lead buffer in restaurant-local time."""
-    now = now or reservation_local_now()
-    start = reservation_datetime(reservation_date, reservation_time)
+    """True when the slot starts after now + lead buffer in restaurant-local time.
+
+    Local clock / calendar day come from ``business_timezone.resolve_business_tz``
+    (branch or restaurant field when set; otherwise Asia/Kolkata).
+    """
+    now = now or reservation_local_now(branch=branch, restaurant=restaurant)
+    start = reservation_datetime(
+        reservation_date,
+        reservation_time,
+        branch=branch,
+        restaurant=restaurant,
+    )
     return start > now + datetime.timedelta(minutes=min_lead_minutes)
 
 
@@ -99,6 +117,7 @@ def validate_reservation_booking_allowed(
     reservation_time,
     *,
     min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
+    enforce_advance_booking_limit=True,
 ):
     restaurant = branch.restaurant
     if not branch.is_active:
@@ -119,12 +138,26 @@ def validate_reservation_booking_allowed(
         reservation_date,
         reservation_time,
         min_lead_minutes=min_lead_minutes,
+        branch=branch,
+        restaurant=restaurant,
     ):
         if min_lead_minutes > 0:
             raise serializers.ValidationError(
                 f'Reservation must be at least {min_lead_minutes} minutes in the future.'
             )
         raise serializers.ValidationError('Reservation must be in the future.')
+
+    # Restaurant.advance_booking_days: max days ahead customers may book (inclusive of today+N).
+    # 0 / unset → unlimited (owner may clear the window in settings). Staff/phone may bypass.
+    if enforce_advance_booking_limit:
+        days = int(getattr(restaurant, 'advance_booking_days', 0) or 0)
+        if days > 0:
+            today = reservation_local_now(branch=branch, restaurant=restaurant).date()
+            max_date = today + datetime.timedelta(days=days)
+            if reservation_date > max_date:
+                raise serializers.ValidationError(
+                    f'This restaurant only accepts bookings up to {days} days in advance.'
+                )
 
 
 def get_owner_capacity_ceiling(branch: Branch, reservation_date, reservation_time):
@@ -220,6 +253,7 @@ def create_reservation_atomically(
     *,
     min_lead_minutes=MIN_BOOKING_LEAD_MINUTES,
     allow_without_tables=False,
+    enforce_advance_booking_limit=True,
     **reservation_kwargs,
 ) -> Reservation:
     branch = reservation_kwargs['branch']
@@ -232,6 +266,7 @@ def create_reservation_atomically(
         reservation_date,
         reservation_time,
         min_lead_minutes=min_lead_minutes,
+        enforce_advance_booking_limit=enforce_advance_booking_limit,
     )
     assert_slot_has_capacity(
         branch,
@@ -243,3 +278,8 @@ def create_reservation_atomically(
         allow_without_tables=allow_without_tables,
     )
     return Reservation.objects.create(**reservation_kwargs)
+
+
+def reservation_timezone_name(*, branch=None, restaurant=None) -> str:
+    """IANA timezone string for slot APIs (defaults to Asia/Kolkata)."""
+    return business_tz_name(branch=branch, restaurant=restaurant)

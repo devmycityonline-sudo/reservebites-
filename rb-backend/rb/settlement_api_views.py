@@ -289,6 +289,12 @@ class AdminSettlementMarkPaidView(APIView):
                 f'(current status: {settlement.status}).',
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        bank = getattr(settlement.restaurant, 'payout_bank_detail', None)
+        if not bank or not bank.is_verified:
+            return error_response(
+                'Cannot mark paid — restaurant bank details are missing or not verified.',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         transaction_id = str(request.data.get('transaction_id', '')).strip()
         if not transaction_id:
             return error_response('transaction_id is required.', status.HTTP_400_BAD_REQUEST)

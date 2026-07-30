@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import { cartApi } from '@/services/customerApi';
 import { getAccessToken, isAdminPath } from '@/lib/auth';
 import { isKioskRoute } from '@/lib/kioskAuth';
+import { MAX_ITEM_QUANTITY } from '@/lib/constants';
 import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
 import { toApiServiceType } from '@/types/offer';
 import { useAuth } from '@/context/AuthContext';
@@ -11,6 +13,7 @@ import type { Offer } from '@/types/offer';
 import {
   addGuestCartItem,
   clearGuestCart,
+  guestCartPayloadsForServerSync,
   guestCartPreviewItems,
   guestCartToApi,
   loadGuestCart,
@@ -117,10 +120,40 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       const guest = loadGuestCart();
       if (guest?.items.length) {
-        for (const line of guest.items) {
-          await cartApi.addItem(line.payload);
+        try {
+          const { payloads, clamped } = guestCartPayloadsForServerSync(guest);
+          if (clamped) {
+            toast.warning(
+              `Some item quantities were adjusted to the maximum of ${MAX_ITEM_QUANTITY}.`,
+            );
+          }
+
+          // Diff against live server cart so a mid-merge retry does not duplicate lines.
+          let serverCart = (await cartApi.get()).data;
+          for (const payload of payloads) {
+            const existing =
+              serverCart.branch === payload.branch_id
+                ? serverCart.items.find((item) => item.menu_item === payload.menu_item_id)
+                : undefined;
+
+            if (existing) {
+              if (payload.quantity > existing.quantity) {
+                const updated = await cartApi.updateItem(existing.id, payload.quantity);
+                serverCart = updated.data;
+              }
+              // Server qty equal or higher — skip (already synced).
+              continue;
+            }
+
+            const added = await cartApi.addItem(payload);
+            serverCart = added.data;
+          }
+
+          clearGuestCart();
+        } catch {
+          toast.error('Some cart items could not be synced — please check your cart');
+          // Keep guest localStorage until a full merge succeeds.
         }
-        clearGuestCart();
       }
       const res = await cartApi.get();
       setCart(res.data);

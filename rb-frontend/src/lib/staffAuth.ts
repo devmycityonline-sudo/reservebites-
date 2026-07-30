@@ -1,29 +1,10 @@
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { clearPosDeviceSession, savePosDeviceSession } from '@/lib/deviceSession';
 import { saveStaffSaasAccessSnapshot, type StaffSaasAccess } from '@/lib/staffSaasAccess';
- 
-export const STAFF_KEYS = {
-  access: 'staff_access',
-  refresh: 'staff_refresh',
-  permissions: 'staff_permissions',
-  staffId: 'staff_id',
-  staffRole: 'staff_role',
-  userId: 'staff_user_id',
-  restaurantId: 'staff_restaurant_id',
-  restaurantName: 'staff_restaurant_name',
-  restaurantLogo: 'staff_restaurant_logo',
-  restaurantSlug: 'staff_restaurant_slug',
-  branchId: 'staff_branch_id',
-  branchName: 'staff_branch_name',
-  branchCode: 'staff_branch_code',
-  branchAddress: 'staff_branch_address',
-  hasAllBranches: 'staff_has_all_branches',
-  staffName: 'staff_name',
-  username: 'staff_username',
-  posSessionId: 'staff_pos_session_id',
-  saasAccess: 'staff_saas_access',
-} as const;
- 
+import { STAFF_KEYS } from '@/lib/authStorageKeys';
+import { clearAllBrowserSessions } from '@/lib/sessionReset';
+
+export { STAFF_KEYS }; 
 export const STAFF_BRANCH_CHANGED_EVENT = 'staff-branch-changed';
  
 export interface StaffPermissions {
@@ -227,6 +208,10 @@ export function buildStaffLoginPath(slug?: string | null, code?: string | null):
 }
  
 export function saveStaffSession(data: StaffLoginData) {
+  // Force single-session: wipe every other portal / kiosk session first
+  // (same policy as saveKioskSession / AuthContext.login).
+  clearAllBrowserSessions();
+
   localStorage.setItem(STAFF_KEYS.access, data.access);
   localStorage.setItem(STAFF_KEYS.refresh, data.refresh);
   localStorage.setItem(STAFF_KEYS.permissions, JSON.stringify(data.permissions));

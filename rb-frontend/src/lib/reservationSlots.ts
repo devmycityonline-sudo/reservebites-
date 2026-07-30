@@ -1,12 +1,21 @@
 import type { TimeSlot } from '@/types/reservation';
 
-/** Matches backend MIN_BOOKING_LEAD_MINUTES — India restaurant-local time. */
+/** Matches backend MIN_BOOKING_LEAD_MINUTES. */
 export const RESERVATION_LEAD_MINUTES = 30;
-export const RESERVATION_TIMEZONE = 'Asia/Kolkata';
 
-function istParts(date: Date = new Date()) {
+/**
+ * Default business timezone — same as backend `BUSINESS_TZ` / `business_timezone`.
+ * Prefer the `timezone` field from branch time-slot API responses when present.
+ * India branches without a field keep Asia/Kolkata (identical to prior hard-coded IST).
+ */
+export const DEFAULT_BUSINESS_TIMEZONE = 'Asia/Kolkata';
+
+/** @deprecated Prefer DEFAULT_BUSINESS_TIMEZONE or an explicit branch timezone. */
+export const RESERVATION_TIMEZONE = DEFAULT_BUSINESS_TIMEZONE;
+
+function localParts(timeZone: string, date: Date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: RESERVATION_TIMEZONE,
+    timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -29,16 +38,25 @@ function istParts(date: Date = new Date()) {
   };
 }
 
-/** Minutes since local midnight in Asia/Kolkata for "now", plus lead buffer. */
-export function istCutoffMinutesFromMidnight(leadMinutes = RESERVATION_LEAD_MINUTES): {
+/**
+ * Minutes since local midnight in the branch business timezone for "now", plus lead buffer.
+ * Timezone comes from the branch record (API), not a hard-coded IST offset.
+ */
+export function cutoffMinutesFromMidnight(
+  leadMinutes = RESERVATION_LEAD_MINUTES,
+  timeZone: string = DEFAULT_BUSINESS_TIMEZONE,
+): {
   todayYmd: string;
   cutoffMinutes: number;
 } {
-  const now = istParts();
+  const now = localParts(timeZone);
   const todayYmd = `${now.year}-${String(now.month).padStart(2, '0')}-${String(now.day).padStart(2, '0')}`;
   const cutoffMinutes = now.hour * 60 + now.minute + now.second / 60 + leadMinutes;
   return { todayYmd, cutoffMinutes };
 }
+
+/** @deprecated Use cutoffMinutesFromMidnight */
+export const istCutoffMinutesFromMidnight = cutoffMinutesFromMidnight;
 
 function slotStartMinutes(startTime: string): number {
   const [h, m] = startTime.split(':').map(Number);
@@ -46,16 +64,17 @@ function slotStartMinutes(startTime: string): number {
 }
 
 /**
- * Hide past / too-soon slots for TODAY (IST). Future calendar dates are unchanged.
- * Defense-in-depth — backend is the source of truth.
+ * Hide past / too-soon slots for TODAY in the branch business timezone.
+ * Future calendar dates are unchanged. Defense-in-depth — backend is source of truth.
  */
 export function filterBookableReservationSlots(
   slots: TimeSlot[],
   dateYmd: string,
   leadMinutes = RESERVATION_LEAD_MINUTES,
+  timeZone: string = DEFAULT_BUSINESS_TIMEZONE,
 ): TimeSlot[] {
   if (!dateYmd || slots.length === 0) return slots;
-  const { todayYmd, cutoffMinutes } = istCutoffMinutesFromMidnight(leadMinutes);
+  const { todayYmd, cutoffMinutes } = cutoffMinutesFromMidnight(leadMinutes, timeZone);
   if (dateYmd < todayYmd) return [];
   if (dateYmd > todayYmd) return slots;
   return slots.filter((slot) => slotStartMinutes(slot.start_time) > cutoffMinutes);

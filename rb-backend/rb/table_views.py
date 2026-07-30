@@ -177,7 +177,19 @@ def _apply_table_list_filters(queryset, request, *, branch=None):
         if staff is None:
             queryset = queryset.none()
         else:
-            queryset = queryset.filter(assigned_waiter_id=staff.id)
+            # Include full merge groups when the waiter is assigned to any member
+            # (ANY-member service rule — same as deny_unless_can_service_table).
+            merge_group_ids = (
+                queryset.filter(
+                    assigned_waiter_id=staff.id,
+                    merge_group_id__isnull=False,
+                )
+                .values_list('merge_group_id', flat=True)
+                .distinct()
+            )
+            queryset = queryset.filter(
+                Q(assigned_waiter_id=staff.id) | Q(merge_group_id__in=merge_group_ids)
+            )
 
     available_for = request.query_params.get('available_for')
     if available_for is not None:
@@ -525,10 +537,12 @@ class TableMergeView(APIView):
 
         try:
             tables = lock_tables_for_merge(branch, table_ids)
+            # Manual merge only links tables; stay available until a booking/order is attached.
+            # Walk-in merge_and_call passes its own status (RESERVED) and is unchanged.
             _merge_group_id, primary, payload = apply_table_merge(
                 tables,
                 primary_id,
-                status=Table.Status.OCCUPIED,
+                status=Table.Status.AVAILABLE,
             )
         except ValueError as exc:
             return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)
@@ -837,3 +851,54 @@ class PublicTableOrderCreateView(APIView):
             message='Order placed.',
             status=status.HTTP_201_CREATED,
         )
+
+
+class PublicTableOrderStatusView(APIView):
+    """
+    GET /api/table/<uuid:token>/orders/<order_number>/
+
+    Table-QR guests track status without customer login. Access requires the
+    unguessable table QR token and a matching *active* dine-in order for that
+    table — not bare order-number enumeration.
+
+    Residual risk (documented): `Table.qr_token` is a static UUID printed on
+    the physical table QR. Possession of that token can track any *in-progress*
+    order at that table until it reaches a terminal status. Historical /
+    completed orders are intentionally not returned.
+    """
+
+    permission_classes = [AllowAny]
+
+    # Past parties must not remain readable via the printed QR after the meal ends.
+    _TRACKABLE_STATUSES = (
+        'pending',
+        'accepted',
+        'confirmed',
+        'preparing',
+        'ready',
+        'ready_for_pickup',
+    )
+
+    def get(self, request, token, order_number):
+        from rb.order_models import Order
+        from rb.takeaway_serializers import OrderTrackSerializer
+
+        table = _resolve_active_table_for_token(token)
+        if table is None:
+            return error_response('Table not found.', status=status.HTTP_404_NOT_FOUND)
+
+        order = (
+            Order.objects.filter(
+                order_number=order_number,
+                branch_id=table.branch_id,
+                service_type=Order.ServiceType.DINE_IN,
+                table_number=str(table.table_number),
+                status__in=self._TRACKABLE_STATUSES,
+            )
+            .select_related('branch', 'restaurant', 'delivery_address', 'delivery_agent')
+            .prefetch_related('items', 'status_logs')
+            .first()
+        )
+        if order is None:
+            return error_response('Order not found.', status=status.HTTP_404_NOT_FOUND)
+        return success_response(OrderTrackSerializer(order).data)

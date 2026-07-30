@@ -45,6 +45,7 @@ import { computePosDraftTotals, computePosServiceCharge } from '@/lib/posTotals'
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
 import { printPosBillReceipt } from '@/lib/printPosBill';
+import { invalidateLiveOrderCaches } from '@/lib/liveOrderCache';
 import { taxPreviewApi } from '@/services/taxPreviewApi';
 import StaffBranchGate from '@/components/staff/StaffBranchGate';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
@@ -772,11 +773,9 @@ function PosWorkspace() {
   };
 
   const invalidatePosQueries = () => {
-    void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
     void queryClient.invalidateQueries({ queryKey: ['pos-tables', restaurantId, branchId] });
     void queryClient.invalidateQueries({ queryKey: ['pos-held-orders', branchId] });
-    void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
+    invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
   };
 
   const holdOrderMutation = useMutation({
@@ -947,10 +946,8 @@ function PosWorkspace() {
       if (!printKot(order, branchName)) {
         toast.message('Allow pop-ups to print KOT');
       }
-      void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
       void queryClient.invalidateQueries({ queryKey: ['pos-tables', restaurantId, branchId] });
-      void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
-      void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : 'Failed to send to kitchen');
@@ -1015,8 +1012,7 @@ function PosWorkspace() {
         toast.message('Allow pop-ups to print amend KOT');
       }
       toast.success('Order amended');
-      void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
-      void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : 'Amend failed');

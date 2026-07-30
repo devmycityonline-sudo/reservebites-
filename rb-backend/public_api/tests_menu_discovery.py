@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, Restaurant
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 from rb.offer_models import Offer
 
 User = get_user_model()
@@ -125,7 +126,7 @@ class PublicMenuItemDiscoverTests(TestCase):
         is_featured=False,
     ):
         category = MenuCategory.objects.create(branch=branch, name='Mains', slug=f'{branch.branch_code}-mains')
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=category,
             branch=branch,
             name=name,

@@ -4,6 +4,7 @@ from rest_framework.test import APIClient
 
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, Restaurant
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 from rb.order_models import Order, OrderItem
 from public_api.suggestions import get_explore_cuisines_for_city, get_popular_dishes_for_city
 
@@ -66,7 +67,7 @@ class SearchSuggestionsTests(TestCase):
             is_active=True,
             is_disabled_by_admin=False,
         )
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.mumbai_branch,
             name='Paneer Tikka',

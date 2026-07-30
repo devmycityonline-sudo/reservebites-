@@ -15,6 +15,7 @@ from rb.pos_services import (
     hold_pos_order,
     recall_pos_order,
 )
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -55,7 +56,7 @@ class PosHoldRecallTests(APITestCase):
             status=Table.Status.AVAILABLE,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Hold Burger',

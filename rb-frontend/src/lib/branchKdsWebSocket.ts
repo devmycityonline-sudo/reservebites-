@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken } from '@/lib/auth';
+import { fetchWsTicket } from '@/lib/wsTicket';
 
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/$/, '');
@@ -53,10 +54,10 @@ export function getWebSocketBaseUrl(): string {
 export function buildBranchKdsWebSocketUrl(
   restaurantId: number,
   branchId: number,
-  token: string,
+  ticket: string,
 ): string {
   const base = stripTrailingSlash(getWebSocketBaseUrl());
-  const params = new URLSearchParams({ token });
+  const params = new URLSearchParams({ ticket });
   return `${base}/ws/restaurants/${restaurantId}/branches/${branchId}/kds/?${params.toString()}`;
 }
 
@@ -88,9 +89,9 @@ export function subscribeBranchKdsLiveUpdates({
   usePollingFallback: boolean;
   close: () => void;
 } {
-  const token = getAccessToken();
+  const accessToken = getAccessToken();
   let closed = false;
-  let usePollingFallback = !enabled || !restaurantId || !branchId || !token;
+  let usePollingFallback = !enabled || !restaurantId || !branchId || !accessToken;
   let socket: WebSocket | null = null;
 
   const triggerFallback = () => {
@@ -99,20 +100,27 @@ export function subscribeBranchKdsLiveUpdates({
     onFallback?.();
   };
 
-  if (!usePollingFallback) {
-    try {
-      socket = new WebSocket(buildBranchKdsWebSocketUrl(restaurantId, branchId, token!));
-      socket.onmessage = (event) => {
-        const payload = parseBranchKdsWsMessage(String(event.data));
-        if (payload) onUpdate(payload);
-      };
-      socket.onerror = () => triggerFallback();
-      socket.onclose = () => {
-        if (!closed) triggerFallback();
-      };
-    } catch {
-      triggerFallback();
-    }
+  if (!usePollingFallback && accessToken) {
+    void (async () => {
+      try {
+        const ticket = await fetchWsTicket(accessToken);
+        if (!ticket || closed) {
+          triggerFallback();
+          return;
+        }
+        socket = new WebSocket(buildBranchKdsWebSocketUrl(restaurantId, branchId, ticket));
+        socket.onmessage = (event) => {
+          const payload = parseBranchKdsWsMessage(String(event.data));
+          if (payload) onUpdate(payload);
+        };
+        socket.onerror = () => triggerFallback();
+        socket.onclose = () => {
+          if (!closed) triggerFallback();
+        };
+      } catch {
+        triggerFallback();
+      }
+    })();
   }
 
   return {

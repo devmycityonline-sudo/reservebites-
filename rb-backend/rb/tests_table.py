@@ -156,6 +156,44 @@ class TableManagementTests(TestCase):
         self.assertEqual(table.status, Table.Status.RESERVED)
         self.assertEqual(table.version, 1)
 
+    def test_owner_merge_sets_status_available_not_occupied(self):
+        """Manual Table Management merge only links tables; stay available until booked."""
+        from rb.models import Floor
+
+        floor = Floor.objects.create(branch=self.branch, name='Main', display_order=1)
+        t8 = Table.objects.create(
+            branch=self.branch,
+            floor=floor,
+            table_number='T8',
+            capacity=10,
+            min_capacity=6,
+            status=Table.Status.AVAILABLE,
+        )
+        t9 = Table.objects.create(
+            branch=self.branch,
+            floor=floor,
+            table_number='t9',
+            capacity=10,
+            min_capacity=7,
+            status=Table.Status.AVAILABLE,
+        )
+        response = self.client.post(
+            f'{self.base_url}merge/',
+            {'table_ids': [t8.id, t9.id], 'primary_table_id': t8.id},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        t8.refresh_from_db()
+        t9.refresh_from_db()
+        self.assertIsNotNone(t8.merge_group_id)
+        self.assertEqual(t8.merge_group_id, t9.merge_group_id)
+        self.assertTrue(t8.is_merge_primary)
+        self.assertFalse(t9.is_merge_primary)
+        self.assertEqual(t8.status, Table.Status.AVAILABLE)
+        self.assertEqual(t9.status, Table.Status.AVAILABLE)
+        self.assertEqual(response.data['data']['combined_capacity'], 20)
+
 
 WAITER_PERMISSIONS = {
     'orders': True,
@@ -491,3 +529,129 @@ class TableFloorAccessControlTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.own_table.refresh_from_db()
         self.assertEqual(self.own_table.assigned_waiter_id, self.other_waiter.id)
+
+    def _merge_own_and_other_with_mixed_assignments(self):
+        """Merge own_table (waiter) + other_table (other_waiter); primary = own."""
+        for table in (self.own_table, self.other_table):
+            table.status = Table.Status.AVAILABLE
+            table.guest_count = 0
+            table.merge_group_id = None
+            table.is_merge_primary = False
+            table.version = 0
+            table.save(
+                update_fields=[
+                    'status',
+                    'guest_count',
+                    'merge_group_id',
+                    'is_merge_primary',
+                    'version',
+                    'updated_at',
+                ]
+            )
+        merge = self.manager_client.post(
+            f'{self.base_url}merge/',
+            {
+                'table_ids': [self.own_table.id, self.other_table.id],
+                'primary_table_id': self.own_table.id,
+            },
+            format='json',
+        )
+        self.assertEqual(merge.status_code, status.HTTP_200_OK)
+        self.own_table.refresh_from_db()
+        self.other_table.refresh_from_db()
+        # Keep mixed assignments after merge (merge does not clear assigned_waiter).
+        self.own_table.assigned_waiter = self.waiter
+        self.own_table.status = Table.Status.OCCUPIED
+        self.own_table.guest_count = 4
+        self.own_table.save(
+            update_fields=['assigned_waiter', 'status', 'guest_count', 'updated_at']
+        )
+        self.other_table.assigned_waiter = self.other_waiter
+        self.other_table.status = Table.Status.OCCUPIED
+        self.other_table.save(update_fields=['assigned_waiter', 'status', 'updated_at'])
+        self.own_table.refresh_from_db()
+        self.other_table.refresh_from_db()
+        self.assertIsNotNone(self.own_table.merge_group_id)
+        self.assertEqual(self.own_table.merge_group_id, self.other_table.merge_group_id)
+
+    def test_waiter_can_service_other_member_of_merge_group(self):
+        """ANY-member: waiter assigned on A can update status on B in the same group."""
+        self._merge_own_and_other_with_mixed_assignments()
+        response = self.waiter_client.patch(
+            f'{self.base_url}{self.other_table.id}/status/',
+            {'status': Table.Status.CLEANING, 'version': self.other_table.version},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.own_table.refresh_from_db()
+        self.other_table.refresh_from_db()
+        self.assertEqual(self.own_table.status, Table.Status.CLEANING)
+        self.assertEqual(self.other_table.status, Table.Status.CLEANING)
+
+    def test_outsider_waiter_cannot_service_merge_group(self):
+        """Waiter not assigned to any member still cannot manage the group."""
+        from rb.models import RestaurantStaff
+
+        outsider_user = UserModel.objects.create_user(
+            username='outsider_waiter',
+            email='outsider_waiter@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_STAFF,
+            full_name='Outsider',
+        )
+        RestaurantStaff.objects.create(
+            user=outsider_user,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            role=RestaurantStaff.StaffRole.STAFF,
+            permissions=WAITER_PERMISSIONS,
+            is_active=True,
+        )
+        self._merge_own_and_other_with_mixed_assignments()
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(outsider_user).access_token}'
+        )
+        response = client.patch(
+            f'{self.base_url}{self.own_table.id}/status/',
+            {'status': Table.Status.CLEANING, 'version': self.own_table.version},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_after_split_waiter_permissions_revert_to_own_table(self):
+        """After split, ANY-member no longer applies — only the assigned table."""
+        self._merge_own_and_other_with_mixed_assignments()
+        split = self.manager_client.post(
+            f'{self.base_url}{self.own_table.id}/split/',
+            {},
+            format='json',
+        )
+        self.assertEqual(split.status_code, status.HTTP_200_OK)
+        self.own_table.refresh_from_db()
+        self.other_table.refresh_from_db()
+        self.assertIsNone(self.own_table.merge_group_id)
+        self.assertIsNone(self.other_table.merge_group_id)
+
+        denied = self.waiter_client.patch(
+            f'{self.base_url}{self.other_table.id}/status/',
+            {'status': Table.Status.AVAILABLE, 'version': self.other_table.version},
+            format='json',
+        )
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        ok = self.waiter_client.patch(
+            f'{self.base_url}{self.own_table.id}/status/',
+            {'status': Table.Status.AVAILABLE, 'version': self.own_table.version},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+
+    def test_assigned_to_me_includes_full_merge_group(self):
+        """My-tables list expands to every member when assigned to any one."""
+        self._merge_own_and_other_with_mixed_assignments()
+        response = self.waiter_client.get(f'{self.base_url}?assigned_to_me=true')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row['id'] for row in response.data['data']}
+        self.assertIn(self.own_table.id, ids)
+        self.assertIn(self.other_table.id, ids)

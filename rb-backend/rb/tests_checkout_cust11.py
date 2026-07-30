@@ -10,6 +10,7 @@ from menu.models import MenuCategory, MenuItem
 from rb.checkout_amount_guard import checkout_amounts_match
 from rb.models import Branch, CustomerAddress, Restaurant
 from rb.order_models import Cart, CartItem, CustomerCheckoutPaymentSession, Order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 from rb.tests_checkout_payments import RAZORPAY_ENV, _payment_signature
 
 User = get_user_model()
@@ -56,7 +57,7 @@ class PlaceOrderCust11Tests(APITestCase):
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Cust11 Bowl',
@@ -168,7 +169,7 @@ class CheckoutPriceDriftTests(APITestCase):
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Drift Plate',

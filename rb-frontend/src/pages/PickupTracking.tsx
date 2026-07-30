@@ -164,6 +164,14 @@ const PickupTracking = () => {
             status: payload.status as TakeawayOrderStatus,
             updated_at: payload.updated_at ?? current.updated_at,
             estimated_ready_time: payload.estimated_ready_at ?? current.estimated_ready_time,
+            cancelled_reason:
+              payload.cancelled_reason !== undefined
+                ? payload.cancelled_reason
+                : current.cancelled_reason,
+            rejection_reason:
+              payload.rejection_reason !== undefined
+                ? payload.rejection_reason
+                : current.rejection_reason,
           };
         },
       );
@@ -420,9 +428,17 @@ const PickupTracking = () => {
 
           {isTerminalBad ? (
             <div className="border-t border-red-100 bg-red-50 px-5 py-4">
-              <p className="font-semibold text-red-800">Order {track.status}</p>
+              <p className="font-semibold text-red-800">
+                {track.status === "cancelled"
+                  ? "Your order has been cancelled"
+                  : track.status === "rejected"
+                    ? "Your order was declined by the restaurant"
+                    : `Order ${track.status}`}
+              </p>
               <p className="mt-1 text-sm text-red-700">
-                {track.rejection_reason || track.cancelled_reason || "This order is no longer active."}
+                {track.rejection_reason ||
+                  track.cancelled_reason ||
+                  "This order is no longer active."}
               </p>
             </div>
           ) : null}
@@ -681,31 +697,26 @@ const PickupTracking = () => {
 
           {/* Sidebar */}
           <div className="space-y-5 lg:col-span-2">
-            {/* Restaurant location */}
-            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
-              <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
-                <MapPin className="h-4 w-4 text-[#f05a28]" />
-                {labels.locationTitle}
-              </h3>
-              <p className="font-semibold text-gray-900">{track.branch_name}</p>
-              <p className="mt-1 text-sm leading-relaxed text-gray-600">
-                {track.branch_address || "Address not available"}
-              </p>
-              {isDineIn && track.table_number ? (
-                <p className="mt-4 rounded-xl bg-orange-50 px-3 py-2 text-sm font-medium text-orange-800">
-                  Serving at table {track.table_number}
-                </p>
-              ) : null}
-              {directionsUrl ? (
-                <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-4 block">
-                  <Button className="h-11 w-full rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
-                    <Navigation className="mr-2 h-4 w-4" />
-                    {isDineIn ? "Restaurant directions" : "Get directions"}
-                    <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-70" />
-                  </Button>
-                </a>
-              ) : null}
-            </section>
+            {/* Restaurant location — takeaway / drive-through only (dine-in guest is already seated) */}
+            {!isDineIn && track.branch_address ? (
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm lg:sticky lg:top-6">
+                <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-gray-900">
+                  <MapPin className="h-4 w-4 text-[#f05a28]" />
+                  {labels.locationTitle}
+                </h3>
+                <p className="font-semibold text-gray-900">{track.branch_name}</p>
+                <p className="mt-1 text-sm leading-relaxed text-gray-600">{track.branch_address}</p>
+                {directionsUrl ? (
+                  <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-4 block">
+                    <Button className="h-11 w-full rounded-xl bg-[#f05a28] text-white hover:bg-[#d94f21]">
+                      <Navigation className="mr-2 h-4 w-4" />
+                      Get directions
+                      <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-70" />
+                    </Button>
+                  </a>
+                ) : null}
+              </section>
+            ) : null}
 
             {/* Order summary */}
             {(track.items?.length ?? 0) > 0 ? (

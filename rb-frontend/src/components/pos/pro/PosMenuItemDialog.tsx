@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { isVegFoodType, menuItemNeedsCustomization, menuItemUnitPrice } from '@/lib/posMenu';
 import { POS_ORANGE, posPrimaryBtn } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
@@ -59,7 +60,7 @@ const PosMenuItemDialog = ({
   const needsCustomization = menuItemNeedsCustomization(item);
   const veg = isVegFoodType(item.food_type);
   const price = menuItemUnitPrice(item);
-  const image = item.image || heroFood;
+  const image = resolveMediaUrl(item.image) || heroFood;
 
   const handleCustomize = () => {
     onOpenChange(false);

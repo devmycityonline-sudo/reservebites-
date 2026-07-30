@@ -17,6 +17,7 @@ from rb.delivery_earnings_models import (
     PeakHourRule,
     SpecialBonus,
 )
+from rb.business_timezone import business_localdate, filter_on_business_date, filter_on_business_date_range
 from rb.order_models import DeliveryAgent, Order
 
 WEEKDAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
@@ -126,23 +127,31 @@ def evaluate_surge_conditions(config):
 
 
 def agent_delivery_count(agent, period='daily', on_date=None):
-    on_date = on_date or timezone.localdate()
+    # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+    on_date = on_date or business_localdate()
     qs = DeliveryAgentEarning.objects.filter(agent=agent)
     if period == 'daily':
-        qs = qs.filter(created_at__date=on_date)
+        qs = filter_on_business_date(qs, 'created_at', on_date)
     elif period == 'weekly':
         week_start = on_date - timedelta(days=on_date.weekday())
         week_end = week_start + timedelta(days=6)
-        qs = qs.filter(created_at__date__gte=week_start, created_at__date__lte=week_end)
+        qs = filter_on_business_date_range(
+            qs, 'created_at', date_from=week_start, date_to=week_end
+        )
     return qs.count()
 
 
 def agent_streak_days(agent, on_date=None):
-    on_date = on_date or timezone.localdate()
+    # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+    on_date = on_date or business_localdate()
     streak = 0
     cursor = on_date
     while True:
-        if not DeliveryAgentEarning.objects.filter(agent=agent, created_at__date=cursor).exists():
+        if not filter_on_business_date(
+            DeliveryAgentEarning.objects.filter(agent=agent),
+            'created_at',
+            cursor,
+        ).exists():
             break
         streak += 1
         cursor -= timedelta(days=1)
@@ -150,7 +159,8 @@ def agent_streak_days(agent, on_date=None):
 
 
 def check_milestone_bonus(agent, config):
-    today = timezone.localdate()
+    # IST calendar day for DateField achieved_on and daily counts
+    today = business_localdate()
     for rule in MilestoneRule.objects.filter(is_active=True).order_by('-target_count'):
         achieved = AgentMilestoneAchievement.objects.filter(
             agent=agent,
@@ -262,20 +272,25 @@ def apply_tip_to_earning(order, tip_amount):
 
 
 def agent_cod_collected_today(agent):
-    today = timezone.localdate()
+    # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+    today = business_localdate()
     return (
-        DeliveryAgentEarning.objects.filter(
-            agent=agent,
-            is_cod=True,
-            cod_collected=True,
-            created_at__date=today,
+        filter_on_business_date(
+            DeliveryAgentEarning.objects.filter(
+                agent=agent,
+                is_cod=True,
+                cod_collected=True,
+            ),
+            'created_at',
+            today,
         ).aggregate(total=Sum('cod_amount'))['total']
         or Decimal('0.00')
     )
 
 
 def week_bounds(on_date=None):
-    on_date = on_date or timezone.localdate()
+    # IST calendar day — not timezone.localdate() (UTC cutoff at 18:30 IST)
+    on_date = on_date or business_localdate()
     start = on_date - timedelta(days=on_date.weekday())
     end = start + timedelta(days=6)
     return start, end
@@ -283,10 +298,11 @@ def week_bounds(on_date=None):
 
 def build_or_refresh_weekly_payout(agent, on_date=None):
     week_start, week_end = week_bounds(on_date)
-    earnings = DeliveryAgentEarning.objects.filter(
-        agent=agent,
-        created_at__date__gte=week_start,
-        created_at__date__lte=week_end,
+    earnings = filter_on_business_date_range(
+        DeliveryAgentEarning.objects.filter(agent=agent),
+        'created_at',
+        date_from=week_start,
+        date_to=week_end,
     )
     total_gross = earnings.aggregate(total=Sum('gross_earning'))['total'] or Decimal('0.00')
     cod_collected = earnings.filter(is_cod=True).aggregate(total=Sum('cod_amount'))['total'] or Decimal('0.00')
@@ -321,10 +337,12 @@ def mark_agent_payout_as_paid(payout: AgentPayout, *, payment_reference: str | N
         payout.payment_reference = payment_reference
         update_fields.append('payment_reference')
     payout.save(update_fields=update_fields)
-    DeliveryAgentEarning.objects.filter(
-        agent=payout.agent,
-        created_at__date__gte=payout.week_start,
-        created_at__date__lte=payout.week_end,
+    # IST day bounds for week_start/week_end DateFields — not created_at__date (UTC)
+    filter_on_business_date_range(
+        DeliveryAgentEarning.objects.filter(agent=payout.agent),
+        'created_at',
+        date_from=payout.week_start,
+        date_to=payout.week_end,
     ).update(status=DeliveryAgentEarning.Status.PAID)
     return payout
 

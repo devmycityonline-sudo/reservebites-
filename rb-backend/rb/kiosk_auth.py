@@ -44,6 +44,26 @@ def get_kiosk_from_token_payload(payload):
     )
 
 
+def resolve_active_kiosk_by_credentials(*, pin='', qr_secret='', branch_id=None):
+    """
+    Same credential lookup used by kiosk activate (and logout PIN confirm).
+    Returns an active Kiosk or None. Does not issue tokens.
+    """
+    pin = (pin or '').strip()
+    qr_secret = (qr_secret or '').strip()
+    qs = Kiosk.objects.select_related('branch', 'branch__restaurant').filter(
+        status=Kiosk.Status.ACTIVE,
+    )
+    if qr_secret:
+        return qs.filter(qr_secret=qr_secret).first()
+    if not pin:
+        return None
+    qs = qs.filter(pin=pin)
+    if branch_id is not None:
+        qs = qs.filter(branch_id=branch_id)
+    return qs.first()
+
+
 class KioskJWTAuthentication(authentication.BaseAuthentication):
     keyword = 'Bearer'
 

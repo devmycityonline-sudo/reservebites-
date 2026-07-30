@@ -219,6 +219,13 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
             estimated_ready = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
 
         order_number = generate_takeaway_order_number(branch)
+        # Allocate invoice outside the order atomic() — same pattern as TKW
+        # numbers — so MySQL deadlocks on cold-start invoice sequences can
+        # retry without aborting the order insert transaction.
+        from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+        invoice_number = allocate_next_invoice_number(branch)
+        invoice_fy = indian_financial_year()
         with transaction.atomic():
             # Always create as PENDING so OrderItems exist before any ACCEPTED
             # status signal runs deduct_stock_for_order (empty-lines race).
@@ -244,9 +251,11 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
                 estimated_ready_at=estimated_ready,
                 payment_method=validated_data.get('payment_method', 'cash'),
                 payment_status=payment_status,
+                invoice_number=invoice_number,
+                invoice_financial_year=invoice_fy,
                 version=0,
             )
-            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            apply_tax_result_to_order(order, tax_result, assign_invoice=False)
             order.save()
             created_items = []
             for item_data in line_items:

@@ -14,6 +14,7 @@ from rb.delivery_zone_services import (
 )
 from rb.models import Branch, CustomerAddress, Restaurant
 from rb.order_models import Cart, CartItem
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -220,7 +221,7 @@ class DeliveryZoneCheckoutTests(APITestCase):
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Zone Burger',

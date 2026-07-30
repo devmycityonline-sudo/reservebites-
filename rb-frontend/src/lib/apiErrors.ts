@@ -47,6 +47,36 @@ function collectMessages(value: unknown, messages: string[]): void {
   }
 }
 
+const GENERIC_API_MESSAGES = new Set([
+  'validation failed',
+  'request failed',
+  'bad request',
+  'error',
+  'invalid',
+]);
+
+function isGenericApiEnvelopeMessage(message: string): boolean {
+  return GENERIC_API_MESSAGES.has(message.trim().toLowerCase());
+}
+
+/** Flatten DRF-style `{ field: ["msg"] }` / nested error objects into readable text. */
+function formatFieldErrors(errors: unknown): string | null {
+  if (!errors || typeof errors !== 'object') return null;
+  const parts: string[] = [];
+  for (const [field, value] of Object.entries(errors as Record<string, unknown>)) {
+    const messages: string[] = [];
+    collectMessages(value, messages);
+    for (const msg of messages) {
+      if (field === 'non_field_errors' || field === 'detail') {
+        parts.push(msg);
+      } else {
+        parts.push(`${field}: ${msg}`);
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
 export function extractApiErrorMessage(data: unknown): string | null {
   if (!data) return null;
 
@@ -58,26 +88,41 @@ export function extractApiErrorMessage(data: unknown): string | null {
   if (typeof data !== 'object') return null;
 
   const record = data as Record<string, unknown>;
-  const prioritized: unknown[] = [
+  const fieldDetail = formatFieldErrors(record.errors);
+
+  const topCandidates: unknown[] = [
     record.error,
     record.detail,
     record.email,
     record.otp,
     record.id_token,
+    record.code,
     record.non_field_errors,
     record.message,
-    record.errors,
   ];
 
-  for (const candidate of prioritized) {
+  for (const candidate of topCandidates) {
     const messages: string[] = [];
     collectMessages(candidate, messages);
-    if (messages.length > 0) return messages.join(' ');
+    const joined = messages.join(' ').trim();
+    if (!joined || isGenericHttpMessage(joined)) continue;
+    // Prefer field details over generic envelope copy like "Validation failed".
+    if (isGenericApiEnvelopeMessage(joined)) {
+      if (fieldDetail) return fieldDetail;
+      continue;
+    }
+    return joined;
   }
+
+  if (fieldDetail) return fieldDetail;
 
   const fallbackMessages: string[] = [];
   collectMessages(record, fallbackMessages);
-  return fallbackMessages.length > 0 ? fallbackMessages.join(' ') : null;
+  const fallback = fallbackMessages
+    .filter((m) => !isGenericApiEnvelopeMessage(m) && !isGenericHttpMessage(m))
+    .join(' ')
+    .trim();
+  return fallback || null;
 }
 
 export function getApiFieldError(data: unknown, field: string): string | null {

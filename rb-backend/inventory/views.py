@@ -9,6 +9,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from rb.business_timezone import filter_on_business_date_range
+
 from inventory.branch_context import (
     assert_user_can_access_branch,
     assert_user_can_access_transfer,
@@ -460,10 +462,12 @@ class StockTransactionListCreateView(APIView):
 
         date_from = parse_date(request.query_params.get('date_from') or '')
         date_to = parse_date(request.query_params.get('date_to') or '')
-        if date_from:
-            qs = qs.filter(created_at__date__gte=date_from)
-        if date_to:
-            qs = qs.filter(created_at__date__lte=date_to)
+        qs = filter_on_business_date_range(
+            qs,
+            'created_at',
+            date_from=date_from,
+            date_to=date_to,
+        )
 
         return success_list_response(StockTransactionSerializer(qs, many=True).data)
 

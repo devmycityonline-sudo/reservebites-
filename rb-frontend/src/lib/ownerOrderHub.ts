@@ -47,6 +47,8 @@ export const deliveryNextAction: Partial<
   confirmed: { status: "preparing", label: "Start Preparing" },
   accepted: { status: "preparing", label: "Start Preparing" },
   preparing: { status: "ready", label: "Mark Ready" },
+  // Ready has no restaurant CTA: auto-dispatch / delivery-agent accept moves
+  // READY → PICKED_UP; agent app then handles out_for_delivery → delivered.
 };
 
 export const dineInNextAction: Partial<

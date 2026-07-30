@@ -175,7 +175,12 @@ class PublicMenuItemSearchView(APIView):
             limit = 20
 
         city = (request.query_params.get('city') or '').strip() or None
-        items = list(search_public_menu_items(q, city=city, limit=limit))
+        from public_api.restaurant_filters import _truthy
+
+        pure_veg = _truthy(request.query_params.get('pure_veg'))
+        items = list(
+            search_public_menu_items(q, city=city, limit=limit, pure_veg=pure_veg)
+        )
         serializer = PublicMenuItemSearchResultSerializer(
             items,
             many=True,

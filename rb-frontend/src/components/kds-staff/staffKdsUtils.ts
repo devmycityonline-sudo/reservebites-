@@ -1,7 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import { ChefHat, Clock, Package, Timer } from "lucide-react";
 
+import {
+  isDeliveryWaitingForAgent,
+  WAITING_FOR_DELIVERY_AGENT_LABEL,
+} from "@/components/live-orders/liveOrderKdsUtils";
 import type { KitchenItemStatus, KdsAgeingTier, KdsQueueOrder, TakeawayOrder, TakeawayOrderItem, TakeawayOrderStatus } from "@/types/order";
+
+export { WAITING_FOR_DELIVERY_AGENT_LABEL, isDeliveryWaitingForAgent };
 
 export type StaffKdsColumnKey = "pending" | "accepted" | "preparing" | "ready";
 export type StaffKdsBoardColumnKey = "waiting" | "cooking" | "ready" | "serve";
@@ -164,7 +170,11 @@ export const boardCardActionForOrder = (
     return "start_prep";
   }
   if (boardColumn === "ready" && statusColumn === "preparing") return "mark_ready";
-  if (boardColumn === "serve" && statusColumn === "ready") return "serve";
+  // Delivery Ready+ is claimed by agent/auto-dispatch — no kitchen "serve/hand off" CTA.
+  if (boardColumn === "serve" && statusColumn === "ready") {
+    if (isDeliveryWaitingForAgent(order)) return "none";
+    return "serve";
+  }
   return "none";
 };
 
@@ -176,8 +186,7 @@ export const boardCardActionLabel = (action: KdsBoardCardAction, order: Takeaway
     if (order.service_type === "takeaway" || order.service_type === "drive_through") {
       return "Picked up";
     }
-    if (order.service_type === "delivery") return "Handed off";
-    return "Served";
+    return "Mark Served";
   }
   return "—";
 };
@@ -383,7 +392,10 @@ export const kdsNextStatusForOrder = (order: TakeawayOrder): TakeawayOrderStatus
 
 export const kdsActionLabelForOrder = (order: TakeawayOrder): string => {
   const next = kdsNextStatusForOrder(order);
-  if (!next) return "—";
+  if (!next) {
+    if (isDeliveryWaitingForAgent(order)) return WAITING_FOR_DELIVERY_AGENT_LABEL;
+    return "—";
+  }
 
   if (order.service_type === "delivery") {
     if (next === "confirmed") return "Accept Order";
@@ -432,6 +444,7 @@ export const matchesStaffTableFilter = (
 };
 
 export const getStaffActionLabel = (order: TakeawayOrder): string => {
+  if (isDeliveryWaitingForAgent(order)) return WAITING_FOR_DELIVERY_AGENT_LABEL;
   const key = columnKeyForStatus(order.status);
   const column = staffKdsColumns.find((c) => c.key === key);
   if (!column?.nextStatus) return "—";
@@ -448,10 +461,11 @@ export const KITCHEN_STATUS_LABEL: Record<KitchenItemStatus, string> = {
 };
 
 export const KITCHEN_STATUS_BADGE: Record<KitchenItemStatus, string> = {
-  pending: "bg-slate-200 text-slate-700",
-  preparing: "bg-amber-100 text-amber-700",
-  ready: "bg-green-100 text-green-700",
-  served: "bg-slate-100 text-slate-500",
+  // Explicit hover keeps Badge's default `hover:bg-primary` from flashing brand red.
+  pending: "bg-slate-200 text-slate-700 hover:bg-slate-200",
+  preparing: "bg-amber-100 text-amber-700 hover:bg-amber-100",
+  ready: "bg-green-100 text-green-700 hover:bg-green-100",
+  served: "bg-slate-100 text-slate-500 hover:bg-slate-100",
 };
 
 export const worstKitchenStatus = (statuses: KitchenItemStatus[]): KitchenItemStatus => {
@@ -485,6 +499,30 @@ export type ClubbedKdsDish = {
   kitchenStatus: KitchenItemStatus;
   specialInstructions: string[];
   representativeItemId: number;
+};
+
+export type KitchenTableDishAction =
+  | { kind: "advance"; label: string }
+  | { kind: "waiting_agent" }
+  | null;
+
+/**
+ * Dish-level Staff Table action. Delivery Ready has no "Mark Served" —
+ * same agent handoff as Board / Owner Live Orders.
+ */
+export const kitchenTableDishAction = (
+  dish: ClubbedKdsDish,
+  orders: TakeawayOrder[],
+): KitchenTableDishAction => {
+  const next = nextKitchenStatus(dish.kitchenStatus);
+  if (!next) return null;
+
+  const primary = orders[0];
+  if (next === "served" && primary?.service_type === "delivery") {
+    return { kind: "waiting_agent" };
+  }
+
+  return { kind: "advance", label: kitchenActionLabel(dish.kitchenStatus) };
 };
 
 export const clubItemKey = (menuItemId: number, variantId: number | null) =>

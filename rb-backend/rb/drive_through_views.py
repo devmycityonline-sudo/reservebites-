@@ -210,8 +210,11 @@ class OwnerDriveThroughQueueView(APIView):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
 
         if request.query_params.get('queue') == 'completed':
-            today = timezone.localdate()
-            entries = (
+            # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+            from rb.business_timezone import business_localdate, filter_on_business_date
+
+            today = business_localdate()
+            entries = filter_on_business_date(
                 DriveThroughQueue.objects.filter(branch=branch)
                 .filter(
                     Q(status__in=[
@@ -219,17 +222,15 @@ class OwnerDriveThroughQueueView(APIView):
                         DriveThroughQueue.Status.CANCELLED,
                     ])
                     | Q(order__status__in=TERMINAL_STATUSES)
-                )
-                .filter(order__created_at__date=today)
-                .select_related(
-                    'order',
-                    'order__user',
-                    'order__restaurant',
-                    'order__branch',
-                )
-                .prefetch_related('order__items')
-                .order_by('-updated_at')[:100]
-            )
+                ),
+                'order__created_at',
+                today,
+            ).select_related(
+                'order',
+                'order__user',
+                'order__restaurant',
+                'order__branch',
+            ).prefetch_related('order__items').order_by('-updated_at')[:100]
             orders = [entry.order for entry in entries]
             return success_response(DriveThroughQueueOrderSerializer(orders, many=True).data)
 

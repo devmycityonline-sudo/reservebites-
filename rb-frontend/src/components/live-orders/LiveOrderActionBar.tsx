@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TakeawayOrder, TakeawayOrderStatus } from "@/types/order";
 
-import { getOrderAction } from "./liveOrderKdsUtils";
+import { getOrderAction, WAITING_FOR_DELIVERY_AGENT_LABEL } from "./liveOrderKdsUtils";
 
 type LiveOrderActionBarProps = {
   order: TakeawayOrder;
@@ -111,6 +111,14 @@ const LiveOrderActionBar = ({
           ) : null}
         </div>
       </div>
+    );
+  }
+
+  if (action === "waiting_agent") {
+    return (
+      <p className={cn("text-center text-xs text-slate-500", compact && "py-0.5")} onClick={stop}>
+        {WAITING_FOR_DELIVERY_AGENT_LABEL}
+      </p>
     );
   }
 

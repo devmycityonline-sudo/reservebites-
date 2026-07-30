@@ -14,6 +14,7 @@ from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, Restaurant, User
 from rb.order_models import Order
 from rb.takeaway_services import log_order_status_change
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 from rb_backend.asgi import application
 
 UserModel = get_user_model()
@@ -65,7 +66,7 @@ class OrderStatusWebsocketTests(TransactionTestCase):
             accepts_takeaway=True,
         )
         category = MenuCategory.objects.create(branch=branch, name='Mains')
-        menu_item = MenuItem.objects.create(
+        menu_item = create_menu_item_with_tax(
             category=category,
             branch=branch,
             name='Burger',

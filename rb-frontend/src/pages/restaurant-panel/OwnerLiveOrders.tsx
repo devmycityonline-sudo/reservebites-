@@ -29,8 +29,10 @@ import { filterActiveKdsOrders } from "@/components/kds-staff/staffKdsUtils";
 import {
   orderMatchesSearch,
   readOwnerLiveViewMode,
+  isDeliveryWaitingForAgent,
   isStaleNewOrder,
   OWNER_LIVE_VIEW_STORAGE_KEY,
+  WAITING_FOR_DELIVERY_AGENT_LABEL,
   type OwnerLiveViewMode,
   type TableStatusFilter,
 } from "@/components/live-orders/liveOrderKdsUtils";
@@ -66,6 +68,7 @@ import {
   getTakeawayQueueAction,
 } from "@/lib/takeawayQueue";
 import { formatDriveThroughVehicle } from "@/lib/driveThroughQueue";
+import { invalidateLiveOrderCaches } from "@/lib/liveOrderCache";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { formatMoneyAmount } from "@/lib/formatMoney";
 import { cn } from "@/lib/utils";
@@ -160,18 +163,7 @@ const OwnerLiveOrders = () => {
   const enabled = Boolean(restaurantId && branchId);
 
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ["delivery-orders", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-takeaway", restaurantId, branchId] });
-    void queryClient.invalidateQueries({
-      queryKey: ["owner-hub-takeaway-completed", restaurantId, branchId],
-    });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-drive-through", restaurantId, branchId] });
-    void queryClient.invalidateQueries({
-      queryKey: ["owner-hub-drive-through-completed", restaurantId, branchId],
-    });
-    void queryClient.invalidateQueries({ queryKey: ["owner-hub-kds", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-kds-rail", restaurantId, branchId] });
-    void queryClient.invalidateQueries({ queryKey: ["owner-kds-aggregate", restaurantId, branchId] });
+    invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
   }, [queryClient, restaurantId, branchId]);
 
   const { pollIntervalMs: orderPollMs } = useBranchOrderLiveUpdates({
@@ -584,8 +576,16 @@ const OwnerLiveOrders = () => {
       const action = driveThroughAction(order);
       return action ? { type: "drive_action" as const, action: action.action, label: action.label } : null;
     }
+    // Delivery: Ready+ is agent/auto-dispatch territory — no restaurant advance CTA.
     const action = nextAction[order.status];
     return action ? { type: "status" as const, status: action.status, label: action.label } : null;
+  };
+
+  const idleActionHint = (order: TakeawayOrder) => {
+    if (serviceChannel === "delivery" && isDeliveryWaitingForAgent(order)) {
+      return WAITING_FOR_DELIVERY_AGENT_LABEL;
+    }
+    return "No action needed";
   };
 
   const handleAdvanceOrder = async (order: TakeawayOrder) => {
@@ -999,7 +999,7 @@ const OwnerLiveOrders = () => {
                           )}
                         </Button>
                       ) : (
-                        <p className="text-center text-xs text-slate-400">No action needed</p>
+                        <p className="text-center text-xs text-slate-500">{idleActionHint(order)}</p>
                       )}
                     </div>
                   </div>
@@ -1156,7 +1156,13 @@ const OwnerLiveOrders = () => {
                     )
                   ) : (() => {
                     const sheetAction = resolveCardAction(selected);
-                    if (!sheetAction) return null;
+                    if (!sheetAction) {
+                      return (
+                        <p className="w-full rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">
+                          {idleActionHint(selected)}
+                        </p>
+                      );
+                    }
                     return (
                       <Button
                         className="w-full bg-[#f05a28] text-white"

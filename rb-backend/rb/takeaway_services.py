@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -8,6 +9,8 @@ from django.utils import timezone
 from menu.models import AddOnOption, MenuItem, MenuItemVariant
 from rb.models import Branch, Notification, RestaurantStaff
 from rb.order_models import Order, OrderItem, OrderNumberSequence, OrderStatusLog, TakeawaySettings
+
+logger = logging.getLogger(__name__)
 
 SPECIAL_INSTRUCTIONS_MAX_LENGTH = 500
 
@@ -132,7 +135,15 @@ def _ensure_order_number_sequence_exists(branch: Branch, year: int) -> None:
 
 
 def generate_takeaway_order_number(branch: Branch) -> str:
-    """Atomically allocate the next takeaway order number for a branch/year."""
+    """Atomically allocate the next kitchen order number for a branch/year.
+
+    Shared by takeaway, dine-in/table, POS, kiosk, and drive-through so a
+    branch gets one monotonic ``TKW-{year}-{#####}`` ticket sequence (not
+    per channel). Allocation uses ``SELECT … FOR UPDATE`` on
+    ``OrderNumberSequence`` — not a read-max-then-increment race.
+
+    Unrelated to GST invoice numbers (``allocate_next_invoice_number``).
+    """
     year = timezone.now().year
     for attempt in range(12):
         _ensure_order_number_sequence_exists(branch, year)
@@ -317,6 +328,26 @@ def log_order_status_change(order, old_status, new_status, changed_by=None):
 
     broadcast_order_status_update(order, old_status=old_status or '')
 
+    if new_status == Order.Status.CANCELLED and (old_status or '') != Order.Status.CANCELLED:
+        try:
+            notify_order_cancelled_to_customer(order)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                'Customer cancel notification failed for order %s', order.id
+            )
+
+    if new_status == Order.Status.REJECTED and (old_status or '') != Order.Status.REJECTED:
+        try:
+            notify_order_rejected_to_customer(order)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                'Customer reject notification failed for order %s', order.id
+            )
+
     try:
         from rb.loyalty_services import maybe_award_loyalty_points
 
@@ -325,6 +356,57 @@ def log_order_status_change(order, old_status, new_status, changed_by=None):
         import logging
 
         logging.getLogger(__name__).exception('Loyalty earn failed for order %s', order.id)
+
+
+def customer_order_tracking_path(order: Order) -> str:
+    """Deep-link for customer notifications / redirects by service type."""
+    if order.service_type == Order.ServiceType.DELIVERY:
+        return f'/order-tracking/{order.order_number}'
+    if order.service_type in (
+        Order.ServiceType.TAKEAWAY,
+        Order.ServiceType.DRIVE_THROUGH,
+        Order.ServiceType.DINE_IN,
+    ):
+        return f'/pickup-tracking/{order.order_number}'
+    return f'/orders/{order.id}'
+
+
+def notify_order_cancelled_to_customer(order: Order):
+    """In-app notification when an order reaches cancelled (all service types)."""
+    if not order.user_id:
+        return
+
+    reason = (getattr(order, 'cancelled_reason', None) or '').strip()
+    message = f'Your order {order.order_number} has been cancelled.'
+    if reason:
+        message = f'{message} Reason: {reason}'
+
+    Notification.objects.create(
+        user_id=order.user_id,
+        type=Notification.NotificationType.ORDER_CANCELLED,
+        title='Order Cancelled',
+        message=message,
+        redirect_url=customer_order_tracking_path(order),
+    )
+
+
+def notify_order_rejected_to_customer(order: Order):
+    """In-app notification when a restaurant declines an order (all service types)."""
+    if not order.user_id:
+        return
+
+    reason = (getattr(order, 'rejection_reason', None) or '').strip()
+    message = f'Your order {order.order_number} was declined by the restaurant.'
+    if reason:
+        message = f'{message} Reason: {reason}'
+
+    Notification.objects.create(
+        user_id=order.user_id,
+        type=Notification.NotificationType.ORDER_REJECTED,
+        title='Order Declined',
+        message=message,
+        redirect_url=customer_order_tracking_path(order),
+    )
 
 
 def get_takeaway_settings(branch):
@@ -412,8 +494,13 @@ def create_takeaway_order_notifications(order: Order):
         from rb.owner_notifications import notify_owner_new_order_email
 
         notify_owner_new_order_email(order)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.error(
+            'Email send failed for order %s: %s',
+            getattr(order, 'order_number', order.pk),
+            e,
+            exc_info=True,
+        )
 
 
 def create_customer_app_order_notifications(order: Order):
@@ -464,19 +551,39 @@ def create_customer_app_order_notifications(order: Order):
         from rb.owner_notifications import notify_owner_new_order_email
 
         notify_owner_new_order_email(order)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.error(
+            'Email send failed for order %s: %s',
+            getattr(order, 'order_number', order.pk),
+            e,
+            exc_info=True,
+        )
 
 
 def notify_order_ready_to_customer(order: Order):
     if not order.user_id:
         return
+
+    if order.service_type == Order.ServiceType.DELIVERY:
+        title = 'Order being prepared'
+        message = 'Your order is being prepared and will be dispatched soon.'
+    elif order.service_type == Order.ServiceType.DINE_IN:
+        title = 'Order Ready'
+        message = 'Your order is ready at your table.'
+    elif order.service_type == Order.ServiceType.DRIVE_THROUGH:
+        title = 'Order Ready for Collection'
+        message = 'Your order is ready at the drive-through window.'
+    else:
+        # Takeaway and any other pickup-style service
+        title = 'Order Ready for Pickup'
+        message = 'Your order is ready for pickup.'
+
     Notification.objects.create(
         user_id=order.user_id,
         type=Notification.NotificationType.NEW_ORDER,
-        title='Order Ready for Pickup',
-        message=f'Your order {order.order_number} is ready for pickup.',
-        redirect_url=f'/pickup-tracking/{order.order_number}',
+        title=title,
+        message=message,
+        redirect_url=customer_order_tracking_path(order),
     )
 
 

@@ -12,9 +12,9 @@ import {
   getOrderTypeTagClass,
   KITCHEN_STATUS_BADGE,
   KITCHEN_STATUS_LABEL,
-  kitchenActionLabel,
-  nextKitchenStatus,
+  kitchenTableDishAction,
   staffKdsColumns,
+  WAITING_FOR_DELIVERY_AGENT_LABEL,
   type ClubbedKdsDish,
   type FlatKdsRow,
   type StaffKdsTableFilter,
@@ -226,10 +226,9 @@ const StaffKdsTableView = ({
             ) : (
               flatRows.map((row, rowIndex) => {
                 const { dish, tableNumber, displayLabel, orders: groupOrders } = row;
-                const nextStatus = nextKitchenStatus(dish.kitchenStatus);
+                const rowAction = kitchenTableDishAction(dish, groupOrders);
                 const isBusy = busyItemKey === `${tableNumber}:${dish.key}`;
-                const hasAction = nextStatus !== null;
-                const showItemAction = hasAction;
+                const showItemAction = rowAction?.kind === "advance";
                 const typeTag = getOrderTypeTag(groupOrders[0]);
                 const typeClass = getOrderTypeTagClass(groupOrders[0]);
                 const orderToOpen =
@@ -254,11 +253,11 @@ const StaffKdsTableView = ({
                       }
                     }}
                     className={cn(
-                      "group h-11 cursor-pointer border-b border-slate-100/80 border-l-[3px] transition-colors",
+                      "group h-11 cursor-pointer border-b border-slate-100/80 border-l-[3px]",
                       getRowAccent(dish.kitchenStatus),
                       rowIndex % 2 === 1 && "bg-slate-50/50",
                       dish.kitchenStatus === "pending" && "bg-gradient-to-r from-orange-50/40 to-white",
-                      "hover:bg-orange-50/70 focus-visible:bg-orange-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#f05a28]/40",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#f05a28]/40",
                     )}
                   >
                     <td className="max-w-[200px] pl-3 pr-2">
@@ -324,9 +323,13 @@ const StaffKdsTableView = ({
                           {isBusy ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            kitchenActionLabel(dish.kitchenStatus)
+                            rowAction.label
                           )}
                         </Button>
+                      ) : rowAction?.kind === "waiting_agent" ? (
+                        <span className="block max-w-[7.5rem] px-1 text-center text-[11px] leading-tight text-slate-500">
+                          {WAITING_FOR_DELIVERY_AGENT_LABEL}
+                        </span>
                       ) : (
                         <span className="block px-2 text-center text-xs text-slate-300">—</span>
                       )}

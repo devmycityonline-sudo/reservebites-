@@ -72,6 +72,7 @@ export interface WalkInStatusResponse {
   } | null;
   joined_at: string;
   called_at: string | null;
+  branch: number;
   branch_walkin_token: string;
   restaurant_name: string;
   branch_name: string;

@@ -89,7 +89,9 @@ const AddressPickerModal = ({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Select delivery address</DialogTitle>
-          <DialogDescription>Choose where you want your order delivered</DialogDescription>
+          <DialogDescription>
+            Please confirm your delivery address before we place your order
+          </DialogDescription>
         </DialogHeader>
 
         {loading ? (

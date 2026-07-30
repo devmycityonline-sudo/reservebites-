@@ -136,7 +136,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id_token\": \"<google_id_token_or_access_token>\"\n}"
+              "raw": "{\n  \"code\": \"<google_authorization_code>\",\n  \"code_verifier\": \"<pkce_code_verifier>\",\n  \"redirect_uri\": \"http://localhost:8080/auth/google/callback\"\n}"
             },
             "url": "{{base_url}}/api/auth/customer/google/"
           },

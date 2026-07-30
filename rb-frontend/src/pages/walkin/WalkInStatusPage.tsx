@@ -55,14 +55,15 @@ const WalkInStatusPage = () => {
     setNotifPermission(getWalkInNotificationPermission());
   }, []);
 
-  // Clear persisted resume tokens when this queue entry ends.
+  // Clear persisted resume tokens for this branch only when the queue entry ends.
   useEffect(() => {
     if (!entry) return;
     if (!["seated", "cancelled", "no_show"].includes(entry.status)) return;
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith("rb_walkin_token_"))
-      .forEach((k) => localStorage.removeItem(k));
-  }, [entry?.status]);
+    const branchId = entry.branch;
+    if (branchId == null) return;
+    localStorage.removeItem(`rb_walkin_token_${branchId}`);
+    localStorage.removeItem(`rb_walkin_token_${branchId}_joined_at`);
+  }, [entry?.status, entry?.branch]);
 
   // waiting → called (or first load already-called): chime + flash + OS notification once
   useEffect(() => {

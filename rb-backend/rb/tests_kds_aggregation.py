@@ -22,6 +22,7 @@ from rb.models import Branch, Restaurant
 from rb.order_models import KitchenPrepBatch, Order, OrderItem
 from rb.order_realtime import build_order_status_payload
 from rb.takeaway_services import log_order_status_change
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -65,7 +66,7 @@ class KdsAggregationTests(TransactionTestCase):
             accepts_takeaway=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Breads')
-        self.naam_item = MenuItem.objects.create(
+        self.naam_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Butter Naan',

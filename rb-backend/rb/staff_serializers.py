@@ -2,11 +2,12 @@ from django.db import transaction
 from rest_framework import serializers
 
 from rb.models import Branch, RestaurantStaff, User
+from rb.staff_password_validation import validate_staff_password_strength
 
 
 class StaffCreateSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
-    password = serializers.CharField(write_only=True, min_length=8)
+    password = serializers.CharField(write_only=True)
     name = serializers.CharField(max_length=200)
     email = serializers.EmailField(required=False, allow_blank=True, default='')
     phone = serializers.CharField(required=False, allow_blank=True, default='', max_length=15)
@@ -18,6 +19,9 @@ class StaffCreateSerializer(serializers.Serializer):
         if User.objects.filter(username__iexact=username).exists():
             raise serializers.ValidationError('This username is already taken.')
         return username
+
+    def validate_password(self, value):
+        return validate_staff_password_strength(value)
 
     def validate_email(self, value):
         cleaned = (value or '').strip()

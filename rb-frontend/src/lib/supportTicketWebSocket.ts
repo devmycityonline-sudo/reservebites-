@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '@/lib/apiConfig';
 import { getAccessToken } from '@/lib/auth';
+import { fetchWsTicket } from '@/lib/wsTicket';
 
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/$/, '');
@@ -38,9 +39,9 @@ export function getWebSocketBaseUrl(): string {
   return stripTrailingSlash(apiBase).replace(/^http/, 'ws');
 }
 
-export function buildSupportTicketWebSocketUrl(ticketId: number, token: string): string {
+export function buildSupportTicketWebSocketUrl(ticketId: number, ticket: string): string {
   const base = stripTrailingSlash(getWebSocketBaseUrl());
-  const params = new URLSearchParams({ token });
+  const params = new URLSearchParams({ ticket });
   return `${base}/ws/support-tickets/${ticketId}/?${params.toString()}`;
 }
 
@@ -67,10 +68,10 @@ export function subscribeSupportTicketLiveUpdates(options: {
   onFallback?: () => void;
 }): { usePollingFallback: boolean; close: () => void } {
   const { ticketId, enabled = true, onEvent, onConnected, onFallback } = options;
-  const token = getAccessToken();
+  const accessToken = getAccessToken();
   let closed = false;
   let opened = false;
-  let usePollingFallback = !enabled || ticketId <= 0 || !token;
+  let usePollingFallback = !enabled || ticketId <= 0 || !accessToken;
   let socket: WebSocket | null = null;
 
   const triggerFallback = () => {
@@ -91,34 +92,41 @@ export function subscribeSupportTicketLiveUpdates(options: {
     socket = null;
   };
 
-  if (!usePollingFallback) {
-    try {
-      socket = new WebSocket(buildSupportTicketWebSocketUrl(ticketId, token));
-      socket.onopen = () => {
-        if (closed) {
-          socket?.close();
+  if (!usePollingFallback && accessToken) {
+    void (async () => {
+      try {
+        const ticket = await fetchWsTicket(accessToken);
+        if (!ticket || closed) {
+          triggerFallback();
           return;
         }
-        opened = true;
-        usePollingFallback = false;
-        onConnected?.();
-      };
-      socket.onmessage = (event) => {
-        const payload = parseSupportTicketWsMessage(String(event.data));
-        if (payload) onEvent(payload);
-      };
-      socket.onerror = () => {
-        triggerFallback();
-      };
-      socket.onclose = () => {
-        if (!closed && opened) {
+        socket = new WebSocket(buildSupportTicketWebSocketUrl(ticketId, ticket));
+        socket.onopen = () => {
+          if (closed) {
+            socket?.close();
+            return;
+          }
+          opened = true;
+          usePollingFallback = false;
+          onConnected?.();
+        };
+        socket.onmessage = (event) => {
+          const payload = parseSupportTicketWsMessage(String(event.data));
+          if (payload) onEvent(payload);
+        };
+        socket.onerror = () => {
           triggerFallback();
-        }
-      };
-    } catch {
-      usePollingFallback = true;
-      onFallback?.();
-    }
+        };
+        socket.onclose = () => {
+          if (!closed && opened) {
+            triggerFallback();
+          }
+        };
+      } catch {
+        usePollingFallback = true;
+        onFallback?.();
+      }
+    })();
   }
 
   return { usePollingFallback, close };

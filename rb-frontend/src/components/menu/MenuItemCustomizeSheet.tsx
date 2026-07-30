@@ -21,8 +21,7 @@ import {
   saveCustomization,
 } from "@/lib/itemCustomizationMemory";
 import type { APIMenuItem, AddToCartPayload } from "@/types/customer";
-
-const MAX_ITEM_QUANTITY = 20;
+import { MAX_ITEM_QUANTITY } from "@/lib/constants";
 
 type InitialCustomization = {
   variant_id?: number | null;

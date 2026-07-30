@@ -311,52 +311,82 @@ class VerifyOTPSerializer(serializers.Serializer):
 
 
 class GoogleAuthSerializer(serializers.Serializer):
-    id_token = serializers.CharField()
+    code = serializers.CharField()
+    code_verifier = serializers.CharField()
+    redirect_uri = serializers.CharField(required=False, allow_blank=True)
 
     def validate(self, attrs):
         try:
+            import requests
             from google.auth.transport import requests as google_requests
             from google.oauth2 import id_token as google_id_token
         except ImportError as exc:
-            print("IMPORT ERROR:", exc)
-            raise serializers.ValidationError({'id_token': 'Google auth is not configured.'}) from exc
+            raise serializers.ValidationError({'code': 'Google auth is not configured.'}) from exc
 
-        client_id = getattr(settings, 'GOOGLE_CLIENT_ID', None)
+        client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '') or ''
+        client_secret = getattr(settings, 'GOOGLE_CLIENT_SECRET', '') or ''
         if not client_id:
-            raise serializers.ValidationError({'id_token': 'Google client ID is not configured.'})
+            raise serializers.ValidationError({'code': 'Google client ID is not configured.'})
+        if not client_secret:
+            raise serializers.ValidationError({'code': 'Google client secret is not configured.'})
 
-        token = attrs['id_token']
-        idinfo = None
+        redirect_uri = (attrs.get('redirect_uri') or '').strip()
+        if not redirect_uri:
+            redirect_uri = (
+                getattr(settings, 'GOOGLE_REDIRECT_URI', '')
+                or f"{settings.FRONTEND_URL.rstrip('/')}/auth/google/callback"
+            )
+
+        try:
+            token_response = requests.post(
+                'https://oauth2.googleapis.com/token',
+                data={
+                    'code': attrs['code'],
+                    'client_id': client_id,
+                    'client_secret': client_secret,
+                    'redirect_uri': redirect_uri,
+                    'grant_type': 'authorization_code',
+                    'code_verifier': attrs['code_verifier'],
+                },
+                timeout=15,
+            )
+        except requests.RequestException as exc:
+            raise serializers.ValidationError(
+                {'code': 'Failed to exchange Google authorization code.'}
+            ) from exc
+
+        if token_response.status_code != 200:
+            raise serializers.ValidationError({'code': 'Invalid Google authorization code.'})
+
+        id_token_str = token_response.json().get('id_token')
+        if not id_token_str:
+            raise serializers.ValidationError({'code': 'Google did not return an ID token.'})
 
         try:
             idinfo = google_id_token.verify_oauth2_token(
-                token,
+                id_token_str,
                 google_requests.Request(),
                 client_id,
             )
-        except ValueError:
-            import urllib.request
-            import json
+        except ValueError as exc:
+            raise serializers.ValidationError({'code': 'Invalid Google ID token.'}) from exc
 
-            req = urllib.request.Request(
-                'https://www.googleapis.com/oauth2/v3/userinfo',
-                headers={'Authorization': f'Bearer {token}'},
+        if idinfo.get('email_verified') is not True:
+            raise serializers.ValidationError(
+                {'code': 'Google email address is not verified.'}
             )
-            try:
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    idinfo = json.loads(response.read().decode())
-            except Exception as exc:
-                raise serializers.ValidationError({'id_token': 'Invalid Google token.'}) from exc
 
-        attrs['email'] = idinfo.get('email', '').lower()
-        attrs['full_name'] = idinfo.get('name', '')
-        attrs['google_id'] = idinfo.get('sub', '')
+        email = (idinfo.get('email') or '').lower()
+        if not email:
+            raise serializers.ValidationError({'code': 'Email not provided by Google.'})
+
+        attrs['email'] = email
+        attrs['full_name'] = idinfo.get('name', '') or ''
+        attrs['google_id'] = idinfo.get('sub', '') or ''
         return attrs
 
     def create(self, validated_data):
         email = validated_data['email']
-        if not email:
-            raise serializers.ValidationError({'id_token': 'Email not provided by Google.'})
 
         user = get_user_by_email(email)
         is_new_user = user is None
@@ -368,7 +398,7 @@ class GoogleAuthSerializer(serializers.Serializer):
                 assert_user_matches_portal(user, User.Role.CUSTOMER)
             except ValidationError as exc:
                 detail = exc.detail.get('email') if isinstance(exc.detail, dict) else str(exc.detail)
-                raise serializers.ValidationError({'id_token': detail}) from exc
+                raise serializers.ValidationError({'code': detail}) from exc
         else:
             user = User.objects.create_user(
                 username=email,

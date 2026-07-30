@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
 import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -101,6 +102,7 @@ const Checkout = () => {
   const [checkoutPhone, setCheckoutPhone] = useState("");
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [phoneFieldError, setPhoneFieldError] = useState("");
+  const [phoneSaveStatus, setPhoneSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const { data: loyaltySummary } = useQuery({
@@ -177,6 +179,7 @@ const Checkout = () => {
       setPhoneFieldError("");
       return;
     }
+    setPhoneSaveStatus((prev) => (prev === "saved" ? prev : "idle"));
     setCheckoutPhone(normalizeIndianMobileDigits(user?.phone || ""));
   }, [needsDeliveryPhone, user?.phone]);
 
@@ -327,11 +330,14 @@ const Checkout = () => {
       if (mode === "delivery" && !hasUsableDeliveryPhone(user.phone)) {
         const digits = normalizeIndianMobileDigits(checkoutPhone);
         try {
+          setPhoneSaveStatus("saving");
           const data = await profileApi.update({ phone: digits });
           setUser(data.user);
           setPhoneFieldError("");
+          setPhoneSaveStatus("saved");
         } catch (err) {
           const message = getApiErrorMessage(err, "Could not save phone number");
+          setPhoneSaveStatus("error");
           setPhoneFieldError(message);
           toast.error(message);
           return;
@@ -552,6 +558,74 @@ const Checkout = () => {
     ? addressInDeliveryZone(selectedAddress, deliveryZone)
     : false;
 
+  // Same conditions as Place Order `disabled` — used for UX copy + muted button style.
+  const placeOrderBlockedByMissingAddress =
+    needsAddress && isAuthenticated && addresses.length > 0 && !selectedAddressId;
+  const placeOrderBlockedByZone =
+    needsAddress &&
+    isAuthenticated &&
+    addresses.length > 0 &&
+    Boolean(selectedAddressId) &&
+    !selectedAddressInZone;
+  const placeOrderDisabled =
+    placingOrder ||
+    taxUnavailable ||
+    taxPending ||
+    placeOrderBlockedByMissingAddress ||
+    placeOrderBlockedByZone;
+  const phoneBlockerActive =
+    needsDeliveryPhone && !isValidWalkInIndianMobile(checkoutPhone);
+
+  type CheckoutBlocker = {
+    key: string;
+    text: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  };
+  const checkoutBlockers: CheckoutBlocker[] = [];
+  if (phoneBlockerActive) {
+    checkoutBlockers.push({
+      key: "phone",
+      text: "Add a valid phone number",
+    });
+  }
+  if (placeOrderBlockedByMissingAddress) {
+    checkoutBlockers.push({
+      key: "address",
+      text: "Select a delivery address",
+      actionLabel: "Choose address",
+      onAction: () => setAddressPickerOpen(true),
+    });
+  }
+  if (placeOrderBlockedByZone) {
+    checkoutBlockers.push({
+      key: "zone",
+      text: "Choose a different delivery address (outside delivery area)",
+      actionLabel: "Choose another address",
+      onAction: () => setAddressPickerOpen(true),
+    });
+  }
+  if (taxPending) {
+    checkoutBlockers.push({
+      key: "tax_pending",
+      text: "Wait for taxes to finish calculating",
+    });
+  }
+  if (taxUnavailable) {
+    checkoutBlockers.push({
+      key: "tax",
+      text: taxError || "Taxes unavailable — try again shortly",
+    });
+  }
+  const multipleCheckoutBlockers = checkoutBlockers.length > 1;
+  const singleCheckoutBlocker = checkoutBlockers.length === 1 ? checkoutBlockers[0] : null;
+
+  const placeOrderAmountLabel = `₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`;
+  const defaultPlaceOrderLabel =
+    (mode === "takeaway" && paymentMode === "upi") || paymentMode === "upi"
+      ? `Pay online · ${placeOrderAmountLabel}`
+      : `Place Order · ${placeOrderAmountLabel}`;
+
   return (
     <AppLayout>
       <PageContainer className="pb-8 pt-4 max-w-lg">
@@ -695,13 +769,63 @@ const Checkout = () => {
             </section>
           ) : null}
 
-          {needsDeliveryPhone ? (
-            <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
-              <div className="mb-2 flex items-start gap-2">
-                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          {phoneSaveStatus === "saved" ? (
+            <motion.section
+              initial={{ opacity: 0, scale: 0.96, y: 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
+              className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="flex items-start gap-2.5">
+                <motion.span
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 18, delay: 0.05 }}
+                  className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white"
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden />
+                </motion.span>
                 <div>
-                  <h2 className="text-sm font-semibold text-amber-950">Phone number required</h2>
-                  <p className="mt-0.5 text-xs text-amber-800/90">
+                  <p className="text-sm font-semibold text-emerald-950">Saved!</p>
+                  <p className="mt-0.5 text-xs text-emerald-800/90">
+                    Phone number saved to your profile.
+                  </p>
+                </div>
+              </div>
+            </motion.section>
+          ) : needsDeliveryPhone ? (
+            <section
+              className={cn(
+                "rounded-2xl border p-4",
+                phoneSaveStatus === "error"
+                  ? "border-red-300 bg-red-50/70"
+                  : "border-amber-200 bg-amber-50/60",
+              )}
+            >
+              <div className="mb-2 flex items-start gap-2">
+                <Phone
+                  className={cn(
+                    "mt-0.5 h-4 w-4 shrink-0",
+                    phoneSaveStatus === "error" ? "text-red-700" : "text-amber-700",
+                  )}
+                />
+                <div>
+                  <h2
+                    className={cn(
+                      "text-sm font-semibold",
+                      phoneSaveStatus === "error" ? "text-red-950" : "text-amber-950",
+                    )}
+                  >
+                    Phone number required
+                  </h2>
+                  <p
+                    className={cn(
+                      "mt-0.5 text-xs",
+                      phoneSaveStatus === "error" ? "text-red-800/90" : "text-amber-800/90",
+                    )}
+                  >
                     Delivery partners need your number to contact you about this order.
                   </p>
                 </div>
@@ -718,6 +842,7 @@ const Checkout = () => {
                   inputMode="numeric"
                   autoComplete="tel-national"
                   placeholder="10-digit mobile"
+                  disabled={phoneSaveStatus === "saving"}
                   className={cn(
                     "bg-background",
                     checkoutPhoneError && "border-red-400 focus-visible:ring-red-200",
@@ -726,16 +851,24 @@ const Checkout = () => {
                   aria-invalid={Boolean(checkoutPhoneError)}
                   onChange={(e) => {
                     setPhoneFieldError("");
+                    if (phoneSaveStatus === "error") setPhoneSaveStatus("idle");
                     setCheckoutPhone(normalizeIndianMobileDigits(e.target.value).slice(0, 10));
                   }}
                   onBlur={() => setPhoneTouched(true)}
                 />
               </div>
-              {checkoutPhoneError ? (
-                <p className="mt-1.5 text-xs text-red-600">{checkoutPhoneError}</p>
+              {checkoutPhoneError || phoneSaveStatus === "error" ? (
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
+                  {checkoutPhoneError || "Could not save phone number. Please try again."}
+                </p>
+              ) : phoneSaveStatus === "saving" ? (
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Saving to your profile…
+                </p>
               ) : (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  Saved to your profile when you place the order.
+                  This number will be saved to your profile when you continue.
                 </p>
               )}
             </section>
@@ -933,17 +1066,14 @@ const Checkout = () => {
           </section>
 
           <Button
-            className="h-12 w-full text-base font-bold gradient-primary text-primary-foreground"
+            className={cn(
+              "h-12 w-full text-base font-bold",
+              placeOrderDisabled
+                ? "cursor-not-allowed bg-muted text-muted-foreground hover:bg-muted disabled:pointer-events-auto disabled:opacity-100"
+                : "gradient-primary text-primary-foreground",
+            )}
             onClick={() => void handlePlaceOrder()}
-            disabled={
-              placingOrder ||
-              taxUnavailable ||
-              taxPending ||
-              (needsAddress &&
-                isAuthenticated &&
-                addresses.length > 0 &&
-                (!selectedAddressId || !selectedAddressInZone))
-            }
+            disabled={placeOrderDisabled}
           >
             {placingOrder ? (
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -951,16 +1081,80 @@ const Checkout = () => {
               "Login & Place Order"
             ) : needsAddress && addresses.length === 0 ? (
               "Add Address to Continue"
-            ) : needsDeliveryPhone && !isValidWalkInIndianMobile(checkoutPhone) ? (
+            ) : multipleCheckoutBlockers ? (
+              "Complete checkout details"
+            ) : phoneBlockerActive ? (
               "Add Phone to Continue"
-            ) : mode === "takeaway" && paymentMode === "upi" ? (
-              `Pay online · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
-            ) : paymentMode === "upi" ? (
-              `Pay online · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
             ) : (
-              `Place Order · ₹${(loyaltyEligible ? checkoutTotal : total).toFixed(0)}`
+              defaultPlaceOrderLabel
             )}
           </Button>
+
+          {multipleCheckoutBlockers ? (
+            <div
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              role="status"
+            >
+              <p className="font-semibold">To continue, please:</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                {checkoutBlockers.map((blocker) => (
+                  <li key={blocker.key}>
+                    <span>{blocker.text}</span>
+                    {blocker.onAction && blocker.actionLabel ? (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="font-semibold text-[#f05a28] underline-offset-2 hover:underline"
+                          onClick={blocker.onAction}
+                        >
+                          {blocker.actionLabel}
+                        </button>
+                      </>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : singleCheckoutBlocker?.key === "zone" ? (
+            <div
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              role="status"
+            >
+              <p className="font-medium">
+                This address is outside our delivery area — please choose a different address.
+              </p>
+              <button
+                type="button"
+                className="mt-1.5 text-sm font-semibold text-[#f05a28] underline-offset-2 hover:underline"
+                onClick={() => setAddressPickerOpen(true)}
+              >
+                Choose another address
+              </button>
+            </div>
+          ) : singleCheckoutBlocker?.key === "address" ? (
+            <div
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+              role="status"
+            >
+              <p className="font-medium">Select a delivery address to place your order.</p>
+              <button
+                type="button"
+                className="mt-1.5 text-sm font-semibold text-[#f05a28] underline-offset-2 hover:underline"
+                onClick={() => setAddressPickerOpen(true)}
+              >
+                Choose address
+              </button>
+            </div>
+          ) : singleCheckoutBlocker?.key === "tax_pending" ? (
+            <p className="text-center text-xs text-muted-foreground" role="status">
+              Calculating taxes — Place Order unlocks in a moment.
+            </p>
+          ) : singleCheckoutBlocker?.key === "tax" ? (
+            <p className="text-center text-xs text-amber-800" role="status">
+              {taxError || "Taxes unavailable right now — please try again shortly."}
+            </p>
+          ) : null}
         </div>
       </PageContainer>
 

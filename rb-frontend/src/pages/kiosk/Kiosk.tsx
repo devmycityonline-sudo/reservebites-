@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { 
+import {
   Plus, 
   Minus, 
   Printer, 
@@ -13,16 +13,6 @@ import {
   Loader2,
 } from "lucide-react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import KioskItemCustomizeDialog, {
   type KioskCustomizeResult,
 } from "@/components/kiosk/KioskItemCustomizeDialog";
@@ -32,6 +22,7 @@ import KioskMenuItemDialog from "@/components/kiosk/KioskMenuItemDialog";
 import { KioskPageHeader } from "@/components/kiosk/KioskPageHeader";
 import { KioskPaymentScreen } from "@/components/kiosk/KioskPaymentScreen";
 import { KioskSystemBar } from "@/components/kiosk/KioskSystemBar";
+import { KioskLogoutPinDialog } from "@/components/kiosk/KioskLogoutPinDialog";
 import { openRazorpayCheckout } from "@/lib/razorpayCheckout";
 import {
   buildKioskCartLine,
@@ -859,25 +850,11 @@ export default function KioskApp() {
         dark={currentScreen === 1}
       />
 
-      <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Log out this kiosk?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This device will return to setup. Staff will need the PIN or QR code from Settings → Kiosk to activate again.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-[#FF4500] hover:bg-[#e63e00]"
-              onClick={handleLogout}
-            >
-              Log out
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <KioskLogoutPinDialog
+        open={logoutOpen}
+        onOpenChange={setLogoutOpen}
+        onConfirmedLogout={handleLogout}
+      />
 
       {/* Interactive Toast popup alert */}
       {toastMessage && (

@@ -11,6 +11,7 @@ from rb.models import Branch, Restaurant, Table
 from rb.order_models import DriveThroughSettings, Order
 from rb.pos_discount_services import apply_pos_bill_discount
 from rb.pos_services import build_pos_line_items, create_pos_order, transfer_pos_order_table
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -60,7 +61,7 @@ class PosTransferTableTests(APITestCase):
             status=Table.Status.AVAILABLE,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Xfer Item',

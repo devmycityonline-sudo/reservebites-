@@ -1,7 +1,10 @@
 """Sync floor-plan table status when reservation status changes."""
 
+from django.utils import timezone
+
 from rb.models import Reservation, Table
 from rb.order_models import Order
+from rb.reservation_services import reservation_local_now
 
 
 def _tables_for_reservation_table(table: Table):
@@ -31,10 +34,20 @@ def _table_has_active_pos_order(table: Table) -> bool:
     )
 
 
+def _reservation_calendar_today(*, branch=None):
+    """Calendar 'today' in branch business timezone (see business_timezone)."""
+    try:
+        return reservation_local_now(branch=branch).date()
+    except Exception:
+        return timezone.localdate()
+
+
 def _other_active_reservations_on_table(table: Table, exclude_reservation_id: int) -> bool:
+    today = _reservation_calendar_today(branch=getattr(table, 'branch', None))
     return (
         Reservation.objects.filter(
             table=table,
+            reservation_date__lte=today,  # only today or overdue
             status__in=(
                 Reservation.Status.PENDING,
                 Reservation.Status.CONFIRMED,
@@ -66,6 +79,13 @@ def sync_tables_for_reservation_status(reservation: Reservation, new_status: str
     members = _tables_for_reservation_table(table)
 
     if new_status == Reservation.Status.CONFIRMED:
+        reservation_date = reservation.reservation_date
+        today = _reservation_calendar_today()
+
+        if reservation_date > today:
+            # Future reservation — do not lock the table yet
+            return
+
         for member in members:
             if _table_has_active_pos_order(member):
                 continue

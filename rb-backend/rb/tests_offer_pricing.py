@@ -28,6 +28,7 @@ from rb.offer_services import (
 )
 from rb.reservation_utils import WEEKDAY_KEYS
 from rb.order_models import Cart, CartItem, Order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
@@ -66,7 +67,7 @@ class OfferPricingMixin:
             is_primary=True,
         )
         self.category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.burger = MenuItem.objects.create(
+        self.burger = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Burger',
@@ -75,7 +76,7 @@ class OfferPricingMixin:
             is_active=True,
             is_available=True,
         )
-        self.fries = MenuItem.objects.create(
+        self.fries = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Fries',
@@ -83,7 +84,7 @@ class OfferPricingMixin:
             is_active=True,
             is_available=True,
         )
-        self.combo = MenuItem.objects.create(
+        self.combo = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Combo Meal',

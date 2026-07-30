@@ -122,9 +122,11 @@ from rb.admin_restaurant_views import (
 from rb.reservation_views import (
     AdminReservationListView,
     AdminReservationUpdateView,
+    BranchReservationBookingLoadView,
     BranchReservationListView,
     BranchReservationSummaryView,
     BranchReservationUpdateView,
+    BranchStaffTimeSlotsView,
     BranchTimeSlotListCreateView,
     BranchTimeSlotDetailView,
     CustomerCancelReservationView,
@@ -291,6 +293,7 @@ from rb.kiosk_views import (
     KioskHeartbeatView,
     KioskMenuView,
     KioskOrderCreateView,
+    KioskVerifyPinView,
     OwnerKioskDetailView,
     OwnerKioskListCreateView,
 )
@@ -330,6 +333,7 @@ from rb.table_views import (
     BranchStaffListView,
     PublicTableCallWaiterView,
     PublicTableOrderCreateView,
+    PublicTableOrderStatusView,
     PublicTableResolveView,
     TableAssignWaiterView,
     TableBulkCreateView,
@@ -406,6 +410,7 @@ from rb.staff_views import (
     StaffSaasAccessView,
     BranchStaffOrdersListView,
 )
+from rb.ws_auth import WsTicketView
 from rb.delivery_agent_portal_views import (
     AdminDeliveryAgentApproveView,
     AdminDeliveryAgentDetailView,
@@ -466,6 +471,7 @@ urlpatterns = [
     path('auth/login/admin/', AdminLoginView.as_view()),
     path('auth/logout/', LogoutView.as_view()),
     path('auth/me/', MeView.as_view()),
+    path('ws-ticket/', WsTicketView.as_view(), name='ws-ticket'),
 
     path('owner/register/', OwnerRegisterView.as_view()),
     path('owner/registration-status/', OwnerRegistrationStatusView.as_view()),
@@ -660,6 +666,14 @@ urlpatterns = [
         BranchReservationSummaryView.as_view(),
     ),
     path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/booking-load/',
+        BranchReservationBookingLoadView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/time-slots/',
+        BranchStaffTimeSlotsView.as_view(),
+    ),
+    path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/reservations/<int:pk>/',
         BranchReservationUpdateView.as_view(),
     ),
@@ -753,6 +767,7 @@ urlpatterns = [
     ),
 
     path('kiosk/activate/', KioskActivateView.as_view()),
+    path('kiosk/verify-pin/', KioskVerifyPinView.as_view()),
     path('kiosk/heartbeat/', KioskHeartbeatView.as_view()),
     path('kiosk/context/', KioskContextView.as_view()),
     path('kiosk/menu/', KioskMenuView.as_view()),
@@ -961,6 +976,7 @@ urlpatterns = [
     path('table/<uuid:token>/', PublicTableResolveView.as_view()),
     path('table/<uuid:token>/call-waiter/', PublicTableCallWaiterView.as_view()),
     path('table/<uuid:token>/order/', PublicTableOrderCreateView.as_view()),
+    path('table/<uuid:token>/orders/<str:order_number>/', PublicTableOrderStatusView.as_view()),
     path('public/qr/resolve/', PublicQrResolveView.as_view()),
 
     path('public/walkin/<uuid:walkin_qr_token>/branch/', PublicWalkInBranchView.as_view()),

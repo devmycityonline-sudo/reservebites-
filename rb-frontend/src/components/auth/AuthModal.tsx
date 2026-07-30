@@ -283,11 +283,9 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
         variant="outline"
         className="h-11 w-full gap-2 border-[#FF4500]/30 text-[#FF4500] hover:bg-orange-50"
         onClick={() => {
-          try {
-            redirectToGoogleSignIn();
-          } catch {
+          void redirectToGoogleSignIn().catch(() => {
             toast.error("Google sign-in is not configured");
-          }
+          });
         }}
         disabled={loading}
       >
@@ -433,7 +431,27 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
                 <FormItem>
                   <label className="flex items-start gap-2 text-sm text-muted-foreground">
                     <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(Boolean(checked))} className="mt-0.5" />
-                    <span>I agree to ReserveBites Terms of Service and Privacy Policy.</span>
+                    <span>
+                      I agree to ReserveBites{" "}
+                      <a
+                        href="/terms"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-primary underline"
+                      >
+                        Terms of Service
+                      </a>{" "}
+                      and{" "}
+                      <a
+                        href="/privacy"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-primary underline"
+                      >
+                        Privacy Policy
+                      </a>
+                      .
+                    </span>
                   </label>
                   <FormMessage />
                 </FormItem>

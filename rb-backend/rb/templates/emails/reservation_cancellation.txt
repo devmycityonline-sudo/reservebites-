@@ -1,0 +1,15 @@
+Hi {{ recipient_name }},
+
+Your reservation at {{ restaurant_name }}{% if branch_name %} ({{ branch_name }}){% endif %} has been cancelled.
+
+{{ reason_line }}
+
+Reference: {{ reservation.reservation_number }}
+Restaurant: {{ restaurant_name }}
+Date: {{ reservation.reservation_date }}
+Time: {{ reservation.reservation_time }}
+Party Size: {{ reservation.party_size }}
+
+If you did not expect this change, please contact the restaurant.
+
+— {{ brand_name }}

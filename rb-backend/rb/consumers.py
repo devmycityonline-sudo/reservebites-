@@ -246,7 +246,7 @@ def _user_can_subscribe_staff_personal(user_id):
 class StaffPersonalConsumer(AsyncWebsocketConsumer):
     """
     Per-user staff socket for shell-level alerts (Call Waiter, etc.).
-    Client connects to ws/staff/me/?token=… once at the staff app layout.
+    Client connects to ws/staff/me/?ticket=… once at the staff app layout.
     """
 
     async def connect(self):

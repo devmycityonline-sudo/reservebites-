@@ -89,6 +89,14 @@ const OrderTracking = () => {
             status: payload.status as OrderTrackData["status"],
             updated_at: payload.updated_at ?? current.updated_at,
             estimated_ready_time: payload.estimated_ready_at ?? current.estimated_ready_time,
+            cancelled_reason:
+              payload.cancelled_reason !== undefined
+                ? payload.cancelled_reason
+                : current.cancelled_reason,
+            rejection_reason:
+              payload.rejection_reason !== undefined
+                ? payload.rejection_reason
+                : current.rejection_reason,
           };
         },
       );
@@ -233,10 +241,17 @@ const OrderTracking = () => {
             </div>
           ) : null}
 
-          {order.status === "cancelled" ? (
+          {order.status === "cancelled" || order.status === "rejected" ? (
             <div className="border-t border-red-100 bg-red-50 px-5 py-4 text-sm text-red-800">
-              This order was cancelled.
-              {order.cancelled_reason ? ` Reason: ${order.cancelled_reason}` : ""}
+              {order.status === "rejected"
+                ? "Your order was declined by the restaurant."
+                : "Your order has been cancelled."}
+              {order.status === "rejected" && order.rejection_reason
+                ? ` Reason: ${order.rejection_reason}`
+                : null}
+              {order.status === "cancelled" && order.cancelled_reason
+                ? ` Reason: ${order.cancelled_reason}`
+                : null}
             </div>
           ) : null}
         </div>

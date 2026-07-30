@@ -171,10 +171,18 @@ def get_active_tax_version(
     tax_category_id: int,
     as_of: datetime | None = None,
 ) -> TaxCategoryVersion | None:
+    """Return the rate version covering ``as_of``, or None if none / category inactive.
+
+    Inactive ``TaxCategory`` rows fail closed (same as a missing version) so
+    admin deactivation actually stops checkout from using that category.
+    """
     as_of = as_of or timezone.now()
+    if not tax_category_id:
+        return None
     return (
         TaxCategoryVersion.objects.filter(
             tax_category_id=tax_category_id,
+            tax_category__is_active=True,
             effective_from__lte=as_of,
         )
         .filter(Q(effective_to__isnull=True) | Q(effective_to__gt=as_of))
@@ -495,45 +503,94 @@ def compute_order_tax(
 
 
 def mark_tax_versions_used(version_ids: list[int], when: datetime | None = None) -> None:
+    """Stamp first_used_at on tax versions (blocks in-place rate edits).
+
+    When called inside an outer ``atomic()`` (e.g. order create), the UPDATE is
+    deferred with ``on_commit`` so concurrent checkouts do not deadlock holding
+    order-row locks while updating the same TaxCategoryVersion. Standalone
+    calls still run immediately, with a short deadlock retry.
+    """
+    from django.db import OperationalError
+
     when = when or timezone.now()
-    TaxCategoryVersion.objects.filter(id__in=version_ids, first_used_at__isnull=True).update(
-        first_used_at=when
-    )
+    ids = sorted({int(v) for v in version_ids if v})
+    if not ids:
+        return
+
+    def _stamp() -> None:
+        for attempt in range(8):
+            try:
+                TaxCategoryVersion.objects.filter(
+                    id__in=ids, first_used_at__isnull=True
+                ).update(first_used_at=when)
+                return
+            except OperationalError:
+                if attempt == 7:
+                    raise
+
+    if transaction.get_connection().in_atomic_block:
+        transaction.on_commit(_stamp)
+    else:
+        _stamp()
+
+
+def _ensure_branch_invoice_sequence_exists(branch, financial_year: str) -> None:
+    """Create the per-branch/FY invoice sequence row if missing (MySQL-safe)."""
+    if BranchInvoiceSequence.objects.filter(
+        branch=branch, financial_year=financial_year
+    ).exists():
+        return
+
+    from django.db import connection
+
+    # INSERT IGNORE: concurrent cold-start must not raise IntegrityError inside
+    # an outer atomic() (MySQL marks the parent transaction broken).
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT IGNORE INTO branch_invoice_sequences
+                (branch_id, financial_year, last_sequence)
+            VALUES (%s, %s, %s)
+            """,
+            [branch.pk, financial_year, 0],
+        )
 
 
 def allocate_next_invoice_number(branch, when: datetime | None = None) -> str:
     """Atomically allocate the next sequential invoice number for the branch FY.
 
     Uses SELECT … FOR UPDATE so concurrent checkouts cannot collide.
-    Cold-start (no sequence row yet) handles IntegrityError races safely.
+    Cold-start uses INSERT IGNORE (same class of fix as kitchen TKW numbers).
+    Retries on deadlock / missing-row races under concurrent load.
     """
-    from django.db import IntegrityError
+    from django.db import OperationalError
 
     when = when or timezone.now()
     fy = indian_financial_year(when)
-    with transaction.atomic():
-        seq = (
-            BranchInvoiceSequence.objects.select_for_update()
-            .filter(branch=branch, financial_year=fy)
-            .first()
-        )
-        if seq is None:
-            try:
-                BranchInvoiceSequence.objects.create(
-                    branch=branch,
-                    financial_year=fy,
-                    last_sequence=0,
+    for attempt in range(12):
+        _ensure_branch_invoice_sequence_exists(branch, fy)
+        try:
+            with transaction.atomic():
+                seq = (
+                    BranchInvoiceSequence.objects.select_for_update()
+                    .get(branch=branch, financial_year=fy)
                 )
-            except IntegrityError:
-                pass  # sibling thread won the insert
-            seq = BranchInvoiceSequence.objects.select_for_update().get(
-                branch=branch,
-                financial_year=fy,
-            )
-        seq.last_sequence += 1
-        seq.save(update_fields=['last_sequence'])
-        code = getattr(branch, 'code', None) or f'B{branch.id}'
-        return f'{code}/{fy}/{seq.last_sequence:06d}'
+                seq.last_sequence += 1
+                seq.save(update_fields=['last_sequence'])
+                code = getattr(branch, 'code', None) or f'B{branch.id}'
+                return f'{code}/{fy}/{seq.last_sequence:06d}'
+        except BranchInvoiceSequence.DoesNotExist:
+            if attempt == 11:
+                raise RuntimeError('Unable to bootstrap invoice number sequence')
+            continue
+        except OperationalError:
+            # Deadlock / lock wait — safe to retry when this is the outermost
+            # atomic work; callers that wrap us in a larger atomic may still
+            # need to retry the whole unit of work after MySQL aborts it.
+            if attempt == 11:
+                raise
+            continue
+    raise RuntimeError('Unable to allocate invoice number')
 
 
 def log_cancelled_invoice_number(

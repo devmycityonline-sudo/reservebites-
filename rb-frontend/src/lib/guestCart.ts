@@ -1,4 +1,5 @@
 import type { AddToCartPayload, CartAPI, CartItemAPI } from '@/types/customer';
+import { MAX_ITEM_QUANTITY } from '@/lib/constants';
 
 const GUEST_CART_KEY = 'rb_guest_cart';
 // Fallback until guest cart resolves branch-specific fee from API
@@ -177,9 +178,36 @@ export function clearGuestCart() {
   localStorage.removeItem(GUEST_CART_KEY);
 }
 
+/** Clamp a quantity into the backend-supported range [1, MAX_ITEM_QUANTITY]. */
+export function clampCartItemQuantity(quantity: number): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  return Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.floor(quantity)));
+}
+
+/**
+ * Build add-item payloads for login sync, clamping any qty above MAX_ITEM_QUANTITY.
+ * Does not mutate localStorage — caller clears guest cart after successful sync.
+ */
+export function guestCartPayloadsForServerSync(store: GuestCartStore): {
+  payloads: AddToCartPayload[];
+  clamped: boolean;
+} {
+  let clamped = false;
+  const payloads = store.items.map((line) => {
+    const original = line.payload.quantity;
+    const quantity = clampCartItemQuantity(original);
+    if (quantity > 0 && quantity !== original) {
+      clamped = true;
+    }
+    return { ...line.payload, quantity: quantity || 1 };
+  });
+  return { payloads, clamped };
+}
+
 export function addGuestCartItem(payload: AddToCartPayload, meta: AddToCartDisplayMeta): GuestCartStore {
   const existing = loadGuestCart();
   const addonIds = [...(payload.selected_addons ?? [])].sort((a, b) => a - b);
+  const incomingQty = clampCartItemQuantity(payload.quantity) || 1;
 
   if (existing && existing.branch_id !== payload.branch_id) {
     existing.items = [];
@@ -208,14 +236,21 @@ export function addGuestCartItem(payload: AddToCartPayload, meta: AddToCartDispl
   });
 
   if (match) {
-    match.payload.quantity += payload.quantity;
+    match.payload.quantity = Math.min(
+      MAX_ITEM_QUANTITY,
+      match.payload.quantity + incomingQty,
+    );
     if (payload.special_instructions) {
       match.payload.special_instructions = payload.special_instructions;
     }
   } else {
     store.items.push({
       localId: nextLocalId(store.items),
-      payload: { ...payload, selected_addons: payload.selected_addons ?? [] },
+      payload: {
+        ...payload,
+        quantity: incomingQty,
+        selected_addons: payload.selected_addons ?? [],
+      },
       menu_item_name: meta.menu_item_name,
       menu_item_image: meta.menu_item_image ?? '',
       menu_category: meta.menu_category,
@@ -237,7 +272,7 @@ export function updateGuestCartQuantity(localId: number, quantity: number): Gues
   } else {
     const line = store.items.find((item) => item.localId === localId);
     if (!line) return store;
-    line.payload.quantity = quantity;
+    line.payload.quantity = Math.min(MAX_ITEM_QUANTITY, quantity);
   }
   if (!store.items.length) {
     clearGuestCart();

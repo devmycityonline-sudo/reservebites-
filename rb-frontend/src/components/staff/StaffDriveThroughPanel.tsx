@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDriveThroughVehicle } from '@/lib/driveThroughQueue';
+import { invalidateLiveOrderCaches } from '@/lib/liveOrderCache';
 import { driveThroughAction } from '@/lib/ownerOrderHub';
 import { driveThroughApi } from '@/services/driveThroughApi';
 import type { TakeawayOrder } from '@/types/order';
@@ -106,6 +107,7 @@ const StaffDriveThroughPanel = ({ restaurantId, branchId }: StaffDriveThroughPan
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['staff-drive-through-queue'] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
     },
     onError: (err: Error) => toast.error(err.message),
   });

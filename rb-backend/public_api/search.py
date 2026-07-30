@@ -220,10 +220,10 @@ def filter_branches_by_search(qs, term: str):
 
 
 def order_branches_by_search_relevance(qs, term: str):
-    """Rank search results: exact name > prefix > substring > other matches."""
+    """Rank search results: exact name > prefix > substring > cuisine/locality/dish."""
     term = normalize_search_term(term)
     if not term:
-        return qs.order_by('restaurant__name', 'name')
+        return qs.order_by('-review_avg', 'restaurant__name', 'name')
 
     menu_exists = Exists(
         _active_public_menu_items().filter(
@@ -232,21 +232,34 @@ def order_branches_by_search_relevance(qs, term: str):
             | Q(tags__icontains=term)
         )
     )
-    return qs.annotate(
-        search_rank=Case(
-            When(restaurant__name__iexact=term, then=Value(100)),
-            When(restaurant__name__istartswith=term, then=Value(85)),
-            When(restaurant__name__icontains=term, then=Value(70)),
-            When(name__iexact=term, then=Value(65)),
-            When(name__istartswith=term, then=Value(55)),
-            When(name__icontains=term, then=Value(45)),
+    when_clauses = [
+        When(restaurant__name__iexact=term, then=Value(100)),
+        When(restaurant__name__istartswith=term, then=Value(85)),
+        When(restaurant__name__icontains=term, then=Value(70)),
+        When(name__iexact=term, then=Value(65)),
+        When(name__istartswith=term, then=Value(55)),
+        When(name__icontains=term, then=Value(45)),
+    ]
+    cuisine_match = Q()
+    for token in [t for t in term.lower().split() if len(t) >= 2]:
+        cuisine_match |= Q(restaurant__cuisine_types__icontains=token)
+    if cuisine_match:
+        when_clauses.append(When(cuisine_match, then=Value(40)))
+    when_clauses.extend(
+        [
             When(restaurant__locality__icontains=term, then=Value(35)),
             When(city__icontains=term, then=Value(30)),
             When(menu_exists, then=Value(25)),
+        ]
+    )
+
+    return qs.annotate(
+        search_rank=Case(
+            *when_clauses,
             default=Value(10),
             output_field=IntegerField(),
         ),
-    ).order_by('-search_rank', 'restaurant__name', 'name')
+    ).order_by('-search_rank', '-review_avg', 'restaurant__name', 'name')
 
 
 def _menu_items_for_branch(branch_id: int):

@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from rb.models import Branch, Reservation, Table, TimeSlot
 from rb.reservation_services import (
+    MIN_BOOKING_LEAD_MINUTES,
     assert_slot_has_capacity,
     assert_valid_status_transition,
     normalize_guest_phone,
@@ -222,6 +223,9 @@ class ReservationCreateSerializer(serializers.ModelSerializer):
             data['reservation_date'],
             data['reservation_time'],
             min_lead_minutes=getattr(self, 'min_lead_minutes', 30),
+            enforce_advance_booking_limit=getattr(
+                self, 'enforce_advance_booking_limit', True
+            ),
         )
         table = data.get('table')
         party_size = data['party_size']
@@ -290,6 +294,8 @@ class StaffReservationCreateSerializer(ReservationCreateSerializer):
     """Staff/phone/walk-in bookings may use the current slot (no customer lead buffer)."""
 
     min_lead_minutes = 0
+    # Phone/staff may book VIP dates beyond the online advance window.
+    enforce_advance_booking_limit = False
     # Phone/staff may book even when Table Management has no rows yet.
     allow_without_tables = True
 
@@ -376,7 +382,16 @@ class OwnerReservationUpdateSerializer(serializers.ModelSerializer):
 
         if schedule_changed:
             branch = instance.branch
-            validate_reservation_booking_allowed(branch, new_date, new_time)
+            is_staff_action = self.context.get('is_staff_action', False)
+            validate_reservation_booking_allowed(
+                branch,
+                new_date,
+                new_time,
+                min_lead_minutes=(
+                    0 if is_staff_action else MIN_BOOKING_LEAD_MINUTES
+                ),
+                enforce_advance_booking_limit=not is_staff_action,
+            )
             assert_slot_has_capacity(
                 branch,
                 new_date,

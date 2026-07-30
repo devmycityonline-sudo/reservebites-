@@ -20,11 +20,13 @@ import {
   getKdsTicketTitle,
   getOrderTypeTag,
   getOrderTypeTagClass,
+  isDeliveryWaitingForAgent,
   kdsAgeingTicketClass,
   kdsRequiresPrepMinutes,
   kdsTicketMonitorBadge,
   orderShowsPendingAmendBadge,
   staffKdsBoardColumns,
+  WAITING_FOR_DELIVERY_AGENT_LABEL,
   type KdsBoardCardAction,
   type StaffKdsBoardColumnKey,
 } from "./staffKdsUtils";
@@ -246,7 +248,9 @@ const KdsTicketCard = ({ order, boardColumn, readOnly, interactive, onSelectOrde
           </Button>
         ) : (
           <p className="rounded-md bg-slate-50 py-1 text-center text-[10px] font-medium text-slate-500">
-            In progress
+            {isDeliveryWaitingForAgent(order)
+              ? WAITING_FOR_DELIVERY_AGENT_LABEL
+              : "In progress"}
           </p>
         )}
       </div>

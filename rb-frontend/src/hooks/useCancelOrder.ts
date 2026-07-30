@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { printKot } from '@/lib/printKot';
+import { invalidateLiveOrderCaches } from '@/lib/liveOrderCache';
 import { posApi } from '@/services/posApi';
 import type { TakeawayOrder } from '@/types/order';
 
@@ -30,10 +31,8 @@ export function useCancelOrder({
         }
       }
       toast.success('Order cancelled');
-      void queryClient.invalidateQueries({ queryKey: ['pos-staff-orders', restaurantId, branchId] });
       void queryClient.invalidateQueries({ queryKey: ['pos-tables', restaurantId, branchId] });
-      void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
-      void queryClient.invalidateQueries({ queryKey: ['kds-queue', restaurantId, branchId] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
       onSuccess?.(order);
     },
     onError: (err: unknown) => {

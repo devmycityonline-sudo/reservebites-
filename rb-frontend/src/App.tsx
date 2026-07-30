@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { SESSION_RESET_EVENT } from "@/lib/sessionReset";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -25,6 +25,7 @@ import SaasLiveOpsGuard from "@/components/auth/SaasLiveOpsGuard";
 import SaasFeatureGuard from "@/components/auth/SaasFeatureGuard";
 import SiteAccessGate from "@/components/auth/SiteAccessGate";
 import ScrollToTop from "@/components/layout/ScrollToTop";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
 
@@ -54,7 +55,13 @@ import RestaurantTakeaway from "./pages/RestaurantTakeaway";
 import RestaurantDriveThrough from "./pages/RestaurantDriveThrough";
 import SearchPage from "./pages/SearchPage";
 import CategoryPage from "./pages/CategoryPage";
-import StaticPlaceholderPage from "./components/StaticPlaceholderPage";
+import AboutPage from "./pages/AboutPage";
+import CareersPage from "./pages/CareersPage";
+import BlogPage from "./pages/BlogPage";
+import HelpCenterPage from "./pages/HelpCenterPage";
+import SitemapPage from "./pages/SitemapPage";
+import PrivacyPolicyPage from "./pages/PrivacyPolicyPage";
+import TermsOfServicePage from "./pages/TermsOfServicePage";
 
 // Delivery agent panel
 import DeliveryAgentHome from "./pages/delivery-agent/DeliveryAgentHome";
@@ -216,6 +223,7 @@ const App = () => {
           <CartProvider>
           <ModeSwitchGuardProvider>
           <ActiveOrderProvider>
+            <ErrorBoundary>
             <Routes>
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/signup" element={<Navigate to="/" replace />} />
@@ -280,13 +288,13 @@ const App = () => {
               <Route path="/dine-in" element={<DineIn />} />
               <Route path="/dine-in/collections/:collectionId" element={<DineCollection />} />
               <Route path="/drive-through" element={<DriveThrough />} />
-              <Route path="/about" element={<StaticPlaceholderPage title="About Us" />} />
-              <Route path="/careers" element={<StaticPlaceholderPage title="Careers" />} />
-              <Route path="/blog" element={<StaticPlaceholderPage title="Blog" />} />
-              <Route path="/help" element={<StaticPlaceholderPage title="Help Center" />} />
-              <Route path="/sitemap" element={<StaticPlaceholderPage title="Sitemap" />} />
-              <Route path="/privacy" element={<StaticPlaceholderPage title="Privacy Policy" />} />
-              <Route path="/terms" element={<StaticPlaceholderPage title="Terms of Service" />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/careers" element={<CareersPage />} />
+              <Route path="/blog" element={<BlogPage />} />
+              <Route path="/help" element={<HelpCenterPage />} />
+              <Route path="/sitemap" element={<SitemapPage />} />
+              <Route path="/privacy" element={<PrivacyPolicyPage />} />
+              <Route path="/terms" element={<TermsOfServicePage />} />
               <Route path="/search" element={<SearchPage />} />
               <Route path="/category/:slug" element={<CategoryPage />} />
               <Route path="/checkout" element={<Checkout />} />
@@ -309,6 +317,13 @@ const App = () => {
               />
               <Route
                 element={
+                  <ErrorBoundary>
+                    <Outlet />
+                  </ErrorBoundary>
+                }
+              >
+              <Route
+                element={
                   <StaffPermissionProvider>
                     <StaffRequireAuth />
                   </StaffPermissionProvider>
@@ -328,6 +343,7 @@ const App = () => {
                 </Route>
                 </Route>
               </Route>
+              </Route>
 
               <Route path="/delivery-agent-panel" element={<Navigate to="/delivery-agent" replace />} />
               <Route path="/agent-panel" element={<Navigate to="/delivery-agent" replace />} />
@@ -335,6 +351,13 @@ const App = () => {
 
               {/* Restaurant Owner Panel */}
 
+              <Route
+                element={
+                  <ErrorBoundary>
+                    <Outlet />
+                  </ErrorBoundary>
+                }
+              >
               <Route element={<OwnerPanelProvider />}>
               <Route element={<OwnerRequireAuth />}>
                 <Route path="/restaurant-panel" element={<OwnerDashboard />} />
@@ -394,6 +417,7 @@ const App = () => {
                 <Route path="/restaurant-panel/staff/:staffId/edit" element={<OwnerEditStaff />} />
               </Route>
               </Route>
+              </Route>
 
               {/* Legacy partner routes -> owner panel */}
               <Route path="/partner" element={<Navigate to="/restaurant-panel" replace />} />
@@ -409,6 +433,13 @@ const App = () => {
               <Route path="/partner/settlements" element={<Navigate to="/restaurant-panel/settlements" replace />} />
 
               {/* Admin */}
+              <Route
+                element={
+                  <ErrorBoundary>
+                    <Outlet />
+                  </ErrorBoundary>
+                }
+              >
               <Route element={<AdminRequireAuth />}>
                 <Route element={<AdminRequireSuperAdmin />}>
                   <Route path="/admin" element={<AdminDashboard />} />
@@ -450,13 +481,13 @@ const App = () => {
                 <Route path="/admin/walkin-queues" element={<AdminQueue />} />
                 <Route path="/admin/tables" element={<AdminTables />} />
 
-                <Route path="/admin/financials" element={<AdminFinancials />} />
-                <Route path="/admin/settlements" element={<AdminSettlements />} />
-                <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
+                <Route element={<AdminRequireSuperAdmin />}>
+                  <Route path="/admin/settlements" element={<AdminSettlements />} />
+                  <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
+                </Route>
 
                 <Route element={<AdminRequirePermission permission="financials.view" />}>
                   <Route path="/admin/financials" element={<AdminFinancials />} />
-                  <Route path="/admin/delivery-earnings" element={<AdminDeliveryEarnings />} />
                 </Route>
 
                 <Route path="/admin/agents" element={<AdminAgents />} />
@@ -475,12 +506,14 @@ const App = () => {
                 </Route>
                 <Route path="/admin/agents/add" element={<AdminAddDeliveryAgent />} />
               </Route>
+              </Route>
               <Route path="/pos" element={<PosAccessGuard><SaasFeatureGuard feature="pos"><POS /></SaasFeatureGuard></PosAccessGuard>} />
               <Route path="/kiosk/setup" element={<KioskSetup />} />
               <Route path="/kiosk" element={<KioskApp />} />
 
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </ErrorBoundary>
           </ActiveOrderProvider>
           </ModeSwitchGuardProvider>
           </CartProvider>

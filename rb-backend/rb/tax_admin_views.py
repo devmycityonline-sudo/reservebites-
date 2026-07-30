@@ -111,14 +111,25 @@ class TaxCategoryDetailView(APIView):
         else:
             action = 'update'
         cat.save()
+        new_payload = _serialize_category(cat)
         write_tax_audit(
             tax_category=cat,
             action=action,
             old_value=old,
-            new_value=_serialize_category(cat),
+            new_value=new_payload,
             admin=request.user,
         )
-        return success_response(_serialize_category(cat))
+        # Deactivation fails closed at checkout — warn if menu items still point here.
+        if action == 'deactivate':
+            in_use = MenuItem.objects.filter(tax_category_id=cat.id).count()
+            if in_use:
+                new_payload['warning'] = (
+                    f'{in_use} menu item(s) currently use this category. '
+                    'Checkout will fail for those items until they are remapped '
+                    'or this category is reactivated.'
+                )
+                new_payload['menu_items_in_use'] = in_use
+        return success_response(new_payload)
 
 
 class TaxCategoryVersionListCreateView(APIView):

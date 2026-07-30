@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from rb.business_timezone import business_localdate, filter_on_business_date
 from rb.delivery_agent_utils import ensure_delivery_agent_profile
 from rb.delivery_earnings_models import (
     AgentPayout,
@@ -348,10 +349,12 @@ class AgentEarningsTodayView(APIView):
         agent = _get_agent_for_user(request.user)
         if not agent:
             return error_response('Agent profile not found.', status=status.HTTP_404_NOT_FOUND)
-        today = timezone.localdate()
-        earnings = DeliveryAgentEarning.objects.filter(
-            agent=agent,
-            created_at__date=today,
+        # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+        today = business_localdate()
+        earnings = filter_on_business_date(
+            DeliveryAgentEarning.objects.filter(agent=agent),
+            'created_at',
+            today,
         ).select_related('order', 'peak_rule', 'special_bonus_ref', 'milestone_rule_ref')
         total = earnings.aggregate(total=Sum('gross_earning'))['total'] or Decimal('0.00')
         cod_pending = earnings.filter(is_cod=True, cod_deposited=False).aggregate(

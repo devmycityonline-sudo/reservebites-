@@ -11,6 +11,7 @@ from rb.models import Branch, Restaurant, User
 from rb.offer_display import build_offer_display_maps, offer_public_serializer_context
 from rb.offer_models import Offer
 from rb.offer_serializers import OfferPublicSerializer
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 
 class OfferDisplayTests(TestCase):
@@ -36,7 +37,7 @@ class OfferDisplayTests(TestCase):
             is_active=True,
         )
         self.pizza_cat = MenuCategory.objects.create(branch=self.branch, name='Pizza')
-        self.capsicum = MenuItem.objects.create(
+        self.capsicum = create_menu_item_with_tax(
             category=self.pizza_cat,
             branch=self.branch,
             name='Capsicum Pizza',
@@ -44,7 +45,7 @@ class OfferDisplayTests(TestCase):
             is_active=True,
             is_available=True,
         )
-        self.cheese = MenuItem.objects.create(
+        self.cheese = create_menu_item_with_tax(
             category=self.pizza_cat,
             branch=self.branch,
             name='Cheese Pizza',

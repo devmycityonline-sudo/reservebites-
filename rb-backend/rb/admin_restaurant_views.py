@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from rb.email_service import send_branded_email
 from rb.admin_restaurant_create import AdminRestaurantCreateSerializer
+from rb.business_timezone import business_localdate, filter_on_business_date, q_on_business_date
 from rb.models import Branch, Restaurant, RestaurantDraft, RestaurantStaff
 from rb.order_models import Order
 from rb.owner_views import restaurant_cover_url
@@ -270,9 +271,10 @@ def _ui_status(restaurant):
 
 
 def _restaurant_list_queryset(user):
-    today = timezone.localdate()
+    # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+    today = business_localdate()
     terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
-    today_orders = Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal)
+    today_orders = q_on_business_date('orders__created_at', today) & ~Q(orders__status__in=terminal)
     return (
         get_restaurant_queryset_for_admin(user)
         .select_related('owner', 'assigned_area_admin', 'assigned_area_admin__user')
@@ -365,9 +367,9 @@ class AdminRestaurantManageDetailView(APIView):
     permission_classes = [IsAdminOrAreaAdmin]
 
     def get(self, request, pk):
-        today = timezone.localdate()
+        # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+        today = business_localdate()
         terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
-        today_orders = Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal)
 
         restaurant = (
             _restaurant_list_queryset(request.user)
@@ -388,8 +390,10 @@ class AdminRestaurantManageDetailView(APIView):
                 'phone': branch.phone,
                 'is_active': branch.is_active,
                 'is_primary': branch.is_primary,
-                'orders_today': branch.orders.filter(
-                    created_at__date=today,
+                'orders_today': filter_on_business_date(
+                    branch.orders.all(),
+                    'created_at',
+                    today,
                 ).exclude(status__in=terminal).count(),
             }
             for branch in restaurant.branches.all().order_by('-is_primary', 'name')
@@ -505,7 +509,8 @@ class AdminBranchListView(APIView):
     permission_classes = [IsAdminOrAreaAdmin]
 
     def get(self, request):
-        today = timezone.localdate()
+        # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+        today = business_localdate()
         terminal = [Order.Status.CANCELLED, Order.Status.REJECTED]
 
         restaurant_ids = get_restaurant_queryset_for_admin(request.user).values_list('id', flat=True)
@@ -515,7 +520,8 @@ class AdminBranchListView(APIView):
             .annotate(
                 orders_today=Count(
                     'orders',
-                    filter=Q(orders__created_at__date=today) & ~Q(orders__status__in=terminal),
+                    filter=q_on_business_date('orders__created_at', today)
+                    & ~Q(orders__status__in=terminal),
                     distinct=True,
                 ),
             )

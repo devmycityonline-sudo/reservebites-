@@ -48,7 +48,7 @@ class StaffManagementTests(APITestCase):
             self.base_url,
             {
                 'username': 'floor_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'name': 'Floor Staff',
                 'branch_id': self.branch.id,
                 'permissions': {'takeaway': True, 'kds': True},
@@ -62,13 +62,30 @@ class StaffManagementTests(APITestCase):
             RestaurantStaff.objects.filter(restaurant=self.restaurant, user__username='floor_staff').exists()
         )
 
+    def test_staff_password_weak_rejected(self):
+        response = self.client.post(
+            self.base_url,
+            {
+                'username': 'weak_pw_staff',
+                'password': 'abc12345',
+                'name': 'Weak Password Staff',
+                'branch_id': self.branch.id,
+                'permissions': {'tables': True},
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            RestaurantStaff.objects.filter(user__username='weak_pw_staff').exists()
+        )
+
     def test_owner_can_create_multiple_staff_without_email(self):
         for username in ('staff_no_email_a', 'staff_no_email_b'):
             response = self.client.post(
                 self.base_url,
                 {
                     'username': username,
-                    'password': 'password123',
+                    'password': 'Password123!',
                     'name': username.replace('_', ' ').title(),
                     'branch_id': self.branch.id,
                     'permissions': {'tables': True, 'orders': True},
@@ -163,7 +180,7 @@ class StaffManagementTests(APITestCase):
             self.base_url,
             {
                 'username': 'reactivate_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'name': 'Reactivate Staff',
                 'branch_id': self.branch.id,
             },
@@ -196,7 +213,7 @@ class StaffManagementTests(APITestCase):
             '/api/auth/login/staff/',
             {
                 'username': 'reactivate_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'restaurant_slug': self.restaurant.slug,
                 'branch_code': self.branch.branch_code,
             },
@@ -209,7 +226,7 @@ class StaffManagementTests(APITestCase):
             self.base_url,
             {
                 'username': 'edit_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'name': 'Edit Staff',
                 'branch_id': self.branch.id,
                 'permissions': {'takeaway': True, 'kds': True},
@@ -237,7 +254,7 @@ class StaffManagementTests(APITestCase):
             self.base_url,
             {
                 'username': 'no_branch_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'name': 'No Branch Staff',
             },
             format='json',
@@ -477,7 +494,7 @@ class StaffManagementTests(APITestCase):
             self.base_url,
             {
                 'username': 'reset_pw_staff',
-                'password': 'password123',
+                'password': 'Password123!',
                 'name': 'Reset PW Staff',
                 'branch_id': self.branch.id,
             },
@@ -488,13 +505,13 @@ class StaffManagementTests(APITestCase):
 
         response = self.client.post(
             f'{self.base_url}{staff_id}/reset-password/',
-            {'new_password': 'newpassword99'},
+            {'new_password': 'Newpassword99!'},
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
         staff_user = UserModel.objects.get(username='reset_pw_staff')
-        self.assertTrue(staff_user.check_password('newpassword99'))
+        self.assertTrue(staff_user.check_password('Newpassword99!'))
 
     def test_staff_with_orders_permission_can_list_branch_orders(self):
         staff_user = UserModel.objects.create_user(

@@ -4,6 +4,7 @@ from rest_framework.test import APIClient
 
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
 from rb.models import Branch, Restaurant
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -64,7 +65,7 @@ class PublicApiSmokeTests(TestCase):
             is_active=True,
             is_disabled_by_admin=True,
         )
-        self.item_available = MenuItem.objects.create(
+        self.item_available = create_menu_item_with_tax(
             category=self.category_active,
             branch=self.branch,
             name='Paneer Tikka',
@@ -73,7 +74,7 @@ class PublicApiSmokeTests(TestCase):
             is_active=True,
             is_available=True,
         )
-        self.item_unavailable = MenuItem.objects.create(
+        self.item_unavailable = create_menu_item_with_tax(
             category=self.category_active,
             branch=self.branch,
             name='Sold Out',

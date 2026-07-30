@@ -57,7 +57,7 @@ const STATUS_META: Record<WalkInEntry["status"], { label: string; className: str
 const TAB_CONFIG: { key: WalkInQueueTab; label: string; icon: typeof Users }[] = [
   { key: "waiting", label: "Waiting", icon: Clock3 },
   { key: "called", label: "Called", icon: BellRing },
-  { key: "history", label: "History", icon: History },
+  { key: "history", label: "History (7 days)", icon: History },
 ];
 
 function StatChip({
@@ -267,7 +267,9 @@ const WalkInQueuePanel = () => {
     return Math.round(sum / waiting.length);
   }, [waitingQuery.data]);
 
-  const availableTableCount = selectedEntry?.available_tables?.length ?? 0;
+  // Free tables that fit the selected guest's party — not total branch table count.
+  const fitForSelectedDisplay =
+    selectedEntry != null ? (selectedEntry.available_tables?.length ?? 0) : "—";
 
   const isLoading =
     tab === "history" ? historyQuery.isLoading : waitingQuery.isLoading || calledQuery.isLoading;
@@ -284,6 +286,12 @@ const WalkInQueuePanel = () => {
 
   const listTitle =
     tab === "waiting" ? "Waiting" : tab === "called" ? "Called" : "History";
+  const listSubtitle =
+    tab === "history"
+      ? "Last 7 days — seated, cancelled, and no-show (not the live queue)"
+      : tab === "waiting"
+        ? "Today’s live line"
+        : "Today’s guests with a table ready";
 
   return (
     <div className="flex h-[calc(100dvh-5.5rem)] min-h-[420px] flex-col gap-2.5">
@@ -298,7 +306,7 @@ const WalkInQueuePanel = () => {
           <StatChip label="Waiting" value={waitingCount} tone="orange" />
           <StatChip label="Called" value={calledCount} tone="blue" />
           <StatChip label="Avg" value={avgWaitMinutes != null ? `${avgWaitMinutes}m` : "—"} tone="amber" />
-          <StatChip label="Tables" value={availableTableCount} tone="emerald" />
+          <StatChip label="Fits guest" value={fitForSelectedDisplay} tone="emerald" />
         </div>
 
         <div className="ml-auto flex items-center gap-1">
@@ -371,14 +379,21 @@ const WalkInQueuePanel = () => {
         <div className="grid min-h-0 flex-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_248px]">
           {/* Queue list */}
           <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
-              <p className="text-xs font-bold text-slate-800">
-                {listTitle}
-                <span className="ml-1.5 font-normal text-slate-500">({entries.length})</span>
-              </p>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800">
+                  {listTitle}
+                  <span className="ml-1.5 font-normal text-slate-500">({entries.length})</span>
+                </p>
+                <p className="truncate text-[10px] text-slate-500">{listSubtitle}</p>
+              </div>
               {tab !== "history" ? (
-                <p className="hidden text-[10px] text-slate-400 sm:block">Tap guest → see tables</p>
-              ) : null}
+                <p className="hidden shrink-0 text-[10px] text-slate-400 sm:block">Tap guest → see tables</p>
+              ) : (
+                <p className="hidden shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 sm:block">
+                  Past 7 days
+                </p>
+              )}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-2">

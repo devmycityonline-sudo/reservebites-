@@ -25,6 +25,11 @@ from rb.takeaway_serializers import (
     TakeawayOrderStatusSerializer,
     TakeawaySettingsSerializer,
 )
+from rb.business_timezone import (
+    business_day_bounds,
+    business_localdate,
+    filter_on_business_date,
+)
 from rb.takeaway_services import (
     ACTIVE_TAKEAWAY_STATUSES,
     QUEUE_STATUSES,
@@ -428,21 +433,25 @@ class OwnerTakeawayOrdersView(APIView):
         qs = _pickup_orders_for_branch(branch).order_by('-created_at')
 
         date_param = request.query_params.get('date')
+        filter_date = None
+        older_open_count = 0
         if date_param:
             try:
                 filter_date = datetime.date.fromisoformat(date_param)
             except ValueError:
                 return error_response('Invalid date. Use YYYY-MM-DD.', 400)
-            if filter_date == timezone.localdate():
-                qs = qs.filter(
-                    Q(created_at__date=filter_date)
-                    | Q(
+            # Strict calendar-day filter in Asia/Kolkata (no older-active spillover).
+            qs = filter_on_business_date(qs, 'created_at', filter_date)
+            if filter_date == business_localdate():
+                day_start, _ = business_day_bounds(filter_date)
+                older_open_count = (
+                    _pickup_orders_for_branch(branch)
+                    .filter(
                         status__in=ACTIVE_TAKEAWAY_STATUSES,
-                        created_at__date__lt=filter_date,
+                        created_at__lt=day_start,
                     )
+                    .count()
                 )
-            else:
-                qs = qs.filter(created_at__date=filter_date)
 
         if status_filter := request.query_params.get('status'):
             qs = qs.filter(status=status_filter)
@@ -466,6 +475,14 @@ class OwnerTakeawayOrdersView(APIView):
         start = (page - 1) * page_size
         page_qs = qs[start : start + page_size]
 
+        meta = {
+            'total_orders': revenue['total_orders'] or 0,
+            'total_revenue': str(revenue['total_revenue'] or 0),
+            'avg_order_value': str(revenue['avg_order_value'] or 0),
+        }
+        if filter_date is not None and filter_date == business_localdate():
+            meta['older_open_count'] = older_open_count
+
         return success_response(
             {
                 'results': TakeawayOrderSerializer(page_qs, many=True).data,
@@ -473,11 +490,7 @@ class OwnerTakeawayOrdersView(APIView):
                 'page': page,
                 'page_size': page_size,
                 'total_pages': (total + page_size - 1) // page_size if total else 1,
-                'meta': {
-                    'total_orders': revenue['total_orders'] or 0,
-                    'total_revenue': str(revenue['total_revenue'] or 0),
-                    'avg_order_value': str(revenue['avg_order_value'] or 0),
-                },
+                'meta': meta,
             }
         )
 
@@ -731,13 +744,13 @@ class CustomerMyOrderCancelView(APIView):
 
 
 class TrackOrderView(APIView):
-    """GET /api/orders/track/<order_number>/ — public, no auth."""
+    """GET /api/orders/track/<order_number>/ — customer owner only."""
 
-    permission_classes = []
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, order_number):
         order = (
-            Order.objects.filter(order_number=order_number)
+            Order.objects.filter(order_number=order_number, user=request.user)
             .select_related('branch', 'restaurant', 'delivery_address', 'delivery_agent')
             .prefetch_related('items', 'status_logs')
             .first()

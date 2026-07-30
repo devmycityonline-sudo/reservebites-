@@ -13,6 +13,7 @@ import {
   formatVehicleTypeLabel,
   sortDriveThroughQueue,
 } from '@/lib/driveThroughQueue';
+import { invalidateLiveOrderCaches } from '@/lib/liveOrderCache';
 import { posPrimaryBtn } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
 import { posApi } from '@/services/posApi';
@@ -184,6 +185,7 @@ const PosDriveThroughQueue = ({ restaurantId, branchId, onNewOrder }: PosDriveTh
       }
       toast.success(vars.status === 'collected' ? 'Order collected' : 'Order marked ready');
       void queryClient.invalidateQueries({ queryKey: ['pos-drive-through-queue', restaurantId, branchId] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
       if (searchQueryEnabled) {
         void queryClient.invalidateQueries({
           queryKey: ['pos-drive-through-search', restaurantId, branchId, debouncedQuery],

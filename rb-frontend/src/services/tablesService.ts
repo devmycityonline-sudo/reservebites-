@@ -14,6 +14,7 @@ import type {
   TableStatusUpdate,
   TableWrite,
 } from '@/types/table';
+import type { OrderTrackData } from '@/types/order';
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -279,6 +280,14 @@ export type PublicTableOrderResult = {
 export const placePublicTableOrder = (token: string, payload: PublicTableOrderPayload) =>
   api
     .post<ApiEnvelope<PublicTableOrderResult>>(`/api/table/${token}/order/`, payload)
+    .then(unwrap)
+    .catch((err) => {
+      throw toTablesApiError(err);
+    });
+
+export const getPublicTableOrderStatus = (token: string, orderNumber: string) =>
+  api
+    .get<ApiEnvelope<OrderTrackData>>(`/api/table/${token}/orders/${orderNumber}/`)
     .then(unwrap)
     .catch((err) => {
       throw toTablesApiError(err);

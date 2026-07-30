@@ -1,5 +1,6 @@
-import datetime
 import csv
+import datetime
+import logging
 from io import StringIO
 
 from django.db.models import Q
@@ -32,6 +33,39 @@ from rb.restaurant_permissions import (
     user_owns_branch,
 )
 from rb.utils import error_response, success_response, validation_error_response
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_iso_date_param(value: str | None):
+    if not value:
+        return None
+    return datetime.date.fromisoformat(value)
+
+
+def _apply_reservation_list_date_filters(qs, request, *, invalid_returns_400: bool = True):
+    """
+    Apply date / from_date / to_date query params to a reservation queryset.
+
+    Returns (queryset, error_response_or_None).
+    """
+    date_filter = request.query_params.get('date')
+    from_date_raw = request.query_params.get('from_date')
+    to_date_raw = request.query_params.get('to_date')
+
+    try:
+        if date_filter:
+            qs = qs.filter(reservation_date=_parse_iso_date_param(date_filter))
+        if from_date_raw:
+            qs = qs.filter(reservation_date__gte=_parse_iso_date_param(from_date_raw))
+        if to_date_raw:
+            qs = qs.filter(reservation_date__lte=_parse_iso_date_param(to_date_raw))
+    except (TypeError, ValueError):
+        if invalid_returns_400:
+            return qs, error_response('Invalid date format.', 400)
+        return qs, None
+
+    return qs, None
 
 
 def _get_branch_for_time_slot_access(request, restaurant_id, branch_id):
@@ -109,12 +143,23 @@ class PublicAvailableTablesView(APIView):
         date_str = request.query_params.get('date')
         party_size = request.query_params.get('party_size', 1)
         time_str = request.query_params.get('time')
+        exclude_id_raw = request.query_params.get('exclude_id')
+        include_unavailable = str(
+            request.query_params.get('include_unavailable', '')
+        ).lower() in ('1', 'true', 'yes')
 
         try:
             reservation_date = datetime.date.fromisoformat(date_str)
             party_size = int(party_size)
         except (TypeError, ValueError):
             return error_response('Provide valid date (YYYY-MM-DD) and party_size.', 400)
+
+        exclude_id = None
+        if exclude_id_raw not in (None, ''):
+            try:
+                exclude_id = int(exclude_id_raw)
+            except (TypeError, ValueError):
+                return error_response('Provide a valid exclude_id.', 400)
 
         branch = get_object_or_404(Branch, pk=branch_id, is_active=True, is_warehouse=False)
 
@@ -132,7 +177,27 @@ class PublicAvailableTablesView(APIView):
         from rb.reservation_utils import (
             get_branch_floors_for_booking,
             get_reservation_available_tables,
+            get_reservation_tables_with_availability,
         )
+
+        if include_unavailable:
+            annotated = get_reservation_tables_with_availability(
+                branch,
+                reservation_date,
+                party_size,
+                reservation_time=reservation_time,
+                duration_minutes=duration,
+                exclude_id=exclude_id,
+            )
+            tables = [row['table'] for row in annotated]
+            floors = get_branch_floors_for_booking(branch, tables)
+            serialized = ReservationTableSerializer(tables, many=True).data
+            by_id = {row['table'].id: row for row in annotated}
+            for item in serialized:
+                meta = by_id.get(item['id'], {})
+                item['is_available'] = bool(meta.get('is_available'))
+                item['unavailable_reason'] = meta.get('unavailable_reason')
+            return success_response({'floors': floors, 'tables': serialized})
 
         tables = get_reservation_available_tables(
             branch,
@@ -140,6 +205,7 @@ class PublicAvailableTablesView(APIView):
             party_size,
             reservation_time=reservation_time,
             duration_minutes=duration,
+            exclude_id=exclude_id,
         )
         floors = get_branch_floors_for_booking(branch, tables)
         return success_response(
@@ -202,7 +268,7 @@ class PublicBranchTimeSlotsView(APIView):
             branch_has_online_reservation_slots,
             expand_configured_time_slots,
         )
-        from rb.reservation_services import reservation_local_now
+        from rb.reservation_services import reservation_local_now, reservation_timezone_name
 
         party_size = request.query_params.get('party_size')
         online_configured = branch_has_online_reservation_slots(branch)
@@ -211,11 +277,13 @@ class PublicBranchTimeSlotsView(APIView):
             day_of_week=weekday,
             is_active=True,
         )
+        tz_name = reservation_timezone_name(branch=branch)
         if not day_slots.exists():
             return success_response(
                 {
                     'slots': [],
                     'online_reservations_configured': online_configured,
+                    'timezone': tz_name,
                     'message': (
                         'No reservation times available on this date — try another day.'
                         if online_configured
@@ -228,8 +296,13 @@ class PublicBranchTimeSlotsView(APIView):
             day_slots,
             reservation_date,
             apply_lead_filter=False,
+            branch=branch,
         )
-        expanded = expand_configured_time_slots(day_slots, reservation_date)
+        expanded = expand_configured_time_slots(
+            day_slots,
+            reservation_date,
+            branch=branch,
+        )
         annotated = annotate_slots_with_capacity(
             branch,
             reservation_date,
@@ -239,7 +312,7 @@ class PublicBranchTimeSlotsView(APIView):
         message = None
         if not annotated:
             if (
-                reservation_date == reservation_local_now().date()
+                reservation_date == reservation_local_now(branch=branch).date()
                 and expanded_all
             ):
                 message = 'No reservation times remain for today.'
@@ -249,6 +322,97 @@ class PublicBranchTimeSlotsView(APIView):
             {
                 'slots': annotated,
                 'online_reservations_configured': True,
+                'timezone': tz_name,
+                'message': message,
+            }
+        )
+
+
+class BranchStaffTimeSlotsView(APIView):
+    """
+    GET /api/restaurants/my/<rid>/branches/<bid>/reservations/time-slots/?date=
+
+    Same slot expansion as the public picker, but with min_lead_minutes=0 so staff
+    manual booking can select same-day times within the customer 30-minute buffer.
+    Past slot starts are still excluded.
+    """
+
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
+
+    def get(self, request, restaurant_id, branch_id):
+        get_branch_for_user(request.user, restaurant_id, branch_id)
+        date_str = request.query_params.get('date')
+        try:
+            reservation_date = datetime.date.fromisoformat(date_str)
+            weekday = reservation_date.weekday()
+        except (TypeError, ValueError):
+            return error_response('Provide valid date (YYYY-MM-DD).', 400)
+
+        branch = get_object_or_404(
+            Branch.objects.select_related('restaurant'),
+            pk=branch_id,
+            restaurant_id=restaurant_id,
+        )
+
+        from rb.reservation_utils import (
+            annotate_slots_with_capacity,
+            branch_has_online_reservation_slots,
+            expand_configured_time_slots,
+        )
+        from rb.reservation_services import reservation_local_now, reservation_timezone_name
+
+        party_size = request.query_params.get('party_size')
+        online_configured = branch_has_online_reservation_slots(branch)
+        day_slots = TimeSlot.objects.filter(
+            branch=branch,
+            day_of_week=weekday,
+            is_active=True,
+        )
+        tz_name = reservation_timezone_name(branch=branch)
+        if not day_slots.exists():
+            return success_response(
+                {
+                    'slots': [],
+                    'online_reservations_configured': online_configured,
+                    'timezone': tz_name,
+                    'message': (
+                        'No reservation times available on this date — try another day.'
+                        if online_configured
+                        else "This restaurant hasn't set up online reservations yet."
+                    ),
+                }
+            )
+
+        expanded_all = expand_configured_time_slots(
+            day_slots,
+            reservation_date,
+            apply_lead_filter=False,
+            branch=branch,
+        )
+        expanded = expand_configured_time_slots(
+            day_slots,
+            reservation_date,
+            apply_lead_filter=True,
+            min_lead_minutes=0,
+            branch=branch,
+        )
+        annotated = annotate_slots_with_capacity(
+            branch,
+            reservation_date,
+            expanded,
+            party_size=party_size,
+        )
+        message = None
+        if not annotated:
+            if reservation_date == reservation_local_now(branch=branch).date() and expanded_all:
+                message = 'No reservation times remain for today.'
+            else:
+                message = 'No reservation times available on this date — try another day.'
+        return success_response(
+            {
+                'slots': annotated,
+                'online_reservations_configured': True,
+                'timezone': tz_name,
                 'message': message,
             }
         )
@@ -285,8 +449,13 @@ class CustomerReservationCreateView(generics.CreateAPIView):
             from rb.email_service import send_reservation_confirmation_email
 
             send_reservation_confirmation_email(reservation)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(
+                'Email send failed for reservation %s: %s',
+                getattr(reservation, 'reservation_number', reservation.pk),
+                e,
+                exc_info=True,
+            )
         try:
             create_reservation_notification(reservation, event='created')
         except Exception:
@@ -368,7 +537,11 @@ class CustomerCancelReservationView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        reservation = get_object_or_404(Reservation, pk=pk, customer=request.user)
+        reservation = get_object_or_404(
+            Reservation.objects.select_related('branch', 'branch__restaurant', 'customer', 'table'),
+            pk=pk,
+            customer=request.user,
+        )
         if not reservation.can_cancel:
             return error_response('This reservation cannot be cancelled.', 400)
         reservation.status = Reservation.Status.CANCELLED
@@ -380,6 +553,22 @@ class CustomerCancelReservationView(APIView):
             create_reservation_notification(reservation, event='cancelled_by_customer')
         except Exception:
             pass
+        # Confirm to the guest (owner alert above is unchanged).
+        try:
+            create_reservation_notification(reservation, event='cancelled')
+        except Exception:
+            pass
+        from rb.email_service import send_reservation_cancellation_email
+
+        try:
+            send_reservation_cancellation_email(reservation, cancelled_by='customer')
+        except Exception as e:
+            logger.error(
+                'Email send failed for reservation %s: %s',
+                getattr(reservation, 'reservation_number', reservation.pk),
+                e,
+                exc_info=True,
+            )
         return success_response({}, 'Reservation cancelled.')
 
 
@@ -396,14 +585,12 @@ class BranchReservationListView(APIView):
         )
 
         status_filter = request.query_params.get('status')
-        date_filter = request.query_params.get('date')
         if status_filter:
             qs = qs.filter(status=status_filter)
-        if date_filter:
-            try:
-                qs = qs.filter(reservation_date=datetime.date.fromisoformat(date_filter))
-            except ValueError:
-                return error_response('Invalid date format.', 400)
+
+        qs, date_err = _apply_reservation_list_date_filters(qs, request)
+        if date_err:
+            return date_err
 
         page = max(1, int(request.query_params.get('page', 1)))
         page_size = 20
@@ -435,6 +622,7 @@ class BranchReservationListView(APIView):
                 customer=None,
                 min_lead_minutes=0,
                 allow_without_tables=True,
+                enforce_advance_booking_limit=False,
             )
         except Exception as exc:
             from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -480,6 +668,180 @@ class BranchReservationSummaryView(APIView):
         )
 
 
+class BranchReservationBookingLoadView(APIView):
+    """
+    GET .../reservations/booking-load/?date=YYYY-MM-DD
+    GET .../reservations/booking-load/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD
+
+    Per-slot table-unit occupancy (annotate_slots_with_capacity / compute_slot_capacity,
+    party_size=1). Range mode returns one payload for up to 7 days.
+    """
+
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForReservations]
+    MAX_RANGE_DAYS = 7
+    CAPACITY_NOTE = (
+        'Counts are table-units (party size 1 inventory), not how many '
+        'parties of a given size can still book.'
+    )
+
+    def _parse_date(self, value):
+        return datetime.date.fromisoformat(value)
+
+    def _build_day(self, branch, reservation_date, *, slots_by_weekday, online_configured):
+        weekday = reservation_date.weekday()
+        day_slots = slots_by_weekday.get(weekday, [])
+        if not day_slots:
+            return {
+                'date': reservation_date.isoformat(),
+                'slots': [],
+                'day_rollup': {
+                    'booked_units': 0,
+                    'max_units': 0,
+                    'remaining_units': 0,
+                },
+                'message': (
+                    'No reservation times configured for this weekday.'
+                    if online_configured
+                    else "This restaurant hasn't set up online reservations yet."
+                ),
+            }
+
+        from rb.reservation_utils import (
+            annotate_slots_with_capacity,
+            expand_configured_time_slots,
+        )
+
+        expanded = expand_configured_time_slots(
+            day_slots,
+            reservation_date,
+            apply_lead_filter=False,
+            branch=branch,
+        )
+        annotated = annotate_slots_with_capacity(
+            branch,
+            reservation_date,
+            expanded,
+            party_size=1,
+        )
+
+        slots_out = []
+        booked_units = 0
+        max_units = 0
+        for slot in annotated:
+            booked = int(slot.get('booked_count') or 0)
+            max_cap = int(slot.get('max_capacity') or 0)
+            remaining = int(slot.get('remaining_capacity') or 0)
+            booked_units += booked
+            max_units += max_cap
+            slots_out.append(
+                {
+                    'start_time': slot.get('start_time'),
+                    'end_time': slot.get('end_time'),
+                    'slot_duration_minutes': slot.get('slot_duration_minutes'),
+                    'booked_count': booked,
+                    'max_capacity': max_cap,
+                    'remaining_capacity': remaining,
+                    'is_full': bool(slot.get('is_full')),
+                    'unavailable_reason': slot.get('unavailable_reason'),
+                    'seating_configured': slot.get('seating_configured'),
+                }
+            )
+
+        return {
+            'date': reservation_date.isoformat(),
+            'slots': slots_out,
+            'day_rollup': {
+                'booked_units': booked_units,
+                'max_units': max_units,
+                'remaining_units': max(0, max_units - booked_units),
+            },
+            'message': None if slots_out else 'No reservation times available on this date.',
+        }
+
+    def get(self, request, restaurant_id, branch_id):
+        get_branch_for_user(request.user, restaurant_id, branch_id)
+
+        date_str = request.query_params.get('date')
+        from_raw = request.query_params.get('from_date')
+        to_raw = request.query_params.get('to_date')
+
+        try:
+            if from_raw or to_raw:
+                if not from_raw or not to_raw:
+                    return error_response('Provide both from_date and to_date (YYYY-MM-DD).', 400)
+                from_date = self._parse_date(from_raw)
+                to_date = self._parse_date(to_raw)
+                if to_date < from_date:
+                    return error_response('to_date must be on or after from_date.', 400)
+                span = (to_date - from_date).days + 1
+                if span > self.MAX_RANGE_DAYS:
+                    return error_response(
+                        f'Date range cannot exceed {self.MAX_RANGE_DAYS} days.',
+                        400,
+                    )
+                dates = [
+                    from_date + datetime.timedelta(days=offset) for offset in range(span)
+                ]
+            elif date_str:
+                dates = [self._parse_date(date_str)]
+            else:
+                return error_response(
+                    'Provide date=YYYY-MM-DD or from_date & to_date.',
+                    400,
+                )
+        except (TypeError, ValueError):
+            return error_response('Invalid date format. Use YYYY-MM-DD.', 400)
+
+        branch = get_object_or_404(
+            Branch.objects.select_related('restaurant'),
+            pk=branch_id,
+            restaurant_id=restaurant_id,
+        )
+
+        from rb.reservation_utils import branch_has_online_reservation_slots
+
+        online_configured = branch_has_online_reservation_slots(branch)
+        # One TimeSlot query for the whole range — group by weekday.
+        configured = list(
+            TimeSlot.objects.filter(branch=branch, is_active=True).order_by(
+                'day_of_week', 'start_time'
+            )
+        )
+        slots_by_weekday = {}
+        for row in configured:
+            slots_by_weekday.setdefault(row.day_of_week, []).append(row)
+
+        days = [
+            self._build_day(
+                branch,
+                day,
+                slots_by_weekday=slots_by_weekday,
+                online_configured=online_configured,
+            )
+            for day in dates
+        ]
+
+        if len(days) == 1:
+            day = days[0]
+            return success_response(
+                {
+                    **day,
+                    'online_reservations_configured': online_configured,
+                    'capacity_note': self.CAPACITY_NOTE,
+                }
+            )
+
+        return success_response(
+            {
+                'from_date': dates[0].isoformat(),
+                'to_date': dates[-1].isoformat(),
+                'days': days,
+                'online_reservations_configured': online_configured,
+                'capacity_note': self.CAPACITY_NOTE,
+            }
+        )
+
+
 class BranchReservationUpdateView(APIView):
     """PATCH /api/restaurants/my/<restaurant_id>/branches/<branch_id>/reservations/<pk>/"""
 
@@ -487,10 +849,17 @@ class BranchReservationUpdateView(APIView):
 
     def patch(self, request, restaurant_id, branch_id, pk):
         get_branch_for_user(request.user, restaurant_id, branch_id)
-        reservation = get_object_or_404(Reservation, pk=pk, branch_id=branch_id)
+        reservation = get_object_or_404(
+            Reservation.objects.select_related('branch', 'branch__restaurant', 'customer', 'table'),
+            pk=pk,
+            branch_id=branch_id,
+        )
 
         serializer = OwnerReservationUpdateSerializer(
-            reservation, data=request.data, partial=True
+            reservation,
+            data=request.data,
+            partial=True,
+            context={'is_staff_action': True, 'request': request},
         )
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
@@ -525,6 +894,18 @@ class BranchReservationUpdateView(APIView):
                 create_reservation_notification(updated, event=new_status)
             except Exception:
                 pass
+            if new_status == Reservation.Status.CANCELLED:
+                from rb.email_service import send_reservation_cancellation_email
+
+                try:
+                    send_reservation_cancellation_email(updated, cancelled_by='restaurant')
+                except Exception as e:
+                    logger.error(
+                        'Email send failed for reservation %s: %s',
+                        getattr(updated, 'reservation_number', updated.pk),
+                        e,
+                        exc_info=True,
+                    )
 
         message = (
             'Reservation updated.'
@@ -604,16 +985,13 @@ class AdminReservationListView(APIView):
         qs = reservations_queryset_for_admin(request.user)
 
         status_filter = request.query_params.get('status')
-        date_filter = request.query_params.get('date')
         search = request.query_params.get('search')
 
         if status_filter:
             qs = qs.filter(status=status_filter)
-        if date_filter:
-            try:
-                qs = qs.filter(reservation_date=datetime.date.fromisoformat(date_filter))
-            except ValueError:
-                pass
+
+        qs, _ = _apply_reservation_list_date_filters(qs, request, invalid_returns_400=False)
+
         if search:
             qs = qs.filter(
                 Q(reservation_number__icontains=search)
@@ -721,7 +1099,9 @@ class AdminReservationUpdateView(APIView):
             return error_response('Admin access only.', 403)
 
         reservation = get_object_or_404(
-            reservations_queryset_for_admin(request.user).select_related('branch', 'table'),
+            reservations_queryset_for_admin(request.user).select_related(
+                'branch', 'branch__restaurant', 'customer', 'table'
+            ),
             pk=pk,
         )
 
@@ -749,6 +1129,18 @@ class AdminReservationUpdateView(APIView):
                 create_reservation_notification(updated, event=new_status)
             except Exception:
                 pass
+            if new_status == Reservation.Status.CANCELLED:
+                from rb.email_service import send_reservation_cancellation_email
+
+                try:
+                    send_reservation_cancellation_email(updated, cancelled_by='admin')
+                except Exception as e:
+                    logger.error(
+                        'Email send failed for reservation %s: %s',
+                        getattr(updated, 'reservation_number', updated.pk),
+                        e,
+                        exc_info=True,
+                    )
 
         return success_response(
             ReservationSerializer(updated).data,

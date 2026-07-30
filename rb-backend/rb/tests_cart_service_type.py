@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, Restaurant
 from rb.order_models import Cart, DriveThroughSettings, Order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -44,7 +45,7 @@ class CartServiceTypeTests(APITestCase):
         )
         DriveThroughSettings.objects.create(branch=self.branch, is_enabled=True)
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Cart Burger',

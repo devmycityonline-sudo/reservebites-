@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -6,11 +6,13 @@ import {
   Layers,
   Loader2,
   Package,
+  Pencil,
   Plus,
   Sparkles,
   Star,
   Trash2,
   UtensilsCrossed,
+  X,
 } from "lucide-react";
 
 import UploadDropzone from "@/components/panel/UploadDropzone";
@@ -119,6 +121,10 @@ type OwnerMenuItemDialogProps = {
     React.SetStateAction<{ name: string; price: string; is_default: boolean }>
   >;
   onAddVariant: () => void;
+  onUpdateVariant: (
+    key: string,
+    data: { name: string; price: string; is_default: boolean },
+  ) => void | Promise<boolean>;
   onRemoveVariant: (key: string) => void;
   displayAddonGroups: DisplayAddonGroup[];
   extraForm: { name: string; price: string };
@@ -131,6 +137,11 @@ type OwnerMenuItemDialogProps = {
   optionForms: Record<string, { name: string; price: string }>;
   setOptionForms: React.Dispatch<React.SetStateAction<Record<string, { name: string; price: string }>>>;
   onAddAddonOption: (groupKey: string) => void;
+  onUpdateAddonOption: (
+    groupKey: string,
+    optionKey: string,
+    data: { name: string; price: string },
+  ) => void | Promise<boolean>;
   onRemoveAddonOption: (groupKey: string, optionKey: string) => void;
   itemType: MenuItemType;
   setItemType: (type: MenuItemType) => void;
@@ -196,6 +207,7 @@ const OwnerMenuItemDialog = ({
   variantForm,
   setVariantForm,
   onAddVariant,
+  onUpdateVariant,
   onRemoveVariant,
   displayAddonGroups,
   extraForm,
@@ -208,6 +220,7 @@ const OwnerMenuItemDialog = ({
   optionForms,
   setOptionForms,
   onAddAddonOption,
+  onUpdateAddonOption,
   onRemoveAddonOption,
   itemType,
   setItemType,
@@ -218,9 +231,27 @@ const OwnerMenuItemDialog = ({
 }: OwnerMenuItemDialogProps) => {
   const [formTab, setFormTab] = useState<FormTab>("details");
   const [showAdvancedAddons, setShowAdvancedAddons] = useState(false);
+  const [editingVariantKey, setEditingVariantKey] = useState<string | null>(null);
+  const [editVariantDraft, setEditVariantDraft] = useState({
+    name: "",
+    price: "",
+    is_default: false,
+  });
+  const [editingOptionRef, setEditingOptionRef] = useState<{
+    groupKey: string;
+    optionKey: string;
+  } | null>(null);
+  const [editOptionDraft, setEditOptionDraft] = useState({ name: "", price: "" });
   const [pickerItemId, setPickerItemId] = useState("");
   const [pickerQty, setPickerQty] = useState("1");
   const [pickerVariant, setPickerVariant] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setEditingVariantKey(null);
+      setEditingOptionRef(null);
+    }
+  }, [open]);
 
   const previewImage = useMemo(() => {
     if (imageFile) return URL.createObjectURL(imageFile);
@@ -728,35 +759,139 @@ const OwnerMenuItemDialog = ({
                             <th className="px-4 py-2.5">Name</th>
                             <th className="px-4 py-2.5">Price</th>
                             <th className="px-4 py-2.5">Default</th>
-                            <th className="px-4 py-2.5 w-12" />
+                            <th className="px-4 py-2.5 w-24" />
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {displayVariants.map((variant) => (
-                            <tr key={variant.key} className="bg-white">
-                              <td className="px-4 py-3 font-medium text-slate-800">{variant.name}</td>
-                              <td className="px-4 py-3 text-slate-600">₹{variant.price}</td>
-                              <td className="px-4 py-3">
-                                {variant.is_default ? (
-                                  <Badge className="rounded-full bg-orange-100 text-orange-700 hover:bg-orange-100">
-                                    Default
-                                  </Badge>
+                          {displayVariants.map((variant) => {
+                            const isEditing = editingVariantKey === variant.key;
+                            return (
+                              <tr key={variant.key} className="bg-white">
+                                {isEditing ? (
+                                  <>
+                                    <td className="px-4 py-2">
+                                      <Input
+                                        value={editVariantDraft.name}
+                                        onChange={(e) =>
+                                          setEditVariantDraft((d) => ({
+                                            ...d,
+                                            name: e.target.value,
+                                          }))
+                                        }
+                                        className="h-9 rounded-lg"
+                                      />
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <div className="relative">
+                                        <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                        <Input
+                                          type="number"
+                                          value={editVariantDraft.price}
+                                          onChange={(e) =>
+                                            setEditVariantDraft((d) => ({
+                                              ...d,
+                                              price: e.target.value,
+                                            }))
+                                          }
+                                          className="h-9 rounded-lg pl-7"
+                                        />
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
+                                        <Checkbox
+                                          checked={editVariantDraft.is_default}
+                                          onCheckedChange={(v) =>
+                                            setEditVariantDraft((d) => ({
+                                              ...d,
+                                              is_default: Boolean(v),
+                                            }))
+                                          }
+                                        />
+                                        Default
+                                      </label>
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <div className="flex items-center gap-0.5">
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-emerald-600 hover:bg-emerald-50"
+                                          onClick={() => {
+                                            void (async () => {
+                                              const ok = await onUpdateVariant(
+                                                variant.key,
+                                                editVariantDraft,
+                                              );
+                                              if (ok !== false) setEditingVariantKey(null);
+                                            })();
+                                          }}
+                                          aria-label="Save variant"
+                                        >
+                                          <Check className="h-4 w-4" />
+                                        </Button>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-slate-500 hover:bg-slate-100"
+                                          onClick={() => setEditingVariantKey(null)}
+                                          aria-label="Cancel edit"
+                                        >
+                                          <X className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </>
                                 ) : (
-                                  <span className="text-slate-400">—</span>
+                                  <>
+                                    <td className="px-4 py-3 font-medium text-slate-800">
+                                      {variant.name}
+                                    </td>
+                                    <td className="px-4 py-3 text-slate-600">₹{variant.price}</td>
+                                    <td className="px-4 py-3">
+                                      {variant.is_default ? (
+                                        <Badge className="rounded-full bg-orange-100 text-orange-700 hover:bg-orange-100">
+                                          Default
+                                        </Badge>
+                                      ) : (
+                                        <span className="text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                    <td className="px-4 py-3">
+                                      <div className="flex items-center gap-0.5">
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                                          onClick={() => {
+                                            setEditingOptionRef(null);
+                                            setEditingVariantKey(variant.key);
+                                            setEditVariantDraft({
+                                              name: variant.name,
+                                              price: String(variant.price),
+                                              is_default: variant.is_default,
+                                            });
+                                          }}
+                                          aria-label="Edit variant"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </Button>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-red-500 hover:bg-red-50 hover:text-red-600"
+                                          onClick={() => onRemoveVariant(variant.key)}
+                                          aria-label="Delete variant"
+                                        >
+                                          <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </>
                                 )}
-                              </td>
-                              <td className="px-4 py-3">
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 text-red-500 hover:bg-red-50 hover:text-red-600"
-                                  onClick={() => onRemoveVariant(variant.key)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -827,28 +962,126 @@ const OwnerMenuItemDialog = ({
                           <tr>
                             <th className="px-4 py-2.5">Extra name</th>
                             <th className="px-4 py-2.5">Price</th>
-                            <th className="w-12 px-4 py-2.5" />
+                            <th className="w-24 px-4 py-2.5" />
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {extrasGroup.options.map((opt) => (
-                            <tr key={opt.key} className="bg-white">
-                              <td className="px-4 py-3 font-medium text-slate-800">{opt.name}</td>
-                              <td className="px-4 py-3 text-slate-600">
-                                {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
-                              </td>
-                              <td className="px-4 py-3">
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 text-red-500 hover:bg-red-50"
-                                  onClick={() => onRemoveAddonOption(extrasGroup.key, opt.key)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
+                          {extrasGroup.options.map((opt) => {
+                            const isEditing =
+                              editingOptionRef?.groupKey === extrasGroup.key &&
+                              editingOptionRef?.optionKey === opt.key;
+                            return (
+                              <tr key={opt.key} className="bg-white">
+                                {isEditing ? (
+                                  <>
+                                    <td className="px-4 py-2">
+                                      <Input
+                                        value={editOptionDraft.name}
+                                        onChange={(e) =>
+                                          setEditOptionDraft((d) => ({
+                                            ...d,
+                                            name: e.target.value,
+                                          }))
+                                        }
+                                        className="h-9 rounded-lg"
+                                      />
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <div className="relative">
+                                        <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                        <Input
+                                          type="number"
+                                          min="0"
+                                          value={editOptionDraft.price}
+                                          onChange={(e) =>
+                                            setEditOptionDraft((d) => ({
+                                              ...d,
+                                              price: e.target.value,
+                                            }))
+                                          }
+                                          className="h-9 rounded-lg pl-7"
+                                        />
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <div className="flex items-center gap-0.5">
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-emerald-600 hover:bg-emerald-50"
+                                          onClick={() => {
+                                            void (async () => {
+                                              const ok = await onUpdateAddonOption(
+                                                extrasGroup.key,
+                                                opt.key,
+                                                editOptionDraft,
+                                              );
+                                              if (ok !== false) setEditingOptionRef(null);
+                                            })();
+                                          }}
+                                          aria-label="Save extra"
+                                        >
+                                          <Check className="h-4 w-4" />
+                                        </Button>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-slate-500 hover:bg-slate-100"
+                                          onClick={() => setEditingOptionRef(null)}
+                                          aria-label="Cancel edit"
+                                        >
+                                          <X className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </>
+                                ) : (
+                                  <>
+                                    <td className="px-4 py-3 font-medium text-slate-800">
+                                      {opt.name}
+                                    </td>
+                                    <td className="px-4 py-3 text-slate-600">
+                                      {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
+                                    </td>
+                                    <td className="px-4 py-3">
+                                      <div className="flex items-center gap-0.5">
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-slate-500 hover:bg-slate-100"
+                                          onClick={() => {
+                                            setEditingVariantKey(null);
+                                            setEditingOptionRef({
+                                              groupKey: extrasGroup.key,
+                                              optionKey: opt.key,
+                                            });
+                                            setEditOptionDraft({
+                                              name: opt.name,
+                                              price: String(opt.price),
+                                            });
+                                          }}
+                                          aria-label="Edit extra"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </Button>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-red-500 hover:bg-red-50"
+                                          onClick={() =>
+                                            onRemoveAddonOption(extrasGroup.key, opt.key)
+                                          }
+                                          aria-label="Delete extra"
+                                        >
+                                          <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </>
+                                )}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -958,26 +1191,109 @@ const OwnerMenuItemDialog = ({
 
                             {group.options.length > 0 ? (
                               <div className="mb-3 space-y-1.5">
-                                {group.options.map((opt) => (
-                                  <div
-                                    key={opt.key}
-                                    className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm"
-                                  >
-                                    <span className="font-medium text-slate-700">{opt.name}</span>
-                                    <div className="flex items-center gap-3">
-                                      <span className="text-slate-500">
-                                        {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="text-xs font-medium text-red-500"
-                                        onClick={() => onRemoveAddonOption(group.key, opt.key)}
+                                {group.options.map((opt) => {
+                                  const isEditing =
+                                    editingOptionRef?.groupKey === group.key &&
+                                    editingOptionRef?.optionKey === opt.key;
+                                  if (isEditing) {
+                                    return (
+                                      <div
+                                        key={opt.key}
+                                        className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2"
                                       >
-                                        Remove
-                                      </button>
+                                        <Input
+                                          value={editOptionDraft.name}
+                                          onChange={(e) =>
+                                            setEditOptionDraft((d) => ({
+                                              ...d,
+                                              name: e.target.value,
+                                            }))
+                                          }
+                                          className="h-9 min-w-[8rem] flex-1 rounded-lg"
+                                        />
+                                        <div className="relative w-28">
+                                          <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                          <Input
+                                            type="number"
+                                            min="0"
+                                            value={editOptionDraft.price}
+                                            onChange={(e) =>
+                                              setEditOptionDraft((d) => ({
+                                                ...d,
+                                                price: e.target.value,
+                                              }))
+                                            }
+                                            className="h-9 rounded-lg pl-7"
+                                          />
+                                        </div>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-emerald-600"
+                                          onClick={() => {
+                                            void (async () => {
+                                              const ok = await onUpdateAddonOption(
+                                                group.key,
+                                                opt.key,
+                                                editOptionDraft,
+                                              );
+                                              if (ok !== false) setEditingOptionRef(null);
+                                            })();
+                                          }}
+                                          aria-label="Save option"
+                                        >
+                                          <Check className="h-4 w-4" />
+                                        </Button>
+                                        <Button
+                                          size="icon"
+                                          variant="ghost"
+                                          className="h-8 w-8 text-slate-500"
+                                          onClick={() => setEditingOptionRef(null)}
+                                          aria-label="Cancel edit"
+                                        >
+                                          <X className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    );
+                                  }
+                                  return (
+                                    <div
+                                      key={opt.key}
+                                      className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm"
+                                    >
+                                      <span className="font-medium text-slate-700">{opt.name}</span>
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-slate-500">
+                                          {Number(opt.price) > 0 ? `+₹${opt.price}` : "Free"}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                                          onClick={() => {
+                                            setEditingVariantKey(null);
+                                            setEditingOptionRef({
+                                              groupKey: group.key,
+                                              optionKey: opt.key,
+                                            });
+                                            setEditOptionDraft({
+                                              name: opt.name,
+                                              price: String(opt.price),
+                                            });
+                                          }}
+                                        >
+                                          Edit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="text-xs font-medium text-red-500"
+                                          onClick={() => onRemoveAddonOption(group.key, opt.key)}
+                                        >
+                                          Remove
+                                        </button>
+                                      </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             ) : null}
 

@@ -1,7 +1,6 @@
 from django.db.models import Count, Q
 
 from rb.customer_serializers import (
-    get_public_menu_categories_for_branch,
     normalize_service_type,
 )
 from rb.offer_services import build_branch_offer_badge_map
@@ -77,7 +76,57 @@ def apply_public_restaurant_filters(qs, params):
 
 
 def get_public_branch_menu(branch):
-    return get_public_menu_categories_for_branch(branch)
+    """Active categories with available items for the public branch menu endpoint.
+
+    Prefetch is required to avoid N+1 queries on variants, addon groups, and options.
+    """
+    from django.db.models import Prefetch
+    from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+
+    active_options = AddOnOption.objects.filter(is_active=True).order_by('sort_order', 'id')
+    active_addon_groups = (
+        AddOnGroup.objects.filter(is_active=True)
+        .prefetch_related(Prefetch('options', queryset=active_options))
+        .order_by('sort_order', 'id')
+    )
+    active_variants = MenuItemVariant.objects.filter(is_active=True).order_by('sort_order', 'id')
+    # Prefetch only sellable items so category.items.all() does not re-query / leak unavailable rows.
+    available_items = (
+        MenuItem.objects.filter(
+            branch=branch,
+            is_active=True,
+            is_available=True,
+        )
+        .select_related('category')
+        .prefetch_related(
+            Prefetch('variants', queryset=active_variants),
+            Prefetch('addon_groups', queryset=active_addon_groups),
+        )
+        .order_by('sort_order', 'id')
+    )
+
+    return (
+        MenuCategory.objects.filter(
+            branch=branch,
+            is_active=True,
+            is_disabled_by_admin=False,
+        )
+        .filter(Q(food_category__isnull=True) | Q(food_category__is_disabled=False))
+        .annotate(
+            available_item_count=Count(
+                'items',
+                filter=Q(
+                    items__is_active=True,
+                    items__is_available=True,
+                    items__branch=branch,
+                ),
+                distinct=True,
+            ),
+        )
+        .filter(available_item_count__gt=0)
+        .prefetch_related(Prefetch('items', queryset=available_items))
+        .order_by('sort_order', 'id')
+    ).distinct()
 
 
 def get_public_marquee_categories(*, city=None, limit=20):

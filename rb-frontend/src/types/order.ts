@@ -232,6 +232,8 @@ export interface OwnerTakeawayOrdersResponse extends TakeawayOrderListResponse {
     total_orders: number;
     total_revenue: string;
     avg_order_value: string;
+    /** Present when filtering to today's IST calendar day. */
+    older_open_count?: number;
   };
 }
 

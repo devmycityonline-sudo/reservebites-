@@ -30,6 +30,7 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { cn } from "@/lib/utils";
 import { formatMoneyAmount } from "@/lib/formatMoney";
+import { invalidateLiveOrderCaches } from "@/lib/liveOrderCache";
 import { takeawayApi } from "@/services/takeawayApi";
 import {
   getTakeawayQueueAction,
@@ -450,6 +451,7 @@ const RestaurantStaffTakeaway = () => {
         ...(prepMinutes ? { prep_minutes: prepMinutes } : {}),
       });
       lastPollRef.current = null;
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
       await refetch();
       if (openOrder?.id === order.id) {
         const fresh = await refreshOrder(order.id);
@@ -476,6 +478,7 @@ const RestaurantStaffTakeaway = () => {
       queryClient.setQueryData<TakeawayOrder[]>(queueQueryKey, (current = []) =>
         current.filter((row) => row.id !== rejectTarget.id),
       );
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
       setRejectTarget(null);
       setRejectReason("");
       toast.success("Order rejected");
@@ -502,6 +505,7 @@ const RestaurantStaffTakeaway = () => {
       queryClient.setQueryData<TakeawayOrder[]>(queueQueryKey, (current = []) =>
         current.filter((row) => row.id !== cancelTarget.id),
       );
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
       toast.success("Order cancelled");
       setCancelTarget(null);
       setCancelReason("");

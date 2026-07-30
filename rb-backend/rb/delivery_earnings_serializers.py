@@ -113,11 +113,13 @@ class MilestoneRuleSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'agents_hit_today', 'created_at']
 
     def get_agents_hit_today(self, obj):
+        from rb.business_timezone import business_localdate
         from rb.delivery_earnings_models import AgentMilestoneAchievement
 
+        # IST calendar day for DateField achieved_on — not timezone.localdate() (UTC)
         return AgentMilestoneAchievement.objects.filter(
             rule=obj,
-            achieved_on=timezone.localdate(),
+            achieved_on=business_localdate(),
         ).count()
 
 
@@ -241,7 +243,10 @@ class AgentEarningsSummarySerializer(serializers.Serializer):
 
 
 def serialize_milestone_progress(agent):
-    today = timezone.localdate()
+    from rb.business_timezone import business_localdate
+
+    # IST calendar day — not timezone.localdate() (UTC cutoff at 18:30 IST)
+    today = business_localdate()
     daily_count = agent_delivery_count(agent, 'daily', today)
     weekly_count = agent_delivery_count(agent, 'weekly', today)
     streak = agent_streak_days(agent, today)

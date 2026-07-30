@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from menu.models import MenuCategory, MenuItem
 from public_api.services import public_branch_queryset
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 from rb.models import Branch, Restaurant
 from rb.offer_models import Offer
 from rb.order_models import RestaurantReview
@@ -173,7 +174,7 @@ class PublicRestaurantDiscoveryFilterTests(TestCase):
 
     def _add_menu_item(self, branch, name, price, *, food_type=MenuItem.FoodType.VEG, prep_time=25):
         category = MenuCategory.objects.create(branch=branch, name='Mains', slug=f'{branch.branch_code}-mains')
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=category,
             branch=branch,
             name=name,
@@ -314,7 +315,7 @@ class PureVegQueryIsolationTests(TestCase):
                 name='Mains',
                 slug=f'{branch.branch_code}-mains',
             )
-            MenuItem.objects.create(
+            create_menu_item_with_tax(
                 category=category,
                 branch=branch,
                 name=name,
@@ -405,7 +406,7 @@ class PublicRestaurantDiscoveryFilterExtendedTests(TestCase):
             name='Pizza',
             slug='pizza-veg-pizza',
         )
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=pizza_cat,
             branch=self.pizza_veg_branch,
             name='Margherita',
@@ -420,7 +421,7 @@ class PublicRestaurantDiscoveryFilterExtendedTests(TestCase):
             name='Biryani',
             slug='biryani-hub-biryani',
         )
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=biryani_cat,
             branch=self.biryani_branch,
             name='Veg Biryani',
@@ -430,7 +431,7 @@ class PublicRestaurantDiscoveryFilterExtendedTests(TestCase):
             is_active=True,
             is_available=True,
         )
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=biryani_cat,
             branch=self.biryani_branch,
             name='Chicken Biryani',

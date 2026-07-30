@@ -555,7 +555,13 @@ class OrderStatusLog(models.Model):
 
 
 class OrderNumberSequence(models.Model):
-    """Atomic per-branch sequence for human-readable takeaway order numbers."""
+    """Atomic per-branch calendar-year counter for kitchen-facing order numbers.
+
+    Intentionally shared across takeaway, dine-in/table, POS, kiosk, and
+    drive-through at the same branch (all use ``TKW-{year}-{#####}`` via
+    ``generate_takeaway_order_number``). This is separate from GST invoice
+    numbering (``BranchInvoiceSequence`` / ``allocate_next_invoice_number``).
+    """
 
     branch = models.ForeignKey('rb.Branch', on_delete=models.CASCADE, related_name='order_sequences')
     year = models.PositiveIntegerField()

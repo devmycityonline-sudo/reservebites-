@@ -1,9 +1,10 @@
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import BranchReservationsPanel from '@/components/reservations/BranchReservationsPanel';
+import OwnerBookingLoadPanel from '@/components/reservations/OwnerBookingLoadPanel';
 import OwnerTimeSlotsPanel from '@/components/reservations/OwnerTimeSlotsPanel';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBranchContext } from '@/hooks/useBranchContext';
-import { CalendarClock, Clock } from 'lucide-react';
+import { CalendarClock, ChartColumn, Clock } from 'lucide-react';
 
 const OwnerReservations = () => {
   const { restaurantId, branchId } = useBranchContext();
@@ -28,6 +29,13 @@ const OwnerReservations = () => {
               Bookings
             </TabsTrigger>
             <TabsTrigger
+              value="booking-load"
+              className="h-8 gap-1.5 rounded-md px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-[#f05a28] data-[state=active]:shadow-sm"
+            >
+              <ChartColumn className="h-3.5 w-3.5" />
+              Booking Load
+            </TabsTrigger>
+            <TabsTrigger
               value="time-slots"
               className="h-8 gap-1.5 rounded-md px-3 text-xs data-[state=active]:bg-white data-[state=active]:text-[#f05a28] data-[state=active]:shadow-sm"
             >
@@ -39,6 +47,9 @@ const OwnerReservations = () => {
 
         <TabsContent value="bookings" className="mt-0">
           <BranchReservationsPanel restaurantId={restaurantId ?? 0} branchId={branchId ?? 0} />
+        </TabsContent>
+        <TabsContent value="booking-load" className="mt-0">
+          <OwnerBookingLoadPanel restaurantId={restaurantId ?? 0} branchId={branchId ?? 0} />
         </TabsContent>
         <TabsContent value="time-slots" className="mt-0">
           <OwnerTimeSlotsPanel restaurantId={restaurantId ?? 0} branchId={branchId ?? 0} />

@@ -23,6 +23,8 @@ interface SearchResultsProps {
   showDishes?: boolean;
   cuisineSuggestions?: string[];
   onCuisineSuggestion?: (cuisine: string) => void;
+  foodFilter?: DishFoodFilter;
+  onFoodFilterChange?: (filter: DishFoodFilter) => void;
   getDishQuantity: (menuItemId: number) => number;
   onDishAdd: (dish: MenuItemSearchResult) => void;
   onDishIncrease: (dish: MenuItemSearchResult) => void;
@@ -122,13 +124,20 @@ const SearchResults = ({
   showDishes = true,
   cuisineSuggestions = [],
   onCuisineSuggestion,
+  foodFilter: foodFilterProp,
+  onFoodFilterChange,
   getDishQuantity,
   onDishAdd,
   onDishIncrease,
   onDishDecrease,
   dishActionLoadingId,
 }: SearchResultsProps) => {
-  const [foodFilter, setFoodFilter] = useState<DishFoodFilter>("all");
+  const [foodFilterInternal, setFoodFilterInternal] = useState<DishFoodFilter>("all");
+  const foodFilter = foodFilterProp ?? foodFilterInternal;
+  const setFoodFilter = (next: DishFoodFilter) => {
+    onFoodFilterChange?.(next);
+    if (foodFilterProp === undefined) setFoodFilterInternal(next);
+  };
   const [dishSort, setDishSort] = useState<DishSortOption>("relevance");
 
   const filteredDishes = useMemo(
@@ -235,7 +244,7 @@ const SearchResults = ({
               All
             </FilterChip>
             <FilterChip active={foodFilter === "veg"} onClick={() => setFoodFilter("veg")}>
-              Veg
+              Pure Veg
             </FilterChip>
             <FilterChip active={foodFilter === "non_veg"} onClick={() => setFoodFilter("non_veg")}>
               Non-veg

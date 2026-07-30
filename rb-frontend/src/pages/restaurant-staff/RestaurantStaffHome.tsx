@@ -16,6 +16,7 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useStaffSaasAccess } from "@/hooks/useStaffSaasAccess";
 import { getStaffBranchId } from "@/lib/staffAuth";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { cn } from "@/lib/utils";
 import { getStaffDashboard, syncStaffDashboardToStorage } from "@/services/staffDashboardApi";
 
 const MODULE_ACCENTS = {

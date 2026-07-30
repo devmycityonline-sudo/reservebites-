@@ -14,6 +14,7 @@ from rb.pos_services import (
     create_pos_order,
     update_pos_drive_through_status,
 )
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -42,7 +43,7 @@ class PosDriveThroughStatusTests(APITestCase):
         )
         DriveThroughSettings.objects.create(branch=self.branch, is_enabled=True)
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='DT Burger',

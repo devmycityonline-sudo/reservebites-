@@ -56,3 +56,7 @@ fi
 echo ""
 echo "Deploy finished."
 systemctl --no-pager status reservebites-daphne || true
+echo ""
+echo "Cron: install/refresh the version-controlled schedule with:"
+echo "  bash $REPO_ROOT/deploy/scripts/install-crontab.sh"
+echo "  (source: $REPO_ROOT/deploy/crontab — includes checkout reconcile + weekly settlements)"

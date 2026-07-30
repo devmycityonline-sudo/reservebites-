@@ -144,19 +144,36 @@ def deny_unless_floor_manager(user, restaurant_id, branch_id, *, action: str):
     return f'Only managers can {action}.'
 
 
+def _waiter_assigned_on_merge_group(staff_id: int, table: Table) -> bool:
+    """ANY-member rule: assignment on any active table in the merge group counts."""
+    if not table.merge_group_id:
+        return False
+    return Table.objects.filter(
+        merge_group_id=table.merge_group_id,
+        branch_id=table.branch_id,
+        is_active=True,
+        assigned_waiter_id=staff_id,
+    ).exists()
+
+
 def deny_unless_can_service_table(user, restaurant_id, branch_id, table):
     """
     Status / guest-count: managers any table; waiters only tables assigned to them.
-    Returns an error message or None if allowed.
+
+    When the table is in an active merge group, assignment on ANY member of that
+    group is enough (ANY-member rule). Non-merged tables stay strictly per-row
+    assigned_waiter. Returns an error message or None if allowed.
     """
     if user_is_floor_manager(user, restaurant_id, branch_id):
         return None
     staff = get_active_staff_for_branch(user, restaurant_id, branch_id)
     if staff is None:
         return 'You do not have permission to update this table.'
-    if table.assigned_waiter_id != staff.id:
-        return 'You can only update status and guest count on tables assigned to you.'
-    return None
+    if table.assigned_waiter_id == staff.id:
+        return None
+    if _waiter_assigned_on_merge_group(staff.id, table):
+        return None
+    return 'You can only update status and guest count on tables assigned to you.'
 
 
 class IsBranchStaffOrOwner(BasePermission):

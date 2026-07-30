@@ -12,8 +12,14 @@ import {
   saveAuth,
 } from '@/lib/auth';
 import { clearAllBrowserSessions } from '@/lib/sessionReset';
+import { ALL_AUTH_STORAGE_KEYS, STAFF_KEYS } from '@/lib/authStorageKeys';
 import { getKioskToken, saveKioskSession } from '@/lib/kioskAuth';
-import { getStaffAccessToken, saveStaffSession, type StaffLoginData } from '@/lib/staffAuth';
+import {
+  clearStaffSession,
+  getStaffAccessToken,
+  saveStaffSession,
+  type StaffLoginData,
+} from '@/lib/staffAuth';
 import type { AuthUser } from '@/types/auth';
 
 function createStorage(): Storage {
@@ -121,25 +127,17 @@ const staffPayload: StaffLoginData = {
   branch_code: 'main',
   branch_address: '',
   has_all_branches: false,
+  staff_role: 'manager',
+  pos_session_id: 'pos-session-1',
+  saas_access: {
+    status: 'active',
+    write_allowed: true,
+    live_ops_allowed: true,
+    needs_plan_selection: false,
+  },
 };
 
-const PORTAL_KEYS = [
-  'rb_customer_access',
-  'rb_customer_refresh',
-  'rb_customer_user',
-  'rb_admin_access',
-  'rb_admin_refresh',
-  'rb_admin_user',
-  'rb_access',
-  'rb_refresh',
-  'rb_user',
-  'rb_delivery_access',
-  'rb_delivery_refresh',
-  'rb_delivery_user',
-  'staff_access',
-  'staff_refresh',
-  'rb_kiosk_token',
-];
+const PORTAL_KEYS = ALL_AUTH_STORAGE_KEYS;
 
 describe('single-session auth isolation', () => {
   beforeEach(() => {
@@ -271,6 +269,32 @@ describe('single-session auth isolation', () => {
 
     clearAllBrowserSessions();
     for (const key of PORTAL_KEYS) {
+      expect(localStorage.getItem(key), key).toBeNull();
+    }
+  });
+
+  it('staff logout clears all five session remnant keys', () => {
+    const remnantKeys = [
+      STAFF_KEYS.access,
+      STAFF_KEYS.refresh,
+      STAFF_KEYS.staffRole,
+      STAFF_KEYS.posSessionId,
+      STAFF_KEYS.saasAccess,
+    ] as const;
+
+    saveStaffSession(staffPayload);
+    for (const key of remnantKeys) {
+      expect(localStorage.getItem(key), key).toBeTruthy();
+    }
+
+    clearStaffSession();
+    for (const key of remnantKeys) {
+      expect(localStorage.getItem(key), key).toBeNull();
+    }
+
+    saveStaffSession(staffPayload);
+    clearAllBrowserSessions();
+    for (const key of remnantKeys) {
       expect(localStorage.getItem(key), key).toBeNull();
     }
   });

@@ -39,6 +39,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 import {
+  STAFF_PASSWORD_RULES,
+  getStaffPasswordRuleErrors,
+  isStaffPasswordStrong,
+} from "@/pages/restaurant-panel/staffFormShared";
+
+import {
 
   Select,
 
@@ -627,7 +633,7 @@ const OwnerStaffManagement = () => {
 
             type="password"
 
-            placeholder="New password (min 8 chars)"
+            placeholder="8+ chars, upper, lower, number, special"
 
             value={newPassword}
 
@@ -635,15 +641,36 @@ const OwnerStaffManagement = () => {
 
           />
 
+          {newPassword.length > 0 ? (
+            <ul className="mt-2 space-y-1" aria-live="polite">
+              {STAFF_PASSWORD_RULES.map((rule) => {
+                const ok = rule.test(newPassword);
+                return (
+                  <li
+                    key={rule.id}
+                    className={ok ? "text-xs text-emerald-600" : "text-xs text-red-600"}
+                  >
+                    {ok ? "✓" : "✗"} {rule.label}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+
           <DialogFooter>
 
             <Button
 
-              disabled={newPassword.length < 8 || resetMutation.isPending}
+              disabled={!isStaffPasswordStrong(newPassword) || resetMutation.isPending}
 
               onClick={() => {
 
                 if (resetTarget) {
+                  const errors = getStaffPasswordRuleErrors(newPassword);
+                  if (errors.length) {
+                    toast.error(errors[0]);
+                    return;
+                  }
 
                   void resetMutation.mutateAsync({ staffId: resetTarget.id, password: newPassword });
 

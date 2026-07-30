@@ -1,9 +1,10 @@
 import type { AuthUser } from '@/types/auth';
+import { PORTAL_AUTH_KEYS } from '@/lib/authStorageKeys';
 
-const OW = { access: 'rb_access', refresh: 'rb_refresh', user: 'rb_user' };
-const AD = { access: 'rb_admin_access', refresh: 'rb_admin_refresh', user: 'rb_admin_user' };
-const CU = { access: 'rb_customer_access', refresh: 'rb_customer_refresh', user: 'rb_customer_user' };
-const DA = { access: 'rb_delivery_access', refresh: 'rb_delivery_refresh', user: 'rb_delivery_user' };
+const OW = PORTAL_AUTH_KEYS.owner;
+const AD = PORTAL_AUTH_KEYS.admin;
+const CU = PORTAL_AUTH_KEYS.customer;
+const DA = PORTAL_AUTH_KEYS.delivery;
 
 export type SessionRole = 'customer' | 'restaurant_owner' | 'super_admin' | 'area_admin' | 'delivery_agent';
 export type ActivePortalRole = 'admin' | 'owner' | 'delivery' | 'customer';

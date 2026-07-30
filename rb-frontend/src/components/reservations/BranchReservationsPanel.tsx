@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import {
   AlertTriangle,
@@ -17,13 +17,12 @@ import {
 } from 'lucide-react';
 
 import {
+  useAvailableTables,
   useBranchReservations,
   useBranchReservationSummary,
   useCreateStaffReservation,
   useUpdateBranchReservation,
 } from '@/hooks/useReservations';
-import { listTables } from '@/services/tablesService';
-import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -44,8 +43,59 @@ import {
 import { cn } from '@/lib/utils';
 import { formatPhoneError, isValidIndianPhone, normalizePhoneDigits } from '@/lib/validatePhone';
 import { toast } from 'sonner';
-import type { Reservation } from '@/types/reservation';
+import type { Reservation, ReservationTable } from '@/types/reservation';
 import ReservationSlotPicker from '@/components/reservations/ReservationSlotPicker';
+
+function ReservationTableAssignSelect({
+  value,
+  onValueChange,
+  tables,
+  isLoading,
+  noneLabel = 'Auto / already assigned',
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  tables: ReservationTable[];
+  isLoading: boolean;
+  noneLabel?: string;
+}) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-medium">Assign table (optional)</label>
+      <Select value={value} onValueChange={onValueChange} disabled={isLoading}>
+        <SelectTrigger>
+          <SelectValue placeholder={isLoading ? 'Checking availability…' : 'Select a table'} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">{noneLabel}</SelectItem>
+          {tables.map((table) => {
+            const available = table.is_available !== false;
+            const labelBase = `${table.display_label || table.table_number} — ${
+              table.floor || 'Floor'
+            } (${table.effective_capacity ?? table.capacity} seats)`;
+            return (
+              <SelectItem
+                key={table.id}
+                value={table.id.toString()}
+                disabled={!available}
+                className={cn(!available && 'opacity-50')}
+              >
+                {available
+                  ? labelBase
+                  : `${labelBase} — ${table.unavailable_reason || 'Unavailable'}`}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+      {tables.some((table) => table.is_available === false) ? (
+        <p className="mt-1.5 text-xs text-slate-500">
+          Greyed-out tables are unavailable for this date, time, and party size.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -121,8 +171,13 @@ export default function BranchReservationsPanel({
   restaurantId,
   branchId,
 }: BranchReservationsPanelProps) {
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowStr = format(tomorrowDate, 'yyyy-MM-dd');
+
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(todayStr);
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedReservation, setSelectedReservation] = useState<Reservation | null>(null);
@@ -146,8 +201,7 @@ export default function BranchReservationsPanel({
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('');
   const [editRequests, setEditRequests] = useState('');
-
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const [editTableId, setEditTableId] = useState('none');
 
   const { data, isLoading, refetch, isFetching } = useBranchReservations(restaurantId, branchId, {
     status: statusFilter === 'all' ? undefined : statusFilter,
@@ -157,11 +211,55 @@ export default function BranchReservationsPanel({
 
   const { data: summary } = useBranchReservationSummary(restaurantId, branchId);
 
-  const { data: tables = [] } = useQuery({
-    queryKey: ['branch-tables-reservations', restaurantId, branchId],
-    queryFn: () => listTables(restaurantId, branchId),
-    enabled: !!restaurantId && !!branchId,
-  });
+  const assignDate = selectedReservation?.reservation_date ?? '';
+  const assignTime = selectedReservation?.reservation_time?.slice(0, 5) ?? '';
+  const assignPartySize = selectedReservation?.party_size ?? 0;
+  const assignDialogOpen = actionType === 'confirm' && !!selectedReservation;
+
+  const {
+    data: assignTablesPayload,
+    isLoading: assignTablesLoading,
+    isFetching: assignTablesFetching,
+  } = useAvailableTables(
+    branchId,
+    assignDate,
+    assignPartySize,
+    assignTime || undefined,
+    assignDialogOpen,
+    {
+      excludeId: selectedReservation?.id,
+      includeUnavailable: true,
+    },
+  );
+  const assignTables = assignTablesPayload?.tables ?? [];
+
+  const editTimeShort = editTime ? editTime.slice(0, 5) : '';
+  const editTablesEnabled = editOpen && !!editingReservation && !!editDate && !!editTimeShort && editPartySize > 0;
+
+  const {
+    data: editTablesPayload,
+    isLoading: editTablesLoading,
+    isFetching: editTablesFetching,
+  } = useAvailableTables(
+    branchId,
+    editDate,
+    editPartySize,
+    editTimeShort || undefined,
+    editTablesEnabled,
+    {
+      excludeId: editingReservation?.id,
+      includeUnavailable: true,
+    },
+  );
+  const editTables = editTablesPayload?.tables ?? [];
+
+  useEffect(() => {
+    if (!editOpen || editTableId === 'none' || editTablesLoading) return;
+    const selected = editTables.find((table) => table.id.toString() === editTableId);
+    if (selected && selected.is_available === false) {
+      setEditTableId('none');
+    }
+  }, [editOpen, editTableId, editTables, editTablesLoading]);
 
   const updateStatus = useUpdateBranchReservation(restaurantId, branchId);
   const createStaffReservation = useCreateStaffReservation(restaurantId, branchId);
@@ -191,12 +289,17 @@ export default function BranchReservationsPanel({
   );
 
   const hasActiveFilters =
-    statusFilter !== 'all' || !!dateFilter || searchQuery.trim().length > 0;
+    statusFilter !== 'all' || dateFilter !== todayStr || searchQuery.trim().length > 0;
 
   const clearAllFilters = () => {
     setStatusFilter('all');
-    setDateFilter('');
+    setDateFilter(todayStr);
     setSearchQuery('');
+    setPage(1);
+  };
+
+  const clearDateFilter = () => {
+    setDateFilter('');
     setPage(1);
   };
 
@@ -218,22 +321,34 @@ export default function BranchReservationsPanel({
       complete: 'completed',
       cancel: 'cancelled',
     };
+    const reservation = selectedReservation;
+    const isManualBooking =
+      reservation.source === 'phone' ||
+      reservation.source === 'walk_in' ||
+      reservation.source === 'staff';
+    const hasGuestEmail = Boolean(reservation.guest_email?.trim());
+
     await updateStatus.mutateAsync({
-      id: selectedReservation.id,
+      id: reservation.id,
       status: statusMap[actionType],
       ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
       ...(internalNotes ? { internal_notes: internalNotes } : {}),
       ...(assignTableId !== 'none' ? { table: Number(assignTableId) } : {}),
     });
+
+    if (actionType === 'cancel' && isManualBooking && !hasGuestEmail) {
+      toast.warning(
+        'Booking cancelled. This was a phone booking — notify the guest manually.',
+      );
+    }
+
     setSelectedReservation(null);
     setActionType(null);
     refetch();
   };
 
-  const setQuickDate = (offsetDays: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + offsetDays);
-    setDateFilter(format(d, 'yyyy-MM-dd'));
+  const setQuickDate = (dateStr: string) => {
+    setDateFilter(dateStr);
     setPage(1);
   };
 
@@ -243,7 +358,7 @@ export default function BranchReservationsPanel({
   };
 
   const applyTodayFilter = () => {
-    setDateFilter((current) => (current === todayStr ? '' : todayStr));
+    setDateFilter(todayStr);
     setPage(1);
   };
 
@@ -260,6 +375,7 @@ export default function BranchReservationsPanel({
     setEditDate(reservation.reservation_date);
     setEditTime(reservation.reservation_time);
     setEditRequests(reservation.special_requests || '');
+    setEditTableId(reservation.table?.toString() ?? 'none');
     setEditOpen(true);
   };
 
@@ -273,6 +389,13 @@ export default function BranchReservationsPanel({
       toast.error(formatPhoneError());
       return;
     }
+    if (editTableId !== 'none') {
+      const selected = editTables.find((table) => table.id.toString() === editTableId);
+      if (selected && selected.is_available === false) {
+        toast.error(selected.unavailable_reason || 'Selected table is unavailable for this slot');
+        return;
+      }
+    }
     await updateStatus.mutateAsync({
       id: editingReservation.id,
       guest_name: editGuestName.trim(),
@@ -281,6 +404,7 @@ export default function BranchReservationsPanel({
       reservation_date: editDate,
       reservation_time: editTime.length === 5 ? `${editTime}:00` : editTime,
       special_requests: editRequests,
+      table: editTableId === 'none' ? null : Number(editTableId),
     });
     setEditOpen(false);
     setEditingReservation(null);
@@ -409,12 +533,37 @@ export default function BranchReservationsPanel({
             </SelectContent>
           </Select>
 
-          <Button variant="outline" size="sm" className="h-8 px-2.5 text-xs" onClick={() => setQuickDate(1)}>
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(
+              'h-8 px-2.5 text-xs',
+              dateFilter === tomorrowStr && 'border-emerald-600 bg-emerald-50 text-emerald-800',
+            )}
+            onClick={() => setQuickDate(tomorrowStr)}
+          >
             Tomorrow
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn('h-8 px-2.5 text-xs', !dateFilter && 'border-slate-400 bg-slate-100')}
+            onClick={clearDateFilter}
+          >
+            All dates
+          </Button>
+          <Input
+            type="date"
+            className="h-8 w-[9.5rem] border-slate-200 text-xs"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setPage(1);
+            }}
+          />
           {hasActiveFilters ? (
             <Button variant="ghost" size="sm" className="h-8 px-2 text-xs text-slate-500" onClick={clearAllFilters}>
-              Clear all
+              Clear filters
             </Button>
           ) : null}
 
@@ -439,7 +588,7 @@ export default function BranchReservationsPanel({
           </Button>
         </div>
 
-        {(statusFilter !== 'all' || dateFilter || searchQuery.trim()) && (
+        {(statusFilter !== 'all' || dateFilter !== todayStr || searchQuery.trim()) && (
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
             <span>Active filters:</span>
             {statusFilter !== 'all' && (
@@ -454,16 +603,16 @@ export default function BranchReservationsPanel({
                 {statusLabel(statusFilter)} ×
               </button>
             )}
-            {dateFilter && (
+            {dateFilter !== todayStr && (
               <button
                 type="button"
                 className="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-200"
                 onClick={() => {
-                  setDateFilter('');
+                  setDateFilter(todayStr);
                   setPage(1);
                 }}
               >
-                {dateFilter} ×
+                {dateFilter || 'All dates'} ×
               </button>
             )}
             {searchQuery.trim() && (
@@ -723,24 +872,12 @@ export default function BranchReservationsPanel({
               </div>
             ) : null}
             {actionType === 'confirm' ? (
-              <div>
-                <label className="mb-1.5 block text-sm font-medium">Assign table (optional)</label>
-                <Select value={assignTableId} onValueChange={setAssignTableId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Auto-assign or select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Auto / already assigned</SelectItem>
-                    {tables
-                      .filter((table) => table.is_active)
-                      .map((table) => (
-                        <SelectItem key={table.id} value={table.id.toString()}>
-                          {table.table_number} — {table.floor_name || 'Floor'} ({table.capacity} seats)
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <ReservationTableAssignSelect
+                value={assignTableId}
+                onValueChange={setAssignTableId}
+                tables={assignTables}
+                isLoading={assignTablesLoading || assignTablesFetching}
+              />
             ) : null}
             {actionType === 'reject' ? (
               <div>
@@ -823,6 +960,8 @@ export default function BranchReservationsPanel({
               <label className="mb-1.5 block text-sm font-medium">Time slot *</label>
               <ReservationSlotPicker
                 branchId={branchId}
+                restaurantId={restaurantId}
+                staffMode
                 date={newDate}
                 partySize={newPartySize}
                 selectedTime={newTime}
@@ -837,10 +976,14 @@ export default function BranchReservationsPanel({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="phone">Phone</SelectItem>
-                  <SelectItem value="walk_in">Walk-in</SelectItem>
+                  <SelectItem value="walk_in">Walk-up (logged reservation)</SelectItem>
                   <SelectItem value="staff">Staff</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                “Walk-up” tags how this reservation was taken. It does not add anyone to the live
+                Walk-In Queue.
+              </p>
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">Notes</label>
@@ -920,6 +1063,17 @@ export default function BranchReservationsPanel({
                 }
               />
             </div>
+            {editTimeShort ? (
+              <ReservationTableAssignSelect
+                value={editTableId}
+                onValueChange={setEditTableId}
+                tables={editTables}
+                isLoading={editTablesLoading || editTablesFetching}
+                noneLabel="No table assigned"
+              />
+            ) : (
+              <p className="text-xs text-slate-500">Select a time slot to see table availability.</p>
+            )}
             <div>
               <label className="mb-1 block text-sm font-medium">Notes</label>
               <Textarea value={editRequests} onChange={(e) => setEditRequests(e.target.value)} rows={2} />

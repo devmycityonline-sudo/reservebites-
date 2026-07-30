@@ -196,6 +196,7 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         self.assertEqual(len(lines[0]['components_snapshot']), 2)
 
     def test_amend_restock_creates_in_transactions_linked_to_order_item(self):
+        # REVERSAL = undo prior OUT; Type.IN is fresh stock-in (procurement), not amend restock.
         order = self._create_confirmed_pos_order()
         line = order.items.get()
         deduct_stock_for_order(order)
@@ -207,6 +208,6 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         )
         restock_tx = StockTransaction.objects.filter(
             reference_order_item=line,
-            transaction_type=StockTransaction.Type.IN,
+            transaction_type=StockTransaction.Type.REVERSAL,
         )
         self.assertTrue(restock_tx.exists())

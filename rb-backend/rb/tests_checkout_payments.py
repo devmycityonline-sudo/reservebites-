@@ -1,10 +1,14 @@
 import hashlib
 import hmac
 import json
+import uuid
+from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
@@ -13,6 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, CustomerAddress, Notification, Restaurant
 from rb.order_models import Cart, CartItem, CustomerCheckoutPaymentSession, Order
+from rb.tax_models import TaxCategory, TaxCategoryVersion
 
 User = get_user_model()
 
@@ -52,22 +57,54 @@ class CheckoutPaymentTests(APITestCase):
             owner=self.owner,
             name='Checkout Kitchen',
             slug='checkout-kitchen',
+            city='Mumbai',
+            state='Maharashtra',
             is_active=True,
             approval_status='approved',
+            gst_number='27AAAAA0000A1Z5',
         )
         self.branch = Branch.objects.create(
             restaurant=self.restaurant,
             name='Main',
             branch_code='checkout-main',
+            city='Mumbai',
+            state='Maharashtra',
             is_active=True,
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
+        food_tax = TaxCategory.objects.create(
+            name=f'Checkout Food {uuid.uuid4().hex[:8]}',
+            hsn_sac_code='996331',
+            applies_to=TaxCategory.AppliesTo.FOOD,
+            is_active=True,
+        )
+        delivery_tax = TaxCategory.objects.create(
+            name=f'Checkout Delivery {uuid.uuid4().hex[:8]}',
+            hsn_sac_code='996511',
+            applies_to=TaxCategory.AppliesTo.DELIVERY,
+            is_active=True,
+            is_system=True,
+        )
+        for cat, cgst, sgst, igst in (
+            (food_tax, '2.50', '2.50', '5.00'),
+            (delivery_tax, '9.00', '9.00', '18.00'),
+        ):
+            TaxCategoryVersion.objects.create(
+                tax_category=cat,
+                cgst_percent=Decimal(cgst),
+                sgst_percent=Decimal(sgst),
+                igst_percent=Decimal(igst),
+                cess_percent=Decimal('0'),
+                effective_from=timezone.now() - timedelta(days=1),
+            )
         self.menu_item = MenuItem.objects.create(
             category=category,
             branch=self.branch,
             name='Paneer Wrap',
             base_price=Decimal('200.00'),
+            tax_category=food_tax,
+            tax_category_locked=True,
             is_available=True,
             is_active=True,
         )
@@ -107,22 +144,13 @@ class CheckoutPaymentTests(APITestCase):
         self.assertIn('Online payments must use the checkout payment flow', str(response.data))
 
     def test_takeaway_direct_place_blocks_upi(self):
-        category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        menu_item = MenuItem.objects.create(
-            category=category,
-            branch=self.branch,
-            name='Wrap',
-            base_price=Decimal('150.00'),
-            is_available=True,
-            is_active=True,
-        )
         self.branch.accepts_takeaway = True
         self.branch.save(update_fields=['accepts_takeaway'])
         from rb.order_models import TakeawaySettings
         TakeawaySettings.objects.get_or_create(branch=self.branch, defaults={'is_enabled': True})
         response = self.client.post('/api/orders/takeaway/', {
             'branch_id': self.branch.id,
-            'items': [{'menu_item_id': menu_item.id, 'quantity': 1, 'addon_ids': []}],
+            'items': [{'menu_item_id': self.menu_item.id, 'quantity': 1, 'addon_ids': []}],
             'idempotency_key': 'tkw-block-upi',
             'payment_method': 'upi',
         }, format='json')
@@ -475,3 +503,87 @@ class CheckoutPaymentTests(APITestCase):
         self.assertIsNotNone(updated.order_id)
         order = Order.objects.get(pk=updated.order_id)
         self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+
+    def test_webhook_rejects_invalid_signature_when_secret_configured(self):
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {'payment': {'entity': {'id': 'pay_x', 'order_id': 'order_x'}}},
+        }).encode()
+        with patch.dict('os.environ', RAZORPAY_ENV, clear=False):
+            response = APIClient().post(
+                self.webhook_url,
+                data=body,
+                content_type='application/json',
+                HTTP_X_RAZORPAY_SIGNATURE='definitely-not-valid',
+            )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data.get('success', True))
+
+    def test_webhook_rejects_when_secret_unset_fail_closed(self):
+        body = json.dumps({
+            'event': 'payment.captured',
+            'payload': {'payment': {'entity': {'id': 'pay_open', 'order_id': 'order_open'}}},
+        }).encode()
+        # Signature would be valid for a known secret — but secret must be blank.
+        forged = _webhook_signature(body, 'whsec_should_not_matter')
+        env = {
+            'RAZORPAY_KEY_ID': 'rzp_test_key',
+            'RAZORPAY_KEY_SECRET': 'rzp_test_secret',
+            'RAZORPAY_WEBHOOK_SECRET': '',
+        }
+        with patch.dict('os.environ', env, clear=False):
+            response = APIClient().post(
+                self.webhook_url,
+                data=body,
+                content_type='application/json',
+                HTTP_X_RAZORPAY_SIGNATURE=forged,
+            )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data.get('success', True))
+
+    @patch.dict('os.environ', RAZORPAY_ENV, clear=False)
+    @patch('rb.checkout_payment_views.create_razorpay_order', return_value='order_reconcile_cmd')
+    @patch('rb.checkout_reconciliation.sync_checkout_payment_session_status')
+    def test_reconcile_command_syncs_pending_and_is_idempotent(self, mock_sync, _mock_create):
+        """Razorpay captured + local PENDING → fulfill once; second run is a no-op."""
+        initiate = self.client.post(self.initiate_url, {
+            'idempotency_key': 'delivery-reconcile-cmd',
+            'service_type': 'delivery',
+            'payment_method': 'upi',
+            'delivery_address_id': self.address.id,
+        }, format='json')
+        self.assertEqual(
+            initiate.status_code,
+            status.HTTP_201_CREATED,
+            getattr(initiate, 'data', initiate.content),
+        )
+        session = CustomerCheckoutPaymentSession.objects.get(id=initiate.data['session_id'])
+        self.assertEqual(session.status, CustomerCheckoutPaymentSession.Status.PENDING)
+        CustomerCheckoutPaymentSession.objects.filter(pk=session.pk).update(
+            created_at=timezone.now() - timedelta(minutes=10),
+        )
+        session.refresh_from_db()
+
+        def _sync(sess):
+            sess.status = CustomerCheckoutPaymentSession.Status.PAID
+            sess.razorpay_payment_id = 'pay_reconcile_cmd'
+            sess.save(update_fields=['status', 'razorpay_payment_id'])
+            return sess, 'pay_reconcile_cmd'
+
+        mock_sync.side_effect = _sync
+
+        out1 = StringIO()
+        call_command('reconcile_checkout_payments', '--min-age-seconds=60', stdout=out1)
+        session.refresh_from_db()
+        self.assertEqual(session.status, CustomerCheckoutPaymentSession.Status.PAID)
+        self.assertIsNotNone(session.order_id)
+        order_id = session.order_id
+        self.assertEqual(Order.objects.filter(user=self.customer).count(), 1)
+        self.assertIn('Reconciled 1', out1.getvalue())
+
+        out2 = StringIO()
+        call_command('reconcile_checkout_payments', '--min-age-seconds=60', stdout=out2)
+        self.assertEqual(Order.objects.filter(user=self.customer).count(), 1)
+        session.refresh_from_db()
+        self.assertEqual(session.order_id, order_id)
+        self.assertIn('No stuck checkout sessions', out2.getvalue())

@@ -1,6 +1,7 @@
 import { Clock } from 'lucide-react';
 
 import heroFood from '@/assets/hero-food.jpg';
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { isVegFoodType, menuItemUnitPrice } from '@/lib/posMenu';
 import { POS_ORANGE } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
@@ -51,7 +52,7 @@ const PosMenuGrid = ({
         const soldOut = !item.is_available;
         const veg = isVegFoodType(item.food_type);
         const price = menuItemUnitPrice(item);
-        const image = item.image || heroFood;
+        const image = resolveMediaUrl(item.image) || heroFood;
 
         return (
           <button

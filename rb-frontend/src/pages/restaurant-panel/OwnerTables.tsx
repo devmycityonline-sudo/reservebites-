@@ -693,7 +693,7 @@ const OwnerTables = () => {
       });
       exitMergeMode();
       await fetchTables(true);
-      toast.success("Tables merged — group marked occupied");
+      toast.success("Tables merged successfully — group is available for booking.");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to merge tables");
     } finally {
@@ -1072,6 +1072,7 @@ const OwnerTables = () => {
                 })}
                 {visibleTables.map((table) => {
                   const merged = Boolean(table.merge_group_id);
+                  const isPrimary = Boolean(table.is_merge_primary);
                   const selected = selectedId === table.id || mergeSelection.includes(table.id);
                   const groupLabel = merged ? getMergeGroupLabel(table) : null;
                   const groupMin = table.merged_group_min_capacity;
@@ -1088,13 +1089,14 @@ const OwnerTables = () => {
                         capacity={table.capacity}
                         status={table.status}
                         merged={merged}
-                        isPrimary={table.is_merge_primary}
+                        isPrimary={isPrimary}
+                        mergeMember={merged && !isPrimary}
                         selected={selected}
                         mergeSelected={mergeMode && mergeSelection.includes(table.id)}
                         floorName={table.floor_name && activeFloor === ALL_FLOORS ? table.floor_name : null}
                         groupLabel={groupLabel}
                         groupCapacity={
-                          merged && groupMin != null && groupMax != null
+                          merged && isPrimary && groupMin != null && groupMax != null
                             ? { min: groupMin, max: groupMax }
                             : null
                         }

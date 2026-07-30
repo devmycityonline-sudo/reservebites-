@@ -234,25 +234,57 @@ class PlaceOrderView(APIView):
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
-class OrderListView(generics.ListAPIView):
+class OrderListView(APIView):
     """
-    GET /api/orders/
-    Filters: service_type, status
-    """
-    permission_classes = [IsAuthenticated]
-    serializer_class = OrderSerializer
+    GET /api/orders/ — legacy customer order list (filters: service_type, status).
 
-    def get_queryset(self):
+    Prefer GET /api/orders/my/ (richer payload, same pagination). Kept for older
+    clients; paginated so unbounded history + prefetch cannot blow up payloads.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
         from rb.order_models import Order
-        qs = Order.objects.filter(user=self.request.user).prefetch_related('items').select_related(
-            'restaurant', 'branch'
+        from rb.utils import success_response
+
+        qs = (
+            Order.objects.filter(user=request.user)
+            .select_related(
+                'restaurant',
+                'branch',
+                'delivery_address',
+                'delivery_agent',
+            )
+            .prefetch_related('items', 'status_logs')
+            .order_by('-created_at')
         )
 
-        if service := self.request.query_params.get('service_type'):
+        if service := request.query_params.get('service_type'):
             qs = qs.filter(service_type=service)
-        if s := self.request.query_params.get('status'):
+        if s := request.query_params.get('status'):
             qs = qs.filter(status=s)
-        return qs
+
+        # Same page/page_size convention as CustomerMyOrdersView (/api/orders/my/).
+        page = max(int(request.query_params.get('page', 1)), 1)
+        page_size = min(max(int(request.query_params.get('page_size', 20)), 1), 100)
+        total = qs.count()
+        start = (page - 1) * page_size
+        page_qs = qs[start : start + page_size]
+
+        response = success_response(
+            {
+                'results': OrderSerializer(page_qs, many=True).data,
+                'count': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': (total + page_size - 1) // page_size if total else 1,
+            },
+            message='Prefer GET /api/orders/my/ for new clients.',
+        )
+        response['Deprecation'] = 'true'
+        response['Link'] = '</api/orders/my/>; rel="successor-version"'
+        return response
 
 
 class OrderDetailView(generics.RetrieveAPIView):

@@ -22,17 +22,21 @@ vi.mock('@/lib/apiConfig', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
 }));
 
+vi.mock('@/lib/wsTicket', () => ({
+  fetchWsTicket: vi.fn(async () => 'ticket-abc'),
+}));
+
 describe('orderStatusWebSocket', () => {
   beforeEach(() => {
     vi.mocked(getAccessToken).mockReturnValue('test-token');
   });
 
-  it('builds websocket url with jwt query param', () => {
+  it('builds websocket url with ticket query param', () => {
     expect(buildOrderStatusWebSocketUrl(42, 'abc')).toBe(
-      'ws://localhost:8000/ws/orders/42/?token=abc',
+      'ws://localhost:8000/ws/orders/42/?ticket=abc',
     );
     expect(buildBranchOrderStatusWebSocketUrl(7, 'abc')).toBe(
-      'ws://localhost:8000/ws/branches/7/orders/?token=abc',
+      'ws://localhost:8000/ws/branches/7/orders/?ticket=abc',
     );
   });
 
@@ -49,7 +53,7 @@ describe('orderStatusWebSocket', () => {
     expect(payload?.status).toBe('preparing');
   });
 
-  it('falls back to polling when websocket construction fails', () => {
+  it('falls back to polling when websocket construction fails', async () => {
     const onFallback = vi.fn();
     vi.stubGlobal(
       'WebSocket',
@@ -67,8 +71,10 @@ describe('orderStatusWebSocket', () => {
       onFallback,
     });
 
+    await vi.waitFor(() => {
+      expect(onFallback).toHaveBeenCalled();
+    });
     expect(result.usePollingFallback).toBe(true);
-    expect(onFallback).toHaveBeenCalled();
     result.close();
   });
 
@@ -104,13 +110,13 @@ describe('orderStatusWebSocket', () => {
       onFallback,
     });
 
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
-
-    expect(onFallback).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(onFallback).toHaveBeenCalled();
+    });
     result.close();
   });
 
-  it('falls back to polling when branch websocket construction fails', () => {
+  it('falls back to polling when branch websocket construction fails', async () => {
     const onFallback = vi.fn();
     vi.stubGlobal(
       'WebSocket',
@@ -128,8 +134,10 @@ describe('orderStatusWebSocket', () => {
       onFallback,
     });
 
+    await vi.waitFor(() => {
+      expect(onFallback).toHaveBeenCalled();
+    });
     expect(result.usePollingFallback).toBe(true);
-    expect(onFallback).toHaveBeenCalled();
     result.close();
   });
 });

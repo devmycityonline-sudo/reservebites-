@@ -12,6 +12,7 @@ from public_api.search import (
 )
 from public_api.services import apply_public_restaurant_filters, public_branch_queryset
 from rb.models import Branch, Restaurant
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -50,7 +51,7 @@ class PublicSearchTests(TestCase):
             is_active=True,
             is_disabled_by_admin=False,
         )
-        self.margherita = MenuItem.objects.create(
+        self.margherita = create_menu_item_with_tax(
             category=self.category,
             branch=self.italian_branch,
             name='Margherita Pizza',
@@ -152,7 +153,7 @@ class PublicSearchTests(TestCase):
             is_active=True,
             is_disabled_by_admin=False,
         )
-        MenuItem.objects.create(
+        create_menu_item_with_tax(
             category=xyzzy_category,
             branch=self.other_branch,
             name='MARBella Smoothie',
@@ -228,3 +229,138 @@ class PublicSearchTests(TestCase):
         ordered = list(order_branches_by_search_relevance(qs, 'Spice Garden'))
         ranks = {branch.restaurant.slug: branch.search_rank for branch in ordered}
         self.assertGreater(ranks['spice-garden-search'], ranks['spice-garden-corner'])
+
+    def test_api_search_preserves_relevance_rank_over_alphabetical(self):
+        """sort=relevance must keep -search_rank (not overwrite with name A→Z)."""
+        from public_api.restaurant_filters import apply_public_restaurant_sort
+
+        partial = Restaurant.objects.create(
+            owner=self.owner,
+            name='Spice Garden Corner',
+            slug='spice-garden-corner-api',
+            is_active=True,
+            approval_status='approved',
+            city='Mumbai',
+        )
+        Branch.objects.create(
+            restaurant=partial,
+            name='AAA Alphabetically First Branch',
+            branch_code='spice-garden-corner-api',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+        )
+        qs = public_branch_queryset().filter(
+            restaurant__slug__in=['spice-garden-search', 'spice-garden-corner-api'],
+        )
+        ranked = order_branches_by_search_relevance(qs, 'Spice Garden')
+        # Alphabetical would put AAA branch / Corner first; relevance must not.
+        ordered = list(apply_public_restaurant_sort(ranked, 'relevance', has_search=True))
+        ordered_slugs = [branch.restaurant.slug for branch in ordered]
+        self.assertEqual(ordered_slugs[0], 'spice-garden-search')
+        self.assertIn('spice-garden-corner-api', ordered_slugs)
+
+    def test_empty_search_defaults_to_rating_not_name_dump(self):
+        from rb.order_models import RestaurantReview
+
+        reviewer = User.objects.create_user(
+            username='rank-reviewer',
+            email='rank-reviewer@test.com',
+            password='pass12345',
+            role='customer',
+        )
+        RestaurantReview.objects.create(
+            restaurant=self.other_restaurant,
+            branch=self.other_branch,
+            customer=reviewer,
+            rating=5,
+            comment='Great',
+        )
+        RestaurantReview.objects.create(
+            restaurant=self.italian_place,
+            branch=self.italian_branch,
+            customer=reviewer,
+            rating=2,
+            comment='Ok',
+        )
+        qs = apply_public_restaurant_filters(
+            public_branch_queryset().filter(
+                restaurant__slug__in=['spice-garden-search', 'trattoria-roma'],
+            ),
+            {'sort': 'relevance'},
+        )
+        ordered = list(qs)
+        self.assertEqual(ordered[0].restaurant.slug, 'spice-garden-search')
+
+    def test_distance_orders_closer_branches_first_without_search(self):
+        from django.db import connection
+        from django.db.utils import OperationalError
+
+        table = Branch._meta.db_table
+        with connection.cursor() as cursor:
+            try:
+                cursor.execute(f'SHOW COLUMNS FROM `{table}` LIKE %s', ['latitude'])
+                if not cursor.fetchone():
+                    self.skipTest('Branch lat/lng columns missing — apply rb.0071 migration')
+            except OperationalError:
+                self.skipTest('Branch table unavailable for geo check')
+
+        self.italian_branch.latitude = '19.0600000'
+        self.italian_branch.longitude = '72.8300000'
+        self.italian_branch.save(update_fields=['latitude', 'longitude'])
+        self.other_branch.latitude = '19.2000000'
+        self.other_branch.longitude = '72.9000000'
+        self.other_branch.save(update_fields=['latitude', 'longitude'])
+
+        try:
+            qs = apply_public_restaurant_filters(
+                public_branch_queryset().filter(
+                    restaurant__slug__in=['spice-garden-search', 'trattoria-roma'],
+                ),
+                {'sort': 'relevance', 'lat': '19.061', 'lng': '72.831'},
+            )
+            ordered = list(qs)
+        except OperationalError as exc:
+            self.skipTest(f'Geo distance SQL unavailable: {exc}')
+
+        self.assertEqual(ordered[0].restaurant.slug, 'trattoria-roma')
+
+    def test_dish_search_multi_word_and_pure_veg(self):
+        self.margherita.food_type = MenuItem.FoodType.VEG
+        self.margherita.save(update_fields=['food_type'])
+        chicken = create_menu_item_with_tax(
+            category=self.category,
+            branch=self.italian_branch,
+            name='Chicken Pizza',
+            slug='chicken-pizza',
+            description='Non veg pizza',
+            base_price='349.00',
+            food_type=MenuItem.FoodType.NON_VEG,
+            is_active=True,
+            is_available=True,
+        )
+        response = self.client.get(
+            '/api/public/menu-items/search/',
+            {'q': 'margherita pizza'},
+        )
+        self.assertEqual(response.status_code, 200)
+        names = [row['name'] for row in response.data['results']]
+        self.assertIn('Margherita Pizza', names)
+
+        veg_only = self.client.get(
+            '/api/public/menu-items/search/',
+            {'q': 'pizza', 'pure_veg': 'true'},
+        )
+        self.assertEqual(veg_only.status_code, 200)
+        veg_names = {row['name'] for row in veg_only.data['results']}
+        self.assertIn('Margherita Pizza', veg_names)
+        self.assertNotIn(chicken.name, veg_names)
+
+    def test_dish_search_fuzzy_typo(self):
+        response = self.client.get(
+            '/api/public/menu-items/search/',
+            {'q': 'margheritta'},
+        )
+        self.assertEqual(response.status_code, 200)
+        names = {row['name'] for row in response.data['results']}
+        self.assertIn('Margherita Pizza', names)

@@ -20,11 +20,14 @@ export function getRestaurantCardKey(restaurant: Pick<RestaurantCard, 'id' | 'br
 export function getRestaurantDetailPath(
   slug: string,
   branchId: number,
-  options?: { mode?: string; offer?: string },
+  options?: { mode?: string; offer?: string; item?: number | string },
 ): string {
   const params = new URLSearchParams();
   params.set('branch', String(branchId));
   if (options?.mode) params.set('mode', options.mode);
   if (options?.offer) params.set('offer', options.offer);
+  if (options?.item != null && String(options.item).trim() !== '') {
+    params.set('item', String(options.item));
+  }
   return `/restaurant/${slug}?${params.toString()}`;
 }

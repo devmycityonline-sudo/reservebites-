@@ -69,10 +69,17 @@ const Delivery = () => {
     () => listingFiltersToApiParams(activeFilters, sortBy, selectedCuisines),
     [filterKey, cuisineKey, sortBy],
   );
+  const coords = useMemo(
+    () =>
+      location?.lat != null && location?.lng != null
+        ? { lat: location.lat, lng: location.lng }
+        : undefined,
+    [location?.lat, location?.lng],
+  );
 
-  const { restaurants: baselineRestaurants } = useServiceRestaurants("delivery", city);
+  const { restaurants: baselineRestaurants } = useServiceRestaurants("delivery", city, { ...coords });
   const { restaurants, loading: restaurantsLoading, cityFilterUsed, cityFilterUnconfirmed } =
-    useServiceRestaurants("delivery", city, { listingParams });
+    useServiceRestaurants("delivery", city, { listingParams, ...coords });
   const { dishes, loading: dishesLoading } = useDeliveryMenuDiscovery(city, { listingParams });
   const dishesListKey = useMemo(
     () => `${filterKey}|${cuisineKey}|${dishes.map((dish) => `${dish.branch_id}-${dish.id}`).join(",")}`,
@@ -340,6 +347,7 @@ const Delivery = () => {
             </motion.p>
           </div>
 
+          {(dishesLoading || dishes.length > 0 || filtersActive) ? (
           <section className="mt-6">
             <h2 className="mb-3 text-sm font-semibold text-gray-900">{dishesHeading}</h2>
             {dishesLoading ? (
@@ -367,6 +375,7 @@ const Delivery = () => {
               <p className="text-sm text-muted-foreground">No dishes match your filters right now.</p>
             )}
           </section>
+          ) : null}
 
           <section className="mt-8">
             <h2 className="mb-3 text-sm font-semibold text-gray-900">Restaurants</h2>

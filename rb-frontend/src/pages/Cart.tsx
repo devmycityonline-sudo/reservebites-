@@ -29,6 +29,7 @@ import {
   shouldShowOfferApplyBanner,
 } from "@/lib/offerEligibility";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
 
@@ -358,6 +359,9 @@ const Cart = () => {
                           src={resolveMediaUrl(cartItem.menu_item_image)}
                           alt=""
                           className="h-16 w-16 rounded-lg object-cover"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = getRestaurantCoverImage(null);
+                          }}
                         />
                       ) : (
                         <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-muted">

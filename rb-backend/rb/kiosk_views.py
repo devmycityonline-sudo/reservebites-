@@ -11,6 +11,7 @@ from rb.kiosk_serializers import (
     KioskActivateSerializer,
     KioskOrderCreateSerializer,
     KioskOrderResponseSerializer,
+    KioskVerifyPinSerializer,
     OwnerKioskCreateSerializer,
     OwnerKioskSerializer,
     OwnerKioskUpdateSerializer,
@@ -96,7 +97,7 @@ class KioskActivateView(APIView):
     authentication_classes = []
 
     def post(self, request):
-        serializer = KioskActivateSerializer(data=request.data)
+        serializer = KioskActivateSerializer(data=request.data, context={'request': request})
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
         try:
@@ -104,6 +105,29 @@ class KioskActivateView(APIView):
         except ValidationError as exc:
             return validation_error_response(exc.detail)
         return success_response(data, message='Kiosk activated successfully')
+
+
+class KioskVerifyPinView(APIView):
+    """
+    Confirm the device PIN before manual logout.
+    Uses the same credential lookup as activate; requires an active kiosk JWT.
+    """
+
+    authentication_classes = [KioskJWTAuthentication]
+    permission_classes = [IsKioskDevice]
+
+    def post(self, request):
+        serializer = KioskVerifyPinSerializer(
+            data=request.data,
+            context={'kiosk': request.auth},
+        )
+        if not serializer.is_valid():
+            return validation_error_response(serializer.errors)
+        try:
+            data = serializer.save()
+        except ValidationError as exc:
+            return validation_error_response(exc.detail)
+        return success_response(data, message='PIN verified')
 
 
 class KioskHeartbeatView(APIView):

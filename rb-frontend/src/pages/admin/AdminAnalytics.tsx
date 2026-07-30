@@ -13,8 +13,10 @@ const AdminAnalytics = () => {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  const incompleteCustomRange = useCustomRange && (!fromDate || !toDate);
   const invalidCustomRange =
     useCustomRange && Boolean(fromDate) && Boolean(toDate) && fromDate > toDate;
+  const customRangeBlocked = incompleteCustomRange || invalidCustomRange;
   const queryParams =
     useCustomRange && fromDate && toDate && !invalidCustomRange
       ? { from: fromDate, to: toDate }
@@ -26,7 +28,7 @@ const AdminAnalytics = () => {
       const { data: res } = await adminPlatformApi.analytics(queryParams);
       return res;
     },
-    enabled: !invalidCustomRange,
+    enabled: !useCustomRange || (!incompleteCustomRange && !invalidCustomRange),
   });
 
   const categoryChart = useMemo(
@@ -77,14 +79,14 @@ const AdminAnalytics = () => {
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
                   className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
-                  aria-invalid={invalidCustomRange}
+                  aria-invalid={customRangeBlocked}
                 />
                 <input
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
                   className="h-10 rounded-xl border border-gray-200 px-3 text-sm"
-                  aria-invalid={invalidCustomRange}
+                  aria-invalid={customRangeBlocked}
                 />
               </>
             ) : (
@@ -101,17 +103,23 @@ const AdminAnalytics = () => {
           </div>
         </div>
 
+        {incompleteCustomRange ? (
+          <p className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Please select both a start and end date. Charts will not refresh until the range is complete.
+          </p>
+        ) : null}
+
         {invalidCustomRange ? (
           <p className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
             Start date must be on or before end date. Charts will not refresh until the range is fixed.
           </p>
         ) : null}
 
-        {isLoading && !invalidCustomRange ? (
+        {isLoading && !customRangeBlocked ? (
           <div className="flex min-h-[40vh] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
           </div>
-        ) : (
+        ) : customRangeBlocked ? null : (
           <>
             <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
               <div className="rounded-2xl bg-white p-4 shadow-sm">

@@ -1,12 +1,7 @@
 import { clearAllBrowserSessions } from '@/lib/sessionReset';
+import { KIOSK_KEYS } from '@/lib/authStorageKeys';
 
-export const KIOSK_KEYS = {
-  token: 'rb_kiosk_token',
-  branchId: 'rb_kiosk_branch_id',
-  restaurantSlug: 'rb_kiosk_restaurant_slug',
-  restaurantName: 'rb_kiosk_restaurant_name',
-  kioskName: 'rb_kiosk_name',
-} as const;
+export { KIOSK_KEYS };
 
 export function getKioskToken(): string | null {
   return localStorage.getItem(KIOSK_KEYS.token);

@@ -53,6 +53,7 @@ import {
 } from "@/services/tablesService";
 import type { BranchStaffMember, Table, TableStatus } from "@/types/table";
 import { getStaffId, isStaffFloorManager } from "@/lib/staffAuth";
+import { canServiceAssignedTable } from "@/lib/tableServiceAccess";
 import { cn } from "@/lib/utils";
 
 const ALL_FLOORS = "all" as const;
@@ -201,11 +202,8 @@ const RestaurantStaffTables = () => {
   }, [branchId, queryClient, restaurantId]);
 
   const canServiceTable = useCallback(
-    (table: Table) => {
-      if (isFloorManager) return true;
-      return myStaffId != null && table.waiter_id === myStaffId;
-    },
-    [isFloorManager, myStaffId],
+    (table: Table) => canServiceAssignedTable(table, myStaffId, tables, isFloorManager),
+    [isFloorManager, myStaffId, tables],
   );
 
   const applyTableUpdate = (updated: Table) => {
@@ -686,7 +684,8 @@ const RestaurantStaffTables = () => {
                           capacity={table.capacity}
                           status={table.status}
                           merged={Boolean(table.merge_group_id)}
-                          mergeMember={Boolean(table.merge_group_id)}
+                          isPrimary={Boolean(table.is_merge_primary)}
+                          mergeMember={Boolean(table.merge_group_id) && !table.is_merge_primary}
                           selected={isSelected && !table.merge_group_id}
                           mergeSelected={mergeMode && mergeSelection.includes(table.id)}
                           floorName={

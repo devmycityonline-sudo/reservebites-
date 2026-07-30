@@ -6,6 +6,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from rb.loyalty_campaign_services import calculate_points_with_campaign
+from rb.business_timezone import business_localdate, filter_on_business_date
 from rb.loyalty_config_services import (
     expiry_cutoff,
     expiry_delta_for_config,
@@ -354,7 +355,8 @@ def award_birthday_bonuses(*, as_of=None) -> int:
     if not bonus_points:
         return 0
 
-    today = timezone.localdate()
+    # IST calendar day — not timezone.localdate() (TIME_ZONE=UTC → wrong after 18:30 IST)
+    today = business_localdate()
     profiles = CustomerProfile.objects.filter(
         date_of_birth__isnull=False,
         date_of_birth__month=today.month,
@@ -363,10 +365,13 @@ def award_birthday_bonuses(*, as_of=None) -> int:
 
     awarded = 0
     for profile in profiles:
-        already_awarded = LoyaltyTransaction.objects.filter(
-            user=profile.user,
-            transaction_type=LoyaltyTransaction.Type.BIRTHDAY_BONUS,
-            created_at__date=today,
+        already_awarded = filter_on_business_date(
+            LoyaltyTransaction.objects.filter(
+                user=profile.user,
+                transaction_type=LoyaltyTransaction.Type.BIRTHDAY_BONUS,
+            ),
+            'created_at',
+            today,
         ).exists()
         if already_awarded:
             continue

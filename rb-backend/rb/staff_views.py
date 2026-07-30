@@ -114,8 +114,17 @@ class RestaurantStaffResetPasswordView(APIView):
             return error_response('Staff member not found.', status=status.HTTP_404_NOT_FOUND)
 
         new_password = request.data.get('new_password', '').strip()
-        if len(new_password) < 8:
-            return error_response('Password must be at least 8 characters.', 400)
+        from rest_framework import serializers as drf_serializers
+
+        from rb.staff_password_validation import validate_staff_password_strength
+
+        try:
+            new_password = validate_staff_password_strength(new_password)
+        except drf_serializers.ValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, (list, tuple)) and detail:
+                detail = detail[0]
+            return error_response(str(detail), 400)
 
         staff.user.set_password(new_password)
         staff.user.save(update_fields=['password'])

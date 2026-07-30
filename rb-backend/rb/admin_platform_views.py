@@ -170,11 +170,13 @@ def _service_type_label(service_type):
 
 
 def _parse_date_range(request):
+    from rb.business_timezone import business_localdate
+
     days = request.query_params.get('days')
     if days:
         try:
             days_int = int(days)
-            end = timezone.localdate()
+            end = business_localdate()
             start = end - timedelta(days=max(1, days_int) - 1)
             return start, end
         except (TypeError, ValueError):
@@ -192,9 +194,15 @@ def _parse_date_range(request):
         except ValueError:
             pass
 
-    end = timezone.localdate()
+    end = business_localdate()
     start = end - timedelta(days=29)
     return start, end
+
+
+def _filter_created_at_business_range(qs, start, end, *, field='created_at'):
+    from rb.business_timezone import filter_on_business_date_range
+
+    return filter_on_business_date_range(qs, field, date_from=start, date_to=end)
 
 
 class AdminUserListView(APIView):
@@ -365,8 +373,10 @@ def _apply_admin_order_list_filters(request, qs):
         try:
             from datetime import datetime
 
+            from rb.business_timezone import filter_on_business_date
+
             day = datetime.strptime(date_str, '%Y-%m-%d').date()
-            qs = qs.filter(created_at__date=day)
+            qs = filter_on_business_date(qs, 'created_at', day)
         except ValueError:
             pass
 
@@ -588,16 +598,14 @@ class AdminFinancialsView(APIView):
         restaurant_ids = _restaurant_ids_for_admin(request.user)
         settings = PlatformSettings.get_solo()
 
-        completed_filter = Q(
-            restaurant_id__in=restaurant_ids,
-            status__in=COMPLETED_STATUSES,
-            created_at__date__gte=start,
-            created_at__date__lte=end,
-        )
-
-        completed_orders = Order.objects.filter(completed_filter).only(
-            'total_amount', 'service_type', 'restaurant_id'
-        )
+        completed_orders = _filter_created_at_business_range(
+            Order.objects.filter(
+                restaurant_id__in=restaurant_ids,
+                status__in=COMPLETED_STATUSES,
+            ),
+            start,
+            end,
+        ).only('total_amount', 'service_type', 'restaurant_id')
 
         gross = Decimal('0')
         commission = Decimal('0')

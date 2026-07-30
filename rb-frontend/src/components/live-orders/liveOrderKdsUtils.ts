@@ -109,9 +109,18 @@ export const serviceTypeBadgeClass = (serviceType?: string) => {
   return "border-slate-200 bg-slate-50 text-slate-700";
 };
 
+/** Shared copy for delivery Ready — agent/auto-dispatch owns the next step. */
+export const WAITING_FOR_DELIVERY_AGENT_LABEL = "Waiting for delivery agent";
+
+export const isDeliveryWaitingForAgent = (
+  order: Pick<TakeawayOrder, "service_type" | "status">,
+): boolean =>
+  order.service_type === "delivery" &&
+  (order.status === "ready" || order.status === "ready_for_pickup");
+
 export const getOrderAction = (
   order: TakeawayOrder,
-): { label: string; status: TakeawayOrderStatus } | "pending" | null => {
+): { label: string; status: TakeawayOrderStatus } | "pending" | "waiting_agent" | null => {
   if (order.service_type === "drive_through") {
     const qs = order.queue_status || "waiting";
     if (order.status === "pending") return "pending";
@@ -132,7 +141,18 @@ export const getOrderAction = (
     }
     if (order.status === "preparing") return { label: "Mark Ready", status: "ready" };
     if (order.status === "ready" || order.status === "ready_for_pickup") {
-      return { label: "Served", status: "completed" };
+      return { label: "Mark Served", status: "completed" };
+    }
+    return null;
+  }
+  if (order.service_type === "delivery") {
+    if (order.status === "pending") return "pending";
+    if (order.status === "confirmed" || order.status === "accepted") {
+      return { label: "Start Preparing", status: "preparing" };
+    }
+    if (order.status === "preparing") return { label: "Mark Ready", status: "ready" };
+    if (isDeliveryWaitingForAgent(order)) {
+      return "waiting_agent";
     }
     return null;
   }
@@ -146,10 +166,12 @@ export const getShortActionLabel = (
   action: ReturnType<typeof getOrderAction>,
 ): string => {
   if (action === "pending") return "Accept";
+  if (action === "waiting_agent") return "Waiting";
   if (!action) return "—";
   if (action.label === "Mark Preparing" || action.label === "Start Preparing") return "Preparing";
   if (action.label === "Mark Ready") return "Ready";
   if (action.label === "Accept Order") return "Accept";
+  if (action.label === "Mark Served") return "Served";
   return action.label;
 };
 

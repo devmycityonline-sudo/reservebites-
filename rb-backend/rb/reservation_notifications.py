@@ -1,4 +1,8 @@
+import logging
+
 from rb.models import Notification, Reservation
+
+logger = logging.getLogger(__name__)
 
 
 def create_reservation_notification(reservation, event: str):
@@ -55,6 +59,24 @@ def create_reservation_notification(reservation, event: str):
             message=message,
             redirect_url=redirect_url,
         )
+    elif recipient_type == 'customer':
+        # Phone/manual bookings have no linked account — in-app notice cannot be delivered.
+        phone = (reservation.guest_phone or '').strip()
+        ref = getattr(reservation, 'reservation_number', reservation.pk)
+        if event == 'cancelled':
+            if phone:
+                logger.warning(
+                    'In-app cancel notice skipped for %s (no linked customer); '
+                    'SMS not yet implemented (guest_phone=%s). Notify guest manually.',
+                    ref,
+                    phone,
+                )
+            else:
+                logger.warning(
+                    'In-app cancel notice skipped for %s (no linked customer, no phone). '
+                    'Staff must contact the guest manually.',
+                    ref,
+                )
     elif recipient_type == 'owner':
         owner = reservation.branch.restaurant.owner
         if owner:

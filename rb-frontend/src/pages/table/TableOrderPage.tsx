@@ -46,8 +46,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { publicApi } from "@/services/customerApi";
-import { ordersApi } from "@/services/ordersApi";
-import { callWaiterForTable, placePublicTableOrder, TablesApiError } from "@/services/tablesService";
+import { callWaiterForTable, getPublicTableOrderStatus, placePublicTableOrder, TablesApiError } from "@/services/tablesService";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import { randomUUID } from "@/lib/uuid";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -1016,8 +1015,8 @@ function TableOrderPlacedScreen({
   onOrderMore: () => void;
 }) {
   const { data: track } = useQuery({
-    queryKey: ["table-order-track", orderNumber],
-    queryFn: () => ordersApi.trackOrder(orderNumber),
+    queryKey: ["table-order-track", tableToken, orderNumber],
+    queryFn: () => getPublicTableOrderStatus(tableToken, orderNumber),
     refetchInterval: 5_000,
   });
 

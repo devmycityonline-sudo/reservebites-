@@ -4,6 +4,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from inventory.services import (
+    deduct_stock_for_order,
+    order_eligible_for_stock_deduction,
     order_has_stock_been_deducted,
     restock_order_item_ingredients,
 )
@@ -229,12 +231,6 @@ def amend_pos_order(
         order = _recalculate_order_totals(order)
 
         if new_order_items:
-            from inventory.services import (
-                deduct_stock_for_order,
-                order_eligible_for_stock_deduction,
-                order_has_stock_been_deducted,
-            )
-
             kitchen_committed = (
                 order.order_source == Order.OrderSource.POS
                 and order.status == Order.Status.PENDING

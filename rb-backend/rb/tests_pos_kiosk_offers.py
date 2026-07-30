@@ -16,6 +16,7 @@ from rb.pos_discount_services import apply_pos_bill_discount
 from rb.pos_services import build_pos_line_items, create_pos_order
 from rb.bill_services import generate_order_bill
 from rb.models import Table
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 User = get_user_model()
 
@@ -44,7 +45,7 @@ class PosKioskOfferMixin:
             accepts_takeaway=True,
         )
         self.category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='POS Burger',

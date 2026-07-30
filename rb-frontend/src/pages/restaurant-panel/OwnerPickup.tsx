@@ -39,6 +39,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { getTakeawayQueueAction } from "@/lib/takeawayQueue";
+import { invalidateLiveOrderCaches } from "@/lib/liveOrderCache";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { cn } from "@/lib/utils";
 import { takeawayApi } from "@/services/takeawayApi";
@@ -167,6 +168,7 @@ const OwnerPickup = () => {
       });
       toast.success(action.actionLabel);
       void queryClient.invalidateQueries({ queryKey: ["owner-takeaway-orders"] });
+      invalidateLiveOrderCaches(queryClient, restaurantId, branchId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update order");
     } finally {
@@ -426,6 +428,16 @@ const OwnerPickup = () => {
                       <TrendingUp className="h-3 w-3" />
                       ₹{parseFloat(meta.avg_order_value).toFixed(0)} avg
                     </span>
+                    {(meta.older_open_count ?? 0) > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDate("")}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                        title="Clear date filter to see all orders including older open tickets"
+                      >
+                        {meta.older_open_count} older still open — show all
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

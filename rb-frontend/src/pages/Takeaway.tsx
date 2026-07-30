@@ -124,7 +124,7 @@ const Takeaway = () => {
                       )}
                     >
                       <img
-                        src={deal.imageUrl || getRestaurantCoverImage(null)}
+                        src={resolveMediaUrl(deal.imageUrl) || getRestaurantCoverImage(null)}
                         alt={deal.restaurantName}
                         className="h-24 w-full object-cover"
                       />

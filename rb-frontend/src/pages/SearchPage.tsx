@@ -43,6 +43,7 @@ const SearchPage = () => {
   const [loading, setLoading] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [chipFocusIndex, setChipFocusIndex] = useState(-1);
+  const [dishFoodFilter, setDishFoodFilter] = useState<"all" | "veg" | "non_veg">("all");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const chipButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -92,14 +93,19 @@ const SearchPage = () => {
   }, [committedQuery]);
 
   const fetchParams = useMemo(() => {
+    const coords =
+      location?.lat != null && location?.lng != null
+        ? { lat: location.lat, lng: location.lng }
+        : {};
+    const pureVeg = dishFoodFilter === "veg" ? { pure_veg: true as const } : {};
     if (activeCuisine) {
-      return { cuisine: activeCuisine, page_size: 50 };
+      return { cuisine: activeCuisine, page_size: 50, ...coords, ...pureVeg };
     }
     if (committedQuery.length >= MIN_SEARCH_LENGTH) {
-      return { search: committedQuery, page_size: 50 };
+      return { search: committedQuery, page_size: 50, ...coords, ...pureVeg };
     }
     return null;
-  }, [activeCuisine, committedQuery]);
+  }, [activeCuisine, committedQuery, location?.lat, location?.lng, dishFoodFilter]);
 
   const resultsLabel = activeCuisine ?? committedQuery;
   const showResults = Boolean(fetchParams);
@@ -147,7 +153,15 @@ const SearchPage = () => {
 
     const restaurantsPromise = publicApi.getPublicRestaurants(fetchParams, controller.signal);
     const dishesPromise = showDishResults
-      ? publicApi.searchMenuItems({ q: committedQuery, city, limit: 20 }, controller.signal)
+      ? publicApi.searchMenuItems(
+          {
+            q: committedQuery,
+            city,
+            limit: 20,
+            ...(dishFoodFilter === "veg" ? { pure_veg: true } : {}),
+          },
+          controller.signal,
+        )
       : Promise.resolve({ results: [], total: 0, q: committedQuery });
 
     Promise.all([restaurantsPromise, dishesPromise])
@@ -170,7 +184,7 @@ const SearchPage = () => {
     return () => {
       controller.abort();
     };
-  }, [fetchParams, committedQuery, city, showDishResults]);
+  }, [fetchParams, committedQuery, city, showDishResults, dishFoodFilter]);
 
   const applyTextSearch = (nextQuery: string) => {
     const trimmed = nextQuery.trim();
@@ -470,6 +484,8 @@ const SearchPage = () => {
           showDishes={showDishResults}
           cuisineSuggestions={exploreCuisines}
           onCuisineSuggestion={applyCuisineFilter}
+          foodFilter={dishFoodFilter}
+          onFoodFilterChange={setDishFoodFilter}
           getDishQuantity={getQuantity}
           onDishAdd={addDish}
           onDishIncrease={increaseDish}

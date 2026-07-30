@@ -147,6 +147,10 @@ const DishSearchCard = ({
     event.stopPropagation();
   };
 
+  const dishDetailPath = getRestaurantDetailPath(dish.restaurant_slug, dish.branch_id, {
+    item: dish.id,
+  });
+
   return (
     <article
       className={cn(
@@ -155,7 +159,7 @@ const DishSearchCard = ({
         !isCarousel && "hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/10",
       )}
     >
-      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-muted">
+      <Link to={dishDetailPath} className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-muted">
         <img
           src={image}
           alt={dish.name}
@@ -186,17 +190,19 @@ const DishSearchCard = ({
             />
           </div>
         ) : null}
-      </div>
+      </Link>
 
       <div className={cn("flex min-h-0 flex-1 flex-col", isCarousel ? "p-2.5 sm:p-3" : "p-4")}>
-        <h3
-          className={cn(
-            "line-clamp-2 min-h-[2.5em] font-heading font-semibold leading-snug text-foreground",
-            isCarousel ? "text-xs sm:text-sm lg:text-base" : "text-base",
-          )}
-        >
-          {dish.name}
-        </h3>
+        <Link to={dishDetailPath}>
+          <h3
+            className={cn(
+              "line-clamp-2 min-h-[2.5em] font-heading font-semibold leading-snug text-foreground",
+              isCarousel ? "text-xs sm:text-sm lg:text-base" : "text-base",
+            )}
+          >
+            {dish.name}
+          </h3>
+        </Link>
         <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground sm:text-[11px] lg:text-xs">
           {dish.category_name}
         </p>
@@ -222,7 +228,7 @@ const DishSearchCard = ({
         ) : null}
 
         <Link
-          to={getRestaurantDetailPath(dish.restaurant_slug, dish.branch_id)}
+          to={dishDetailPath}
           className={cn(
             "mt-1.5 flex items-center justify-between gap-1.5 rounded-lg border border-orange-100 bg-orange-50/50 px-2 py-1 transition-colors hover:border-[#FF5722]/30 hover:bg-orange-50 sm:mt-2 sm:gap-2 sm:px-2.5 sm:py-1.5 lg:py-2",
             isCarousel && "mt-auto",

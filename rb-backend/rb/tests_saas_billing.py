@@ -576,7 +576,7 @@ class SaasWriteLockTests(APITestCase):
     def test_cancelled_blocks_staff_create(self):
         response = self.client.post(
             f'/api/restaurants/my/{self.restaurant.id}/staff/',
-            {'username': 'new-staff', 'password': 'pass12345', 'full_name': 'New Staff'},
+            {'username': 'new-staff', 'password': 'Password123!', 'full_name': 'New Staff'},
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

@@ -131,8 +131,8 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Walk-in Queues", path: "/admin/walkin-queues", icon: Users },
     { label: "Tables", path: "/admin/tables", icon: TableProperties },
     { label: "Financials", path: "/admin/financials", icon: HandCoins, hideForAreaAdmin: true },
-    { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck, hideForAreaAdmin: true },
-    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee, hideForAreaAdmin: true },
+    { label: "Settlements", path: "/admin/settlements", icon: BadgeCheck, superadminOnly: true },
+    { label: "Partner Pay", path: "/admin/delivery-earnings", icon: IndianRupee, superadminOnly: true },
     { label: "Area Admins", path: "/admin/area-admins", icon: ShieldCheck, superadminOnly: true },
     { label: "Delivery Agents", path: "/admin/agents", icon: Truck },
     {

@@ -23,6 +23,7 @@ from rb.loyalty_services import apply_manual_loyalty_adjustment, award_birthday_
 from rb.models import Branch, CustomerAddress, CustomerProfile, Restaurant, User
 from rb.order_models import Cart, CartItem, Order
 from rb.takeaway_services import log_order_status_change
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -66,7 +67,7 @@ class LoyaltyPhase2bTests(APITestCase):
             is_primary=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='P2B Burger',

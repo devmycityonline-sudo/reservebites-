@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from rb.media_url_utils import build_media_absolute_url
-from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret
+from rb.kiosk_auth import generate_kiosk_pin, generate_qr_secret, resolve_active_kiosk_by_credentials
 from rb.kiosk_payments import KIOSK_ONLINE_THRESHOLD_SECONDS, get_branch_upi_vpa
 from rb.kiosk_services import build_kiosk_line_items, create_kiosk_order, get_or_create_kiosk_guest_user
 from rb.models import Kiosk, KioskPaymentSession
@@ -142,16 +142,11 @@ class KioskActivateSerializer(serializers.Serializer):
         qr_secret = self.validated_data.get('qr_secret')
         branch_id = self.validated_data.get('branch_id')
 
-        qs = Kiosk.objects.select_related('branch', 'branch__restaurant').filter(
-            status=Kiosk.Status.ACTIVE,
+        kiosk = resolve_active_kiosk_by_credentials(
+            pin=pin,
+            qr_secret=qr_secret,
+            branch_id=branch_id,
         )
-        if qr_secret:
-            kiosk = qs.filter(qr_secret=qr_secret).first()
-        else:
-            qs = qs.filter(pin=pin)
-            if branch_id:
-                qs = qs.filter(branch_id=branch_id)
-            kiosk = qs.first()
 
         if kiosk is None:
             raise serializers.ValidationError({'pin': 'Invalid kiosk credentials.'})
@@ -183,6 +178,29 @@ class KioskActivateSerializer(serializers.Serializer):
                 'logo': build_media_absolute_url(request, restaurant.logo) if restaurant.logo else '',
             },
         }
+
+
+class KioskVerifyPinSerializer(serializers.Serializer):
+    """Confirm the kiosk device PIN using the same credential lookup as activate."""
+
+    pin = serializers.CharField(max_length=6)
+
+    def validate_pin(self, value):
+        pin = (value or '').strip()
+        if len(pin) != 6 or not pin.isdigit():
+            raise serializers.ValidationError('PIN must be exactly 6 digits.')
+        return pin
+
+    def save(self):
+        device = self.context['kiosk']
+        pin = self.validated_data['pin']
+        matched = resolve_active_kiosk_by_credentials(
+            pin=pin,
+            branch_id=device.branch_id,
+        )
+        if matched is None or matched.id != device.id:
+            raise serializers.ValidationError({'pin': 'Invalid kiosk credentials.'})
+        return {'verified': True}
 
 
 class KioskPaymentInitiateSerializer(serializers.Serializer):

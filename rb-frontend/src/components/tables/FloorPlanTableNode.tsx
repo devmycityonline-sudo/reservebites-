@@ -92,6 +92,7 @@ const FloorPlanTableNode = ({
   capacity,
   status,
   merged = false,
+  isPrimary = false,
   selected = false,
   mergeSelected = false,
   mergeMember = false,
@@ -105,9 +106,12 @@ const FloorPlanTableNode = ({
   onDragEnd,
 }: FloorPlanTableNodeProps) => {
   const theme = getStatusTheme(status);
-  const seatCount = groupCapacity?.max ?? capacity;
+  // Primary shows combined group max; secondary members show a "Merged" hint only.
+  const showCombinedSeats = Boolean(isPrimary && groupCapacity?.max != null);
+  const showMergedMemberLabel = Boolean(merged && !isPrimary);
+  const seatCount = showCombinedSeats ? groupCapacity!.max : capacity;
   const chairs = getReferenceChairLayout(shape, Math.min(seatCount, 12));
-  const dimmed = status === "inactive" || mergeMember;
+  const dimmed = status === "inactive" || mergeMember || showMergedMemberLabel;
 
   const handleDragStart = (event: DragEvent<HTMLButtonElement>) => {
     if (!draggable) {
@@ -200,7 +204,7 @@ const FloorPlanTableNode = ({
         className="pointer-events-none absolute left-1/2 top-[58%] -translate-x-1/2 text-[10px] font-semibold tabular-nums"
         style={{ color: theme.text, opacity: 0.85 }}
       >
-        {seatCount} seats
+        {showMergedMemberLabel ? "Merged" : `${seatCount} seats`}
       </span>
 
       {floorName ? (

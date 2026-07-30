@@ -71,6 +71,7 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
             }
         )
 
+    # Lead / past-slot filter uses branch business timezone (see business_timezone).
     from rb.reservation_services import is_reservation_slot_bookable
 
     slots = [
@@ -79,13 +80,21 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
         if is_reservation_slot_bookable(
             reservation_date,
             datetime.time.fromisoformat(slot['start_time']),
+            branch=branch,
         )
     ]
 
     return slots
 
 
-def expand_configured_time_slots(slot_rows, reservation_date, *, apply_lead_filter=True):
+def expand_configured_time_slots(
+    slot_rows,
+    reservation_date,
+    *,
+    apply_lead_filter=True,
+    min_lead_minutes=None,
+    branch=None,
+):
     """Expand owner-configured TimeSlot windows into bookable intervals."""
     slots = []
     virtual_id = -1
@@ -115,19 +124,23 @@ def expand_configured_time_slots(slot_rows, reservation_date, *, apply_lead_filt
             cursor = slot_end
 
     if apply_lead_filter:
-        from rb.reservation_services import is_reservation_slot_bookable
+        # Timezone for "is this slot in the past" comes from the branch record
+        # via business_timezone.resolve_business_tz — not a global IST constant.
+        from rb.reservation_services import MIN_BOOKING_LEAD_MINUTES, is_reservation_slot_bookable
 
+        lead = MIN_BOOKING_LEAD_MINUTES if min_lead_minutes is None else int(min_lead_minutes)
         slots = [
             slot
             for slot in slots
             if is_reservation_slot_bookable(
                 reservation_date,
                 datetime.time.fromisoformat(slot['start_time']),
+                min_lead_minutes=lead,
+                branch=branch,
             )
         ]
 
     return slots
-
 
 def _parse_party_size(party_size, *, default=1):
     if party_size is None:
@@ -431,6 +444,100 @@ def get_reservation_available_tables(
         )
 
     return deduped
+
+
+def _capacity_unavailable_reason(table, party_size):
+    from rb.reservation_serializers import _table_capacity_bounds
+
+    max_cap, min_cap = _table_capacity_bounds(table)
+    if party_size > max_cap:
+        return f'Too small for party of {party_size}'
+    if party_size < min_cap:
+        return f'Minimum party size is {min_cap}'
+    return None
+
+
+def get_reservation_tables_with_availability(
+    branch,
+    reservation_date,
+    party_size,
+    reservation_time=None,
+    duration_minutes=60,
+    *,
+    exclude_id=None,
+):
+    """
+    All active (deduped) tables annotated with availability for staff assign UI.
+
+    Returns list of dicts: {table, is_available, unavailable_reason}.
+    """
+    all_active = _dedupe_merge_group_tables(
+        list(
+            Table.objects.filter(branch=branch, is_active=True)
+            .select_related('floor')
+            .order_by('floor__display_order', 'table_number')
+        )
+    )
+    available_ids = {
+        table.id
+        for table in get_reservation_available_tables(
+            branch,
+            reservation_date,
+            party_size,
+            reservation_time=reservation_time,
+            duration_minutes=duration_minutes,
+            exclude_id=exclude_id,
+        )
+    }
+
+    conflict_blocked = set()
+    if reservation_time is not None:
+        capacity_ok = [
+            table
+            for table in all_active
+            if _capacity_unavailable_reason(table, party_size) is None
+        ]
+        after_conflicts = _apply_reservation_conflicts(
+            branch,
+            capacity_ok,
+            reservation_date,
+            reservation_time,
+            duration_minutes,
+            exclude_id=exclude_id,
+        )
+        after_ids = {table.id for table in after_conflicts}
+        conflict_blocked = {table.id for table in capacity_ok if table.id not in after_ids}
+
+    annotated = []
+    for table in all_active:
+        if table.id in available_ids:
+            annotated.append(
+                {
+                    'table': table,
+                    'is_available': True,
+                    'unavailable_reason': None,
+                }
+            )
+            continue
+
+        capacity_reason = _capacity_unavailable_reason(table, party_size)
+        if capacity_reason:
+            reason = capacity_reason
+        elif table.id in conflict_blocked:
+            reason = 'Already booked at this time'
+        elif reservation_time is None:
+            reason = 'Select a time to check availability'
+        else:
+            reason = 'Unavailable for this slot'
+
+        annotated.append(
+            {
+                'table': table,
+                'is_available': False,
+                'unavailable_reason': reason,
+            }
+        )
+    return annotated
 
 
 def get_branch_floors_for_booking(branch, tables):

@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
 load_dotenv(BASE_DIR / '.env')
+load_dotenv(BASE_DIR / '.env.local', override=True)
 
 
 def _env_flag(name: str, *, default: str = 'False') -> bool:
@@ -99,7 +100,7 @@ AUTH_USER_MODEL = 'rb.User'
 # Refresh: long enough for "stay signed in" (default 30 days). Override with env.
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(
-        minutes=int(os.getenv('JWT_ACCESS_MINUTES', '60')),
+        minutes=int(os.getenv('JWT_ACCESS_MINUTES', '15')),
     ),
     'REFRESH_TOKEN_LIFETIME': timedelta(
         days=int(os.getenv('JWT_REFRESH_DAYS', '30')),
@@ -151,19 +152,18 @@ TEMPLATES = [
 WSGI_APPLICATION = 'rb_backend.wsgi.application'
 ASGI_APPLICATION = 'rb_backend.asgi.application'
 
-# Channel layer: in-memory for local dev/tests; Redis for staging/prod (see docs/REDIS.md).
-_channel_backend = os.getenv(
-    'CHANNEL_LAYER_BACKEND',
-    'memory' if DEBUG else 'redis',
-).strip().lower()
-_redis_url = os.getenv('REDIS_URL', '').strip()
+# Channel layer: Redis when REDIS_URL is set; InMemory only for local single-process dev.
+# Multi-device KDS / live orders require Redis across Daphne workers — see docs/REDIS.md.
+# Missing REDIS_URL in production is reported once via Django system check rb.W002
+# (rb.channel_layer_config) — do not warn here (would fire on every local DEBUG run).
+REDIS_URL = os.environ.get('REDIS_URL', '').strip()
 
-if _channel_backend == 'redis' and _redis_url:
+if REDIS_URL:
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
             'CONFIG': {
-                'hosts': [_redis_url],
+                'hosts': [REDIS_URL],
             },
         },
     }
@@ -253,6 +253,8 @@ else:
     CORS_ALLOW_ALL_ORIGINS = False
 
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '')
+GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', '')
 
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))

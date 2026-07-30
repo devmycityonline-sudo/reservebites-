@@ -35,6 +35,7 @@ from rb.models import Branch, Restaurant, RestaurantStaff, Table, User
 from rb.order_amend_services import amend_pos_order
 from rb.order_models import Order, OrderItem
 from rb.pos_services import build_pos_line_items, cancel_pos_order, create_pos_order, recall_pos_order
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -77,7 +78,7 @@ class InventoryTestMixin:
             accepts_takeaway=True,
         )
         category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = MenuItem.objects.create(
+        self.menu_item = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Test Burger',
@@ -85,7 +86,7 @@ class InventoryTestMixin:
             is_available=True,
             is_active=True,
         )
-        self.menu_item_no_bom = MenuItem.objects.create(
+        self.menu_item_no_bom = create_menu_item_with_tax(
             category=category,
             branch=self.branch,
             name='Plain Water',

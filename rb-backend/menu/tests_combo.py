@@ -10,6 +10,7 @@ from menu.models import MenuCategory, MenuComboComponent, MenuItem
 from rb.customer_serializers import AddToCartSerializer, PlaceOrderSerializer
 from rb.models import Branch, Restaurant, User
 from rb.order_models import Cart, Order, OrderItem
+from rb.test_utils.tax_fixtures import create_menu_item_with_tax
 
 UserModel = get_user_model()
 
@@ -44,7 +45,7 @@ class ComboMenuTestMixin:
             accepts_takeaway=True,
         )
         self.category = MenuCategory.objects.create(branch=self.branch, name='Meals')
-        self.burger = MenuItem.objects.create(
+        self.burger = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Burger',
@@ -52,7 +53,7 @@ class ComboMenuTestMixin:
             is_active=True,
             is_available=True,
         )
-        self.fries = MenuItem.objects.create(
+        self.fries = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Fries',
@@ -62,7 +63,7 @@ class ComboMenuTestMixin:
         )
 
     def _create_combo(self, *, discount_percent=Decimal('0')):
-        combo = MenuItem.objects.create(
+        combo = create_menu_item_with_tax(
             category=self.category,
             branch=self.branch,
             name='Combo Meal',

@@ -86,9 +86,17 @@
 
 ## Owner Settlements: automation BLOCKED on RazorpayX
 - **Status:** Blocked — logged 14-Jul-2026 after Analytics/Reviews/Settlements STEP 0; **no owner STEP 1** until RazorpayX lands (Financials & Settlements / Payouts & Settlement Automation).
-- **Symptom:** Owner settlement ledger + bank details work read-only today; payouts are super-admin manual mark-paid (UTR). RazorpayX is fully greenfield — no `RAZORPAYX_*` env vars, no Contacts/Fund Accounts/Payouts API code.
-- **Impact:** Building owner automation UI now would guess at an interface that does not exist yet.
+- **Symptom:** Owner settlement ledger + bank details work read-only today; payouts are super-admin **manual mark-paid only** (UTR entered by admin). **Automated Razorpay X payouts are not implemented** — no `RAZORPAYX_*` env vars, no Contacts/Fund Accounts/Payouts API code, no payout-status webhooks.
+- **Impact:** Building owner automation UI now would guess at an interface that does not exist yet. Mark-paid requires verified `PayoutBankDetail` but still does not move money via Razorpay.
+- **Needed for automation:** Razorpay X account; payout API integration (create contact / fund account / initiate payout); webhook for payout status confirmation (processed / failed / reversed) to update settlement status instead of manual mark-paid.
 - **Hook-in when RazorpayX lands:** Keep using `OwnerSettlements.tsx` status display + `OwnerPayoutBankView` / owner payout-bank APIs (already work read-only). Backend should trigger real payouts and update settlement status automatically instead of manual mark-paid — owner UI should then reflect paid/failed without new invent-from-scratch screens.
+
+## Table QR order track: static printed token (accepted residual risk)
+- **Status:** Documented decision — logged 29-Jul-2026 after public-track auth lockdown.
+- **Symptom:** `Table.qr_token` is a random UUID (`uuid.uuid4`) but **static for the physical table** (printed QR). It is not rotated per dine-in session.
+- **Mitigation shipped:** `GET /api/table/<token>/orders/<order_number>/` binds order to that table’s branch + `table_number` + dine-in, and only returns **in-progress** statuses (pending→ready_for_pickup). Completed/cancelled/historical orders → 404.
+- **Residual risk:** Anyone who knows/scans the printed QR can track an *active* order at that table until it finishes (same trust model as sitting at the table). Not equivalent to a one-time session token.
+- **Fix later (if product wants):** per-occupancy session tokens, or rotate QR when table returns to available (breaks fixed printed codes unless digital QR displays are used).
 
 ## Admin Restaurants: branch-settings deep links need a destination page first
 - **Status:** Open — logged 14-Jul-2026; deferred from Restaurant & Application Management STEP 1 (item 2 skipped).
@@ -142,11 +150,29 @@
 - **Decide later:** Product to list concrete fields needed (or mark unused ones as deprecate/wire-up). No engineering until that list exists.
 - **Done this STEP 1:** Analytics custom-range `from > to` FE guard; `PlatformSettingsSerializer` + `SuperadminPricingConfigSerializer` basic numeric range validation.
 
-## Checkout payments: wire reconcile_checkout_payments to cron
-- **Status:** Open — logged 14-Jul-2026; deferred from Cart/Checkout STEP 1.
-- **Symptom:** `manage.py reconcile_checkout_payments` exists and can fulfill stuck PENDING / PAID-without-order sessions, but nothing in-repo schedules it (no Celery; not in deploy scripts).
-- **Impact:** Mid-payment abandonment / delayed webhook recovery depends on client return **or** someone running the command by hand.
-- **Fix later:** Host crontab (or Hostinger cron / systemd timer), e.g. `*/5 * * * * cd /path/to/rb-backend && venv/bin/python manage.py reconcile_checkout_payments`. Do **not** add Celery just for this.
+## Shared TKW- sequence for takeaway, dine-in table, POS, kiosk, DT
+- **Status:** RESOLVED / NOT-A-RISK — verified 30-Jul-2026.
+- **Note:** Shared sequence is intentional design (one continuous kitchen ticket numbering per branch across all order channels). Protected by SELECT FOR UPDATE row locking, atomic increment, retry-on-conflict, and a global unique constraint on `Order.order_number` as a hard backstop. Confirmed safe under concurrent load testing across mixed channels. No action needed.
+- **Files:** `takeaway_services.py` (`generate_takeaway_order_number`); callers in table/POS/kiosk/DT create paths.
+
+## Checkout payments: RAZORPAY_WEBHOOK_SECRET missing from .env.example; reconcile cron not wired
+- **Status:** RESOLVED / OUTDATED — verified 30-Jul-2026 — both concerns are already addressed. (1) `.env.example` now documents `RAZORPAY_WEBHOOK_SECRET` with a fail-closed warning. (2) Webhook signature verification is enforced and fails closed (rejects with HTTP 400) when the secret is unset — no forged "payment succeeded" webhook can be silently accepted. (3) `reconcile_checkout_payments` cron is already wired in `deploy/crontab` (`*/15` min) with an install script and docs. Remaining action, if any, is purely operational: confirm `install-crontab.sh` has actually been run on the production VPS, and set the real `RAZORPAY_WEBHOOK_SECRET` value in production `.env` (not `.env.example`) before going live. No code changes needed.
+- **Files:** `rb-backend/.env.example`; `deploy/crontab`; `deploy/scripts/install-crontab.sh`; `rb/kiosk_razorpay.py` (`verify_razorpay_webhook_signature`).
+
+## Legacy GET /api/orders/ prefetch but no pagination
+- **Status:** RESOLVED / OUTDATED — verified 30-Jul-2026 — pagination was already added to `OrderListView` (default `page_size=20`, hard cap 100), with Deprecation and Link/successor-version headers pointing to the newer `/api/orders/my/` endpoint. Current frontend UI (Order History, Reviews, Order Detail) already exclusively uses `/api/orders/my/` — this legacy endpoint is effectively unused/dead code today, kept only for potential external/older clients. No unbounded performance risk exists. Optional future cleanup: fully remove `OrderListView`/`orderApi.list` once confirmed no external clients depend on it — not required to close this risk item.
+- **Files:** `rb/customer_views.py` (`OrderListView`); `rb-frontend/src/services/customerApi.ts` (`orderApi.list`).
+
+## SaasLiveOpsGuard passes through when restaurantId missing
+- **Status:** RESOLVED / OUTDATED — verified 30-Jul-2026 — the guard does not fail open. When `restaurantId` is missing for an owner, it correctly blocks with a "Select a restaurant" UI rather than rendering children (confirmed via `SaasLiveOpsGuard.tsx` code and a dedicated test: "blocks owner when restaurantId is missing"). Additionally, even in a hypothetical bypass, the backend independently enforces live-ops subscription status on all relevant APIs (Live Orders, KDS, POS) via `IsBranchStaffOrOwnerForOrders`/`IsBranchStaffOrOwnerForKds` checking `restaurant_saas_live_ops_allowed`, confirmed with passing tests for past_due/cancelled/pending_activation states returning 403. No unauthorized access possible via this path, frontend or backend. No code changes needed.
+- **Files:** `rb-frontend/src/components/auth/SaasLiveOpsGuard.tsx`; `rb/restaurant_permissions.py`.
+
+## Cron: reconcile_checkout_payments + generate_weekly_settlements
+- **Status:** Documented — both management commands exist in-repo and are wired in `deploy/crontab` + `docs/DEPLOY_HOSTINGER.md` (30-Jul-2026).
+- **Commands:**
+  - `rb/management/commands/reconcile_checkout_payments.py` — every 15 min; syncs stuck checkout sessions via Razorpay and fulfills orders. **Requires Razorpay keys** (`RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`) to do real work; if unset, logs a warning and skips (does not fail silently).
+  - `rb/management/commands/generate_weekly_settlements.py` — Monday 03:00 with `--previous-week`; calls `generate_weekly_settlements_for_all` for active restaurants/branches. Ledger only (no Razorpay X autopayout).
+- **Ops:** Confirm `install-crontab.sh` has been run on the VPS. No pager/Slack for failed cron yet — log files only.
 
 ## Checkout payments: Razorpay refund API for paid-but-cancelled orders
 - **Status:** Open — logged 14-Jul-2026; deferred — bigger than visibility work.
@@ -234,12 +260,11 @@
 - **Phone number storage inconsistency:** signup stores phone with +91 prefix, but editing profile normalizes it to bare 10 digits — creates inconsistent format across customer records (some +91-prefixed, some bare, depending on whether they've ever edited their profile). Not currently breaking anything (auth is email-based, offer matching already normalizes to last-10-digits), but should be standardized before building real SMS infrastructure (Push & SMS Notifications module), since SMS providers typically expect consistent E.164 format. Fix: either always store bare 10-digit (simplest, matches current edit-save behavior) or always store +91-prefixed (E.164, better if SMS is coming) — decide before that module, then run a one-time migration to normalize all existing records to the chosen format.
 
 ## Merged tables with mixed waiter assignments
-- **Status:** Open — logged 22-Jul-2026 after waiter floor-access STEP 1. **Edge case; defer.**
-- **What happens today:** Merge does **not** unify or clear `assigned_waiter`. Status updates on any member apply to the **whole group**, but waiter permission is checked only against the **table row being patched**. UI prefers the merge **primary**, so a waiter assigned only to a secondary often cannot act via UI; a waiter on the primary can change status for the whole group (including tables still assigned to someone else).
+- **Status:** Done — ANY-member rule implemented 30-Jul-2026.
+- **What happens today:** Merge does **not** unify or clear `assigned_waiter`. Status updates on any member apply to the **whole group**. Waiter service permission (`deny_unless_can_service_table` / FE `canServiceTable`) allows a waiter assigned to **ANY** table in the merge group to service the whole group. `assigned_to_me` list expands to full merge groups. After split, checks revert to per-table assignment.
 - **Why edge-case:** Merge/split are manager-only; typical flow is merge free tables for a party then assign **one** waiter (or assign before seating). Mixed assignments after merge usually means incomplete manager cleanup, not a normal dual-waiter party model.
-- **Decided rule (not yet implemented):** **ANY-member** — a waiter assigned to **ANY** table in a merged group may service the whole group, not just the primary.
-- **When to implement:** Only if this is reported as an actual operational issue — **not proactively.** Low real-world likelihood (merge is manager-only; typically one party / one waiter).
-- **Fix later:** Update `deny_unless_can_service_table` (and FE `canServiceTable`) to allow service when `assigned_waiter` matches the actor on any member of the merge group.
+- **Decided rule:** **ANY-member** — a waiter assigned to **ANY** table in a merged group may service the whole group, not just the primary.
+- **Implemented in:** `rb/restaurant_permissions.py` (`deny_unless_can_service_table`), `rb/table_views.py` (`assigned_to_me` expansion), `RestaurantStaffTables.tsx` (`canServiceTable`).
 
 ## Assign Waiter: waiter-level-only restriction
 - **Status:** Done — logged 22-Jul-2026. Dropdown + assign-waiter API now only allow waiter-level staff (managers / kitchen / owners excluded; FE list filtered via API, BE rejects non-waiter assigns).
@@ -253,3 +278,15 @@
 ## Walk-in queue: "find my spot" phone recovery (deferred)
 - **Status:** Open — deferred; logged 27-Jul-2026. **NOT built.** Lower priority; not urgent.
 - **Walk-in queue "find my spot" recovery flow (phone number lookup):** NOT built, deferred. Scope: new public endpoint `POST /api/walkin/<branch_id>/find/` with exact phone match, branch-scoped, generic 404 (no existence leak), rate-limited (5–10/min per IP), returns token only for waiting/called status. Estimate ~0.5–1 day. Covers the edge case where a guest loses their status link (cleared browser data, different device, or past the 4-hour QR-resume window). The misleading "keep page open" copy has already been fixed, which resolves the main QA-reported confusion; this recovery flow is a smaller, lower-priority follow-up, not urgent.
+
+## Walk-in queue: schedule expire_stale_walkin_entries via cron
+- **Status:** Resolved — 29-Jul-2026.
+- **Was:** Walk-in queue auto-expiry (`expire_stale_walkin_entries`) only ran when a branch's queue GET/join endpoints were hit, so quiet branches could accumulate stale waiting/called entries overnight.
+- **Fix:** Primary trigger is cron every 5 minutes: `manage.py expire_stale_walkin_entries` (documented in `docs/DEPLOY_HOSTINGER.md`). Inline expire calls on queue join/list remain as a safety net. Legacy alias `expire_stale_walkin_queue` still works.
+- **Deploy note:** Add the `*/5` cron on production; without it, expiry still depends on API traffic.
+
+## UTC vs IST timezone bug in date filtering (remaining call sites)
+- **Status:** Resolved — 29-Jul-2026.
+- **Was:** Loyalty, delivery earnings, drive-through completed queue, admin dashboard, and admin restaurant “today” counters used `timezone.localdate()` / `created_at__date` against Django `TIME_ZONE='UTC'`, so IST evenings after 18:30 rolled to the next UTC day.
+- **Fix:** Switched those call sites to `rb.business_timezone` (`business_localdate` + half-open IST day bounds / `TruncDate(..., tzinfo=BUSINESS_TZ)`). Previously fixed: Owner Pickup, Inventory History, Admin Orders, Admin Analytics.
+- **Note:** `timezone.localdate()` alone is **not** sufficient while `TIME_ZONE` remains UTC.

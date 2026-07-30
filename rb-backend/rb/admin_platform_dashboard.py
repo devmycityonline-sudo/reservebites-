@@ -2,7 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import ExtractHour, TruncDate
 from django.utils import timezone
 from rest_framework import status
@@ -12,6 +12,12 @@ from rest_framework.views import APIView
 from rb.admin_platform_views import COMPLETED_STATUSES, _parse_date_range, _ui_order_status
 from rb.admin_permissions import HasAdminPermission
 from rb.admin_scope import orders_queryset_for_admin, restaurant_ids_for_admin
+from rb.business_timezone import (
+    BUSINESS_TZ,
+    business_localdate,
+    filter_on_business_date,
+    filter_on_business_date_range,
+)
 from rb.models import Restaurant
 from rb.order_models import Order, OrderItem
 from rb.permissions import IsAdminOrAreaAdmin, IsSuperAdmin, get_restaurant_queryset_for_admin
@@ -26,7 +32,8 @@ class AdminDashboardView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
-        today = timezone.localdate()
+        # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+        today = business_localdate()
         thirty_days_ago = today - timedelta(days=29)
 
         kpis = {
@@ -34,23 +41,25 @@ class AdminDashboardView(APIView):
                 approval_status=Restaurant.ApprovalStatus.APPROVED,
             ).count(),
             'total_users': User.objects.filter(role=User.Role.CUSTOMER).count(),
-            'orders_today': Order.objects.filter(created_at__date=today).count(),
+            'orders_today': filter_on_business_date(Order.objects.all(), 'created_at', today).count(),
             'revenue_today': str(
-                Order.objects.filter(
-                    created_at__date=today,
-                    status__in=COMPLETED_STATUSES,
+                filter_on_business_date(
+                    Order.objects.filter(status__in=COMPLETED_STATUSES),
+                    'created_at',
+                    today,
                 ).aggregate(total=Sum('total_amount'))['total']
                 or Decimal('0')
             ),
         }
 
         daily = (
-            Order.objects.filter(
-                status__in=COMPLETED_STATUSES,
-                created_at__date__gte=thirty_days_ago,
-                created_at__date__lte=today,
+            filter_on_business_date_range(
+                Order.objects.filter(status__in=COMPLETED_STATUSES),
+                'created_at',
+                date_from=thirty_days_ago,
+                date_to=today,
             )
-            .annotate(day=TruncDate('created_at'))
+            .annotate(day=TruncDate('created_at', tzinfo=BUSINESS_TZ))
             .values('day')
             .annotate(revenue=Sum('total_amount'))
             .order_by('day')
@@ -114,7 +123,8 @@ class AdminAreaDashboardView(APIView):
         if request.user.role == User.Role.SUPER_ADMIN:
             return Response({'detail': 'Use /api/admin/dashboard/ for platform-wide metrics.'}, status=403)
 
-        today = timezone.localdate()
+        # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
+        today = business_localdate()
         thirty_days_ago = today - timedelta(days=29)
         restaurants = get_restaurant_queryset_for_admin(request.user)
         restaurant_ids = restaurant_ids_for_admin(request.user)
@@ -127,23 +137,25 @@ class AdminAreaDashboardView(APIView):
             'pending_applications': restaurants.filter(
                 approval_status=Restaurant.ApprovalStatus.PENDING,
             ).count(),
-            'orders_today': orders.filter(created_at__date=today).count(),
+            'orders_today': filter_on_business_date(orders, 'created_at', today).count(),
             'revenue_today': str(
-                orders.filter(
-                    created_at__date=today,
-                    status__in=COMPLETED_STATUSES,
+                filter_on_business_date(
+                    orders.filter(status__in=COMPLETED_STATUSES),
+                    'created_at',
+                    today,
                 ).aggregate(total=Sum('total_amount'))['total']
                 or Decimal('0')
             ),
         }
 
         daily = (
-            orders.filter(
-                status__in=COMPLETED_STATUSES,
-                created_at__date__gte=thirty_days_ago,
-                created_at__date__lte=today,
+            filter_on_business_date_range(
+                orders.filter(status__in=COMPLETED_STATUSES),
+                'created_at',
+                date_from=thirty_days_ago,
+                date_to=today,
             )
-            .annotate(day=TruncDate('created_at'))
+            .annotate(day=TruncDate('created_at', tzinfo=BUSINESS_TZ))
             .values('day')
             .annotate(revenue=Sum('total_amount'))
             .order_by('day')
@@ -200,17 +212,22 @@ class AdminAnalyticsView(APIView):
     permission_classes = [HasAdminPermission('analytics.view')]
 
     def get(self, request):
+        from rb.business_timezone import BUSINESS_TZ, filter_on_business_date_range
+
         start, end = _parse_date_range(request)
         restaurant_ids = restaurant_ids_for_admin(request.user)
-        completed = Q(
-            restaurant_id__in=restaurant_ids,
-            status__in=COMPLETED_STATUSES,
-            created_at__date__gte=start,
-            created_at__date__lte=end,
+        completed_qs = filter_on_business_date_range(
+            Order.objects.filter(
+                restaurant_id__in=restaurant_ids,
+                status__in=COMPLETED_STATUSES,
+            ),
+            'created_at',
+            date_from=start,
+            date_to=end,
         )
 
         city_counts = {}
-        for order in Order.objects.filter(completed).select_related('restaurant', 'branch'):
+        for order in completed_qs.select_related('restaurant', 'branch'):
             city = (order.branch.city if order.branch_id else '') or order.restaurant.city or 'Unknown'
             city_counts[city] = city_counts.get(city, 0) + 1
         city_wise_orders = [
@@ -218,15 +235,18 @@ class AdminAnalyticsView(APIView):
             for city, count in sorted(city_counts.items(), key=lambda x: -x[1])[:20]
         ]
 
-        category_counts = (
+        category_item_qs = filter_on_business_date_range(
             OrderItem.objects.filter(
                 order__restaurant_id__in=restaurant_ids,
                 order__status__in=COMPLETED_STATUSES,
-                order__created_at__date__gte=start,
-                order__created_at__date__lte=end,
                 menu_item__isnull=False,
-            )
-            .values('menu_item__category__name')
+            ),
+            'order__created_at',
+            date_from=start,
+            date_to=end,
+        )
+        category_counts = (
+            category_item_qs.values('menu_item__category__name')
             .annotate(orders=Sum('quantity'))
             .order_by('-orders')[:15]
         )
@@ -238,15 +258,17 @@ class AdminAnalyticsView(APIView):
             for row in category_counts
         ]
 
-        user_growth_qs = (
+        user_base = filter_on_business_date_range(
             User.objects.filter(
                 role=User.Role.CUSTOMER,
-                created_at__date__gte=start,
-                created_at__date__lte=end,
                 orders__restaurant_id__in=restaurant_ids,
-            )
-            .distinct()
-            .annotate(day=TruncDate('created_at'))
+            ).distinct(),
+            'created_at',
+            date_from=start,
+            date_to=end,
+        )
+        user_growth_qs = (
+            user_base.annotate(day=TruncDate('created_at', tzinfo=BUSINESS_TZ))
             .values('day')
             .annotate(new_users=Count('id'))
             .order_by('day')
@@ -254,11 +276,11 @@ class AdminAnalyticsView(APIView):
         user_growth = [
             {'date': row['day'].isoformat(), 'new_users': row['new_users']}
             for row in user_growth_qs
+            if row['day'] is not None
         ]
 
         peak_qs = (
-            Order.objects.filter(completed)
-            .annotate(hour=ExtractHour('created_at'))
+            completed_qs.annotate(hour=ExtractHour('created_at', tzinfo=BUSINESS_TZ))
             .values('hour')
             .annotate(orders=Count('id'))
             .order_by('hour')

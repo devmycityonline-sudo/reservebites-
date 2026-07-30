@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from django.db.models import Avg, FloatField, Min, OuterRef, Q, Subquery, Value
+from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -18,6 +19,8 @@ from rb.offer_services import (
 
 FAST_DELIVERY_MAX_MINUTES = 30
 DEFAULT_PREP_MINUTES = 30
+# Branches without coordinates sort after geo-ranked results.
+MISSING_DISTANCE_KM = 9999.0
 NON_PURE_VEG_FOOD_TYPES = (
     MenuItem.FoodType.NON_VEG,
     MenuItem.FoodType.EGG,
@@ -31,6 +34,42 @@ PURE_VEG_FOOD_TYPES = (
 
 def _truthy(value) -> bool:
     return str(value or '').lower() in ('1', 'true', 'yes')
+
+
+def _parse_coord(value):
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def annotate_branch_distance_km(qs, lat: float, lng: float):
+    """Haversine distance (km) from customer coords to branch pin; missing pins → far away."""
+    return qs.annotate(
+        distance_km=Coalesce(
+            RawSQL(
+                """(
+                    6371 * acos(
+                        least(
+                            1.0,
+                            greatest(
+                                -1.0,
+                                cos(radians(%s)) * cos(radians(`rb_branch`.`latitude`))
+                                * cos(radians(`rb_branch`.`longitude`) - radians(%s))
+                                + sin(radians(%s)) * sin(radians(`rb_branch`.`latitude`))
+                            )
+                        )
+                    )
+                )""",
+                (lat, lng, lat),
+                output_field=FloatField(),
+            ),
+            Value(MISSING_DISTANCE_KM),
+            output_field=FloatField(),
+        )
+    )
 
 
 def _parse_cuisine_values(params) -> list[str]:
@@ -52,7 +91,14 @@ def _parse_cuisine_values(params) -> list[str]:
 
 
 def filter_branches_pure_veg(qs):
-    """Branches with at least one active veg item, or restaurant marked pure-veg outlet."""
+    """
+    Restaurant-level Pure Veg for browse/search cards.
+
+    Product behavior (dual-level with dish discover/search):
+    - Include outlets flagged outlet_type=pure_veg
+    - Also include mixed restaurants that still offer veg/jain/vegan dishes
+      (customers can order veg from them; dish results use food_type separately)
+    """
     candidate_ids = qs.values_list('id', flat=True)
     veg_branch_ids = (
         MenuItem.objects.filter(
@@ -185,7 +231,18 @@ def filter_branches_with_offers(qs, *, service_type: str = 'delivery'):
     return qs.filter(id__in=offer_ids)
 
 
-def apply_public_restaurant_sort(qs, sort_value: str | None):
+def apply_public_restaurant_sort(
+    qs,
+    sort_value: str | None,
+    *,
+    has_search: bool = False,
+    has_distance: bool = False,
+):
+    """
+    Apply explicit sort. Default `relevance`:
+    - with search: keep text match rank, then distance, then rating
+    - without search: nearest + highest rated (not alphabetical dump)
+    """
     sort = (sort_value or 'relevance').lower()
     if sort == 'rating':
         return qs.order_by('-review_avg', 'restaurant__name', 'name')
@@ -193,7 +250,20 @@ def apply_public_restaurant_sort(qs, sort_value: str | None):
         return qs.order_by('restaurant__avg_cost_for_two', 'restaurant__name', 'name')
     if sort == 'fastest':
         return _annotate_branch_avg_prep(qs).order_by('branch_avg_prep', 'restaurant__name', 'name')
-    return qs.order_by('restaurant__name', 'name')
+    if sort == 'distance' and has_distance:
+        return qs.order_by('distance_km', '-review_avg', 'restaurant__name', 'name')
+
+    # relevance (default)
+    if has_search:
+        order = ['-search_rank']
+        if has_distance:
+            order.append('distance_km')
+        order.extend(['-review_avg', 'restaurant__name', 'name'])
+        return qs.order_by(*order)
+
+    if has_distance:
+        return qs.order_by('distance_km', '-review_avg', 'restaurant__name', 'name')
+    return qs.order_by('-review_avg', 'restaurant__name', 'name')
 
 
 def apply_discovery_filters(qs, params):
@@ -208,7 +278,9 @@ def apply_discovery_filters(qs, params):
             | Q(restaurant__locality__icontains=city)
         )
 
-    if search := params.get('search'):
+    search = (params.get('search') or '').strip()
+    has_search = bool(search)
+    if has_search:
         from public_api.search import filter_branches_by_search, order_branches_by_search_relevance
 
         qs = filter_branches_by_search(qs, search)
@@ -272,4 +344,26 @@ def apply_discovery_filters(qs, params):
     if _truthy(params.get('has_non_veg')):
         qs = filter_branches_with_non_veg(qs)
 
-    return apply_public_restaurant_sort(qs, params.get('sort'))
+    lat = _parse_coord(params.get('lat'))
+    lng = _parse_coord(params.get('lng'))
+    has_distance = False
+    if lat is not None and lng is not None:
+        from django.db import connection
+        from rb.models import Branch
+
+        table = Branch._meta.db_table
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(f'SHOW COLUMNS FROM `{table}` LIKE %s', ['latitude'])
+                has_distance = cursor.fetchone() is not None
+        except Exception:
+            has_distance = False
+        if has_distance:
+            qs = annotate_branch_distance_km(qs, lat, lng)
+
+    return apply_public_restaurant_sort(
+        qs,
+        params.get('sort'),
+        has_search=has_search,
+        has_distance=has_distance,
+    )

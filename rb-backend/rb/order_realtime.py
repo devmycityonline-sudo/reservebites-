@@ -29,6 +29,8 @@ def build_order_status_payload(order, *, old_status: str = '') -> dict:
         'picked_up_at': _iso(order.picked_up_at),
         'delivered_at': _iso(order.delivered_at),
         'cancelled_at': _iso(order.cancelled_at),
+        'cancelled_reason': getattr(order, 'cancelled_reason', None) or '',
+        'rejection_reason': getattr(order, 'rejection_reason', None) or '',
         'assigned_at': _iso(order.assigned_at),
     }
 

@@ -1,8 +1,8 @@
 import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { useBranchTimeSlots } from '@/hooks/useReservations';
-import { filterBookableReservationSlots, formatSlotCapacityLabel } from '@/lib/reservationSlots';
+import { useBranchTimeSlots, useStaffBranchTimeSlots } from '@/hooks/useReservations';
+import { filterBookableReservationSlots, formatSlotCapacityLabel, DEFAULT_BUSINESS_TIMEZONE } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 import type { TimeSlot } from '@/types/reservation';
 
@@ -26,6 +26,12 @@ type ReservationSlotPickerProps = {
   onSelectTime: (time: string) => void;
   /** Keep current booking time visible when rescheduling outside configured slots. */
   includeTime?: string;
+  /**
+   * Staff/owner manual booking: use authenticated lead=0 slots API and skip the
+   * customer FE 30-minute filter. Requires restaurantId.
+   */
+  staffMode?: boolean;
+  restaurantId?: number;
 };
 
 export default function ReservationSlotPicker({
@@ -35,25 +41,38 @@ export default function ReservationSlotPicker({
   selectedTime,
   onSelectTime,
   includeTime,
+  staffMode = false,
+  restaurantId = 0,
 }: ReservationSlotPickerProps) {
-  const {
-    data: timeSlotsPayload,
-    isLoading,
-    isError,
-    refetch,
-    error,
-  } = useBranchTimeSlots(branchId, date, partySize);
+  const publicSlots = useBranchTimeSlots(branchId, date, partySize, !staffMode);
+  const staffSlots = useStaffBranchTimeSlots(
+    restaurantId,
+    branchId,
+    date,
+    partySize,
+    staffMode && restaurantId > 0,
+  );
+
+  const timeSlotsPayload = staffMode ? staffSlots.data : publicSlots.data;
+  const isLoading = staffMode ? staffSlots.isLoading : publicSlots.isLoading;
+  const isError = staffMode ? staffSlots.isError : publicSlots.isError;
+  const refetch = staffMode ? staffSlots.refetch : publicSlots.refetch;
+  const error = staffMode ? staffSlots.error : publicSlots.error;
+
   const slots = timeSlotsPayload?.slots ?? [];
   const onlineReservationsConfigured =
     timeSlotsPayload?.online_reservations_configured ?? true;
 
   const displaySlots: TimeSlot[] = (() => {
-    const filtered = filterBookableReservationSlots(slots, date);
+    // Staff mode: backend already applied min_lead_minutes=0 — do not double-filter.
+    const tz = timeSlotsPayload?.timezone || DEFAULT_BUSINESS_TIMEZONE;
+    const filtered = staffMode
+      ? slots
+      : filterBookableReservationSlots(slots, date, undefined, tz);
     if (!includeTime) return filtered;
     const normalized = normalizeTimeValue(includeTime);
     const exists = filtered.some((slot) => normalizeTimeValue(slot.start_time) === normalized);
     if (exists) return filtered;
-    // Keep the guest's current booking time visible when rescheduling, even if it is past lead.
     return [
       ...filtered,
       {

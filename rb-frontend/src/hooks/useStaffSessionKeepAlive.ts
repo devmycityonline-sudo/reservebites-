@@ -4,7 +4,7 @@ import { getStaffAccessToken, isStaffAuthenticated } from '@/lib/staffAuth';
 import { refreshStaffAccessToken } from '@/lib/staffHttp';
 
 /** Keep staff access tokens fresh. Session ends only when staff clicks Logout. */
-const STAFF_ACCESS_REFRESH_INTERVAL_MS = 45 * 60 * 1000;
+const STAFF_ACCESS_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
 export function useStaffSessionKeepAlive(enabled = true) {
   useEffect(() => {
