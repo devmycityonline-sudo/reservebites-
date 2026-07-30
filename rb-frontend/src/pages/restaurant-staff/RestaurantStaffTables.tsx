@@ -380,7 +380,7 @@ const RestaurantStaffTables = () => {
       setMergeSelection([]);
       setMergeMode(false);
       await refreshAll();
-      toast.success("Tables merged");
+      toast.success("Tables merged — still available until a guest is assigned");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to merge tables");
     } finally {

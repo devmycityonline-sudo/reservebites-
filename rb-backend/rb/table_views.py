@@ -525,10 +525,17 @@ class TableMergeView(APIView):
 
         try:
             tables = lock_tables_for_merge(branch, table_ids)
+            # Merge is layout-only — do not mark occupied until a guest is
+            # assigned/seated. Preserve reserved if any member was reserved.
+            merge_status = (
+                Table.Status.RESERVED
+                if any(table.status == Table.Status.RESERVED for table in tables)
+                else Table.Status.AVAILABLE
+            )
             _merge_group_id, primary, payload = apply_table_merge(
                 tables,
                 primary_id,
-                status=Table.Status.OCCUPIED,
+                status=merge_status,
             )
         except ValueError as exc:
             return error_response(str(exc), status=status.HTTP_400_BAD_REQUEST)

@@ -148,7 +148,7 @@ class TableEnhancementTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data'], [])
 
-    def test_merge_sets_all_tables_occupied(self):
+    def test_merge_keeps_status_until_assigned(self):
         t1 = Table.objects.create(
             branch=self.branch,
             floor=self.floor,
@@ -161,6 +161,34 @@ class TableEnhancementTests(TestCase):
             floor=self.floor,
             table_number='O2',
             capacity=4,
+            status=Table.Status.AVAILABLE,
+        )
+        response = self.client.post(
+            f'{self.tables_url}merge/',
+            {'table_ids': [t1.id, t2.id], 'primary_table_id': t1.id},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        t1.refresh_from_db()
+        t2.refresh_from_db()
+        self.assertEqual(t1.status, Table.Status.AVAILABLE)
+        self.assertEqual(t2.status, Table.Status.AVAILABLE)
+        self.assertIsNotNone(t1.merge_group_id)
+        self.assertEqual(t1.merge_group_id, t2.merge_group_id)
+
+    def test_merge_preserves_reserved_when_member_reserved(self):
+        t1 = Table.objects.create(
+            branch=self.branch,
+            floor=self.floor,
+            table_number='R1',
+            capacity=4,
+            status=Table.Status.AVAILABLE,
+        )
+        t2 = Table.objects.create(
+            branch=self.branch,
+            floor=self.floor,
+            table_number='R2',
+            capacity=4,
             status=Table.Status.RESERVED,
         )
         response = self.client.post(
@@ -171,8 +199,8 @@ class TableEnhancementTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         t1.refresh_from_db()
         t2.refresh_from_db()
-        self.assertEqual(t1.status, Table.Status.OCCUPIED)
-        self.assertEqual(t2.status, Table.Status.OCCUPIED)
+        self.assertEqual(t1.status, Table.Status.RESERVED)
+        self.assertEqual(t2.status, Table.Status.RESERVED)
 
     def test_cannot_merge_inactive_table(self):
         t1 = Table.objects.create(
@@ -197,7 +225,7 @@ class TableEnhancementTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('cannot be merged', response.data['message'].lower())
 
-    def test_cannot_change_status_while_merged(self):
+    def test_status_change_applies_to_whole_merge_group(self):
         import uuid
 
         group_id = uuid.uuid4()
@@ -206,25 +234,28 @@ class TableEnhancementTests(TestCase):
             floor=self.floor,
             table_number='S1',
             capacity=4,
-            status=Table.Status.OCCUPIED,
+            status=Table.Status.AVAILABLE,
             merge_group_id=group_id,
             is_merge_primary=True,
         )
-        Table.objects.create(
+        t2 = Table.objects.create(
             branch=self.branch,
             floor=self.floor,
             table_number='S2',
             capacity=4,
-            status=Table.Status.OCCUPIED,
+            status=Table.Status.AVAILABLE,
             merge_group_id=group_id,
         )
         response = self.client.patch(
             f'{self.tables_url}{t1.id}/status/',
-            {'status': Table.Status.CLEANING, 'version': t1.version},
+            {'status': Table.Status.OCCUPIED, 'version': t1.version},
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
-        self.assertIn('merged group', response.data['message'].lower())
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        t1.refresh_from_db()
+        t2.refresh_from_db()
+        self.assertEqual(t1.status, Table.Status.OCCUPIED)
+        self.assertEqual(t2.status, Table.Status.OCCUPIED)
 
     def test_public_table_resolve(self):
         table = Table.objects.create(branch=self.branch, table_number='Q1', capacity=4)
@@ -254,8 +285,8 @@ class TableEnhancementTests(TestCase):
         t1.refresh_from_db()
         t2.refresh_from_db()
         self.assertIsNotNone(t1.merge_group_id)
-        self.assertEqual(t1.status, Table.Status.OCCUPIED)
-        self.assertEqual(t2.status, Table.Status.OCCUPIED)
+        self.assertEqual(t1.status, Table.Status.AVAILABLE)
+        self.assertEqual(t2.status, Table.Status.AVAILABLE)
         split_response = self.client.post(f'{self.tables_url}{t1.id}/split/')
         self.assertEqual(split_response.status_code, status.HTTP_200_OK)
         t1.refresh_from_db()

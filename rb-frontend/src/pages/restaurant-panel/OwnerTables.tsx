@@ -693,7 +693,7 @@ const OwnerTables = () => {
       });
       exitMergeMode();
       await fetchTables(true);
-      toast.success("Tables merged — group marked occupied");
+      toast.success("Tables merged — still available until a guest is assigned");
     } catch (err) {
       toast.error(err instanceof TablesApiError ? err.message : "Failed to merge tables");
     } finally {
@@ -1248,7 +1248,7 @@ const OwnerTables = () => {
             Merging tables on <span className="font-semibold">{activeFloorName}</span> for a large
             party. Combined capacity:{" "}
             <span className="font-semibold">{combinedMergeCapacity} seats</span>.
-            All tables in the group will be marked <span className="font-semibold">occupied</span>.
+            The group stays available until a guest is assigned or seated.
           </p>
           <div className="space-y-3">
             <Label>Primary table (used for orders &amp; QR)</Label>
