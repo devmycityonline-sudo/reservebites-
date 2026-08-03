@@ -16,7 +16,10 @@ export function resolveMediaUrl(url?: string | null): string {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed);
-      if (parsed.pathname.startsWith('/media/')) {
+      if (
+        parsed.pathname.startsWith('/media/') ||
+        parsed.pathname.startsWith('/api/media-proxy')
+      ) {
         return rewriteMediaOrigin(parsed);
       }
       return trimmed;

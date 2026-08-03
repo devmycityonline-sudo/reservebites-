@@ -135,6 +135,11 @@ class OwnerSettlementListView(APIView):
             return error_response('restaurant_id is required.', status.HTTP_400_BAD_REQUEST)
         branch = _resolve_owner_branch(request.user, restaurant_id, branch_id)
         settlements = sync_branch_settlements(branch.restaurant, branch)
+        # Exclude legacy empty rows; new zero-order weeks are no longer created.
+        settlements = [
+            row for row in settlements
+            if not (row.order_count == 0 and row.gross_revenue == 0)
+        ]
         current_start, _ = week_bounds_for(timezone.localdate())
         current = next((row for row in settlements if row.week_start == current_start), None)
         return success_response(

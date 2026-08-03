@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, ChevronLeft, FileText, Loader2, LogOut } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import MobileStepPills from '@/components/restaurant-register/MobileStepPills';
 import RegisterStepHeader from '@/components/restaurant-register/RegisterStepHeader';
@@ -66,6 +67,53 @@ const emptyFiles = (): PartnerRegisterFiles => ({
 
 const STEP_PROGRESS = [33, 66, 100];
 
+/** Backend field → wizard step + frontend field key for inline errors. */
+const REGISTER_API_FIELD_MAP: Record<string, { step: number; field: string }> = {
+  name: { step: 1, field: 'restaurantName' },
+  restaurant_name: { step: 1, field: 'restaurantName' },
+  address_line1: { step: 1, field: 'address' },
+  address_line2: { step: 1, field: 'landmark' },
+  city: { step: 1, field: 'city' },
+  state: { step: 1, field: 'state' },
+  pincode: { step: 1, field: 'pincode' },
+  phone: { step: 1, field: 'phone' },
+  cuisine_types: { step: 1, field: 'cuisineTypes' },
+  number_of_outlets: { step: 1, field: 'numberOfOutlets' },
+  opening_time: { step: 2, field: 'operatingHours' },
+  closing_time: { step: 2, field: 'operatingHours' },
+  services: { step: 2, field: 'serviceTypes' },
+  service_types: { step: 2, field: 'serviceTypes' },
+  operating_hours: { step: 2, field: 'operatingHours' },
+  gst_number: { step: 3, field: 'gstNumber' },
+  pan_number: { step: 3, field: 'panNumber' },
+  fssai_number: { step: 3, field: 'fssaiNumber' },
+  fssai_expiry: { step: 3, field: 'fssaiExpiry' },
+  bank_account: { step: 3, field: 'accountNumber' },
+  bank_account_number: { step: 3, field: 'accountNumber' },
+  business_type: { step: 3, field: 'businessType' },
+  aadhar_number: { step: 3, field: 'aadharNumber' },
+  ifsc_code: { step: 3, field: 'ifscCode' },
+  account_holder_name: { step: 3, field: 'accountHolderName' },
+};
+
+const firstApiErrorMessage = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const msg = firstApiErrorMessage(item);
+      if (msg) return msg;
+    }
+    return '';
+  }
+  if (value && typeof value === 'object') {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      const msg = firstApiErrorMessage(nested);
+      if (msg) return msg;
+    }
+  }
+  return '';
+};
+
 const RegistrationLayout = ({
   initialForm,
   initialStep = 1,
@@ -76,6 +124,7 @@ const RegistrationLayout = ({
   initialPreviewUrls = null,
 }: RegistrationLayoutProps) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAuthenticated, logout } = useAuth();
   const [step, setStep] = useState(initialStep);
   const [completed, setCompleted] = useState<number[]>(initialCompleted);
@@ -86,6 +135,16 @@ const RegistrationLayout = ({
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [direction, setDirection] = useState(1);
   const isOwner = isAuthenticated && user?.role === 'restaurant_owner';
+
+  const syncDraftQuery = (id: number, stepNum: number) => {
+    const next = new URLSearchParams(searchParams);
+    const draftIdStr = String(id);
+    const stepStr = String(stepNum);
+    if (next.get('draft_id') === draftIdStr && next.get('step') === stepStr) return;
+    next.set('draft_id', draftIdStr);
+    next.set('step', stepStr);
+    setSearchParams(next, { replace: true });
+  };
 
   const patch = (p: Partial<PartnerRegisterForm>) => {
     setForm((f) => {
@@ -207,6 +266,8 @@ const RegistrationLayout = ({
           const { data } = await saveDraft(resName, draftData);
           draftIdRef.current = data.id;
           setDraftId(data.id);
+          // Persist draft id in the URL so a plain refresh can auto-resume.
+          syncDraftQuery(data.id, step);
         }
       } catch (err) {
         console.error('Failed to save draft:', err);
@@ -225,20 +286,20 @@ const RegistrationLayout = ({
   const docCompletion = useMemo(
     () => ({
       aadhar: /^\d{12}$/.test(form.aadharNumber) && Boolean(files.aadharDocument),
-      fssai:
-        !form.fssaiNumber ||
-        (form.fssaiNumber.length === 14 &&
+      fssai: form.fssaiNumber
+        ? form.fssaiNumber.length === 14 &&
           Boolean(form.fssaiExpiry) &&
-          Boolean(files.fssaiDocument)),
+          Boolean(files.fssaiDocument)
+        : null,
       pan:
         /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.panNumber) &&
         Boolean(form.ownerNameOnPan.trim()) &&
         Boolean(files.panDocument),
       bank:
-        Boolean(form.accountHolderName) &&
-        Boolean(form.accountNumber) &&
+        form.accountHolderName.trim().length > 0 &&
+        /^\d{9,18}$/.test(form.accountNumber) &&
         form.accountNumber === form.confirmAccountNumber &&
-        form.ifscCode.length === 11 &&
+        /^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifscCode.toUpperCase()) &&
         Boolean(form.accountType) &&
         Boolean(files.cancelledCheque),
       menu: files.restaurantImages.length > 0,
@@ -250,8 +311,14 @@ const RegistrationLayout = ({
     () => ({
       restaurant: previewUrls.restaurantImages.length,
       profileImage: Boolean(files.profileImage || previewUrls.profileImage),
+      menu: previewUrls.deliveryMenuImages.length,
     }),
-    [files.profileImage, previewUrls.profileImage, previewUrls.restaurantImages.length],
+    [
+      files.profileImage,
+      previewUrls.profileImage,
+      previewUrls.restaurantImages.length,
+      previewUrls.deliveryMenuImages.length,
+    ],
   );
 
   const canProceedFromStep2 = useMemo(
@@ -270,6 +337,9 @@ const RegistrationLayout = ({
     setDirection(next > step ? 1 : -1);
     setStep(next);
     setFieldErrors({});
+    if (draftIdRef.current != null) {
+      syncDraftQuery(draftIdRef.current, next);
+    }
   };
 
   const goNext = () => {
@@ -339,20 +409,58 @@ const RegistrationLayout = ({
       if (axios.isAxiosError(err)) {
         const data = err.response?.data as Record<string, unknown> | undefined;
         const apiErrors = (data?.errors ?? data) as Record<string, unknown> | undefined;
-        const branchErrors = apiErrors?.branches ?? data?.branches;
-        if (Array.isArray(branchErrors)) {
-          const first = branchErrors[0] as { errors?: Record<string, string> } | undefined;
-          const fieldMsg = first?.errors ? Object.values(first.errors)[0] : null;
-          setFieldErrors({ address: fieldMsg || 'Please complete your restaurant address in Step 1.' });
-          goToStep(1);
-          return;
+
+        if (apiErrors && typeof apiErrors === 'object') {
+          const branchErrors = apiErrors.branches;
+          if (Array.isArray(branchErrors)) {
+            const first = branchErrors[0] as { errors?: Record<string, string> } | undefined;
+            const fieldMsg = first?.errors ? Object.values(first.errors)[0] : null;
+            setFieldErrors({
+              address: fieldMsg || 'Please complete your restaurant address in Step 1.',
+            });
+            goToStep(1);
+            toast.error('Please fix the errors on Step 1 before submitting.');
+            scrollToFirstRegisterError({ address: 'x' });
+            return;
+          }
+
+          const mappedErrors: RegisterFieldErrors = {};
+          const unmappedParts: string[] = [];
+          let targetStep: number | null = null;
+
+          for (const [key, raw] of Object.entries(apiErrors)) {
+            if (key === 'detail' || key === 'message' || key === 'errors') continue;
+            const msg = firstApiErrorMessage(raw);
+            if (!msg) continue;
+
+            const mapped = REGISTER_API_FIELD_MAP[key];
+            if (mapped) {
+              mappedErrors[mapped.field] = msg;
+              if (targetStep == null || mapped.step < targetStep) {
+                targetStep = mapped.step;
+              }
+            } else {
+              unmappedParts.push(`${key}: ${msg}`);
+            }
+          }
+
+          if (Object.keys(mappedErrors).length || unmappedParts.length) {
+            if (unmappedParts.length) {
+              mappedErrors.submit = unmappedParts.join(' · ');
+            }
+            setFieldErrors(mappedErrors);
+            if (targetStep != null) {
+              goToStep(targetStep);
+              toast.error(`Please fix the errors on Step ${targetStep} before submitting.`);
+            } else {
+              toast.error('Please fix the highlighted errors before submitting.');
+            }
+            // Allow step UI to paint before scrolling to the first error.
+            window.setTimeout(() => scrollToFirstRegisterError(mappedErrors), 50);
+            return;
+          }
         }
-        const outletErrors = apiErrors?.number_of_outlets;
-        if (Array.isArray(outletErrors) && outletErrors[0]) {
-          setFieldErrors({ numberOfOutlets: String(outletErrors[0]) });
-          goToStep(1);
-          return;
-        }
+
         const detail = typeof data?.detail === 'string' ? data.detail : null;
         const message = typeof data?.message === 'string' ? data.message : null;
         setFieldErrors({

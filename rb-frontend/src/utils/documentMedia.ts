@@ -1,3 +1,5 @@
+import { resolveMediaUrl } from '@/lib/mediaUrl';
+
 export type DocumentMediaEntry = {
   url: string;
   filename: string;
@@ -24,16 +26,18 @@ export const fileNameFromUrl = (url: string) => {
 export const resolveDocumentMedia = (value: DocumentMediaValue): DocumentMediaEntry | null => {
   if (!value) return null;
   if (typeof value === 'string') {
+    const url = resolveMediaUrl(value);
     return {
-      url: value,
+      url,
       filename: fileNameFromUrl(value),
       is_image: isImageUrl(value),
     };
   }
+  const rawUrl = value.url;
   return {
-    url: value.url,
-    filename: value.filename || fileNameFromUrl(value.url),
-    is_image: value.is_image ?? isImageUrl(value.url),
+    url: resolveMediaUrl(rawUrl),
+    filename: value.filename || fileNameFromUrl(rawUrl),
+    is_image: value.is_image ?? isImageUrl(rawUrl),
   };
 };
 

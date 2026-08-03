@@ -172,6 +172,15 @@ def validate_operating_hours_payload(value):
                         day_errors[field] = 'Must be in HH:MM format.'
             if 'is_open' in day_hours and not isinstance(day_hours['is_open'], bool):
                 day_errors['is_open'] = 'Must be a boolean.'
+            if is_open:
+                open_raw = str(day_hours.get('open', '')).strip()
+                close_raw = str(day_hours.get('close', '')).strip()
+                open_t = _parse_time(open_raw)
+                close_t = _parse_time(close_raw)
+                if open_t and close_t and open_t >= close_t:
+                    day_errors['close'] = (
+                        f'{day}: closing time must be after opening time.'
+                    )
 
         if day_errors:
             errors[day] = day_errors

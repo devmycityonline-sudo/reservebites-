@@ -329,6 +329,9 @@ const OwnerSettings = () => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SettingsForm>({});
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [hoursErrors, setHoursErrors] = useState<Record<string, string>>({});
+
+  const hasInvalidOperatingHours = Object.keys(hoursErrors).length > 0;
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["restaurant-settings", restaurantId],
@@ -408,19 +411,38 @@ const OwnerSettings = () => {
     field: "open" | "close" | "is_open",
     value: string | boolean,
   ) => {
-    setForm((prev) => ({
-      ...prev,
-      operating_hours: {
-        ...prev.operating_hours,
-        [day]: {
-          ...prev.operating_hours?.[day],
-          open: prev.operating_hours?.[day]?.open ?? "10:00",
-          close: prev.operating_hours?.[day]?.close ?? "23:00",
-          is_open: prev.operating_hours?.[day]?.is_open ?? true,
-          [field]: value,
+    setForm((prev) => {
+      const nextDay = {
+        ...prev.operating_hours?.[day],
+        open: prev.operating_hours?.[day]?.open ?? "10:00",
+        close: prev.operating_hours?.[day]?.close ?? "23:00",
+        is_open: prev.operating_hours?.[day]?.is_open ?? true,
+        [field]: value,
+      };
+      return {
+        ...prev,
+        operating_hours: {
+          ...prev.operating_hours,
+          [day]: nextDay,
         },
-      },
-    }));
+      };
+    });
+
+    setHoursErrors((errs) => {
+      const current = form.operating_hours?.[day];
+      const nextDay = {
+        open: field === "open" ? String(value) : (current?.open ?? "10:00"),
+        close: field === "close" ? String(value) : (current?.close ?? "23:00"),
+        is_open: field === "is_open" ? Boolean(value) : (current?.is_open ?? true),
+      };
+      const nextErrs = { ...errs };
+      if (nextDay.is_open && nextDay.open && nextDay.close && nextDay.close <= nextDay.open) {
+        nextErrs[day] = "Closing time must be after opening time";
+      } else {
+        delete nextErrs[day];
+      }
+      return nextErrs;
+    });
   };
 
   const updateServiceMode = (key: ServiceModeKey, checked: boolean) => {
@@ -580,27 +602,31 @@ const OwnerSettings = () => {
           <div className="space-y-2">
             {DAYS.map(({ key, label }) => {
               const dayHours = form.operating_hours?.[key];
+              const dayError = hoursErrors[key];
               return (
-                <div key={key} className="grid items-center gap-2 sm:grid-cols-[70px_1fr_1fr_120px]">
-                  <p className="text-sm font-semibold">{label}</p>
-                  <Input
-                    value={dayHours?.open ?? "10:00"}
-                    onChange={(e) => updateOperatingHours(key, "open", e.target.value)}
-                    disabled={!dayHours?.is_open}
-                  />
-                  <Input
-                    value={dayHours?.close ?? "23:00"}
-                    onChange={(e) => updateOperatingHours(key, "close", e.target.value)}
-                    disabled={!dayHours?.is_open}
-                  />
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={dayHours?.is_open ?? true}
-                      onChange={(e) => updateOperatingHours(key, "is_open", e.target.checked)}
+                <div key={key} className="space-y-1">
+                  <div className="grid items-center gap-2 sm:grid-cols-[70px_1fr_1fr_120px]">
+                    <p className="text-sm font-semibold">{label}</p>
+                    <Input
+                      value={dayHours?.open ?? "10:00"}
+                      onChange={(e) => updateOperatingHours(key, "open", e.target.value)}
+                      disabled={!dayHours?.is_open}
                     />
-                    Open
-                  </label>
+                    <Input
+                      value={dayHours?.close ?? "23:00"}
+                      onChange={(e) => updateOperatingHours(key, "close", e.target.value)}
+                      disabled={!dayHours?.is_open}
+                    />
+                    <label className="inline-flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={dayHours?.is_open ?? true}
+                        onChange={(e) => updateOperatingHours(key, "is_open", e.target.checked)}
+                      />
+                      Open
+                    </label>
+                  </div>
+                  {dayError ? <p className="text-xs text-red-500 sm:pl-[70px]">{dayError}</p> : null}
                 </div>
               );
             })}
@@ -832,7 +858,7 @@ const OwnerSettings = () => {
 
         <Button
           className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
-          disabled={mutation.isPending}
+          disabled={mutation.isPending || hasInvalidOperatingHours}
           onClick={() => mutation.mutate(form)}
         >
           {mutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

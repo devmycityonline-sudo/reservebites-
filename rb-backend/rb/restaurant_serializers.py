@@ -198,6 +198,13 @@ class RestaurantSettingsSerializer(serializers.Serializer):
                         day_errors[field] = 'Must be in HH:MM format.'
             if 'is_open' in day_hours and not isinstance(day_hours['is_open'], bool):
                 day_errors['is_open'] = 'Must be a boolean.'
+            if day_hours.get('is_open', True):
+                open_t = str(day_hours.get('open') or '').strip()
+                close_t = str(day_hours.get('close') or '').strip()
+                if open_t and close_t and close_t <= open_t:
+                    day_errors['close'] = (
+                        f'{day}: closing time must be after opening time.'
+                    )
             if day_errors:
                 errors[day] = day_errors
         if errors:

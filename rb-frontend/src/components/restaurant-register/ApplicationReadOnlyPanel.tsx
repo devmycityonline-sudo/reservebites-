@@ -10,8 +10,9 @@ import {
   Phone,
   Store,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { DAYS, SERVICE_TYPE_OPTIONS } from '@/types/restaurantRegister';
 import type { OwnerRegistrationDetail } from '@/services/ownerRegisterService';
 import {
@@ -71,6 +72,36 @@ const Chip = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
+const GalleryImageCard = ({ url, label, index }: { url: string; label: string; index: number }) => {
+  const [failed, setFailed] = useState(false);
+  const resolved = resolveMediaUrl(url);
+
+  if (!resolved) return null;
+
+  return (
+    <a
+      href={resolved}
+      target="_blank"
+      rel="noreferrer"
+      className="group overflow-hidden rounded-xl border border-orange-100 bg-orange-50/30 shadow-sm"
+    >
+      {failed ? (
+        <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-orange-50/80 px-3 text-muted-foreground">
+          <ImageIcon className="h-8 w-8 text-primary/40" />
+          <p className="text-center text-[11px] font-medium">Preview unavailable</p>
+        </div>
+      ) : (
+        <img
+          src={resolved}
+          alt={`${label} ${index + 1}`}
+          className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-105"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </a>
+  );
+};
+
 const ImageGrid = ({ urls, label }: { urls: string[]; label: string }) => {
   if (!urls.length) return null;
   return (
@@ -81,53 +112,55 @@ const ImageGrid = ({ urls, label }: { urls: string[]; label: string }) => {
       </p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {urls.map((url, index) => (
-          <a
-            key={`${label}-${index}`}
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            className="group overflow-hidden rounded-xl border border-orange-100 bg-orange-50/30 shadow-sm"
-          >
-            <img
-              src={url}
-              alt={`${label} ${index + 1}`}
-              className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-105"
-            />
-          </a>
+          <GalleryImageCard key={`${label}-${index}-${url}`} url={url} label={label} index={index} />
         ))}
       </div>
     </div>
   );
 };
 
-const DocLinkRow = ({ label, doc }: { label: string; doc: DocumentMediaEntry }) => (
-  <div className="overflow-hidden rounded-xl border border-orange-100 bg-white shadow-sm">
-    <a
-      href={doc.url}
-      target="_blank"
-      rel="noreferrer"
-      className="group flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-orange-50/40"
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-foreground">{label}</p>
-        <p className="truncate text-xs text-muted-foreground">{doc.filename}</p>
-      </div>
-      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-        {doc.is_image ? 'View image' : 'Open file'}
-        <ExternalLink className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-      </span>
-    </a>
-    {doc.is_image ? (
-      <a href={doc.url} target="_blank" rel="noreferrer" className="block border-t border-orange-50 bg-orange-50/20 p-3">
-        <img
-          src={doc.url}
-          alt={doc.filename}
-          className="mx-auto max-h-48 rounded-lg border border-orange-100 object-contain"
-        />
+const DocLinkRow = ({ label, doc }: { label: string; doc: DocumentMediaEntry }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const href = resolveMediaUrl(doc.url);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-orange-100 bg-white shadow-sm">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="group flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-orange-50/40"
+      >
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">{label}</p>
+          <p className="truncate text-xs text-muted-foreground">{doc.filename}</p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
+          {doc.is_image ? 'View image' : 'Open file'}
+          <ExternalLink className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+        </span>
       </a>
-    ) : null}
-  </div>
-);
+      {doc.is_image ? (
+        <a href={href} target="_blank" rel="noreferrer" className="block border-t border-orange-50 bg-orange-50/20 p-3">
+          {imgFailed ? (
+            <div className="mx-auto flex max-h-48 min-h-[8rem] w-full max-w-sm flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-orange-200 bg-orange-50/50 px-4 py-8 text-muted-foreground">
+              <FileText className="h-10 w-10 text-primary/50" />
+              <p className="text-center text-xs font-medium">Preview unavailable</p>
+              <p className="truncate text-center text-[11px] text-muted-foreground">{doc.filename}</p>
+            </div>
+          ) : (
+            <img
+              src={href}
+              alt={doc.filename}
+              className="mx-auto max-h-48 rounded-lg border border-orange-100 object-contain"
+              onError={() => setImgFailed(true)}
+            />
+          )}
+        </a>
+      ) : null}
+    </div>
+  );
+};
 
 const HoursTable = ({
   title,
@@ -179,17 +212,16 @@ const ApplicationReadOnlyPanel = ({
     return `••••${num.slice(-4)}`;
   };
 
-  const restaurantImages = data.media?.restaurant ?? [];
-  const foodImages = data.media?.food ?? [];
-  const menuImages = data.media?.menu ?? [];
+  const restaurantImages = (data.media?.restaurant ?? []).map((url) => resolveMediaUrl(url)).filter(Boolean);
+  const foodImages = (data.media?.food ?? []).map((url) => resolveMediaUrl(url)).filter(Boolean);
+  const menuImages = (data.media?.menu ?? []).map((url) => resolveMediaUrl(url)).filter(Boolean);
   const docMedia = data.media?.documents;
+  const coverFallback =
+    data.cover_image_url && isImageUrl(data.cover_image_url) ? resolveMediaUrl(data.cover_image_url) : '';
   const displayRestaurantImages =
-    restaurantImages.length > 0
-      ? restaurantImages
-      : data.cover_image_url && isImageUrl(data.cover_image_url)
-        ? [data.cover_image_url]
-        : [];
-  const coverImage = [data.cover_image_url, ...displayRestaurantImages, ...foodImages, ...menuImages].find(isImageUrl);
+    restaurantImages.length > 0 ? restaurantImages : coverFallback ? [coverFallback] : [];
+  const coverImage =
+    [coverFallback, ...displayRestaurantImages, ...foodImages, ...menuImages].find(Boolean) || '';
   const hasAnyPhotos = displayRestaurantImages.length + foodImages.length + menuImages.length > 0;
 
   const uploadedDocuments: Array<{ label: string; doc: DocumentMediaEntry }> = [];

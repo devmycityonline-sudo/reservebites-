@@ -1,7 +1,10 @@
+from django.db import IntegrityError
 from django.db.models import Q
+import logging
 
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from rb.models import Branch, RestaurantStaff
@@ -19,6 +22,8 @@ from rb.staff_permissions import IsStaffMember
 from rb.staff_serializers import StaffCreateSerializer, StaffDetailSerializer, StaffUpdateSerializer
 from rb.takeaway_serializers import TakeawayOrderSerializer
 from rb.utils import error_response, success_list_response, success_response, validation_error_response
+
+logger = logging.getLogger(__name__)
 
 
 class RestaurantStaffListCreateView(APIView):
@@ -43,7 +48,19 @@ class RestaurantStaffListCreateView(APIView):
         )
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
-        staff = serializer.save()
+        try:
+            staff = serializer.save()
+        except IntegrityError as e:
+            logger.error('Staff create IntegrityError: %s', e)
+            return Response(
+                {
+                    'success': False,
+                    'message': (
+                        'Could not create staff — a user with this email or username already exists.'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return success_response(
             StaffDetailSerializer(staff).data,
             message='Staff member created successfully',

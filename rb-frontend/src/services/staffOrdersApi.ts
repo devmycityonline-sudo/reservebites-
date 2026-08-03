@@ -23,10 +23,10 @@ export const staffOrdersApi = {
     branchId: number,
     filters?: TakeawayOrderListFilters & { search?: string },
   ) =>
-    unwrap(
-      api.get<ApiEnvelope<OwnerTakeawayOrdersResponse>>(
+    api
+      .get<ApiEnvelope<OwnerTakeawayOrdersResponse>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/staff-orders/`,
         { params: filters },
-      ),
-    ),
+      )
+      .then(unwrap),
 };

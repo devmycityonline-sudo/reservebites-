@@ -982,7 +982,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
     owner_name_on_pan = serializers.CharField(required=False, allow_blank=True, default='')
     pan_document = serializers.FileField()
     business_type = serializers.CharField(required=False, allow_blank=True, default='')
-    bank_account_number = serializers.CharField(max_length=20)
+    bank_account_number = serializers.CharField()
     ifsc_code = serializers.CharField(max_length=11)
     account_holder_name = serializers.CharField(max_length=100)
     account_type = serializers.CharField(required=False, allow_blank=True, default='')
@@ -991,10 +991,60 @@ class OwnerRegisterSerializer(serializers.Serializer):
     cancelled_cheque_document = serializers.FileField(required=False, allow_null=True)
     branches = serializers.CharField(required=False, allow_blank=True, default='')
 
+    @staticmethod
+    def validate_address_text(value, field_name):
+        if value and not re.match(r'^[a-zA-Z0-9\s\-,\.\/]+$', value):
+            raise serializers.ValidationError(f'{field_name} contains invalid characters.')
+        return value
+
+    def validate_address_line1(self, value):
+        return self.validate_address_text(value, 'Address line 1')
+
+    def validate_address_line2(self, value):
+        return self.validate_address_text(value, 'Address line 2')
+
+    def validate_city(self, value):
+        return self.validate_address_text(value, 'City')
+
+    def validate_pincode(self, value):
+        if value and not re.match(r'^\d{6}$', value):
+            raise serializers.ValidationError('Pincode must be exactly 6 digits.')
+        return value
+
+    def validate_fssai_expiry(self, value):
+        from django.utils import timezone
+        if value and value < timezone.localdate():
+            raise serializers.ValidationError(
+                'FSSAI license expiry date must be today or in the future.'
+            )
+        return value
+
+    def validate_gst_number(self, value):
+        if value and not re.match(
+            r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$',
+            value,
+        ):
+            raise serializers.ValidationError('Enter a valid 15-character GST number.')
+        return value
+
+    def validate_bank_account_number(self, value):
+        if value and not re.match(r'^\d{9,18}$', value):
+            raise serializers.ValidationError('Account number must be 9–18 digits.')
+        return value
+
+    def validate_ifsc_code(self, value):
+        if value and not re.match(r'^[A-Z]{4}0[A-Z0-9]{6}$', value):
+            raise serializers.ValidationError('Enter a valid 11-character IFSC code.')
+        return value
+
     def validate_phone(self, value):
         digits = re.sub(r'\D', '', value or '')
-        if len(digits) != 10:
-            raise serializers.ValidationError('Phone must be exactly 10 digits.')
+        if digits.startswith('91') and len(digits) > 10:
+            digits = digits[2:]
+        if not re.match(r'^[6-9]\d{9}$', digits):
+            raise serializers.ValidationError(
+                'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.'
+            )
         return digits
 
     def _parse_json_list(self, value, field_name):
@@ -1015,6 +1065,68 @@ class OwnerRegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError({field_name: 'Must be a JSON object.'})
         return parsed
 
+    def _validate_flexible_operating_hours(self, hours):
+        """Reject close<=open and overlapping/duplicate slots per day (legacy or slots format)."""
+        if not isinstance(hours, dict):
+            return
+
+        for day_name, day_data in hours.items():
+            if not isinstance(day_data, dict):
+                continue
+            if not day_data.get('is_open', False):
+                continue
+
+            slots = day_data.get('slots')
+            if isinstance(slots, list) and slots:
+                normalized = []
+                for index, slot in enumerate(slots):
+                    if not isinstance(slot, dict):
+                        continue
+                    open_t = str(slot.get('open') or '').strip()
+                    close_t = str(slot.get('close') or '').strip()
+                    if not open_t or not close_t:
+                        raise serializers.ValidationError({
+                            'operating_hours': (
+                                f'{day_name}: slot {index + 1} is missing open or close time.'
+                            ),
+                        })
+                    if close_t <= open_t:
+                        raise serializers.ValidationError({
+                            'operating_hours': (
+                                f'{day_name}: closing time must be after opening time '
+                                f'({open_t}–{close_t}).'
+                            ),
+                        })
+                    normalized.append((open_t, close_t))
+
+                for i, (a_open, a_close) in enumerate(normalized):
+                    for b_open, b_close in normalized[i + 1 :]:
+                        if a_open == b_open and a_close == b_close:
+                            raise serializers.ValidationError({
+                                'operating_hours': (
+                                    f'{day_name}: duplicate time slots are not allowed '
+                                    f'({a_open}–{a_close}).'
+                                ),
+                            })
+                        if a_open < b_close and a_close > b_open:
+                            raise serializers.ValidationError({
+                                'operating_hours': (
+                                    f'{day_name}: time slots overlap '
+                                    f'({a_open}–{a_close} and {b_open}–{b_close}).'
+                                ),
+                            })
+                continue
+
+            open_t = str(day_data.get('open') or '').strip()
+            close_t = str(day_data.get('close') or '').strip()
+            if open_t and close_t and close_t <= open_t:
+                raise serializers.ValidationError({
+                    'operating_hours': (
+                        f'{day_name}: closing time must be after opening time '
+                        f'({open_t}–{close_t}).'
+                    ),
+                })
+
     def validate(self, attrs):
         restaurant_name = attrs.get('restaurant_name') or attrs.get('name')
         if not restaurant_name:
@@ -1032,6 +1144,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
         attrs['cuisine_types'] = self._parse_json_list(attrs['cuisine_types'], 'cuisine_types')
         attrs['service_types'] = self._parse_json_list(attrs['service_types'], 'service_types')
         attrs['operating_hours'] = self._parse_json_dict(attrs['operating_hours'], 'operating_hours')
+        self._validate_flexible_operating_hours(attrs['operating_hours'])
 
         if not str(attrs.get('address_line1', '')).strip():
             attrs['address_line1'] = str(attrs.get('locality', '')).strip()
@@ -1093,6 +1206,12 @@ class OwnerRegisterSerializer(serializers.Serializer):
             )
         attrs['number_of_outlets'] = number_of_outlets
 
+        request = self.context.get('request')
+        if request is not None:
+            menu_uploads = list(request.FILES.getlist('menu_images'))
+            menu_uploads.extend(request.FILES.getlist('dining_menu_images'))
+            self._validate_menu_image_uploads(menu_uploads)
+
         branch_errors = []
         for index, branch in enumerate(attrs['branches']):
             errors = {}
@@ -1115,7 +1234,29 @@ class OwnerRegisterSerializer(serializers.Serializer):
             counter += 1
         return code
 
+    def _validate_menu_image_uploads(self, files):
+        MAX_MENU_IMAGES = 15
+        MAX_FILE_SIZE_MB = 5
+        allowed_types = {'image/jpeg', 'image/png', 'image/jpg'}
+        uploads = [f for f in files if f]
+        if len(uploads) > MAX_MENU_IMAGES:
+            raise serializers.ValidationError({
+                'menu_images': f'Maximum {MAX_MENU_IMAGES} menu images allowed.',
+            })
+        for upload in uploads:
+            if upload.size > MAX_FILE_SIZE_MB * 1024 * 1024:
+                raise serializers.ValidationError({
+                    'menu_images': f'{upload.name} exceeds the 5MB size limit.',
+                })
+            content_type = (getattr(upload, 'content_type', None) or '').lower()
+            if content_type not in allowed_types:
+                raise serializers.ValidationError({
+                    'menu_images': f'{upload.name} is not a valid image type.',
+                })
+
     def _save_upload_list(self, uploads, restaurant, category):
+        if category == 'menu':
+            self._validate_menu_image_uploads(uploads)
         saved = []
         folder = restaurant_folder(restaurant)
         for upload in uploads:

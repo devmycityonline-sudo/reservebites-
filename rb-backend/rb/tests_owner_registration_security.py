@@ -309,3 +309,121 @@ class OwnerRegisterAtomicityTests(TestCase):
             Notification.objects.filter(type='new_restaurant_application').count(),
             0,
         )
+
+    def test_register_rejects_special_chars_in_address(self):
+        payload = self._minimal_registration_payload()
+        # Floor/tower maps into address_line1 on submit (shop + floor).
+        payload['address_line1'] = '@$#%^floor'
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('address_line1', response.data)
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_expired_fssai(self):
+        payload = self._minimal_registration_payload()
+        yesterday = (timezone.localdate() - timedelta(days=1)).isoformat()
+        payload['fssai_expiry'] = yesterday
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('fssai_expiry', response.data)
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_invalid_gst(self):
+        payload = self._minimal_registration_payload()
+        payload['gst_number'] = 'GHGHDFHDFHKLGHK'
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('gst_number', response.data)
+        self.assertIn(
+            'valid 15-character GST',
+            ' '.join(str(m) for m in response.data['gst_number']),
+        )
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_invalid_bank_details(self):
+        payload = self._minimal_registration_payload()
+        payload['bank_account_number'] = '1' * 60
+        payload['ifsc_code'] = 'DGSDJKGLSDF'
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('bank_account_number', response.data)
+        self.assertIn('ifsc_code', response.data)
+        self.assertIn(
+            '9–18 digits',
+            ' '.join(str(m) for m in response.data['bank_account_number']),
+        )
+        self.assertIn(
+            'valid 11-character IFSC',
+            ' '.join(str(m) for m in response.data['ifsc_code']),
+        )
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_overlapping_slots(self):
+        import json
+
+        payload = self._minimal_registration_payload()
+        aadhar_doc = SimpleUploadedFile('aadhar.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        payload['aadhar_number'] = '123456789012'
+        payload['aadhar_document'] = aadhar_doc
+        payload['operating_hours'] = json.dumps({
+            'monday': {
+                'is_open': True,
+                'slots': [
+                    {'open': '10:00', 'close': '22:00'},
+                    {'open': '12:00', 'close': '17:00'},
+                ],
+            },
+            'tuesday': {'is_open': False, 'slots': []},
+            'wednesday': {'is_open': False, 'slots': []},
+            'thursday': {'is_open': False, 'slots': []},
+            'friday': {'is_open': False, 'slots': []},
+            'saturday': {'is_open': False, 'slots': []},
+            'sunday': {'is_open': False, 'slots': []},
+        })
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('operating_hours', response.data)
+        self.assertIn(
+            'overlap',
+            ' '.join(str(m) for m in response.data['operating_hours']).lower(),
+        )
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_too_many_menu_images(self):
+        payload = self._minimal_registration_payload()
+        aadhar_doc = SimpleUploadedFile('aadhar.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        payload['aadhar_number'] = '123456789012'
+        payload['aadhar_document'] = aadhar_doc
+        png_bytes = (
+            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
+            b'\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f'
+            b'\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82'
+        )
+        payload['menu_images'] = [
+            SimpleUploadedFile(f'menu-{i}.png', png_bytes, content_type='image/png')
+            for i in range(16)
+        ]
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        body = str(response.data).lower()
+        self.assertTrue(
+            'menu_images' in body or 'maximum' in body or '15' in body,
+            msg=f'Expected menu image count error, got: {response.data}',
+        )
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())
+
+    def test_register_rejects_phone_starting_with_zero(self):
+        payload = self._minimal_registration_payload()
+        aadhar_doc = SimpleUploadedFile('aadhar.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        payload['aadhar_number'] = '123456789012'
+        payload['aadhar_document'] = aadhar_doc
+        payload['phone'] = '0623945617'
+        response = self.client.post('/api/owner/register/', payload, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('phone', response.data)
+        body = ' '.join(str(m) for m in response.data['phone']).lower()
+        self.assertTrue(
+            '6' in body or 'starting' in body or 'mobile' in body,
+            msg=f'Expected Indian mobile start-digit error, got: {response.data}',
+        )
+        self.assertFalse(Restaurant.objects.filter(name='Atomic Test Kitchen').exists())

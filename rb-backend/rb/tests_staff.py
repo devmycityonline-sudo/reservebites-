@@ -79,6 +79,39 @@ class StaffManagementTests(APITestCase):
             RestaurantStaff.objects.filter(user__username='weak_pw_staff').exists()
         )
 
+    def test_staff_create_duplicate_email_returns_400(self):
+        first = self.client.post(
+            self.base_url,
+            {
+                'username': 'staff_email_a',
+                'password': 'Password123!',
+                'name': 'Staff Email A',
+                'email': 'shared.staff@example.com',
+                'branch_id': self.branch.id,
+                'permissions': {'tables': True},
+            },
+            format='json',
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED, first.data)
+
+        second = self.client.post(
+            self.base_url,
+            {
+                'username': 'staff_email_b',
+                'password': 'Password123!',
+                'name': 'Staff Email B',
+                'email': 'shared.staff@example.com',
+                'branch_id': self.branch.id,
+                'permissions': {'tables': True},
+            },
+            format='json',
+        )
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotEqual(second.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertFalse(
+            RestaurantStaff.objects.filter(user__username='staff_email_b').exists()
+        )
+
     def test_owner_can_create_multiple_staff_without_email(self):
         for username in ('staff_no_email_a', 'staff_no_email_b'):
             response = self.client.post(

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 
 from django.db import transaction
 from rest_framework import serializers
@@ -282,12 +283,11 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         kwargs = {'branch': branch, 'discount_amount': discount_amount}
         # Temporary zero lane fee for free-delivery offers: patch settings copy via override
         if lane_fee is not None and lane_fee == 0:
-            class _FeeOverride:
-                lane_fee = Decimal('0')
-                platform_fee = settings_obj.platform_fee
-                branch = branch
-
-            settings_for_tax = _FeeOverride()
+            settings_for_tax = SimpleNamespace(
+                lane_fee=Decimal('0'),
+                platform_fee=settings_obj.platform_fee,
+                branch=branch,
+            )
         else:
             settings_for_tax = settings_obj
         _, _, _, _, total_amount, _ = compute_drive_through_totals(
@@ -306,15 +306,20 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         pickup_minutes = validated_data['pickup_minutes']
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
 
-        class _FeeOverride:
-            lane_fee = Decimal('0') if validated_data.get('offer_free_delivery') else settings_obj.lane_fee
-            platform_fee = settings_obj.platform_fee
-            branch = branch
+        settings_for_tax = SimpleNamespace(
+            lane_fee=(
+                Decimal('0')
+                if validated_data.get('offer_free_delivery')
+                else settings_obj.lane_fee
+            ),
+            platform_fee=settings_obj.platform_fee,
+            branch=branch,
+        )
 
         subtotal, tax_amount, lane_fee, platform_fee, total_amount, tax_result = (
             compute_drive_through_totals(
                 line_items,
-                _FeeOverride(),
+                settings_for_tax,
                 branch=branch,
                 discount_amount=discount_amount,
             )
@@ -325,6 +330,13 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         initial_status = Order.Status.PENDING
 
         order_number = generate_takeaway_order_number(branch)
+        # Allocate invoice outside the order atomic() — same pattern as takeaway /
+        # TKW numbers — so MySQL deadlocks on cold-start invoice sequences can
+        # retry without aborting the order insert transaction.
+        from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+        invoice_number = allocate_next_invoice_number(branch)
+        invoice_fy = indian_financial_year()
         with transaction.atomic():
             from rb.tax_services import apply_tax_result_to_order
             from rb.takeaway_services import apply_line_tax_snapshots
@@ -356,9 +368,11 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 customer_vehicle_nickname=validated_data.get('vehicle_nickname', '').strip(),
                 payment_method=validated_data.get('payment_method', 'cash'),
                 payment_status=payment_status,
+                invoice_number=invoice_number,
+                invoice_financial_year=invoice_fy,
                 version=0,
             )
-            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            apply_tax_result_to_order(order, tax_result, assign_invoice=False)
             order.save()
             created_items = []
             for item_data in line_items:

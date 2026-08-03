@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bookmark, Loader2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import OtpGate from '@/components/restaurant-register/OtpGate';
 import RegistrationLayout from '@/components/restaurant-register/RegistrationLayout';
@@ -32,6 +33,14 @@ import {
   clearVerifiedPartnerEmail,
   saveVerifiedPartnerEmail,
 } from '@/utils/partnerDraftStorage';
+
+const TOTAL_WIZARD_STEPS = 3;
+
+const parseWizardStep = (raw: string | null | undefined, fallback = 1): number => {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1 || n > TOTAL_WIZARD_STEPS) return fallback;
+  return Math.floor(n);
+};
 
 type DraftPayload = {
   form?: PartnerRegisterForm;
@@ -121,18 +130,24 @@ const applyDraftToState = (
     setDraftIdState: (id: number) => void;
     setSavedImagesSeed: (images: unknown) => void;
   },
-) => {
+  stepOverride?: number | null,
+): number | null => {
   const payload = asDraftPayload(draft.data);
-  if (!payload?.form) return;
+  if (!payload?.form) return null;
+
+  const draftStep = payload.step ?? draft.current_step ?? 1;
+  const resolvedStep =
+    stepOverride != null ? parseWizardStep(String(stepOverride), draftStep) : draftStep;
 
   setters.setFormSeed({ ...payload.form, email, otpVerified: true });
-  setters.setResumeStep(payload.step ?? draft.current_step ?? 1);
+  setters.setResumeStep(resolvedStep);
   setters.setResumeCompleted(payload.completed ?? draft.completed_steps ?? []);
   if (payload.serviceTypes?.length) {
     setters.setServicesChosen(true);
   }
   setters.setDraftIdState(draft.id);
   setters.setSavedImagesSeed(payload.savedImages ?? null);
+  return resolvedStep;
 };
 
 const RestaurantRegister = () => {
@@ -140,6 +155,7 @@ const RestaurantRegister = () => {
   const { login, user, isAuthenticated, isLoading: authLoading } = useAuth();
   const resumeEmail = searchParams.get('resume');
   const draftIdParam = searchParams.get('draft_id');
+  const stepParam = searchParams.get('step');
   const resubmitParam = searchParams.get('resubmit');
 
   const [verified, setVerified] = useState(false);
@@ -169,6 +185,7 @@ const RestaurantRegister = () => {
   const [draftCheckComplete, setDraftCheckComplete] = useState(false);
   const [startingFresh, setStartingFresh] = useState(false);
   const [showStartFreshConfirm, setShowStartFreshConfirm] = useState(false);
+  const loadedDraftIdRef = useRef<string | null>(null);
 
   const draftSetters = {
     setFormSeed,
@@ -179,24 +196,68 @@ const RestaurantRegister = () => {
     setSavedImagesSeed,
   };
 
+  const syncDraftQuery = (draftId: number, step: number) => {
+    const next = new URLSearchParams(searchParams);
+    const draftIdStr = String(draftId);
+    const stepStr = String(parseWizardStep(String(step), 1));
+    if (next.get('draft_id') === draftIdStr && next.get('step') === stepStr) return;
+    next.set('draft_id', draftIdStr);
+    next.set('step', stepStr);
+    next.delete('resume');
+    setSearchParams(next, { replace: true });
+  };
+
   const completeSession = async (email: string) => {
     saveVerifiedPartnerEmail(email);
     setFormSeed(emptyPartnerForm(email));
     setVerified(true);
   };
 
-  const loadDraftById = async (id: string, email: string): Promise<boolean> => {
+  const resolveStepOverride = (): number | null => {
+    if (!stepParam) return null;
+    const n = Number(stepParam);
+    if (!Number.isFinite(n) || n < 1 || n > TOTAL_WIZARD_STEPS) return null;
+    return Math.floor(n);
+  };
+
+  const loadDraftById = async (
+    id: string,
+    email: string,
+    options?: { autoResume?: boolean; stepOverride?: number | null },
+  ): Promise<boolean> => {
     try {
       const { data: draft } = await getOwnerDraftById(Number(id));
       const payload = asDraftPayload(draft.data);
       if (!payload?.form) return false;
-      applyDraftToState(draft, email, draftSetters);
+
+      const urlStep =
+        options?.stepOverride !== undefined ? options.stepOverride : resolveStepOverride();
+      const resolvedStep = applyDraftToState(draft, email, draftSetters, urlStep);
+      if (resolvedStep == null) return false;
+
       setVerified(true);
       setSkipDraftBanner(true);
       setDraftCheckComplete(true);
+      loadedDraftIdRef.current = String(draft.id);
+      syncDraftQuery(draft.id, resolvedStep);
+
+      if (options?.autoResume) {
+        toast.message('Resuming your saved application...');
+      }
       return true;
     } catch (err) {
       console.error('Failed to load draft:', err);
+      return false;
+    }
+  };
+
+  const tryAutoResumeLatestDraft = async (email: string): Promise<boolean> => {
+    try {
+      const { data: drafts } = await getOwnerDrafts();
+      if (!drafts.length) return false;
+      return loadDraftById(String(drafts[0].id), email, { autoResume: true });
+    } catch (err) {
+      console.error('Failed to auto-resume latest draft:', err);
       return false;
     }
   };
@@ -253,9 +314,23 @@ const RestaurantRegister = () => {
           }
 
           if (draftIdParam) {
+            // Skip re-fetch when RegistrationLayout (or a prior bootstrap) already hydrated this draft.
+            if (loadedDraftIdRef.current === draftIdParam && verified) {
+              setCheckingStatus(false);
+              return;
+            }
             const loaded = await loadDraftById(draftIdParam, user.email);
             setCheckingStatus(false);
             if (loaded) return;
+          }
+
+          // Bare /restaurant/register: auto-hydrate latest server draft when present.
+          if (!resumeEmail) {
+            const autoLoaded = await tryAutoResumeLatestDraft(user.email);
+            if (autoLoaded) {
+              setCheckingStatus(false);
+              return;
+            }
           }
 
           saveVerifiedPartnerEmail(user.email);
@@ -276,7 +351,7 @@ const RestaurantRegister = () => {
             const draft = JSON.parse(raw) as DraftPayload & { form?: PartnerRegisterForm };
             if (draft?.form) {
               setFormSeed({ ...draft.form, email: resumeEmail, otpVerified: true });
-              setResumeStep(draft.step ?? 1);
+              setResumeStep(parseWizardStep(stepParam, draft.step ?? 1));
               setResumeCompleted(draft.completed ?? []);
               if (draft.serviceTypes?.length) {
                 setServicesChosen(true);
@@ -336,6 +411,13 @@ const RestaurantRegister = () => {
         return;
       }
     }
+    if (!resumeEmail) {
+      const autoLoaded = await tryAutoResumeLatestDraft(email);
+      if (autoLoaded) {
+        setCheckingStatus(false);
+        return;
+      }
+    }
     void completeSession(email);
   };
 
@@ -347,13 +429,20 @@ const RestaurantRegister = () => {
   const handleContinueDraft = async () => {
     if (!pendingDraft || !user?.email) return;
 
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('draft_id', String(pendingDraft.id));
-    setSearchParams(nextParams, { replace: true });
-
     try {
       const { data: draft } = await getOwnerDraftById(pendingDraft.id);
-      applyDraftToState(draft, user.email, draftSetters);
+      const resolvedStep = applyDraftToState(
+        draft,
+        user.email,
+        draftSetters,
+        resolveStepOverride(),
+      );
+      if (resolvedStep == null) {
+        setPendingDraft(null);
+        return;
+      }
+      syncDraftQuery(draft.id, resolvedStep);
+      loadedDraftIdRef.current = String(draft.id);
       setPendingDraft(null);
       setVerified(true);
       setSkipDraftBanner(true);
@@ -368,10 +457,12 @@ const RestaurantRegister = () => {
     setStartingFresh(true);
     try {
       await deleteOwnerDraft(pendingDraft.id);
+      loadedDraftIdRef.current = null;
       setShowStartFreshConfirm(false);
       setPendingDraft(null);
     } catch {
       // proceed even if delete fails
+      loadedDraftIdRef.current = null;
       setShowStartFreshConfirm(false);
       setPendingDraft(null);
     } finally {

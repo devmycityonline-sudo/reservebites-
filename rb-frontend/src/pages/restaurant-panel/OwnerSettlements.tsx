@@ -282,7 +282,7 @@ const OwnerSettlements = () => {
               {!data?.results.length ? (
                 <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
                   <IndianRupee className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                  No completed orders yet — settlements appear after orders are fulfilled.
+                  No settlement history yet. Settlements are generated after your first completed orders.
                 </div>
               ) : (
                 <div className="overflow-x-auto">

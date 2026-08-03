@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
 
-import DocumentsChecklist from '@/components/restaurant-register/DocumentsChecklist';
+import DocumentsChecklist, {
+  type DocCompletionStatus,
+} from '@/components/restaurant-register/DocumentsChecklist';
 import DocumentUploadCard from '@/components/restaurant-register/DocumentUploadCard';
 import FormField from '@/components/restaurant-register/FormField';
 import FormSectionCard from '@/components/restaurant-register/FormSectionCard';
 import type { RegisterFieldErrors } from '@/lib/registerValidation';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
 
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
 type Props = {
   form: PartnerRegisterForm;
   files: PartnerRegisterFiles;
-  docCompletion: Record<string, boolean>;
+  docCompletion: Record<string, DocCompletionStatus>;
   onChange: (patch: Partial<PartnerRegisterForm>) => void;
   onFiles: (patch: Partial<PartnerRegisterFiles>) => void;
   fieldErrors: RegisterFieldErrors;
@@ -45,6 +49,7 @@ const Step3Documents = ({
   onClearPreviewUrl,
 }: Props) => {
   const [ifscInfo, setIfscInfo] = useState('');
+  const [gstBlurError, setGstBlurError] = useState('');
 
   useEffect(() => {
     if (form.ifscCode.length !== 11) {
@@ -114,6 +119,7 @@ const Step3Documents = ({
             <input
               id="fssaiExpiry"
               type="date"
+              min={new Date().toISOString().split('T')[0]}
               value={form.fssaiExpiry}
               onChange={(e) => onChange({ fssaiExpiry: e.target.value })}
               placeholder="Select expiry date"
@@ -198,8 +204,11 @@ const Step3Documents = ({
             <input
               id="accountNumber"
               value={form.accountNumber}
-              onChange={(e) => onChange({ accountNumber: e.target.value.replace(/\D/g, '') })}
+              onChange={(e) => onChange({ accountNumber: e.target.value.replace(/\D/g, '').slice(0, 18) })}
               placeholder="Enter bank account number"
+              minLength={9}
+              maxLength={18}
+              inputMode="numeric"
               className={inputClass}
             />
           </FormField>
@@ -212,8 +221,11 @@ const Step3Documents = ({
             <input
               id="confirmAccountNumber"
               value={form.confirmAccountNumber}
-              onChange={(e) => onChange({ confirmAccountNumber: e.target.value.replace(/\D/g, '') })}
+              onChange={(e) => onChange({ confirmAccountNumber: e.target.value.replace(/\D/g, '').slice(0, 18) })}
               placeholder="Re-enter account number"
+              minLength={9}
+              maxLength={18}
+              inputMode="numeric"
               className={inputClass}
             />
           </FormField>
@@ -224,6 +236,7 @@ const Step3Documents = ({
             value={form.ifscCode}
             onChange={(e) => onChange({ ifscCode: e.target.value.toUpperCase().slice(0, 11) })}
             placeholder="e.g. HDFC0001234"
+            maxLength={11}
             className={`${inputClass} uppercase`}
           />
           {ifscInfo ? <p className="mt-1 text-sm text-green-600">{ifscInfo}</p> : null}
@@ -275,11 +288,28 @@ const Step3Documents = ({
         </FormField>
         {form.showGst ? (
           <div className="mt-4 space-y-4">
-            <FormField label="GST number" htmlFor="gstNumber">
+            <FormField
+              label="GST number"
+              htmlFor="gstNumber"
+              error={fieldErrors.gstNumber || gstBlurError}
+            >
               <input
                 id="gstNumber"
                 value={form.gstNumber}
-                onChange={(e) => onChange({ gstNumber: e.target.value.toUpperCase().slice(0, 15) })}
+                onChange={(e) => {
+                  setGstBlurError('');
+                  onChange({ gstNumber: e.target.value.toUpperCase().slice(0, 15) });
+                }}
+                onBlur={() => {
+                  const value = form.gstNumber.trim().toUpperCase();
+                  if (!value) {
+                    setGstBlurError(form.showGst ? 'Enter your GST number' : '');
+                    return;
+                  }
+                  setGstBlurError(
+                    GSTIN_RE.test(value) ? '' : 'Enter a valid 15-character GST number',
+                  );
+                }}
                 placeholder="Enter 15-character GSTIN"
                 className={`${inputClass} uppercase`}
               />

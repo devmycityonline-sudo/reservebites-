@@ -25,7 +25,11 @@ class StaffCreateSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         cleaned = (value or '').strip()
-        return cleaned or None
+        if not cleaned:
+            return None
+        if User.objects.filter(email=cleaned).exists():
+            raise serializers.ValidationError('A user with this email already exists.')
+        return cleaned
 
     def validate_permissions(self, value):
         if value is None:

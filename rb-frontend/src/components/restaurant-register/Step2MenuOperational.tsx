@@ -120,6 +120,7 @@ const Step2MenuOperational = ({
               multiple
               linkStyle
               hint=""
+              currentCount={files.restaurantImages.length}
               onFiles={(f) => onFiles({ restaurantImages: [...files.restaurantImages, ...f] })}
             />
             <ImageThumbnails
@@ -196,19 +197,21 @@ const Step2MenuOperational = ({
       <FormSectionCard
         icon="📋"
         title="Menu images"
-        desc="Optional — upload photos of your menu for reference during review"
+        desc="Upload photos of your menu for reference during review (required, max 15)"
       >
         <div data-field="menuImages">
           <FormField
             label="Menu photos"
             error={fieldErrors.menuImages}
-            hint={`${IMAGE_UPLOAD_HINT} · optional`}
+            hint={`${IMAGE_UPLOAD_HINT} · max 15 · required`}
+            required
           >
             <UploadZone
               label="Add menu images"
               multiple
               linkStyle
               hint=""
+              currentCount={files.deliveryMenuImages.length}
               onFiles={(f) => onFiles({ deliveryMenuImages: [...files.deliveryMenuImages, ...f] })}
             />
             <ImageThumbnails

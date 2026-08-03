@@ -99,6 +99,27 @@ class WarehouseBranchTests(APITestCase):
         self.assertIn(self.store_branch.id, stock_branch_ids)
         self.assertIn(self.warehouse_branch.id, stock_branch_ids)
 
+    def test_branch_update_rejects_close_before_open(self):
+        response = self.client.patch(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.store_branch.id}/',
+            {
+                'operating_hours': {
+                    'monday': {
+                        'is_open': True,
+                        'open': '23:30',
+                        'close': '23:00',
+                    },
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = str(response.data).lower()
+        self.assertTrue(
+            'operating_hours' in body or 'closing time' in body or 'close' in body,
+            msg=f'Expected hours validation error, got: {response.data}',
+        )
+
     def test_cannot_set_warehouse_as_primary(self):
         response = self.client.post(
             f'/api/restaurants/my/{self.restaurant.id}/branches/{self.warehouse_branch.id}/set_primary/',

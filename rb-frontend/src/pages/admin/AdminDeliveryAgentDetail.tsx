@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import AdminPanelLayout from '@/components/panel/AdminPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
+import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { adminDeliveryAgentApi } from '@/services/deliveryAgentPortalApi';
 import type { DeliveryAgentAdminDetail } from '@/types/deliveryAgentPortal';
 import { Button } from '@/components/ui/button';
@@ -25,18 +26,26 @@ const DetailRow = ({ label, value }: { label: string; value?: string | null }) =
   </div>
 );
 
-const DocLink = ({ label, url }: { label: string; url?: string | null }) => (
-  <div className="flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
-    <span className="text-sm font-medium text-gray-800">{label}</span>
-    {url ? (
-      <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-[#E23744] hover:underline">
-        View <ExternalLink className="h-3.5 w-3.5" />
-      </a>
-    ) : (
-      <span className="text-xs text-gray-400">Not uploaded</span>
-    )}
-  </div>
-);
+const DocLink = ({ label, url }: { label: string; url?: string | null }) => {
+  const href = url ? resolveMediaUrl(url) : '';
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+      <span className="text-sm font-medium text-gray-800">{label}</span>
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-[#E23744] hover:underline"
+        >
+          View <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      ) : (
+        <span className="text-xs text-gray-400">Not uploaded</span>
+      )}
+    </div>
+  );
+};
 
 const AdminDeliveryAgentDetail = () => {
   const { id } = useParams<{ id: string }>();

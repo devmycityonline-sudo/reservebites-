@@ -1,10 +1,14 @@
+import logging
 from datetime import timedelta
 
+from django.db import IntegrityError
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
+
+logger = logging.getLogger(__name__)
 
 from rb.drive_through_serializers import (
     DriveThroughOrderCreateSerializer,
@@ -189,7 +193,20 @@ class CreateDriveThroughOrderView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             return validation_error_response(errors)
-        order = serializer.save()
+        try:
+            order = serializer.save()
+        except IntegrityError as exc:
+            logger.error('Drive-through order create IntegrityError: %s', exc)
+            return error_response(
+                'Could not place order. Please try again.',
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            logger.error('Drive-through order create failed: %s', exc, exc_info=True)
+            return error_response(
+                'Something went wrong. Please try again.',
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
         return success_response(
             DriveThroughOrderSerializer(order).data,
             message='Drive-through order placed successfully',

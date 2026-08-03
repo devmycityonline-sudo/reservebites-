@@ -1,14 +1,16 @@
 import { Check } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-import DocumentsChecklist from '@/components/restaurant-register/DocumentsChecklist';
+import DocumentsChecklist, {
+  type DocCompletionStatus,
+} from '@/components/restaurant-register/DocumentsChecklist';
 import { PARTNER_STEPS } from '@/constants/restaurantPartnerImages';
 import { cn } from '@/lib/utils';
 
 type SidebarTrackerProps = {
   activeStep: number;
   completedSteps: number[];
-  docCompletion: Record<string, boolean>;
+  docCompletion: Record<string, DocCompletionStatus>;
   onStepClick?: (step: number) => void;
   onContinue?: () => void;
 };

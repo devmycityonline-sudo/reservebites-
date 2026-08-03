@@ -116,7 +116,10 @@ def generate_settlement_for_branch(
     week_end: date,
     *,
     refresh_pending: bool = True,
-) -> RestaurantSettlement:
+) -> RestaurantSettlement | None:
+    if restaurant.approved_at and week_start < restaurant.approved_at.date():
+        return None  # skip pre-approval weeks
+
     orders_qs = qualifying_orders_for_week(
         restaurant,
         week_start,
@@ -124,6 +127,15 @@ def generate_settlement_for_branch(
         branch=branch,
     )
     order_count = orders_qs.count()
+    existing_settlement = RestaurantSettlement.objects.filter(
+        restaurant=restaurant,
+        branch=branch,
+        week_start=week_start,
+        week_end=week_end,
+    ).first()
+    if order_count == 0 and existing_settlement is None:
+        return None  # no orders, no record needed
+
     gross = _quantize_money(
         sum((order.total_amount for order in orders_qs), Decimal('0')),
     )
@@ -192,9 +204,11 @@ def generate_weekly_settlements_for_all(week_start: date | None = None) -> list[
         if not branches.exists():
             continue
         for branch in branches:
-            results.append(
-                generate_settlement_for_branch(restaurant, branch, week_start, week_end),
+            settlement = generate_settlement_for_branch(
+                restaurant, branch, week_start, week_end,
             )
+            if settlement is not None:
+                results.append(settlement)
     return results
 
 
@@ -210,9 +224,13 @@ def sync_branch_settlements(
     for offset in range(weeks_back):
         week_start = current_start - timedelta(weeks=offset)
         week_end = week_start + timedelta(days=6)
-        settlements.append(
-            generate_settlement_for_branch(restaurant, branch, week_start, week_end),
+        if restaurant.approved_at and week_start < restaurant.approved_at.date():
+            continue  # skip pre-approval weeks
+        settlement = generate_settlement_for_branch(
+            restaurant, branch, week_start, week_end,
         )
+        if settlement is not None:
+            settlements.append(settlement)
     return settlements
 
 

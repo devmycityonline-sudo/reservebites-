@@ -36,10 +36,10 @@ const UploadHintIcons = ({ hints, label = 'Suggested shots' }: UploadHintIconsPr
       {hints.map(({ Icon, label: hintLabel }) => (
         <div
           key={hintLabel}
-          className="flex h-16 w-16 flex-col items-center justify-center rounded-lg border border-dashed border-orange-200 bg-orange-50/60 sm:h-20 sm:w-20"
+          className="flex h-auto min-w-[72px] flex-col items-center justify-center rounded-lg border border-dashed border-orange-200 bg-orange-50/60 px-2 py-2 sm:min-w-[96px]"
         >
-          <Icon className="h-6 w-6 text-primary/80" strokeWidth={1.75} />
-          <span className="mt-1 text-center text-[9px] font-medium leading-tight text-muted-foreground">
+          <Icon className="h-6 w-6 shrink-0 text-primary/80" strokeWidth={1.75} />
+          <span className="mt-1 whitespace-nowrap text-center text-[10px] font-medium leading-tight text-muted-foreground">
             {hintLabel}
           </span>
         </div>

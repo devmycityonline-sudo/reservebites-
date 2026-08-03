@@ -196,31 +196,6 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
           </div>
         ) : null}
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <FormField label="Latitude" htmlFor="latitude">
-            <input
-              id="latitude"
-              type="number"
-              step="any"
-              value={form.latitude}
-              onChange={(e) => onChange({ latitude: parseFloat(e.target.value) || 0 })}
-              placeholder="e.g. 23.0225"
-              className={inputClass}
-            />
-          </FormField>
-          <FormField label="Longitude" htmlFor="longitude">
-            <input
-              id="longitude"
-              type="number"
-              step="any"
-              value={form.longitude}
-              onChange={(e) => onChange({ longitude: parseFloat(e.target.value) || 0 })}
-              placeholder="e.g. 72.5714"
-              className={inputClass}
-            />
-          </FormField>
-        </div>
-
         <div className="mt-6" data-field="address">
           <p className="mb-3 text-sm font-medium text-foreground">Restaurant address details</p>
           <p className="mb-3 text-xs text-muted-foreground">
@@ -228,7 +203,7 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
           </p>
           {fieldErrors.address ? <p className="mb-3 text-sm text-red-500">{fieldErrors.address}</p> : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Shop / building number" htmlFor="shopNo">
+            <FormField label="Shop / building number" htmlFor="shopNo" error={fieldErrors.shopNo}>
               <input
                 id="shopNo"
                 value={form.shopNo}
@@ -237,7 +212,7 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
                 className={inputClass}
               />
             </FormField>
-            <FormField label="Floor / tower" htmlFor="floor">
+            <FormField label="Floor / tower" htmlFor="floor" error={fieldErrors.floor}>
               <input
                 id="floor"
                 value={form.floor}
@@ -274,7 +249,7 @@ const Step1RestaurantInfo = ({ form, onChange, fieldErrors }: Props) => {
               />
             </FormField>
           </div>
-          <FormField label="Nearby landmark" htmlFor="landmark" className="mt-4">
+          <FormField label="Nearby landmark" htmlFor="landmark" error={fieldErrors.landmark} className="mt-4">
             <input
               id="landmark"
               value={form.landmark}

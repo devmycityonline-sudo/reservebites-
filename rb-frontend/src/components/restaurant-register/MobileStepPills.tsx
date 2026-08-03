@@ -1,13 +1,15 @@
 import { motion } from 'framer-motion';
 
-import DocumentsChecklist from '@/components/restaurant-register/DocumentsChecklist';
+import DocumentsChecklist, {
+  type DocCompletionStatus,
+} from '@/components/restaurant-register/DocumentsChecklist';
 import { PARTNER_STEPS, TOTAL_REGISTER_STEPS } from '@/constants/restaurantPartnerImages';
 import { cn } from '@/lib/utils';
 
 type MobileStepPillsProps = {
   activeStep: number;
   completedSteps?: number[];
-  docCompletion?: Record<string, boolean>;
+  docCompletion?: Record<string, DocCompletionStatus>;
   onStepClick?: (step: number) => void;
 };
 

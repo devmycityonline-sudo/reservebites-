@@ -205,7 +205,7 @@ export type FlexibleOperatingHours = Record<DayKey, DayFlexibleHours>;
 
 export const MAX_CUISINE_SELECTIONS = 7;
 
-export const IMAGE_UPLOAD_HINT = 'jpeg, png or jpg · max 5MB each';
+export const IMAGE_UPLOAD_HINT = 'jpeg, png or jpg · max 5MB each · up to 15';
 
 const newSlotId = () => `slot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -223,6 +223,94 @@ export const defaultFlexibleOperatingHours = (): FlexibleOperatingHours =>
 
 export function dayHasOpenFlexibleSlot(day: DayFlexibleHours): boolean {
   return day.is_open && day.slots.length > 0;
+}
+
+/** HH:MM comparison — works for 24h strings from <input type="time">. */
+export function flexibleSlotsOverlap(
+  a: Pick<FlexibleTimeSlot, 'open' | 'close'>,
+  b: Pick<FlexibleTimeSlot, 'open' | 'close'>,
+): boolean {
+  return a.open < b.close && a.close > b.open;
+}
+
+export function isExactFlexibleSlotDuplicate(
+  a: Pick<FlexibleTimeSlot, 'open' | 'close'>,
+  b: Pick<FlexibleTimeSlot, 'open' | 'close'>,
+): boolean {
+  return a.open === b.open && a.close === b.close;
+}
+
+export type FlexibleSlotConflict =
+  | { type: 'order'; message: string; slotId?: string }
+  | { type: 'duplicate'; message: string }
+  | { type: 'overlap'; message: string };
+
+/** Returns the first conflict in a day's slots, or null if valid. */
+export function findDayFlexibleSlotConflict(day: DayFlexibleHours): FlexibleSlotConflict | null {
+  if (!day.is_open) return null;
+
+  for (const slot of day.slots) {
+    if (!slot.open || !slot.close || slot.close <= slot.open) {
+      return {
+        type: 'order',
+        message: 'Closing time must be after opening time',
+        slotId: slot.id,
+      };
+    }
+  }
+
+  for (let i = 0; i < day.slots.length; i += 1) {
+    for (let j = i + 1; j < day.slots.length; j += 1) {
+      const a = day.slots[i];
+      const b = day.slots[j];
+      if (isExactFlexibleSlotDuplicate(a, b)) {
+        return {
+          type: 'duplicate',
+          message: 'Duplicate time slots are not allowed on the same day',
+        };
+      }
+      if (flexibleSlotsOverlap(a, b)) {
+        return {
+          type: 'overlap',
+          message: 'Time slots on the same day cannot overlap',
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function validateFlexibleOperatingHours(
+  hours: FlexibleOperatingHours,
+  label = 'schedule',
+): string | null {
+  for (const day of DAYS) {
+    const conflict = findDayFlexibleSlotConflict(hours[day.key]);
+    if (conflict) {
+      return `${day.label}: ${conflict.message}`;
+    }
+  }
+  return null;
+}
+
+/** Whether `candidate` can be added alongside existing slots (excludes itself by id if present). */
+export function canAddFlexibleSlot(
+  existing: FlexibleTimeSlot[],
+  candidate: Pick<FlexibleTimeSlot, 'open' | 'close'>,
+): FlexibleSlotConflict | null {
+  if (!candidate.open || !candidate.close || candidate.close <= candidate.open) {
+    return { type: 'order', message: 'Closing time must be after opening time' };
+  }
+  for (const slot of existing) {
+    if (isExactFlexibleSlotDuplicate(slot, candidate)) {
+      return { type: 'duplicate', message: 'This slot overlaps with an existing slot' };
+    }
+    if (flexibleSlotsOverlap(slot, candidate)) {
+      return { type: 'overlap', message: 'This slot overlaps with an existing slot' };
+    }
+  }
+  return null;
 }
 
 export function isFlexibleOperatingHours(value: unknown): value is FlexibleOperatingHours {

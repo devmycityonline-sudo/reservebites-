@@ -1,3 +1,4 @@
+import { isValidWalkInIndianMobile } from '@/lib/validatePhone';
 import {
   buildPartnerAddressLine1,
   resolveEffectiveDeliveryHours,
@@ -8,11 +9,19 @@ import {
   dayHasOpenFlexibleSlot,
   MAX_CUISINE_SELECTIONS,
   normalizeFlexibleOperatingHours,
+  validateFlexibleOperatingHours,
 } from '@/types/restaurantRegister';
 
 export type RegisterFieldErrors = Record<string, string>;
 
 const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const BANK_ACCOUNT_RE = /^\d{9,18}$/;
+const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+const SHOP_FLOOR_RE = /^[a-zA-Z0-9\s\-,/]+$/;
+const LOCALITY_LANDMARK_RE = /^[a-zA-Z0-9\s\-,\.]+$/;
+const CITY_RE = /^[a-zA-Z\s]+$/;
 
 export function validateRegisterStep1(form: PartnerRegisterForm): RegisterFieldErrors {
   const errors: RegisterFieldErrors = {};
@@ -23,24 +32,54 @@ export function validateRegisterStep1(form: PartnerRegisterForm): RegisterFieldE
   if (!form.fullName.trim()) {
     errors.fullName = 'Full name is required';
   }
-  if (!/^\d{10}$/.test(form.phone)) {
-    errors.phone = 'Enter a valid 10-digit phone number';
+  if (!isValidWalkInIndianMobile(form.phone)) {
+    errors.phone = 'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.';
   }
-  if (!form.sameAsOwnerPhone && !/^\d{10}$/.test(form.contactPhone || '')) {
-    errors.contactPhone = 'Enter a valid 10-digit contact phone number';
+  if (!form.sameAsOwnerPhone && !isValidWalkInIndianMobile(form.contactPhone || '')) {
+    errors.contactPhone = 'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.';
   }
-  if (!form.locality.trim()) {
+
+  const shopNo = form.shopNo.trim();
+  if (shopNo && !SHOP_FLOOR_RE.test(shopNo)) {
+    errors.shopNo =
+      'Shop / building number can only include letters, numbers, spaces, hyphens, commas, and /';
+  }
+
+  const floor = form.floor.trim();
+  if (floor && !SHOP_FLOOR_RE.test(floor)) {
+    errors.floor =
+      'Floor / tower can only include letters, numbers, spaces, hyphens, commas, and /';
+  }
+
+  const locality = form.locality.trim();
+  if (!locality) {
     errors.locality = 'Area / locality is required';
+  } else if (!LOCALITY_LANDMARK_RE.test(locality) || !/[a-zA-Z]/.test(locality)) {
+    errors.locality =
+      'Area / locality must include letters and can only use letters, numbers, spaces, hyphens, commas, and periods';
   }
+
   if (!buildPartnerAddressLine1(form)) {
     errors.address = 'Complete restaurant address (shop/building or area details)';
   }
+
   if (!/^\d{6}$/.test(form.pincode)) {
     errors.pincode = 'Enter a valid 6-digit pincode';
   }
-  if (!form.city.trim()) {
+
+  const city = form.city.trim();
+  if (!city) {
     errors.city = 'City is required';
+  } else if (!CITY_RE.test(city)) {
+    errors.city = 'City can only include letters and spaces';
   }
+
+  const landmark = form.landmark.trim();
+  if (landmark && !LOCALITY_LANDMARK_RE.test(landmark)) {
+    errors.landmark =
+      'Landmark can only include letters, numbers, spaces, hyphens, commas, and periods';
+  }
+
   if (!form.numberOfOutlets || form.numberOfOutlets < 1) {
     errors.numberOfOutlets = 'Enter at least 1 outlet';
   }
@@ -48,10 +87,12 @@ export function validateRegisterStep1(form: PartnerRegisterForm): RegisterFieldE
   return errors;
 }
 
+const MAX_MENU_IMAGES = 15;
+
 export function validateRegisterStep2(
   form: PartnerRegisterForm,
   files: PartnerRegisterFiles,
-  previewCounts?: { restaurant?: number; profileImage?: boolean },
+  previewCounts?: { restaurant?: number; profileImage?: boolean; menu?: number },
 ): RegisterFieldErrors {
   const errors: RegisterFieldErrors = {};
   const hasDelivery = form.serviceTypes.includes('delivery');
@@ -59,6 +100,14 @@ export function validateRegisterStep2(
 
   if (!files.profileImage && !(previewCounts?.profileImage ?? false)) {
     errors.profileImage = 'Upload a cover / listing image';
+  }
+
+  const menuCount =
+    files.deliveryMenuImages.length || (previewCounts?.menu ?? 0);
+  if (menuCount === 0) {
+    errors.menuImages = 'Please upload at least 1 menu image';
+  } else if (files.deliveryMenuImages.length > MAX_MENU_IMAGES) {
+    errors.menuImages = 'Maximum 15 menu images allowed';
   }
 
   if (!form.cuisineTypes.length) {
@@ -85,6 +134,9 @@ export function validateRegisterStep2(
       : rawDelivery;
     if (!Object.values(deliveryHours).some(dayHasOpenFlexibleSlot)) {
       errors.deliveryHours = 'Set at least one open delivery day with a time slot';
+    } else {
+      const scheduleError = validateFlexibleOperatingHours(deliveryHours, 'delivery');
+      if (scheduleError) errors.deliveryHours = scheduleError;
     }
   }
 
@@ -92,6 +144,9 @@ export function validateRegisterStep2(
     const diningHours = normalizeFlexibleOperatingHours(form.diningHours);
     if (!Object.values(diningHours).some(dayHasOpenFlexibleSlot)) {
       errors.diningHours = 'Set at least one open dine-in day with a time slot';
+    } else {
+      const scheduleError = validateFlexibleOperatingHours(diningHours, 'dine-in');
+      if (scheduleError) errors.diningHours = scheduleError;
     }
   }
 
@@ -101,7 +156,7 @@ export function validateRegisterStep2(
 export function isRegisterStep2Ready(
   form: PartnerRegisterForm,
   files: PartnerRegisterFiles,
-  previewCounts?: { restaurant?: number; profileImage?: boolean },
+  previewCounts?: { restaurant?: number; profileImage?: boolean; menu?: number },
 ): boolean {
   return Object.keys(validateRegisterStep2(form, files, previewCounts)).length === 0;
 }
@@ -125,11 +180,26 @@ export function validateRegisterStep3(
   if (form.fssaiNumber && !form.fssaiExpiry) {
     errors.fssaiExpiry = 'FSSAI expiry date is required when FSSAI number is provided';
   }
+  if (form.fssaiNumber && form.fssaiExpiry) {
+    const today = new Date().toISOString().split('T')[0];
+    if (form.fssaiExpiry < today) {
+      errors.fssaiExpiry = 'FSSAI license must not be expired.';
+    }
+  }
   if ((form.fssaiNumber || form.fssaiExpiry) && !files.fssaiDocument) {
     errors.fssaiDocument = 'Upload your FSSAI license document when FSSAI details are provided';
   }
   if (files.fssaiDocument && form.fssaiNumber.length !== 14) {
     errors.fssaiNumber = 'Enter the 14-digit FSSAI number for the uploaded document';
+  }
+
+  const gstNumber = form.gstNumber.trim().toUpperCase();
+  if (form.showGst || gstNumber) {
+    if (!gstNumber) {
+      errors.gstNumber = 'Enter your GST number';
+    } else if (!GSTIN_RE.test(gstNumber)) {
+      errors.gstNumber = 'Enter a valid 15-character GST number';
+    }
   }
 
   if (!panRegex.test(form.panNumber)) {
@@ -146,14 +216,18 @@ export function validateRegisterStep3(
   }
   if (!form.accountNumber) {
     errors.accountNumber = 'Account number is required';
+  } else if (!BANK_ACCOUNT_RE.test(form.accountNumber)) {
+    errors.accountNumber = 'Account number must be 9–18 digits';
   }
   if (!form.confirmAccountNumber) {
     errors.confirmAccountNumber = 'Confirm your account number';
   } else if (form.accountNumber !== form.confirmAccountNumber) {
     errors.confirmAccountNumber = 'Account numbers do not match';
   }
-  if (form.ifscCode.length !== 11) {
-    errors.ifscCode = 'IFSC code must be 11 characters';
+  if (!form.ifscCode) {
+    errors.ifscCode = 'IFSC code is required';
+  } else if (!IFSC_RE.test(form.ifscCode.toUpperCase())) {
+    errors.ifscCode = 'Enter a valid 11-character IFSC code';
   }
   if (!form.accountType) {
     errors.accountType = 'Select account type';

@@ -1,3 +1,4 @@
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -9,7 +10,10 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rb.models import Branch, Restaurant, User
 from rb.order_models import Order
 from rb.settlement_models import RestaurantSettlement
-from rb.services.settlement_service import sync_branch_settlements
+from rb.services.settlement_service import (
+    generate_settlement_for_branch,
+    sync_branch_settlements,
+)
 
 UserModel = get_user_model()
 
@@ -130,7 +134,36 @@ class RestaurantSettlementTests(APITestCase):
         self.assertEqual(main_response.status_code, status.HTTP_200_OK)
         self.assertEqual(other_response.status_code, status.HTTP_200_OK)
         self.assertEqual(main_response.data['data']['current_week']['total_orders'], 1)
-        self.assertEqual(other_response.data['data']['current_week']['total_orders'], 0)
+        # Zero-order weeks are not created / are filtered from the owner list.
+        self.assertIsNone(other_response.data['data']['current_week'])
+        self.assertEqual(other_response.data['data']['results'], [])
+
+    def test_settlement_skips_pre_approval_weeks(self):
+        self.restaurant.approved_at = timezone.make_aware(datetime(2026, 7, 30, 12, 0, 0))
+        self.restaurant.save(update_fields=['approved_at'])
+        RestaurantSettlement.objects.filter(restaurant=self.restaurant).delete()
+
+        pre_start = date(2026, 7, 20)  # week before approval (Mon)
+        pre_end = date(2026, 7, 26)
+        result = generate_settlement_for_branch(
+            self.restaurant, self.branch, pre_start, pre_end,
+        )
+        self.assertIsNone(result)
+        self.assertFalse(
+            RestaurantSettlement.objects.filter(
+                restaurant=self.restaurant,
+                branch=self.branch,
+                week_start=pre_start,
+            ).exists()
+        )
+
+        sync_branch_settlements(self.restaurant, self.branch, weeks_back=8)
+        self.assertFalse(
+            RestaurantSettlement.objects.filter(
+                restaurant=self.restaurant,
+                week_start__lt=self.restaurant.approved_at.date(),
+            ).exists()
+        )
 
     def test_settlement_uses_restaurant_commission_rate(self):
         """Option A: flat Restaurant.commission_rate, not hardcoded 15%."""
@@ -146,8 +179,20 @@ class RestaurantSettlementTests(APITestCase):
         self.assertEqual(settlement.net_payout, Decimal('450.00'))
 
     def test_admin_mark_settlement_paid_via_new_api(self):
+        from rb.settlement_models import PayoutBankDetail
+
         sync_branch_settlements(self.restaurant, self.branch, weeks_back=1)
         settlement = RestaurantSettlement.objects.filter(restaurant=self.restaurant).first()
+        PayoutBankDetail.objects.update_or_create(
+            restaurant=self.restaurant,
+            defaults={
+                'account_holder_name': 'Settlement Owner',
+                'account_number': '1234567890',
+                'ifsc_code': 'HDFC0001234',
+                'bank_name': 'HDFC',
+                'is_verified': True,
+            },
+        )
         response = self.admin_client.post(
             f'/api/admin/settlements/{settlement.id}/mark-paid/',
             {'transaction_id': 'UTR123456'},

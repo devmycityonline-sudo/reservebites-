@@ -34,6 +34,7 @@ import {
   defaultFlexibleOperatingHours,
   normalizeFlexibleOperatingHours,
   toBackendFlexibleOperatingHours,
+  validateFlexibleOperatingHours,
   type FlexibleOperatingHours,
 } from '@/types/restaurantRegister';
 
@@ -152,6 +153,11 @@ const OwnerBranchForm = () => {
     const hasOpenDay = DAYS.some((day) => dayHasOpenFlexibleSlot(form.operating_hours[day.key]));
     if (!hasOpenDay) {
       setHoursError('At least one day must be open with a time slot');
+      return false;
+    }
+    const scheduleError = validateFlexibleOperatingHours(form.operating_hours);
+    if (scheduleError) {
+      setHoursError(scheduleError);
       return false;
     }
     setHoursError('');

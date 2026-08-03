@@ -107,6 +107,20 @@ class PaymentRegressionTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('Online payments must use the checkout payment flow', str(response.data))
 
+    def test_drive_through_cash_order_succeeds(self):
+        response = self.client.post(
+            '/api/orders/drive-through/',
+            self._drive_payload(payment_method='cash'),
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        payload = response.data.get('data', response.data)
+        order = Order.objects.get(order_number=payload['order_number'])
+        self.assertEqual(order.service_type, Order.ServiceType.DRIVE_THROUGH)
+        self.assertEqual(order.payment_method, 'cash')
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+        self.assertTrue(order.invoice_number)
+
     def test_takeaway_cash_still_works(self):
         response = self.client.post('/api/orders/takeaway/', self._takeaway_payload(), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)

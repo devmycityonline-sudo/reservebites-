@@ -1,8 +1,12 @@
 import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 
 import FormField from '@/components/restaurant-register/FormField';
 import {
   DAYS,
+  canAddFlexibleSlot,
+  findDayFlexibleSlotConflict,
   type DayKey,
   type DayFlexibleHours,
   type FlexibleOperatingHours,
@@ -31,6 +35,17 @@ type DayWiseSlotHoursGridProps = {
 };
 
 const DayWiseSlotHoursGrid = ({ value, onChange, error }: DayWiseSlotHoursGridProps) => {
+  const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
+
+  const clearSlotError = (slotId: string) => {
+    setSlotErrors((prev) => {
+      if (!prev[slotId]) return prev;
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
+  };
+
   const updateDay = (key: DayKey, patch: Partial<FlexibleOperatingHours[DayKey]>) => {
     onChange({
       ...value,
@@ -40,22 +55,48 @@ const DayWiseSlotHoursGrid = ({ value, onChange, error }: DayWiseSlotHoursGridPr
 
   const updateSlot = (dayKey: DayKey, slotId: string, patch: Partial<FlexibleTimeSlot>) => {
     const day = value[dayKey];
-    updateDay(dayKey, {
-      slots: day.slots.map((slot) => (slot.id === slotId ? { ...slot, ...patch } : slot)),
-    });
+    const nextSlots = day.slots.map((slot) => (slot.id === slotId ? { ...slot, ...patch } : slot));
+    const updated = nextSlots.find((slot) => slot.id === slotId);
+    if (updated && patch.close !== undefined) {
+      if (updated.close && updated.open && updated.close <= updated.open) {
+        setSlotErrors((prev) => ({
+          ...prev,
+          [slotId]: 'Closing time must be after opening time',
+        }));
+      } else {
+        clearSlotError(slotId);
+      }
+    } else if (updated && patch.open !== undefined) {
+      if (updated.close && updated.open && updated.close <= updated.open) {
+        setSlotErrors((prev) => ({
+          ...prev,
+          [slotId]: 'Closing time must be after opening time',
+        }));
+      } else {
+        clearSlotError(slotId);
+      }
+    }
+    updateDay(dayKey, { slots: nextSlots });
   };
 
   const addSlot = (dayKey: DayKey) => {
     const day = value[dayKey];
+    const candidate = { open: '12:00', close: '17:00' };
+    const conflict = canAddFlexibleSlot(day.slots, candidate);
+    if (conflict) {
+      toast.error(conflict.message);
+      return;
+    }
     updateDay(dayKey, {
       is_open: true,
-      slots: [...day.slots, { id: newSlotId(), open: '12:00', close: '17:00' }],
+      slots: [...day.slots, { id: newSlotId(), ...candidate }],
     });
   };
 
   const removeSlot = (dayKey: DayKey, slotId: string) => {
     const day = value[dayKey];
     const nextSlots = day.slots.filter((slot) => slot.id !== slotId);
+    clearSlotError(slotId);
     updateDay(dayKey, {
       slots: nextSlots,
       is_open: nextSlots.length > 0,
@@ -64,11 +105,35 @@ const DayWiseSlotHoursGrid = ({ value, onChange, error }: DayWiseSlotHoursGridPr
 
   const applyDayToAll = (sourceKey: DayKey) => {
     const source = value[sourceKey];
+    const sourceConflict = findDayFlexibleSlotConflict(source);
+    if (sourceConflict) {
+      toast.warning(
+        `Cannot apply ${FULL_DAY_LABELS[sourceKey]} to all days — fix overlapping or invalid slots first.`,
+      );
+      return;
+    }
+
     const next = { ...value };
+    const skipped: string[] = [];
     (Object.keys(next) as DayKey[]).forEach((day) => {
-      next[day] = cloneDayHours(source);
+      if (day === sourceKey) {
+        next[day] = cloneDayHours(source);
+        return;
+      }
+      // Replacing the day with source slots — only apply when the copy itself is conflict-free
+      // (already checked) and would not introduce a conflict relative to itself.
+      const cloned = cloneDayHours(source);
+      const conflict = findDayFlexibleSlotConflict(cloned);
+      if (conflict) {
+        skipped.push(FULL_DAY_LABELS[day]);
+        return;
+      }
+      next[day] = cloned;
     });
     onChange(next);
+    if (skipped.length) {
+      toast.warning(`Skipped ${skipped.join(', ')} — copied slots conflicted.`);
+    }
   };
 
   return (
@@ -125,42 +190,48 @@ const DayWiseSlotHoursGrid = ({ value, onChange, error }: DayWiseSlotHoursGridPr
                   <div className="space-y-2">
                     {day.slots.map((slot, slotIndex) => {
                       const slotId = `${key}-slot-${slot.id}`;
+                      const slotError = slotErrors[slot.id];
                       return (
-                        <div key={slot.id} className="flex items-center gap-2">
-                          <div className="flex flex-col">
-                            <span className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-400">
-                              Opens at
-                            </span>
-                            <input
-                              id={`${slotId}-open`}
-                              type="time"
-                              value={slot.open}
-                              onChange={(e) => updateSlot(key, slot.id, { open: e.target.value })}
-                              className="w-32 rounded-lg border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/15 disabled:bg-gray-100 disabled:text-gray-500"
-                            />
+                        <div key={slot.id} className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <div className="flex flex-col">
+                              <span className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-400">
+                                Opens at
+                              </span>
+                              <input
+                                id={`${slotId}-open`}
+                                type="time"
+                                value={slot.open}
+                                onChange={(e) => updateSlot(key, slot.id, { open: e.target.value })}
+                                className="w-32 rounded-lg border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/15 disabled:bg-gray-100 disabled:text-gray-500"
+                              />
+                            </div>
+                            <span className="mt-4 text-gray-300">→</span>
+                            <div className="flex flex-col">
+                              <span className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-400">
+                                Closes at
+                              </span>
+                              <input
+                                id={`${slotId}-close`}
+                                type="time"
+                                value={slot.close}
+                                onChange={(e) => updateSlot(key, slot.id, { close: e.target.value })}
+                                className="w-32 rounded-lg border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/15 disabled:bg-gray-100 disabled:text-gray-500"
+                              />
+                            </div>
+                            {day.slots.length > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() => removeSlot(key, slot.id)}
+                                className="mt-4 rounded-lg p-1.5 text-gray-300 transition-colors hover:bg-red-50 hover:text-red-400"
+                                aria-label={`Remove time slot ${slotIndex + 1}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
                           </div>
-                          <span className="mt-4 text-gray-300">→</span>
-                          <div className="flex flex-col">
-                            <span className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-400">
-                              Closes at
-                            </span>
-                            <input
-                              id={`${slotId}-close`}
-                              type="time"
-                              value={slot.close}
-                              onChange={(e) => updateSlot(key, slot.id, { close: e.target.value })}
-                              className="w-32 rounded-lg border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/15 disabled:bg-gray-100 disabled:text-gray-500"
-                            />
-                          </div>
-                          {day.slots.length > 1 ? (
-                            <button
-                              type="button"
-                              onClick={() => removeSlot(key, slot.id)}
-                              className="mt-4 rounded-lg p-1.5 text-gray-300 transition-colors hover:bg-red-50 hover:text-red-400"
-                              aria-label={`Remove time slot ${slotIndex + 1}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                          {slotError ? (
+                            <p className="text-xs text-red-500">{slotError}</p>
                           ) : null}
                         </div>
                       );

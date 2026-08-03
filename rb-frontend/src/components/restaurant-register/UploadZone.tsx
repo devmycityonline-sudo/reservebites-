@@ -1,7 +1,11 @@
 import { useRef } from 'react';
 import { ImagePlus } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { cn } from '@/lib/utils';
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/jpg']);
 
 type UploadZoneProps = {
   label: string;
@@ -12,23 +16,59 @@ type UploadZoneProps = {
   onFiles: (files: File[]) => void;
   className?: string;
   linkStyle?: boolean;
+  /** Existing files already selected — used to enforce maxFiles. */
+  currentCount?: number;
+  maxFiles?: number;
 };
 
 const UploadZone = ({
   label,
-  hint = 'jpeg, png or jpg · max 5MB each',
+  hint = 'jpeg, png or jpg · max 5MB each · up to 15',
   accept = 'image/jpeg,image/png,image/jpg',
   multiple = false,
   height = 140,
   onFiles,
   className,
   linkStyle = false,
+  currentCount = 0,
+  maxFiles = 15,
 }: UploadZoneProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const pick = (list: FileList | null) => {
     if (!list?.length) return;
-    onFiles(Array.from(list));
+
+    const incoming = Array.from(list);
+    const accepted: File[] = [];
+    let hitMax = false;
+
+    for (const file of incoming) {
+      if (!ALLOWED_TYPES.has(file.type)) {
+        toast.error('Only JPG and PNG images are accepted');
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        toast.error('Each image must be under 5MB');
+        continue;
+      }
+      if (currentCount + accepted.length >= maxFiles) {
+        hitMax = true;
+        continue;
+      }
+      accepted.push(file);
+    }
+
+    if (hitMax) {
+      toast.error('Maximum 15 menu images allowed');
+    }
+
+    if (accepted.length) {
+      onFiles(accepted);
+    }
+
+    if (inputRef.current) {
+      inputRef.current.value = '';
+    }
   };
 
   return (
