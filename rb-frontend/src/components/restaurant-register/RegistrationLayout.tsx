@@ -15,6 +15,11 @@ import FullScreenLoader from '@/components/restaurant-register/FullScreenLoader'
 import { partnerFormToRegister } from '@/types/partnerRegisterForm';
 import { TOTAL_REGISTER_STEPS } from '@/constants/restaurantPartnerImages';
 import { useAuth } from '@/context/AuthContext';
+import {
+  FILE_TOO_LARGE_MESSAGE,
+  PAYLOAD_TOO_LARGE_MESSAGE,
+  largestFileFields,
+} from '@/lib/uploadLimits';
 import { submitPartnerRegistration, saveDraft, updateDraft, deleteDraft } from '@/services/ownerRegisterService';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
 import {
@@ -26,7 +31,8 @@ import {
   type RegisterFieldErrors,
 } from '@/lib/registerValidation';
 import { clearPartnerDraft, getPartnerDraft, savePartnerDraft, saveVerifiedPartnerEmail } from '@/utils/partnerDraftStorage';
-import { draftImagesToFiles, filesToDraftImages } from '@/utils/partnerDraftFiles';
+import { draftImagesToFiles } from '@/utils/partnerDraftFiles';
+import { buildServerDraftData, filesFingerprint } from '@/utils/partnerDraftPayload';
 import {
   partnerFormToApplicationDetailAsync,
   savePartnerApplication,
@@ -92,6 +98,15 @@ const REGISTER_API_FIELD_MAP: Record<string, { step: number; field: string }> = 
   bank_account_number: { step: 3, field: 'accountNumber' },
   business_type: { step: 3, field: 'businessType' },
   aadhar_number: { step: 3, field: 'aadharNumber' },
+  aadhar_document: { step: 3, field: 'aadharDocument' },
+  fssai_document: { step: 3, field: 'fssaiDocument' },
+  pan_document: { step: 3, field: 'panDocument' },
+  gst_document: { step: 3, field: 'gstDocument' },
+  cancelled_cheque: { step: 3, field: 'cancelledCheque' },
+  cancelled_cheque_document: { step: 3, field: 'cancelledCheque' },
+  menu_images: { step: 2, field: 'deliveryMenuImages' },
+  restaurant_images: { step: 2, field: 'restaurantImages' },
+  food_images: { step: 2, field: 'foodImages' },
   ifsc_code: { step: 3, field: 'ifscCode' },
   account_holder_name: { step: 3, field: 'accountHolderName' },
 };
@@ -187,6 +202,8 @@ const RegistrationLayout = ({
   const isSaving = useRef(false);
   const pendingSave = useRef<boolean>(false);
   const restoringFiles = useRef(true);
+  /** Last file fingerprint successfully considered for server image embed. */
+  const lastEmbeddedFilesFp = useRef<string>('');
 
   useEffect(() => {
     draftIdRef.current = draftId;
@@ -198,7 +215,10 @@ const RegistrationLayout = ({
     if (initialSavedImages) {
       draftImagesToFiles(initialSavedImages)
         .then((restored) => {
-          if (!cancelled) setFiles(restored);
+          if (!cancelled) {
+            setFiles(restored);
+            lastEmbeddedFilesFp.current = filesFingerprint(restored);
+          }
         })
         .finally(() => {
           if (!cancelled) {
@@ -225,7 +245,10 @@ const RegistrationLayout = ({
     }
     draftImagesToFiles(draft.savedImages)
       .then((restored) => {
-        if (!cancelled) setFiles(restored);
+        if (!cancelled) {
+          setFiles(restored);
+          lastEmbeddedFilesFp.current = filesFingerprint(restored);
+        }
       })
       .finally(() => {
         if (!cancelled) {
@@ -251,23 +274,34 @@ const RegistrationLayout = ({
       isSaving.current = true;
       pendingSave.current = false;
       try {
-        const savedImages = await filesToDraftImages(files);
-        const draftData = {
+        const meta = {
           form,
           step,
           completed,
           serviceTypes: form.serviceTypes,
-          savedImages,
         };
+        const fp = filesFingerprint(files);
+        // Text-only edits must not re-base64 every document on each keystroke.
+        const filesChanged = fp !== lastEmbeddedFilesFp.current;
+        const { data: serverDraftData } = await buildServerDraftData({
+          meta,
+          files,
+          includeImages: filesChanged,
+        });
         const resName = form.restaurantName || 'Untitled Restaurant';
         if (draftIdRef.current != null) {
-          await updateDraft(draftIdRef.current, resName, draftData);
+          await updateDraft(draftIdRef.current, resName, serverDraftData);
         } else {
-          const { data } = await saveDraft(resName, draftData);
+          const { data } = await saveDraft(resName, serverDraftData);
           draftIdRef.current = data.id;
           setDraftId(data.id);
           // Persist draft id in the URL so a plain refresh can auto-resume.
           syncDraftQuery(data.id, step);
+        }
+        // Mark fingerprint synced whether we embedded or intentionally skipped
+        // (oversized) so we don't retry encoding on every subsequent text edit.
+        if (filesChanged) {
+          lastEmbeddedFilesFp.current = fp;
         }
       } catch (err) {
         console.error('Failed to save draft:', err);
@@ -407,10 +441,51 @@ const RegistrationLayout = ({
       });
     } catch (err) {
       if (axios.isAxiosError(err)) {
-        const data = err.response?.data as Record<string, unknown> | undefined;
-        const apiErrors = (data?.errors ?? data) as Record<string, unknown> | undefined;
+        const status = err.response?.status;
+        const data = err.response?.data as Record<string, unknown> | string | undefined;
 
-        if (apiErrors && typeof apiErrors === 'object') {
+        // nginx 413 returns HTML before Django — map to the largest upload fields.
+        if (status === 413) {
+          const oversized = largestFileFields([
+            { field: 'aadharDocument', label: 'Aadhaar', file: files.aadharDocument },
+            { field: 'fssaiDocument', label: 'FSSAI', file: files.fssaiDocument },
+            { field: 'panDocument', label: 'PAN', file: files.panDocument },
+            { field: 'gstDocument', label: 'GST', file: files.gstDocument },
+            { field: 'cancelledCheque', label: 'Bank / cheque', file: files.cancelledCheque },
+            ...files.deliveryMenuImages.map((file, i) => ({
+              field: 'deliveryMenuImages',
+              label: `Menu image ${i + 1}`,
+              file,
+            })),
+            ...files.restaurantImages.map((file, i) => ({
+              field: 'restaurantImages',
+              label: `Restaurant image ${i + 1}`,
+              file,
+            })),
+          ]);
+          const mapped: RegisterFieldErrors = {
+            submit: PAYLOAD_TOO_LARGE_MESSAGE,
+          };
+          for (const item of oversized.slice(0, 3)) {
+            mapped[item.field] = FILE_TOO_LARGE_MESSAGE;
+          }
+          const targetStep = oversized.some((f) =>
+            ['deliveryMenuImages', 'restaurantImages', 'foodImages'].includes(f.field),
+          )
+            ? 2
+            : 3;
+          setFieldErrors(mapped);
+          goToStep(targetStep);
+          toast.error('One or more files are too large to upload.');
+          window.setTimeout(() => scrollToFirstRegisterError(mapped), 50);
+          return;
+        }
+
+        const apiErrors = (
+          data && typeof data === 'object' ? ((data as Record<string, unknown>).errors ?? data) : undefined
+        ) as Record<string, unknown> | undefined;
+
+        if (apiErrors && typeof apiErrors === 'object' && !Array.isArray(apiErrors)) {
           const branchErrors = apiErrors.branches;
           if (Array.isArray(branchErrors)) {
             const first = branchErrors[0] as { errors?: Record<string, string> } | undefined;
@@ -461,14 +536,27 @@ const RegistrationLayout = ({
           }
         }
 
-        const detail = typeof data?.detail === 'string' ? data.detail : null;
-        const message = typeof data?.message === 'string' ? data.message : null;
+        const detail =
+          data && typeof data === 'object' && typeof (data as Record<string, unknown>).detail === 'string'
+            ? ((data as Record<string, unknown>).detail as string)
+            : null;
+        const message =
+          data && typeof data === 'object' && typeof (data as Record<string, unknown>).message === 'string'
+            ? ((data as Record<string, unknown>).message as string)
+            : null;
         setFieldErrors({
-          submit: detail || message || 'Submission failed. Please check your details and try again.',
+          submit:
+            detail ||
+            message ||
+            (status
+              ? `Submission failed (HTTP ${status}). Please fix any highlighted fields and try again.`
+              : 'Submission failed due to a network error. Please check your connection and try again.'),
         });
         return;
       }
-      setFieldErrors({ submit: 'Submission failed. Please try again.' });
+      setFieldErrors({
+        submit: 'Submission failed unexpectedly. Please try again in a moment.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -600,6 +688,16 @@ const RegistrationLayout = ({
                           if (p[key] !== undefined) {
                             setPreviewUrls((prev: typeof previewUrls) => ({ ...prev, [key]: null }));
                           }
+                        });
+                      }}
+                      onUploadReject={(field, message) => {
+                        setFieldErrors((prev) => {
+                          if (!message) {
+                            const next = { ...prev };
+                            delete next[field];
+                            return next;
+                          }
+                          return { ...prev, [field]: message };
                         });
                       }}
                       previewUrls={previewUrls}

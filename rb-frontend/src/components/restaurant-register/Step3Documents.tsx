@@ -17,6 +17,7 @@ type Props = {
   docCompletion: Record<string, DocCompletionStatus>;
   onChange: (patch: Partial<PartnerRegisterForm>) => void;
   onFiles: (patch: Partial<PartnerRegisterFiles>) => void;
+  onUploadReject?: (field: string, message: string) => void;
   fieldErrors: RegisterFieldErrors;
   previewUrls?: {
     fssaiDocument: string | null;
@@ -44,6 +45,7 @@ const Step3Documents = ({
   docCompletion,
   onChange,
   onFiles,
+  onUploadReject,
   fieldErrors,
   previewUrls = null,
   onClearPreviewUrl,
@@ -98,6 +100,7 @@ const Step3Documents = ({
               previewUrl={previewUrls?.aadharDocument}
               onClearPreview={() => onClearPreviewUrl?.('aadharDocument')}
               onFile={(f) => onFiles({ aadharDocument: f })}
+              onReject={(message) => onUploadReject?.('aadharDocument', message)}
             />
             <p className="mt-1 text-xs text-muted-foreground">Upload front side of owner&apos;s Aadhaar card (JPG, PNG, or PDF)</p>
           </FormField>
@@ -135,6 +138,7 @@ const Step3Documents = ({
               previewUrl={previewUrls?.fssaiDocument}
               onClearPreview={() => onClearPreviewUrl?.('fssaiDocument')}
               onFile={(f) => onFiles({ fssaiDocument: f })}
+              onReject={(message) => onUploadReject?.('fssaiDocument', message)}
             />
           </FormField>
         </div>
@@ -175,6 +179,7 @@ const Step3Documents = ({
               previewUrl={previewUrls?.panDocument}
               onClearPreview={() => onClearPreviewUrl?.('panDocument')}
               onFile={(f) => onFiles({ panDocument: f })}
+              onReject={(message) => onUploadReject?.('panDocument', message)}
             />
           </FormField>
         </div>
@@ -269,6 +274,7 @@ const Step3Documents = ({
               previewUrl={previewUrls?.cancelledCheque}
               onClearPreview={() => onClearPreviewUrl?.('cancelledCheque')}
               onFile={(f) => onFiles({ cancelledCheque: f })}
+              onReject={(message) => onUploadReject?.('cancelledCheque', message)}
             />
             <p className="mt-1 text-xs text-muted-foreground">Upload scanned copy of a cancelled cheque</p>
           </FormField>
@@ -321,6 +327,7 @@ const Step3Documents = ({
                 previewUrl={previewUrls?.gstDocument}
                 onClearPreview={() => onClearPreviewUrl?.('gstDocument')}
                 onFile={(f) => onFiles({ gstDocument: f })}
+                onReject={(message) => onUploadReject?.('gstDocument', message)}
               />
             </FormField>
           </div>

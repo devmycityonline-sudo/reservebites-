@@ -259,8 +259,19 @@ const OwnerSettlements = () => {
                     <p className="text-xl font-bold">{currentWeek.total_orders}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Gross</p>
+                    <p
+                      className="text-xs text-muted-foreground"
+                      title="Pre-tax restaurant revenue (item subtotal + restaurant GST − restaurant-funded discounts). Excludes platform fee and platform GST."
+                    >
+                      Gross{" "}
+                      <span className="font-normal normal-case tracking-normal text-slate-400">
+                        (pre-tax restaurant revenue)
+                      </span>
+                    </p>
                     <p className="text-xl font-bold">{formatInr(currentWeek.gross_amount)}</p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Tax collected is remitted separately and is not included in Gross.
+                    </p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Commission ({currentWeek.commission_rate}%)</p>
@@ -291,7 +302,13 @@ const OwnerSettlements = () => {
                       <tr className="border-b text-left text-muted-foreground">
                         <th className="px-3 py-2">Week</th>
                         <th className="px-3 py-2">Orders</th>
-                        <th className="px-3 py-2">Gross</th>
+                        <th
+                          className="px-3 py-2"
+                          title="Pre-tax restaurant revenue used as the commission base"
+                        >
+                          Gross{" "}
+                          <span className="font-normal text-slate-400">(pre-tax)</span>
+                        </th>
                         <th className="px-3 py-2">Commission</th>
                         <th className="px-3 py-2">Net payout</th>
                         <th className="px-3 py-2">Status</th>

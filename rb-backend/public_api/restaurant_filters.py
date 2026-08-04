@@ -47,18 +47,27 @@ def _parse_coord(value):
 
 def annotate_branch_distance_km(qs, lat: float, lng: float):
     """Haversine distance (km) from customer coords to branch pin; missing pins → far away."""
+    from rb.models import Branch
+
+    table = Branch._meta.db_table
     return qs.annotate(
         distance_km=Coalesce(
             RawSQL(
-                """(
+                f"""(
                     6371 * acos(
                         least(
                             1.0,
                             greatest(
                                 -1.0,
+<<<<<<< HEAD
                                 cos(radians(%s)) * cos(radians(`branches`.`latitude`))
                                 * cos(radians(`branches`.`longitude`) - radians(%s))
                                 + sin(radians(%s)) * sin(radians(`branches`.`latitude`))
+=======
+                                cos(radians(%s)) * cos(radians(`{table}`.`latitude`))
+                                * cos(radians(`{table}`.`longitude`) - radians(%s))
+                                + sin(radians(%s)) * sin(radians(`{table}`.`latitude`))
+>>>>>>> ee4c79970ab1b21049ab298bd119a96b6c6825b7
                             )
                         )
                     )
@@ -200,6 +209,33 @@ def _branch_avg_prep_subquery():
     )
 
 
+def _branch_min_menu_price_subquery():
+    return (
+        MenuItem.objects.filter(
+            branch_id=OuterRef('pk'),
+            is_active=True,
+            is_available=True,
+        )
+        .values('branch_id')
+        .annotate(min_price=Min('base_price'))
+        .values('min_price')[:1]
+    )
+
+
+def _annotate_branch_sort_cost(qs):
+    """Prefer restaurant avg_cost_for_two; fall back to cheapest active menu item."""
+    from django.db.models import DecimalField
+
+    return qs.annotate(
+        sort_cost=Coalesce(
+            'restaurant__avg_cost_for_two',
+            Subquery(_branch_min_menu_price_subquery(), output_field=DecimalField(max_digits=10, decimal_places=2)),
+            Value(Decimal('999999.00')),
+            output_field=DecimalField(max_digits=10, decimal_places=2),
+        ),
+    )
+
+
 def _annotate_branch_avg_prep(qs):
     return qs.annotate(
         branch_avg_prep=Coalesce(
@@ -247,7 +283,9 @@ def apply_public_restaurant_sort(
     if sort == 'rating':
         return qs.order_by('-review_avg', 'restaurant__name', 'name')
     if sort in ('cost_low', 'costlow'):
-        return qs.order_by('restaurant__avg_cost_for_two', 'restaurant__name', 'name')
+        return _annotate_branch_sort_cost(qs).order_by('sort_cost', 'restaurant__name', 'name')
+    if sort in ('cost_high', 'costhigh'):
+        return _annotate_branch_sort_cost(qs).order_by('-sort_cost', 'restaurant__name', 'name')
     if sort == 'fastest':
         return _annotate_branch_avg_prep(qs).order_by('branch_avg_prep', 'restaurant__name', 'name')
     if sort == 'distance' and has_distance:

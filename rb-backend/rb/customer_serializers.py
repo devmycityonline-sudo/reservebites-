@@ -844,19 +844,25 @@ class AddToCartSerializer(serializers.Serializer):
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
+    tax_category_name = serializers.SerializerMethodField()
+
     class Meta:
         model = OrderItem
         fields = [
             'id', 'menu_item', 'menu_item_name', 'variant_name',
             'quantity', 'unit_price', 'addons_snapshot', 'components_snapshot',
             'addons_total', 'item_total', 'special_instructions',
-            'hsn_sac_code', 'taxable_value',
+            'hsn_sac_code', 'tax_category_name', 'taxable_value',
             'undiscounted_taxable_value', 'line_discount_amount',
             'tax_reducing_discount', 'discount_funded_by',
             'cgst_percent', 'sgst_percent', 'igst_percent', 'cess_percent',
             'cgst_amount', 'sgst_amount', 'igst_amount', 'cess_amount', 'tax_amount',
             'tax_liable_entity',
         ]
+
+    def get_tax_category_name(self, obj):
+        cat = getattr(obj, 'tax_category', None)
+        return cat.name if cat else ''
 
 
 class OrderStatusLogSerializer(serializers.ModelSerializer):
@@ -1435,6 +1441,10 @@ class PlaceOrderSerializer(serializers.Serializer):
             else None
         )
 
+        from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+        invoice_number = allocate_next_invoice_number(cart.branch)
+        invoice_fy = indian_financial_year()
         with transaction.atomic():
             order = Order.objects.create(
                 user=user,
@@ -1450,8 +1460,10 @@ class PlaceOrderSerializer(serializers.Serializer):
                 delivery_fee=delivery_fee,
                 tax_amount=tax_amount,
                 total_amount=total_amount,
+                invoice_number=invoice_number,
+                invoice_financial_year=invoice_fy,
             )
-            apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+            apply_tax_result_to_order(order, tax_result, assign_invoice=False)
             # Preserve loyalty split in discount fields
             order.discount_amount = discount_amount
             order.loyalty_discount_amount = loyalty_discount

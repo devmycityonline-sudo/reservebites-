@@ -205,6 +205,8 @@ const AdminOrders = () => {
                   <th className="px-3 py-2">Type</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Amount</th>
+                  <th className="px-3 py-2">Tax</th>
+                  <th className="px-3 py-2">Invoice</th>
                   <th className="px-3 py-2">Created</th>
                   <th className="px-3 py-2">Action</th>
                 </tr>
@@ -213,7 +215,7 @@ const AdminOrders = () => {
                 {loading
                   ? Array.from({ length: 8 }).map((_, idx) => (
                       <tr key={idx} className="border-b">
-                        <td colSpan={9} className="px-3 py-3">
+                        <td colSpan={11} className="px-3 py-3">
                           <div className="orange-skeleton h-10 w-full rounded-lg" />
                         </td>
                       </tr>
@@ -232,6 +234,19 @@ const AdminOrders = () => {
                           <StatusPill label={row.status} tone={statusTone(row.status)} />
                         </td>
                         <td className="px-3 py-2">₹{parseFloat(row.amount).toLocaleString()}</td>
+                        <td className="px-3 py-2">
+                          {row.is_inter_state_tax || parseFloat(row.igst_amount ?? "0") > 0
+                            ? `IGST ₹${parseFloat(row.igst_amount ?? row.tax_amount ?? "0").toFixed(2)}`
+                            : parseFloat(row.cgst_amount ?? "0") > 0 ||
+                                parseFloat(row.sgst_amount ?? "0") > 0
+                              ? `CGST+SGST ₹${(
+                                  parseFloat(row.cgst_amount ?? "0") + parseFloat(row.sgst_amount ?? "0")
+                                ).toFixed(2)}`
+                              : parseFloat(row.tax_amount ?? "0") > 0
+                                ? `₹${parseFloat(row.tax_amount ?? "0").toFixed(2)}`
+                                : "—"}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs">{row.invoice_number || "—"}</td>
                         <td className="px-3 py-2">
                           {format(new Date(row.created_at), "MMM d, h:mm a")}
                         </td>
@@ -313,6 +328,35 @@ const AdminOrders = () => {
                 <p>
                   <span className="font-semibold">Amount:</span> ₹
                   {parseFloat(selected.amount).toLocaleString()}
+                </p>
+                <p>
+                  <span className="font-semibold">Invoice:</span>{" "}
+                  {selected.invoice_number || "—"}
+                </p>
+                {selected.is_inter_state_tax || parseFloat(selected.igst_amount ?? "0") > 0 ? (
+                  <p>
+                    <span className="font-semibold">IGST:</span> ₹
+                    {parseFloat(selected.igst_amount ?? selected.tax_amount ?? "0").toFixed(2)}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      <span className="font-semibold">CGST:</span> ₹
+                      {parseFloat(selected.cgst_amount ?? "0").toFixed(2)}
+                    </p>
+                    <p>
+                      <span className="font-semibold">SGST:</span> ₹
+                      {parseFloat(selected.sgst_amount ?? "0").toFixed(2)}
+                    </p>
+                  </>
+                )}
+                <p>
+                  <span className="font-semibold">Restaurant GSTIN:</span>{" "}
+                  {selected.restaurant_gstin || "—"}
+                </p>
+                <p>
+                  <span className="font-semibold">Platform GSTIN:</span>{" "}
+                  {selected.platform_gstin || "—"}
                 </p>
                 <p>
                   <span className="font-semibold">Payment:</span> {selected.payment_method} •{" "}

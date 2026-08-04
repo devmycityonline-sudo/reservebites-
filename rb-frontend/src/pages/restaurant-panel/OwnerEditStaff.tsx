@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
@@ -10,6 +10,7 @@ import { getRestaurantInitials, type StaffPermissions } from '@/lib/staffAuth';
 import { cn } from '@/lib/utils';
 import { getBranches } from '@/services/restaurantService';
 import staffApi from '@/services/staffApi';
+import { posPinApi } from '@/services/posPinApi';
 
 import {
   PRIMARY,
@@ -39,6 +40,10 @@ const OwnerEditStaff = () => {
   const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [hasPosPin, setHasPosPin] = useState(false);
+  const [pinValue, setPinValue] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinSaving, setPinSaving] = useState(false);
 
   const activePreset = useMemo(() => detectRoleFromPermissions(permissions), [permissions]);
 
@@ -70,6 +75,7 @@ const OwnerEditStaff = () => {
     setPhone(staff.phone ?? '');
     setBranchId(staff.branch != null ? String(staff.branch) : '');
     setPermissions({ ...staff.permissions });
+    setHasPosPin(Boolean(staff.has_pos_pin));
     setHydrated(true);
   }, [staff, hydrated]);
 
@@ -324,6 +330,106 @@ const OwnerEditStaff = () => {
                 </div>
               </div>
             </div>
+
+            {permissions.pos ? (
+              <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
+                <div className="mb-3 flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-[#E8441A]" />
+                  <SectionTitle>POS PIN</SectionTitle>
+                </div>
+                <p className="mb-3 text-xs text-[#888]">
+                  You set this PIN — staff cannot choose or view it. Required after login before POS use
+                  {hasPosPin ? ' · currently assigned' : ' · not set yet'}.
+                </p>
+                <div className="space-y-3">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    value={pinValue}
+                    onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="New 4–6 digit PIN"
+                    className={fieldInputClass}
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    maxLength={6}
+                    value={pinConfirm}
+                    onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Confirm PIN"
+                    className={fieldInputClass}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={pinSaving}
+                      onClick={async () => {
+                        if (!restaurantId || !branchId) {
+                          toast.error('Select a branch first');
+                          return;
+                        }
+                        if (pinValue.length < 4 || pinValue.length > 6) {
+                          toast.error('PIN must be 4–6 digits');
+                          return;
+                        }
+                        if (pinValue !== pinConfirm) {
+                          toast.error('PIN confirmation does not match');
+                          return;
+                        }
+                        setPinSaving(true);
+                        try {
+                          await posPinApi.setStaffPin(restaurantId, numericStaffId, {
+                            pin: pinValue,
+                            branch_id: Number(branchId),
+                          });
+                          setHasPosPin(true);
+                          setPinValue('');
+                          setPinConfirm('');
+                          toast.success(hasPosPin ? 'POS PIN reset' : 'POS PIN assigned');
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'Could not save PIN');
+                        } finally {
+                          setPinSaving(false);
+                        }
+                      }}
+                      className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      style={{ background: `linear-gradient(135deg, ${PRIMARY}, ${PRIMARY_DARK})` }}
+                    >
+                      {pinSaving ? 'Saving…' : hasPosPin ? 'Reset PIN' : 'Assign PIN'}
+                    </button>
+                    {hasPosPin ? (
+                      <button
+                        type="button"
+                        disabled={pinSaving}
+                        onClick={async () => {
+                          if (!restaurantId) return;
+                          setPinSaving(true);
+                          try {
+                            await posPinApi.revokeStaffPin(
+                              restaurantId,
+                              numericStaffId,
+                              branchId ? Number(branchId) : undefined,
+                            );
+                            setHasPosPin(false);
+                            toast.success('POS PIN revoked');
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : 'Could not revoke PIN');
+                          } finally {
+                            setPinSaving(false);
+                          }
+                        }}
+                        className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        Revoke PIN
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
               <SectionTitle>Access Level</SectionTitle>

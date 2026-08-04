@@ -125,6 +125,8 @@ def _order_menu_items(qs, params, *, trending: bool, search_term: str):
         return qs.order_by('-restaurant_avg_rating', 'name', 'id')
     if sort in ('cost_low', 'costlow'):
         return qs.order_by('base_price', 'name', 'id')
+    if sort in ('cost_high', 'costhigh'):
+        return qs.order_by('-base_price', 'name', 'id')
     if sort == 'fastest':
         return qs.order_by('prep_time_minutes', 'name', 'id')
     return qs.order_by('-is_featured', 'name', 'id')

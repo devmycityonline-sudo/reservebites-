@@ -237,21 +237,10 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
             validated_data['base_price'] = Decimal('0')
 
         # Platform-managed tax: inherit from FoodCategory.default_tax_category
+        from menu.tax_assignment import resolve_default_tax_category_id
+
         category = validated_data.get('category')
-        tax_category_id = None
-        if category is not None:
-            fc = getattr(category, 'food_category', None)
-            if fc is None and getattr(category, 'food_category_id', None):
-                from rb.models import FoodCategory
-
-                fc = FoodCategory.objects.filter(pk=category.food_category_id).first()
-            if fc and fc.default_tax_category_id:
-                tax_category_id = fc.default_tax_category_id
-        if tax_category_id is None:
-            from rb.tax_models import TaxCategory
-
-            fallback = TaxCategory.objects.filter(applies_to='food', is_active=True).order_by('id').first()
-            tax_category_id = fallback.id if fallback else None
+        tax_category_id = resolve_default_tax_category_id(category)
 
         item = MenuItem.objects.create(
             branch=branch,
@@ -270,12 +259,26 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         validated_components = validated_data.pop('validated_components', None)
         item_type = validated_data.get('item_type', instance.item_type)
+        previous_category_id = instance.category_id
+        new_category = validated_data.get('category')
 
         if item_type == MenuItem.ItemType.STANDARD and instance.item_type == MenuItem.ItemType.COMBO:
             instance.combo_components.all().delete()
 
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+
+        # Locked (platform-managed) items follow the new MenuCategory's default tax.
+        # Unlocked / customized tax_category is left alone.
+        if (
+            new_category is not None
+            and new_category.id != previous_category_id
+            and instance.tax_category_locked
+        ):
+            from menu.tax_assignment import resolve_default_tax_category_id
+
+            instance.tax_category_id = resolve_default_tax_category_id(new_category)
+
         instance.save()
 
         if item_type == MenuItem.ItemType.COMBO and validated_components is not None:

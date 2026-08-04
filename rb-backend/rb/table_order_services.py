@@ -8,6 +8,7 @@ from django.db import transaction
 from rb.models import Branch, Notification, RestaurantStaff, Table
 from rb.order_models import Order, OrderItem
 from rb.takeaway_services import (
+    apply_line_tax_snapshots,
     compute_takeaway_totals,
     default_estimated_ready_at,
     generate_takeaway_order_number,
@@ -86,7 +87,10 @@ def create_table_qr_order_notifications(order: Order):
 def create_table_qr_order(table: Table, validated_data) -> Order:
     branch = table.branch
     line_items = validated_data['line_items']
-    subtotal, tax_amount, total_amount = compute_takeaway_totals(line_items)
+    subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
+        line_items,
+        branch=branch,
+    )
     guest_user = get_or_create_table_guest_user(branch)
     settings_obj = get_takeaway_settings(branch)
     estimated_ready = default_estimated_ready_at(settings_obj.avg_prep_time_minutes)
@@ -97,7 +101,16 @@ def create_table_qr_order(table: Table, validated_data) -> Order:
     table_number = str(table.table_number)
 
     order_number = generate_takeaway_order_number(branch)
+    # Allocate invoice outside the order atomic() — same pattern as takeaway /
+    # drive-through — so MySQL deadlocks on cold-start invoice sequences can
+    # retry without aborting the order insert transaction.
+    from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+    invoice_number = allocate_next_invoice_number(branch)
+    invoice_fy = indian_financial_year()
     with transaction.atomic():
+        from rb.tax_services import apply_tax_result_to_order
+
         order = Order.objects.create(
             order_number=order_number,
             user=guest_user,
@@ -118,23 +131,31 @@ def create_table_qr_order(table: Table, validated_data) -> Order:
             order_source=Order.OrderSource.APP,
             table_number=table_number,
             number_of_guests=validated_data.get('number_of_guests') or 1,
+            invoice_number=invoice_number,
+            invoice_financial_year=invoice_fy,
             version=0,
         )
+        apply_tax_result_to_order(order, tax_result, assign_invoice=False)
+        order.save()
+        created_items = []
         for item_data in line_items:
-            OrderItem.objects.create(
-                order=order,
-                menu_item=item_data['menu_item'],
-                variant=item_data['variant'],
-                menu_item_name=item_data['menu_item_name'],
-                variant_name=item_data['variant_name'],
-                quantity=item_data['quantity'],
-                unit_price=item_data['unit_price'],
-                addons_snapshot=item_data['addons_snapshot'],
-                addons_total=item_data['addons_total'],
-                components_snapshot=item_data.get('components_snapshot'),
-                item_total=item_data['item_total'],
-                special_instructions=item_data.get('special_instructions') or '',
+            created_items.append(
+                OrderItem.objects.create(
+                    order=order,
+                    menu_item=item_data['menu_item'],
+                    variant=item_data['variant'],
+                    menu_item_name=item_data['menu_item_name'],
+                    variant_name=item_data['variant_name'],
+                    quantity=item_data['quantity'],
+                    unit_price=item_data['unit_price'],
+                    addons_snapshot=item_data['addons_snapshot'],
+                    addons_total=item_data['addons_total'],
+                    components_snapshot=item_data.get('components_snapshot'),
+                    item_total=item_data['item_total'],
+                    special_instructions=item_data.get('special_instructions') or '',
+                )
             )
+        apply_line_tax_snapshots(created_items, tax_result)
 
         log_order_status_change(order, '', Order.Status.PENDING, changed_by=None)
         create_table_qr_order_notifications(order)

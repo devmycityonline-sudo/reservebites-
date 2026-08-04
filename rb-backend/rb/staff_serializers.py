@@ -135,6 +135,7 @@ class StaffDetailSerializer(serializers.ModelSerializer):
     branch_name = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
     created_at = serializers.DateTimeField(source='joined_at', read_only=True)
+    has_pos_pin = serializers.SerializerMethodField()
 
     class Meta:
         model = RestaurantStaff
@@ -150,6 +151,7 @@ class StaffDetailSerializer(serializers.ModelSerializer):
             'is_active',
             'permissions',
             'created_at',
+            'has_pos_pin',
         ]
 
     def get_branch_name(self, obj):
@@ -157,3 +159,10 @@ class StaffDetailSerializer(serializers.ModelSerializer):
 
     def get_permissions(self, obj):
         return obj.get_permissions()
+
+    def get_has_pos_pin(self, obj):
+        from rb.models import StaffPosPin
+
+        if not obj.branch_id:
+            return StaffPosPin.objects.filter(staff_user_id=obj.user_id).exists()
+        return StaffPosPin.objects.filter(staff_user_id=obj.user_id, branch_id=obj.branch_id).exists()

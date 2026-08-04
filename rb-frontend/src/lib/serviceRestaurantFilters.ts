@@ -12,7 +12,16 @@ export type BasicFilterId =
   | "offers"
   | "free_delivery"
   | "non_veg";
-export type SortId = "relevance" | "rating" | "fastest" | "costLow";
+export type SortId = "relevance" | "rating" | "distance" | "fastest" | "costLow" | "costHigh";
+
+export const DELIVERY_SORT_OPTIONS: Array<{ id: SortId; label: string }> = [
+  { id: "relevance", label: "Relevance" },
+  { id: "rating", label: "Top Rated" },
+  { id: "distance", label: "Distance" },
+  { id: "costLow", label: "Price: Low to High" },
+  { id: "costHigh", label: "Price: High to Low" },
+  { id: "fastest", label: "Delivery Time" },
+];
 
 const BUDGET_MAX_MENU_PRICE = 200;
 const RATING_MIN = 4;
@@ -36,9 +45,13 @@ export function listingFiltersToApiParams(
 
   if (cuisines.length > 0) params.cuisine = cuisines.join(",");
 
+  // Always send sort so changing options re-fetches with an explicit ordering key.
   if (sortBy === "rating") params.sort = "rating";
+  else if (sortBy === "distance") params.sort = "distance";
   else if (sortBy === "fastest") params.sort = "fastest";
   else if (sortBy === "costLow") params.sort = "cost_low";
+  else if (sortBy === "costHigh") params.sort = "cost_high";
+  else params.sort = "relevance";
 
   return params;
 }
@@ -92,8 +105,15 @@ export function sortServiceRestaurants(
         (a, b) => restaurantRatingValue(b.avg_rating) - restaurantRatingValue(a.avg_rating),
       );
       break;
+    case "distance":
+    case "fastest":
+      // Delivery listing sorts these server-side; RestaurantCard has no stable local fields.
+      break;
     case "costLow":
       sorted.sort((a, b) => (a.avg_cost_for_two ?? 0) - (b.avg_cost_for_two ?? 0));
+      break;
+    case "costHigh":
+      sorted.sort((a, b) => (b.avg_cost_for_two ?? 0) - (a.avg_cost_for_two ?? 0));
       break;
     default:
       break;

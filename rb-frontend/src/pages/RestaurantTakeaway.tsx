@@ -15,6 +15,7 @@ import { useActiveOrder } from "@/context/ActiveOrderContext";
 import { useAuth } from "@/components/auth/AuthContext";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { ordersApi, TakeawayOrderError } from "@/services/ordersApi";
+import { taxPreviewApi, type TaxPreviewResponse } from "@/services/taxPreviewApi";
 import type { UnavailableItemError } from "@/types/order";
 
 const pickupOptions = ["ASAP", "15 min", "20 min", "30 min", "40 min"];
@@ -33,9 +34,63 @@ const RestaurantTakeaway = () => {
   const idempotencyKeyRef = useRef<string | null>(null);
   const redirectedRef = useRef(false);
 
+  const [taxPreview, setTaxPreview] = useState<TaxPreviewResponse | null>(null);
+  const [taxPending, setTaxPending] = useState(false);
+  const [taxUnavailable, setTaxUnavailable] = useState(false);
+  const [taxError, setTaxError] = useState<string | null>(null);
+
+  const branchId = cart?.branch ?? null;
   const itemSubtotal = useMemo(() => parseCartSubtotal(cart?.subtotal), [cart?.subtotal]);
-  const bill = useMemo(() => computeTakeawayBillSummary(itemSubtotal), [itemSubtotal]);
-  const { total } = bill;
+
+  useEffect(() => {
+    if (!branchId || items.length === 0) {
+      setTaxPreview(null);
+      setTaxPending(false);
+      setTaxUnavailable(false);
+      setTaxError(null);
+      return;
+    }
+    let cancelled = false;
+    setTaxPending(true);
+    void taxPreviewApi
+      .preview({
+        branch_id: branchId,
+        items: items.map((item) => ({
+          menu_item_id: item.menu_item,
+          variant_id: item.variant,
+          quantity: item.quantity,
+          addon_ids: item.selected_addons ?? [],
+        })),
+        discount_amount: appliedOffer?.discountAmount ?? 0,
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setTaxPreview(data);
+        setTaxUnavailable(Boolean(data.tax_unavailable));
+        setTaxError(data.tax_error);
+        setTaxPending(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTaxPreview(null);
+        setTaxUnavailable(true);
+        setTaxError("Tax preview unavailable");
+        setTaxPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId, items, appliedOffer?.discountAmount, cart?.subtotal]);
+
+  const bill = useMemo(
+    () =>
+      computeTakeawayBillSummary(itemSubtotal, taxPreview, {
+        taxUnavailable,
+        taxPending,
+        taxError,
+      }),
+    [itemSubtotal, taxPreview, taxUnavailable, taxPending, taxError],
+  );
 
   const displayRestaurantName = restaurantName ?? cart?.restaurant?.name ?? "";
 
@@ -72,6 +127,10 @@ const RestaurantTakeaway = () => {
     }
     if (items.length === 0 || itemSubtotal <= 0) {
       toast.error("Your cart is empty");
+      return;
+    }
+    if (taxUnavailable || taxPending) {
+      toast.error(taxError || "Tax configuration unavailable. Please try again.");
       return;
     }
 
@@ -114,6 +173,10 @@ const RestaurantTakeaway = () => {
       toast.error("Add items before proceeding");
       return;
     }
+    if (taxUnavailable || taxPending) {
+      toast.error(taxError || "Tax configuration unavailable — contact restaurant");
+      return;
+    }
     if (!isAuthenticated) {
       setLoginSheetOpen(true);
       return;
@@ -134,6 +197,8 @@ const RestaurantTakeaway = () => {
   if (items.length === 0 || itemSubtotal <= 0) {
     return null;
   }
+
+  const gstLabel = bill.isInterState ? "IGST" : "GST (CGST + SGST)";
 
   return (
     <AppLayout>
@@ -205,19 +270,56 @@ const RestaurantTakeaway = () => {
               ))}
               <div className="flex items-center justify-between border-t pt-2 text-gray-600">
                 <span>Item total</span>
-                <span>INR {bill.itemSubtotal}</span>
+                <span>INR {bill.itemSubtotal.toFixed(2)}</span>
               </div>
+              {bill.discountAmount > 0 ? (
+                <div className="flex items-center justify-between text-gray-600">
+                  <span>Discount</span>
+                  <span>− INR {bill.discountAmount.toFixed(2)}</span>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between text-gray-600">
-                <span>Packaging charges</span>
-                <span>INR {bill.packagingFee}</span>
+                <span>{taxPending || taxUnavailable ? "Estimated GST" : gstLabel}</span>
+                <span>
+                  {taxPending ? "…" : taxUnavailable ? "—" : `INR ${bill.taxAmount.toFixed(2)}`}
+                </span>
               </div>
-              <div className="flex items-center justify-between text-gray-600">
-                <span>Platform fee</span>
-                <span>INR {bill.platformFee}</span>
-              </div>
+              {!taxPending && !taxUnavailable && !bill.isInterState && bill.taxAmount > 0 ? (
+                <>
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <span>CGST</span>
+                    <span>INR {bill.cgstAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <span>SGST</span>
+                    <span>INR {bill.sgstAmount.toFixed(2)}</span>
+                  </div>
+                </>
+              ) : null}
+              {!taxPending && !taxUnavailable && bill.isInterState ? (
+                <div className="flex items-center justify-between text-xs text-gray-500">
+                  <span>IGST</span>
+                  <span>INR {bill.igstAmount.toFixed(2)}</span>
+                </div>
+              ) : null}
+              {taxUnavailable && taxError ? (
+                <p className="text-xs text-amber-700">{taxError}</p>
+              ) : null}
+              {bill.packagingFee > 0 ? (
+                <div className="flex items-center justify-between text-gray-600">
+                  <span>Packaging charges</span>
+                  <span>INR {bill.packagingFee.toFixed(2)}</span>
+                </div>
+              ) : null}
+              {bill.platformFee > 0 ? (
+                <div className="flex items-center justify-between text-gray-600">
+                  <span>Platform fee</span>
+                  <span>INR {bill.platformFee.toFixed(2)}</span>
+                </div>
+              ) : null}
               <div className="mt-2 flex items-center justify-between border-t pt-2 text-base font-bold text-gray-900">
                 <span>Total</span>
-                <span>INR {bill.total}</span>
+                <span>{taxUnavailable || taxPending ? "—" : `INR ${bill.total.toFixed(2)}`}</span>
               </div>
             </div>
           </section>
@@ -227,14 +329,20 @@ const RestaurantTakeaway = () => {
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs text-gray-500">Pickup: {selectedPickup}</p>
-              <p className="text-lg font-bold text-gray-900">INR {total}</p>
+              <p className="text-lg font-bold text-gray-900">
+                {taxUnavailable || taxPending ? "—" : `INR ${bill.total.toFixed(2)}`}
+              </p>
             </div>
             <Button
               className="h-11 min-w-0 flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21] sm:max-w-[220px]"
               onClick={handleProceedToPay}
-              disabled={placingOrder}
+              disabled={placingOrder || taxUnavailable || taxPending}
             >
-              {placingOrder ? <Loader2 className="h-4 w-4 animate-spin" /> : "Proceed to Pay"}
+              {placingOrder || taxPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Proceed to Pay"
+              )}
             </Button>
           </div>
         </div>

@@ -347,7 +347,7 @@ export interface RestaurantListParams {
   has_offers?: boolean;
   has_free_delivery?: boolean;
   has_non_veg?: boolean;
-  sort?: "relevance" | "rating" | "fastest" | "cost_low" | "distance";
+  sort?: "relevance" | "rating" | "fastest" | "cost_low" | "cost_high" | "distance";
   /** Customer coords for distance-aware relevance / browse defaults */
   lat?: number;
   lng?: number;

@@ -73,6 +73,8 @@ def compute_drive_through_totals(
     *,
     branch=None,
     discount_amount: Decimal = Decimal('0'),
+    restaurant_funded_discount=None,
+    platform_funded_discount=None,
     customer_state: str | None = None,
     as_of=None,
 ):
@@ -88,6 +90,8 @@ def compute_drive_through_totals(
     subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
         line_items,
         discount_amount=discount_amount,
+        restaurant_funded_discount=restaurant_funded_discount,
+        platform_funded_discount=platform_funded_discount,
         delivery_fee=lane_fee,
         platform_fee=platform_fee,
         branch=resolved_branch,

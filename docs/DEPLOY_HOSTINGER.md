@@ -127,6 +127,20 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
 ```
 
+`client_max_body_size` is **50M** (owner registration docs + gallery). After pulling config changes, reload nginx so production matches the repo.
+
+**413 on draft save?** Repo config alone does nothing until nginx is reloaded on the VPS. Verify the *active* running value (not just the file on disk):
+
+```bash
+# What nginx is actually using right now:
+sudo nginx -T 2>/dev/null | grep -i client_max_body_size
+
+# Expect: client_max_body_size 50M;
+# If you still see 25M (or anything smaller), copy the repo config then:
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Local Vite (`npm run dev`) proxies straight to Django — there is **no** nginx in that path, so a local 413 is a payload/Django limit issue, not this site config.
 ---
 
 ## 7. Deploy
