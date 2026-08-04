@@ -69,7 +69,7 @@ class CartView(APIView):
         cart, _ = Cart.objects.prefetch_related(
             'items__menu_item', 'items__variant', 'branch__restaurant'
         ).get_or_create(user=request.user)
-        return Response(CartReadSerializer(cart).data)
+        return Response(CartReadSerializer(cart, context={'request': request}).data)
 
 
 class CartAddView(APIView):
@@ -80,7 +80,7 @@ class CartAddView(APIView):
         serializer = AddToCartSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         cart = serializer.save(user=request.user)
-        return Response(CartReadSerializer(cart).data)
+        return Response(CartReadSerializer(cart, context={'request': request}).data)
 
 
 class CartItemUpdateView(APIView):
@@ -121,7 +121,7 @@ class CartItemUpdateView(APIView):
 
         from rb.order_models import Cart
         cart = Cart.objects.get(user=request.user)
-        return Response(CartReadSerializer(cart).data)
+        return Response(CartReadSerializer(cart, context={'request': request}).data)
 
     def delete(self, request, item_id):
         item = self._get_item(request, item_id)
@@ -131,7 +131,7 @@ class CartItemUpdateView(APIView):
 
         from rb.order_models import Cart
         cart = Cart.objects.get(user=request.user)
-        return Response(CartReadSerializer(cart).data)
+        return Response(CartReadSerializer(cart, context={'request': request}).data)
 
 
 class CartClearView(APIView):

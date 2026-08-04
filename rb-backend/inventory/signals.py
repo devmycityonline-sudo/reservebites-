@@ -3,14 +3,10 @@ from django.dispatch import receiver
 
 from inventory.models import BranchStock, InventoryItem, StockTransaction
 from inventory.services import (
-    DEDUCTION_TRIGGER_STATUSES,
     check_and_create_low_stock_alert,
-    deduct_stock_for_order,
     ensure_branch_stocks_for_item,
     get_or_create_branch_stock,
-    reverse_stock_for_order,
 )
-from rb.order_models import Order
 
 
 INCREASE_TYPES = frozenset(
@@ -62,11 +58,3 @@ def on_stock_transaction_saved(sender, instance, created, **kwargs):
 
     branch_stock.save(update_fields=['current_qty', 'updated_at'])
     check_and_create_low_stock_alert(branch_stock)
-
-
-@receiver(post_save, sender=Order)
-def on_order_status_change(sender, instance, **kwargs):
-    if instance.status in DEDUCTION_TRIGGER_STATUSES:
-        deduct_stock_for_order(instance)
-    elif instance.status in (Order.Status.CANCELLED, Order.Status.REJECTED):
-        reverse_stock_for_order(instance)

@@ -398,20 +398,20 @@ const Header = () => {
 
             {/* <form onSubmit={handleSearchSubmit} className="w-full md:flex-1"> */}
             <form onSubmit={handleSearchSubmit} className="flex-1 md:hidden">
-              <div className="relative w-full">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground shrink-0" />
+              <div className="group/search relative w-full">
+                <Search className="home-search-icon absolute left-3 h-4 w-4 shrink-0 text-muted-foreground" />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search for groceries, fruits, vegetables..."
-                  className="w-full rounded-full bg-gray-50 md:bg-white/60 md:backdrop-blur-sm border border-gray-200 focus:border-green-500 focus:ring-2 focus:ring-green-100 transition-all duration-200 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm"
+                  placeholder="Search restaurants, dishes..."
+                  className="home-search-input w-full rounded-full border border-gray-200 bg-gray-50 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-green-100 md:bg-white/60 md:backdrop-blur-sm"
                 />
                 {searchTerm.trim().length > 0 && (
                   <button
                     type="button"
                     onClick={clearHeaderSearch}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground shrink-0"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 shrink-0 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -422,15 +422,15 @@ const Header = () => {
           </div>{/* end mobile location+search row */}
 
           {/* Search — desktop only, right side before auth */}
-          <form onSubmit={handleSearchSubmit} className="hidden md:block ml-auto">
-            <div className="relative w-56 lg:w-72">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+          <form onSubmit={handleSearchSubmit} className="ml-auto hidden md:block">
+            <div className="group/search relative w-56 lg:w-72">
+              <Search className="home-search-icon pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search restaurants..."
-                className="w-full rounded-full bg-gray-50 border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all duration-200 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm outline-none"
+                className="home-search-input w-full rounded-full border border-gray-200 bg-gray-50 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm outline-none transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/10"
               />
               {searchTerm.trim().length > 0 && (
                 <button

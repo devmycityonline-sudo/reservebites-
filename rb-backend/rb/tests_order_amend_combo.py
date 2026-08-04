@@ -4,14 +4,6 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
-from inventory.models import (
-    BranchStock,
-    InventoryCategory,
-    InventoryItem,
-    MenuItemIngredient,
-    StockTransaction,
-)
-from inventory.services import deduct_stock_for_order
 from menu.combo_services import build_order_components_snapshot
 from menu.tests_combo import ComboMenuTestMixin
 from rb.kds_aggregation_service import assign_items_to_open_batch, get_active_aggregate_groups
@@ -44,27 +36,6 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
             item.tax_category_locked = True
             item.save(update_fields=['tax_category', 'tax_category_locked'])
 
-        inv_category = InventoryCategory.objects.create(restaurant=self.restaurant, name='Pantry')
-        self.patty_stock = InventoryItem.objects.create(
-            restaurant=self.restaurant,
-            category=inv_category,
-            name='Patty',
-            unit=InventoryItem.Unit.PIECE,
-            current_qty=Decimal('20'),
-            reorder_qty=Decimal('2'),
-            cost_per_unit=Decimal('10'),
-        )
-        self.patty_branch_stock = BranchStock.objects.get(
-            branch=self.branch,
-            inventory_item=self.patty_stock,
-        )
-        self.patty_branch_stock.current_qty = Decimal('20')
-        self.patty_branch_stock.save(update_fields=['current_qty'])
-        MenuItemIngredient.objects.create(
-            menu_item=self.burger,
-            inventory_item=self.patty_stock,
-            quantity_used=Decimal('1'),
-        )
 
     def _create_confirmed_pos_order(self, *, combo_quantity: int = 1) -> Order:
         order = Order.objects.create(
@@ -90,11 +61,8 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         )
         return order
 
-    def test_amend_add_combo_persists_snapshot_and_deducts_inventory(self):
+    def test_amend_add_combo_persists_snapshot(self):
         order = self._create_confirmed_pos_order()
-        deduct_stock_for_order(order)
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('19'))
 
         result = amend_pos_order(
             order=order,
@@ -114,9 +82,6 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         kot_line = result['amend_kot_items']['added'][0]
         self.assertTrue(kot_line.get('is_combo'))
         self.assertEqual(len(kot_line['component_sub_lines']), 2)
-
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('18'))
 
     def test_amend_add_combo_kds_groups_as_combo_tile(self):
         order = self._create_confirmed_pos_order()
@@ -141,30 +106,22 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         self.assertEqual(len(data['component_sub_lines']), 2)
         self.assertEqual(data['component_sub_lines'][0]['name'], 'Burger')
 
-    def test_amend_remove_combo_reverses_inventory(self):
+    def test_amend_remove_combo(self):
         order = self._create_confirmed_pos_order(combo_quantity=2)
         line = order.items.get()
-        deduct_stock_for_order(order)
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('18'))
 
         amend_pos_order(
             order=order,
             user=self.owner,
             remove_items=[{'order_item_id': line.id, 'quantity': 2}],
         )
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('20'))
         line.refresh_from_db()
         self.assertEqual(line.item_status, OrderItem.ItemStatus.CANCELLED)
 
-    def test_amend_reduce_combo_quantity_partial_restock(self):
+    def test_amend_reduce_combo_quantity(self):
         order = self._create_confirmed_pos_order(combo_quantity=3)
         line = order.items.get()
         original_snapshot = list(line.components_snapshot)
-        deduct_stock_for_order(order)
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('17'))
 
         amend_pos_order(
             order=order,
@@ -175,9 +132,6 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         self.assertEqual(line.quantity, 2)
         self.assertEqual(line.item_status, OrderItem.ItemStatus.ACTIVE)
         self.assertEqual(line.components_snapshot, original_snapshot)
-
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('18'))
 
     def test_format_kot_line_includes_combo_sub_lines(self):
         order = self._create_confirmed_pos_order()
@@ -194,20 +148,3 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIsNotNone(lines[0].get('components_snapshot'))
         self.assertEqual(len(lines[0]['components_snapshot']), 2)
-
-    def test_amend_restock_creates_in_transactions_linked_to_order_item(self):
-        # REVERSAL = undo prior OUT; Type.IN is fresh stock-in (procurement), not amend restock.
-        order = self._create_confirmed_pos_order()
-        line = order.items.get()
-        deduct_stock_for_order(order)
-
-        amend_pos_order(
-            order=order,
-            user=self.owner,
-            remove_items=[{'order_item_id': line.id, 'quantity': 1}],
-        )
-        restock_tx = StockTransaction.objects.filter(
-            reference_order_item=line,
-            transaction_type=StockTransaction.Type.REVERSAL,
-        )
-        self.assertTrue(restock_tx.exists())

@@ -160,13 +160,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     { label: "Branches", path: "/restaurant-panel/branches", icon: Building2 },
     { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
     { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true, requireFeature: "pos" },
-    { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu,
-      isNavActive: (pathname) => pathname.startsWith("/restaurant-panel/menu"),
-      children: [
-        { label: "Menu", path: "/restaurant-panel/menu" },
-        { label: "Ingredients (BOM)", path: "/restaurant-panel/menu/ingredients" },
-      ],
-    },
+    { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
     { label: "Inventory", path: "/restaurant-panel/inventory", icon: Package,
       isNavActive: (pathname) => pathname.startsWith("/restaurant-panel/inventory"),
       children: [

@@ -137,15 +137,6 @@ def build_pos_line_items(branch_id, items_data):
     if not line_items:
         raise ValueError('At least one valid menu item is required.')
 
-    from inventory.services import validate_line_items_stock
-
-    restaurant_id = line_items[0]['menu_item'].branch.restaurant_id
-    stock_unavailable = validate_line_items_stock(
-        line_items, restaurant_id=restaurant_id, branch_id=branch_id,
-    )
-    if stock_unavailable:
-        raise ValueError({'unavailable_items': stock_unavailable})
-
     return line_items
 
 
@@ -432,15 +423,6 @@ def create_pos_order(
                 customer_phone=redemption_phone or None,
             )
 
-        if not hold_on_create:
-            from inventory.services import deduct_stock_for_order
-
-            deduct_stock_for_order(
-                order,
-                kitchen_committed=True,
-                created_by_id=user.id,
-            )
-
     return order
 
 
@@ -510,10 +492,6 @@ def hold_pos_order(*, order: Order, user):
     with transaction.atomic():
         order = Order.objects.select_for_update().select_related('branch').get(pk=order.pk)
         _assert_order_holdable(order)
-        from inventory.services import order_has_stock_been_deducted, reverse_stock_for_order
-
-        if order_has_stock_been_deducted(order):
-            reverse_stock_for_order(order, created_by_id=user.id)
 
         order.is_held = True
         order.held_at = timezone.now()
@@ -549,14 +527,6 @@ def recall_pos_order(*, order: Order, user):
         order.version += 1
         order.save(
             update_fields=['is_held', 'held_at', 'held_by', 'version', 'updated_at'],
-        )
-
-        from inventory.services import deduct_stock_for_order
-
-        deduct_stock_for_order(
-            order,
-            kitchen_committed=True,
-            created_by_id=user.id,
         )
 
     return (

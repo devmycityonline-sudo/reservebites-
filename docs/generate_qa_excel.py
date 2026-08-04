@@ -504,12 +504,6 @@ def build_cases() -> list[dict]:
            "Toggle off",
            "1. Toggle unavailable\n2. Open customer menu",
            "Item hidden or marked unavailable"),
-        tc("OWN-MENU-B04", R, "Menu", "Ingredients", "Best", "Major", "P2",
-           "Link inventory ingredient to menu item",
-           "Inventory item exists",
-           "Qty per dish",
-           "1. /menu/ingredients\n2. Link\n3. Save",
-           "Link saved; delete asks confirm"),
     ]
 
     rows += [

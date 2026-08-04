@@ -1,10 +1,6 @@
-import uuid
-from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db import connection, transaction
-from django.test import TransactionTestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -13,29 +9,19 @@ from inventory.models import (
     GRN,
     InventoryItem,
     LowStockAlert,
-    MenuItemIngredient,
     PurchaseOrder,
     StockTransaction,
     StockTransfer,
     Vendor,
 )
 from inventory.services import (
-    InsufficientStockError,
     approve_stock_transfer,
     check_and_create_low_stock_alert,
-    check_menu_item_stock,
     create_stock_transfer,
-    deduct_stock_for_order,
     receive_stock_transfer,
-    reverse_stock_for_order,
     send_stock_transfer,
 )
-from menu.models import MenuCategory, MenuItem
-from rb.models import Branch, Restaurant, RestaurantStaff, Table, User
-from rb.order_amend_services import amend_pos_order
-from rb.order_models import Order, OrderItem
-from rb.pos_services import build_pos_line_items, cancel_pos_order, create_pos_order, recall_pos_order
-from rb.test_utils.tax_fixtures import create_menu_item_with_tax
+from rb.models import Branch, Restaurant, RestaurantStaff, User
 
 UserModel = get_user_model()
 
@@ -77,23 +63,6 @@ class InventoryTestMixin:
             is_active=True,
             accepts_takeaway=True,
         )
-        category = MenuCategory.objects.create(branch=self.branch, name='Mains')
-        self.menu_item = create_menu_item_with_tax(
-            category=category,
-            branch=self.branch,
-            name='Test Burger',
-            base_price=Decimal('100.00'),
-            is_available=True,
-            is_active=True,
-        )
-        self.menu_item_no_bom = create_menu_item_with_tax(
-            category=category,
-            branch=self.branch,
-            name='Plain Water',
-            base_price=Decimal('20.00'),
-            is_available=True,
-            is_active=True,
-        )
         self.inventory_item = InventoryItem.objects.create(
             restaurant=self.restaurant,
             name='Beef Patty',
@@ -115,24 +84,6 @@ class InventoryTestMixin:
         self.branch_b_stock.current_qty = Decimal('10')
         self.branch_b_stock.save(update_fields=['current_qty'])
 
-        MenuItemIngredient.objects.create(
-            menu_item=self.menu_item,
-            inventory_item=self.inventory_item,
-            quantity_used=Decimal('1'),
-        )
-        self.table = Table.objects.create(
-            branch=self.branch,
-            table_number='T1',
-            capacity=4,
-            is_active=True,
-        )
-        self.table2 = Table.objects.create(
-            branch=self.branch,
-            table_number='T2',
-            capacity=4,
-            is_active=True,
-        )
-
     def _branch_qty(self, branch=None):
         branch = branch or self.branch
         return BranchStock.objects.get(
@@ -140,177 +91,10 @@ class InventoryTestMixin:
             inventory_item=self.inventory_item,
         ).current_qty
 
-    def _pos_items_payload(self, menu_item=None, quantity=1):
-        menu_item = menu_item or self.menu_item
-        return [
-            {
-                'menu_item_id': menu_item.id,
-                'quantity': quantity,
-                'addon_ids': [],
-            }
-        ]
 
-    def _create_pos_order(self, **kwargs):
-        line_items = build_pos_line_items(self.branch.id, self._pos_items_payload(**kwargs))
-        return create_pos_order(
-            user=self.owner,
-            branch=self.branch,
-            service_type=kwargs.get('service_type', Order.ServiceType.DINE_IN),
-            line_items=line_items,
-            idempotency_key=str(uuid.uuid4()),
-            table_number=kwargs.get('table_number', 'T1'),
-        )
-
-
-class InventoryDeductionTests(InventoryTestMixin, APITestCase):
+class InventoryAlertTests(InventoryTestMixin, APITestCase):
     def setUp(self):
         self.setUpInventory()
-
-    def test_pos_dine_in_deducts_on_kitchen_send(self):
-        order = self._create_pos_order()
-        self.assertEqual(order.status, Order.Status.PENDING)
-        self.assertEqual(self._branch_qty(), Decimal('9'))
-        self.assertTrue(
-            StockTransaction.objects.filter(
-                reference_order=order,
-                transaction_type=StockTransaction.Type.OUT,
-                branch=self.branch,
-            ).exists()
-        )
-
-    def test_takeaway_auto_accept_deducts(self):
-        order = Order.objects.create(
-            order_number='TKW-001',
-            user=self.customer,
-            restaurant=self.restaurant,
-            branch=self.branch,
-            service_type=Order.ServiceType.TAKEAWAY,
-            status=Order.Status.ACCEPTED,
-            subtotal=Decimal('100'),
-            tax_amount=Decimal('5'),
-            total_amount=Decimal('105'),
-            idempotency_key=str(uuid.uuid4()),
-            version=0,
-        )
-        OrderItem.objects.create(
-            order=order,
-            menu_item=self.menu_item,
-            menu_item_name=self.menu_item.name,
-            quantity=2,
-            unit_price=Decimal('100'),
-            item_total=Decimal('200'),
-        )
-        deduct_stock_for_order(order)
-        self.assertEqual(self._branch_qty(), Decimal('8'))
-
-    def test_branch_a_deduction_does_not_affect_branch_b(self):
-        order = self._create_pos_order()
-        self.assertEqual(self._branch_qty(self.branch), Decimal('9'))
-        self.assertEqual(self._branch_qty(self.branch_b), Decimal('10'))
-
-    def test_kds_preparing_does_not_double_deduct(self):
-        order = Order.objects.create(
-            order_number='TKW-002',
-            user=self.customer,
-            restaurant=self.restaurant,
-            branch=self.branch,
-            service_type=Order.ServiceType.TAKEAWAY,
-            status=Order.Status.ACCEPTED,
-            subtotal=Decimal('100'),
-            tax_amount=Decimal('5'),
-            total_amount=Decimal('105'),
-            idempotency_key=str(uuid.uuid4()),
-            version=0,
-        )
-        OrderItem.objects.create(
-            order=order,
-            menu_item=self.menu_item,
-            menu_item_name=self.menu_item.name,
-            quantity=1,
-            unit_price=Decimal('100'),
-            item_total=Decimal('100'),
-        )
-        deduct_stock_for_order(order)
-        order.status = Order.Status.PREPARING
-        order.save(update_fields=['status', 'updated_at'])
-        self.assertEqual(self._branch_qty(), Decimal('9'))
-        self.assertEqual(
-            StockTransaction.objects.filter(
-                reference_order=order,
-                transaction_type=StockTransaction.Type.OUT,
-            ).count(),
-            1,
-        )
-
-    def test_pos_amend_deducts_only_new_lines(self):
-        order = self._create_pos_order()
-        self.assertEqual(self._branch_qty(), Decimal('9'))
-
-        result = amend_pos_order(
-            order=order,
-            user=self.owner,
-            add_items=self._pos_items_payload(quantity=2),
-        )
-        self.assertEqual(self._branch_qty(), Decimal('7'))
-        self.assertEqual(result['amend_number'], 1)
-
-    def test_cancel_restores_stock_via_reversal(self):
-        order = self._create_pos_order()
-        self.assertEqual(self._branch_qty(), Decimal('9'))
-
-        cancel_pos_order(order=order, user=self.owner, reason='Customer left')
-        self.assertEqual(self._branch_qty(), Decimal('10'))
-        self.assertTrue(
-            StockTransaction.objects.filter(
-                reference_order=order,
-                transaction_type=StockTransaction.Type.REVERSAL,
-                branch=self.branch,
-            ).exists()
-        )
-
-    def test_allow_negative_permits_oversell(self):
-        self.branch_stock.current_qty = Decimal('0')
-        self.branch_stock.save(update_fields=['current_qty'])
-        self.inventory_item.allow_negative = True
-        self.inventory_item.save(update_fields=['allow_negative'])
-        order = self._create_pos_order(quantity=1)
-        self.assertEqual(self._branch_qty(), Decimal('-1'))
-        self.assertIsNotNone(order.pk)
-
-    def test_sale_time_stock_check_blocks_out_of_stock(self):
-        self.branch_stock.current_qty = Decimal('0')
-        self.branch_stock.save(update_fields=['current_qty'])
-        with self.assertRaises(ValueError) as ctx:
-            build_pos_line_items(self.branch.id, self._pos_items_payload())
-        self.assertIn('unavailable_items', ctx.exception.args[0])
-
-    def test_sale_time_stock_check_ignores_items_without_bom(self):
-        self.branch_stock.current_qty = Decimal('0')
-        self.branch_stock.save(update_fields=['current_qty'])
-        line_items = build_pos_line_items(
-            self.branch.id,
-            self._pos_items_payload(menu_item=self.menu_item_no_bom),
-        )
-        self.assertEqual(len(line_items), 1)
-
-    def test_check_menu_item_stock_returns_none_without_bom(self):
-        self.assertIsNone(check_menu_item_stock(self.menu_item_no_bom, 5, branch_id=self.branch.id))
-
-    def test_held_pos_order_does_not_deduct_until_recalled(self):
-        line_items = build_pos_line_items(self.branch.id, self._pos_items_payload())
-        order = create_pos_order(
-            user=self.owner,
-            branch=self.branch,
-            service_type=Order.ServiceType.DINE_IN,
-            line_items=line_items,
-            idempotency_key=str(uuid.uuid4()),
-            table_number='T2',
-            hold_on_create=True,
-        )
-        self.assertEqual(self._branch_qty(), Decimal('10'))
-
-        recall_pos_order(order=order, user=self.owner)
-        self.assertEqual(self._branch_qty(), Decimal('9'))
 
     def test_low_stock_alert_is_branch_scoped(self):
         self.branch_stock.current_qty = Decimal('1')
@@ -330,84 +114,6 @@ class InventoryDeductionTests(InventoryTestMixin, APITestCase):
                 is_resolved=False,
             ).exists()
         )
-
-
-class InventoryConcurrencyTests(InventoryTestMixin, TransactionTestCase):
-    def setUp(self):
-        self.setUpInventory()
-        self.branch_stock.current_qty = Decimal('1')
-        self.branch_stock.save(update_fields=['current_qty'])
-
-    def _deduct_one(self):
-        order = Order.objects.create(
-            order_number=f'CONC-{uuid.uuid4().hex[:6]}',
-            user=self.customer,
-            restaurant=self.restaurant,
-            branch=self.branch,
-            service_type=Order.ServiceType.TAKEAWAY,
-            status=Order.Status.ACCEPTED,
-            subtotal=Decimal('100'),
-            tax_amount=Decimal('5'),
-            total_amount=Decimal('105'),
-            idempotency_key=str(uuid.uuid4()),
-            version=0,
-        )
-        OrderItem.objects.create(
-            order=order,
-            menu_item=self.menu_item,
-            menu_item_name=self.menu_item.name,
-            quantity=1,
-            unit_price=Decimal('100'),
-            item_total=Decimal('100'),
-        )
-        try:
-            deduct_stock_for_order(order)
-            return 'ok'
-        except InsufficientStockError:
-            return 'fail'
-        finally:
-            connection.close()
-
-    def test_concurrent_deductions_do_not_overdraw(self):
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda _: self._deduct_one(), range(2)))
-
-        self.assertEqual(self._branch_qty(), Decimal('0'))
-        self.assertEqual(results.count('ok'), 1)
-        self.assertEqual(results.count('fail'), 1)
-
-    def test_manual_reverse_restores_stock(self):
-        order = Order.objects.create(
-            order_number='REV-001',
-            user=self.customer,
-            restaurant=self.restaurant,
-            branch=self.branch,
-            service_type=Order.ServiceType.TAKEAWAY,
-            status=Order.Status.ACCEPTED,
-            subtotal=Decimal('100'),
-            tax_amount=Decimal('5'),
-            total_amount=Decimal('105'),
-            idempotency_key=str(uuid.uuid4()),
-            version=0,
-        )
-        OrderItem.objects.create(
-            order=order,
-            menu_item=self.menu_item,
-            menu_item_name=self.menu_item.name,
-            quantity=1,
-            unit_price=Decimal('100'),
-            item_total=Decimal('100'),
-        )
-        deduct_stock_for_order(order)
-        self.assertEqual(self._branch_qty(), Decimal('0'))
-
-        order.status = Order.Status.CANCELLED
-        order.cancelled_by = self.owner
-        with transaction.atomic():
-            order.save(update_fields=['status', 'cancelled_by', 'updated_at'])
-            reverse_stock_for_order(order, created_by_id=self.owner.id)
-
-        self.assertEqual(self._branch_qty(), Decimal('1'))
 
 
 class StockTransferTests(InventoryTestMixin, APITestCase):
