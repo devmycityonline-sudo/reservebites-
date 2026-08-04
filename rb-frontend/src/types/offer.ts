@@ -29,6 +29,8 @@ export interface OfferBogoRules {
   get_discount_percent?: number;
 }
 
+export type DiscountFundedBy = 'restaurant' | 'platform';
+
 export interface Offer {
   id: number;
   restaurantId: number;
@@ -38,6 +40,7 @@ export interface Offer {
   type: OfferType;
   discountType: DiscountType;
   discountValue: string | number;
+  discountFundedBy?: DiscountFundedBy;
   minOrderValue?: string | number | null;
   maxDiscountCap?: string | number | null;
   applicableTo: number[];
@@ -84,6 +87,7 @@ export interface OfferWritePayload {
   type: OfferType;
   discountType: DiscountType;
   discountValue: number;
+  discountFundedBy?: DiscountFundedBy;
   minOrderValue?: number | null;
   maxDiscountCap?: number | null;
   applicableTo?: number[];

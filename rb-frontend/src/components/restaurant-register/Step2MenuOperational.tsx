@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import CuisineMultiSelect from '@/components/restaurant-register/CuisineMultiSelect';
 import DayWiseSlotHoursGrid from '@/components/restaurant-register/DayWiseSlotHoursGrid';
 import FormField from '@/components/restaurant-register/FormField';
@@ -9,6 +11,7 @@ import UploadHintIcons, {
 } from '@/components/restaurant-register/UploadHintIcons';
 import UploadZone from '@/components/restaurant-register/UploadZone';
 import type { RegisterFieldErrors } from '@/lib/registerValidation';
+import type { RejectedUpload } from '@/lib/uploadLimits';
 import { IMAGE_UPLOAD_HINT } from '@/types/restaurantRegister';
 import type { FlexibleOperatingHours } from '@/types/restaurantRegister';
 import { normalizeFlexibleOperatingHours, type DayKey } from '@/types/restaurantRegister';
@@ -49,6 +52,13 @@ type Props = {
   } | null;
   onRemovePreviewUrl?: (category: string, index: number) => void;
   onClearProfilePreview?: () => void;
+  /** Parent-owned reject cards (picker + 413 submit path). */
+  rejectedRestaurant?: RejectedUpload[];
+  rejectedCover?: RejectedUpload[];
+  rejectedMenu?: RejectedUpload[];
+  onRejectedRestaurant?: (rejects: RejectedUpload[] | ((prev: RejectedUpload[]) => RejectedUpload[])) => void;
+  onRejectedCover?: (rejects: RejectedUpload[] | ((prev: RejectedUpload[]) => RejectedUpload[])) => void;
+  onRejectedMenu?: (rejects: RejectedUpload[] | ((prev: RejectedUpload[]) => RejectedUpload[])) => void;
 };
 
 const Step2MenuOperational = ({
@@ -60,11 +70,44 @@ const Step2MenuOperational = ({
   previewUrls = null,
   onRemovePreviewUrl,
   onClearProfilePreview,
+  rejectedRestaurant: rejectedRestaurantProp,
+  rejectedCover: rejectedCoverProp,
+  rejectedMenu: rejectedMenuProp,
+  onRejectedRestaurant,
+  onRejectedCover,
+  onRejectedMenu,
 }: Props) => {
+  const [rejectedRestaurantLocal, setRejectedRestaurantLocal] = useState<RejectedUpload[]>([]);
+  const [rejectedCoverLocal, setRejectedCoverLocal] = useState<RejectedUpload[]>([]);
+  const [rejectedMenuLocal, setRejectedMenuLocal] = useState<RejectedUpload[]>([]);
+
+  const rejectedRestaurant = rejectedRestaurantProp ?? rejectedRestaurantLocal;
+  const rejectedCover = rejectedCoverProp ?? rejectedCoverLocal;
+  const rejectedMenu = rejectedMenuProp ?? rejectedMenuLocal;
+
+  const setRejectedRestaurant = onRejectedRestaurant ?? setRejectedRestaurantLocal;
+  const setRejectedCover = onRejectedCover ?? setRejectedCoverLocal;
+  const setRejectedMenu = onRejectedMenu ?? setRejectedMenuLocal;
+
   const coverPreviewUrl =
     !files.profileImage && previewUrls?.profileImage ? previewUrls.profileImage : null;
   const hasDelivery = form.serviceTypes.includes('delivery');
   const hasDineIn = form.serviceTypes.includes('dine_in');
+
+  const restaurantSummary =
+    rejectedRestaurant.length > 0
+      ? rejectedRestaurant.length === 1
+        ? '1 image couldn’t be added — see below'
+        : `${rejectedRestaurant.length} images couldn’t be added — see below`
+      : undefined;
+  const coverSummary =
+    rejectedCover.length > 0 ? '1 image couldn’t be added — see below' : undefined;
+  const menuSummary =
+    rejectedMenu.length > 0
+      ? rejectedMenu.length === 1
+        ? '1 image couldn’t be added — see below'
+        : `${rejectedMenu.length} images couldn’t be added — see below`
+      : undefined;
 
   const deliveryHours = normalizeFlexibleOperatingHours(form.deliveryHours);
   const diningHours = normalizeFlexibleOperatingHours(form.diningHours);
@@ -112,7 +155,7 @@ const Step2MenuOperational = ({
         <div data-field="restaurantImages">
           <FormField
             label="Restaurant photos"
-            error={fieldErrors.restaurantImages}
+            error={fieldErrors.restaurantImages || restaurantSummary}
             hint={`${IMAGE_UPLOAD_HINT} · optional`}
           >
             <UploadZone
@@ -120,8 +163,12 @@ const Step2MenuOperational = ({
               multiple
               linkStyle
               hint=""
+              inputTestId="restaurant-images-input"
               currentCount={files.restaurantImages.length}
               onFiles={(f) => onFiles({ restaurantImages: [...files.restaurantImages, ...f] })}
+              onRejected={(rejects) =>
+                setRejectedRestaurant((prev) => [...prev, ...rejects])
+              }
             />
             <ImageThumbnails
               files={files.restaurantImages}
@@ -130,6 +177,10 @@ const Step2MenuOperational = ({
                 onFiles({ restaurantImages: files.restaurantImages.filter((_, idx) => idx !== i) })
               }
               onRemoveUrl={(i) => onRemovePreviewUrl?.('restaurantImages', i)}
+              rejected={rejectedRestaurant}
+              onDismissRejected={(id) =>
+                setRejectedRestaurant((prev) => prev.filter((r) => r.id !== id))
+              }
             />
             <UploadHintIcons hints={RESTAURANT_UPLOAD_HINTS} />
           </FormField>
@@ -143,7 +194,7 @@ const Step2MenuOperational = ({
       >
         <FormField
           label="Cover / Listing Image"
-          error={fieldErrors.profileImage}
+          error={fieldErrors.profileImage || coverSummary}
           hint="This image appears in search results and restaurant listings"
           required
         >
@@ -153,7 +204,14 @@ const Step2MenuOperational = ({
                 label="Upload cover / listing image"
                 height={180}
                 hint=""
-                onFiles={(f) => onFiles({ profileImage: f[0] ?? null })}
+                maxFiles={1}
+                currentCount={0}
+                inputTestId="cover-image-input"
+                onFiles={(f) => {
+                  setRejectedCover([]);
+                  onFiles({ profileImage: f[0] ?? null });
+                }}
+                onRejected={(rejects) => setRejectedCover(rejects)}
               />
               {files.profileImage ? (
                 <img
@@ -179,6 +237,16 @@ const Step2MenuOperational = ({
                   ) : null}
                 </div>
               ) : null}
+              {rejectedCover.length > 0 ? (
+                <ImageThumbnails
+                  rejected={rejectedCover}
+                  onRemove={() => undefined}
+                  onDismissRejected={(id) =>
+                    setRejectedCover((prev) => prev.filter((r) => r.id !== id))
+                  }
+                  size={140}
+                />
+              ) : null}
             </div>
             <div>
               <p className="mb-2 text-xs text-muted-foreground">Example of a listing cover image</p>
@@ -202,7 +270,7 @@ const Step2MenuOperational = ({
         <div data-field="menuImages">
           <FormField
             label="Menu photos"
-            error={fieldErrors.menuImages}
+            error={fieldErrors.menuImages || menuSummary}
             hint={`${IMAGE_UPLOAD_HINT} · max 15 · required`}
             required
           >
@@ -213,6 +281,7 @@ const Step2MenuOperational = ({
               hint=""
               currentCount={files.deliveryMenuImages.length}
               onFiles={(f) => onFiles({ deliveryMenuImages: [...files.deliveryMenuImages, ...f] })}
+              onRejected={(rejects) => setRejectedMenu((prev) => [...prev, ...rejects])}
             />
             <ImageThumbnails
               files={files.deliveryMenuImages}
@@ -225,6 +294,10 @@ const Step2MenuOperational = ({
                 })
               }
               onRemoveUrl={(i) => onRemovePreviewUrl?.('deliveryMenuImages', i)}
+              rejected={rejectedMenu}
+              onDismissRejected={(id) =>
+                setRejectedMenu((prev) => prev.filter((r) => r.id !== id))
+              }
             />
             <UploadHintIcons hints={MENU_UPLOAD_HINTS} />
           </FormField>

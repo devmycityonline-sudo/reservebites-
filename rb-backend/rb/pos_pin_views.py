@@ -6,10 +6,9 @@ from rest_framework.views import APIView
 
 from rb.models import Branch, RestaurantStaff, StaffPosPin, User
 from rb.pos_pin_constants import (
+    POS_PIN_LENGTH,
     POS_PIN_LOCKOUT_MINUTES,
     POS_PIN_MAX_FAILED_ATTEMPTS,
-    POS_PIN_MAX_LENGTH,
-    POS_PIN_MIN_LENGTH,
     POS_PIN_VERIFY_RATE,
 )
 from rb.pos_pin_services import (
@@ -28,8 +27,9 @@ from rb.utils import error_response, success_response
 
 def _pin_policy_payload() -> dict:
     return {
-        'min_length': POS_PIN_MIN_LENGTH,
-        'max_length': POS_PIN_MAX_LENGTH,
+        'length': POS_PIN_LENGTH,
+        'min_length': POS_PIN_LENGTH,
+        'max_length': POS_PIN_LENGTH,
         'max_failed_attempts': POS_PIN_MAX_FAILED_ATTEMPTS,
         'lockout_minutes': POS_PIN_LOCKOUT_MINUTES,
     }

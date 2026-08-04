@@ -8,6 +8,8 @@ type Envelope<T> = {
 };
 
 export type PosPinPolicy = {
+  /** Fixed PIN length (always 4). min/max kept for older clients — both equal length. */
+  length?: number;
   min_length: number;
   max_length: number;
   max_failed_attempts: number;

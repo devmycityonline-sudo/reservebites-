@@ -14,7 +14,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCheckoutPaymentReconciliation } from '@/hooks/useCheckoutPaymentReconciliation';
 import { useOrderStatusLiveUpdates } from '@/hooks/useOrderStatusLiveUpdates';
 
-import { isAdminPath } from '@/lib/auth';
+import { isAdminPath, isDeliveryAgentPath, isOwnerPortalPath } from '@/lib/auth';
 import { isKioskRoute } from '@/lib/kioskAuth';
 import { ordersApi, type ActiveOrder } from '@/services/ordersApi';
 
@@ -42,13 +42,15 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const onKioskRoute = isKioskRoute(pathname);
   const onAdminRoute = isAdminPath(pathname);
+  const onOwnerOrStaffPanel = isOwnerPortalPath(pathname) || isDeliveryAgentPath(pathname);
   const { isAuthenticated } = useAuth();
   useCheckoutPaymentReconciliation();
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
   const [fetchFailures, setFetchFailures] = useState(0);
 
   const fetchActiveOrder = useCallback(async () => {
-    if (!isAuthenticated || onKioskRoute || onAdminRoute) {
+    // Customer endpoint — skip on owner/staff/delivery portals.
+    if (!isAuthenticated || onKioskRoute || onAdminRoute || onOwnerOrStaffPanel) {
       setActiveOrder(null);
       setFetchFailures(0);
       return;
@@ -65,7 +67,7 @@ export function ActiveOrderProvider({ children }: { children: ReactNode }) {
       setActiveOrder(null);
       setFetchFailures((count) => Math.min(count + 1, 4));
     }
-  }, [isAuthenticated, onKioskRoute, onAdminRoute]);
+  }, [isAuthenticated, onKioskRoute, onAdminRoute, onOwnerOrStaffPanel]);
 
   const { pollIntervalMs } = useOrderStatusLiveUpdates({
     orderIds: activeOrder?.id ? [activeOrder.id] : [],

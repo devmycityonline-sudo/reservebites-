@@ -3,6 +3,12 @@ from rest_framework import serializers
 
 from rb.models import Branch, RestaurantStaff, User
 from rb.staff_password_validation import validate_staff_password_strength
+from rb.staff_role_presets import (
+    ACCESS_ROLES,
+    db_role_for_access_role,
+    detect_access_role,
+    resolve_role_and_permissions,
+)
 
 
 class StaffCreateSerializer(serializers.Serializer):
@@ -12,6 +18,9 @@ class StaffCreateSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False, allow_blank=True, default='')
     phone = serializers.CharField(required=False, allow_blank=True, default='', max_length=15)
     branch_id = serializers.IntegerField(required=True)
+    role = serializers.ChoiceField(choices=[(r, r) for r in ACCESS_ROLES], required=False)
+    # Accepted only when it exactly matches a fixed role preset; otherwise rejected.
+    # Prefer sending `role` — permissions are always derived server-side.
     permissions = serializers.JSONField(required=False)
 
     def validate_username(self, value):
@@ -31,11 +40,6 @@ class StaffCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError('A user with this email already exists.')
         return cleaned
 
-    def validate_permissions(self, value):
-        if value is None:
-            return dict(RestaurantStaff.DEFAULT_PERMISSIONS)
-        return {key: bool(value.get(key, False)) for key in RestaurantStaff.DEFAULT_PERMISSIONS}
-
     def validate(self, attrs):
         restaurant = self.context['restaurant']
         branch_id = attrs.get('branch_id')
@@ -43,6 +47,13 @@ class StaffCreateSerializer(serializers.Serializer):
         if branch is None:
             raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
         attrs['branch'] = branch
+
+        access_role, permissions = resolve_role_and_permissions(
+            role=attrs.get('role'),
+            permissions=attrs.get('permissions'),
+        )
+        attrs['access_role'] = access_role
+        attrs['permissions'] = permissions
         return attrs
 
     @transaction.atomic
@@ -50,7 +61,8 @@ class StaffCreateSerializer(serializers.Serializer):
         restaurant = self.context['restaurant']
         created_by = self.context['request'].user
         branch = validated_data.get('branch')
-        permissions = validated_data.get('permissions') or dict(RestaurantStaff.DEFAULT_PERMISSIONS)
+        access_role = validated_data['access_role']
+        permissions = validated_data['permissions']
 
         user = User.objects.create_user(
             username=validated_data['username'],
@@ -65,6 +77,7 @@ class StaffCreateSerializer(serializers.Serializer):
             user=user,
             restaurant=restaurant,
             branch=branch,
+            role=db_role_for_access_role(access_role),
             permissions=permissions,
             created_by=created_by,
             is_active=True,
@@ -76,15 +89,15 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(required=False, write_only=True)
     phone = serializers.CharField(required=False, write_only=True, allow_blank=True)
     branch_id = serializers.IntegerField(required=False, allow_null=True, write_only=True)
+    role = serializers.ChoiceField(
+        choices=[(r, r) for r in ACCESS_ROLES],
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = RestaurantStaff
-        fields = ['branch_id', 'is_active', 'permissions', 'name', 'email', 'phone']
-
-    def validate_permissions(self, value):
-        if value is None:
-            return value
-        return {key: bool(value.get(key, False)) for key in RestaurantStaff.DEFAULT_PERMISSIONS}
+        fields = ['branch_id', 'is_active', 'permissions', 'role', 'name', 'email', 'phone']
 
     def validate(self, attrs):
         branch_id = attrs.pop('branch_id', serializers.empty)
@@ -99,6 +112,17 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
             if branch is None:
                 raise serializers.ValidationError({'branch_id': 'Invalid branch for this restaurant.'})
             attrs['branch'] = branch
+
+        role = attrs.pop('role', serializers.empty)
+        permissions = attrs.pop('permissions', serializers.empty)
+        if role is not serializers.empty or permissions is not serializers.empty:
+            access_role, derived = resolve_role_and_permissions(
+                role=None if role is serializers.empty else role,
+                permissions=None if permissions is serializers.empty else permissions,
+            )
+            attrs['role'] = db_role_for_access_role(access_role)
+            attrs['permissions'] = derived
+
         return attrs
 
     def update(self, instance, validated_data):
@@ -134,6 +158,7 @@ class StaffDetailSerializer(serializers.ModelSerializer):
     phone = serializers.CharField(source='user.phone', read_only=True)
     branch_name = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
     created_at = serializers.DateTimeField(source='joined_at', read_only=True)
     has_pos_pin = serializers.SerializerMethodField()
 
@@ -149,6 +174,7 @@ class StaffDetailSerializer(serializers.ModelSerializer):
             'branch',
             'branch_name',
             'is_active',
+            'role',
             'permissions',
             'created_at',
             'has_pos_pin',
@@ -159,6 +185,12 @@ class StaffDetailSerializer(serializers.ModelSerializer):
 
     def get_permissions(self, obj):
         return obj.get_permissions()
+
+    def get_role(self, obj):
+        """Access Level id when permissions match a fixed preset; null if custom/legacy."""
+        # Use stored JSON (not get_permissions inventory inference) so legacy POS-only
+        # rows without an inventory key still match the POS Manager preset.
+        return detect_access_role(obj.permissions or {})
 
     def get_has_pos_pin(self, obj):
         from rb.models import StaffPosPin

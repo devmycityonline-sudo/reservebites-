@@ -1,5 +1,12 @@
 # Standalone TODOs (do not lose before 19-Jul-2026 deadline)
 
+## Loyalty redeem discount GST funding model (PRODUCT DECISION)
+- **Status:** Open — engineering exposed a config flag; **product must decide**. Logged 04-Aug-2026.
+- **Current default (preserves prior behavior):** `LoyaltyProgramConfig.discount_funded_by = 'platform'` — loyalty redeem does **not** reduce restaurant GST taxable value.
+- **Alternative:** set to `'restaurant'` via Admin Loyalty settings (API field `program.discount_funded_by`) if product wants loyalty to reduce restaurant GST base like restaurant-funded offers.
+- **Do not** flip the default in code without an explicit product decision.
+- **Code:** `rb/loyalty_models.py`, `get_loyalty_discount_funded_by()`, checkout in `customer_serializers.py`.
+
 ## Offer.disabled_branch_ids schema drift
 - **Status:** Open — logged 14-Jul-2026; do not fix mid-sprint unless blocking a must-ship flow.
 - **Symptom:** DB column `offers.disabled_branch_ids` exists (NOT NULL, no default). Model field was later added in some trees — re-verify whether migrations + model still diverge before treating as done.

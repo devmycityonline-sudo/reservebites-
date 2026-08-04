@@ -31,6 +31,9 @@ PLAN_INCLUDED_FIELD = {
 }
 
 SESSION_TTL_SECONDS = 90 * 60
+# Abandoned terminals (crash / hung spinner / closed tab) free the slot after this
+# much inactivity, even if hard TTL has not elapsed yet.
+SESSION_STALE_SECONDS = 45 * 60
 
 DEVICE_LABELS = {
     'pos': 'POS',
@@ -262,26 +265,57 @@ def _normalize_session_entry(raw: Any) -> dict[str, Any] | None:
         expires_at = float(raw)
         if expires_at <= now:
             return None
+        login_at_iso = datetime.fromtimestamp(
+            expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc
+        ).isoformat()
+        last_seen = expires_at - SESSION_TTL_SECONDS
+        if now - last_seen > SESSION_STALE_SECONDS:
+            return None
         return {
             'expires_at': expires_at,
+            'last_seen': last_seen,
             'user_id': None,
             'display_name': 'Unknown user',
             'role': 'unknown',
-            'login_at': datetime.fromtimestamp(expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc).isoformat(),
+            'login_at': login_at_iso,
         }
     if not isinstance(raw, dict):
         return None
     expires_at = float(raw.get('expires_at') or 0)
     if expires_at <= now:
         return None
+
+    last_seen = raw.get('last_seen')
+    if last_seen is None:
+        # Legacy rows: infer activity from login_at, else treat as acquired at expires-TTL.
+        login_at = raw.get('login_at')
+        inferred = None
+        if login_at:
+            try:
+                from django.utils.dateparse import parse_datetime
+
+                parsed = parse_datetime(str(login_at))
+                if parsed is not None:
+                    if timezone.is_naive(parsed):
+                        parsed = timezone.make_aware(parsed, dt_timezone.utc)
+                    inferred = parsed.timestamp()
+            except Exception:
+                inferred = None
+        last_seen = inferred if inferred is not None else (expires_at - SESSION_TTL_SECONDS)
+    else:
+        last_seen = float(last_seen)
+
+    if now - float(last_seen) > SESSION_STALE_SECONDS:
+        return None
+
     return {
         'expires_at': expires_at,
+        'last_seen': float(last_seen),
         'user_id': raw.get('user_id'),
         'display_name': raw.get('display_name') or 'Unknown user',
         'role': raw.get('role') or 'unknown',
-        'login_at': raw.get('login_at') or datetime.fromtimestamp(
-            expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc
-        ).isoformat(),
+        'login_at': raw.get('login_at')
+        or datetime.fromtimestamp(expires_at - SESSION_TTL_SECONDS, tz=dt_timezone.utc).isoformat(),
     }
 
 
@@ -293,6 +327,9 @@ def _load_sessions(branch_id: int, device_code: str) -> dict[str, dict[str, Any]
         normalized = _normalize_session_entry(entry)
         if normalized is not None:
             sessions[str(session_id)] = normalized
+    # Persist pruned map so expired/stale orphans do not linger in file cache.
+    if isinstance(raw, dict) and len(sessions) != len(raw):
+        _save_sessions(branch_id, device_code, sessions)
     return sessions
 
 
@@ -314,7 +351,8 @@ def device_capacity_error_message(
     if device_code == 'pos':
         return (
             f'{label} is at capacity for this branch ({in_use}/{capacity} in use). '
-            'Ask a colleague to log out, or contact your manager to add more POS capacity.'
+            'Ask a colleague to log out, or open Billing → Active devices to release a stuck session '
+            '(or add more POS capacity).'
         )
     if device_code == 'kds':
         return (
@@ -356,10 +394,27 @@ def try_acquire_device_session(
     entry.setdefault('display_name', 'Unknown user')
     entry.setdefault('role', 'unknown')
     entry.setdefault('login_at', timezone.now().isoformat())
+    entry['last_seen'] = now
     entry['expires_at'] = now + SESSION_TTL_SECONDS
     sessions[session_id] = entry
     _save_sessions(branch_id, device_code, sessions)
     return True, None
+
+
+def touch_device_session(branch_id: int, device_code: str, session_id: str) -> bool:
+    """Refresh last_seen / TTL for an existing session. Returns False if missing/stale."""
+    sessions = _load_sessions(branch_id, device_code)
+    session_id = str(session_id)
+    entry = sessions.get(session_id)
+    if entry is None:
+        return False
+    now = time.time()
+    entry = dict(entry)
+    entry['last_seen'] = now
+    entry['expires_at'] = now + SESSION_TTL_SECONDS
+    sessions[session_id] = entry
+    _save_sessions(branch_id, device_code, sessions)
+    return True
 
 
 def release_device_session(branch_id: int, device_code: str, session_id: str) -> None:
@@ -383,6 +438,10 @@ def list_device_sessions(branch_id: int, device_code: str) -> list[dict[str, Any
                 'display_name': entry.get('display_name') or 'Unknown user',
                 'role': entry.get('role') or 'unknown',
                 'login_at': entry.get('login_at'),
+                'last_seen': datetime.fromtimestamp(
+                    float(entry.get('last_seen') or entry['expires_at'] - SESSION_TTL_SECONDS),
+                    tz=dt_timezone.utc,
+                ).isoformat(),
                 'expires_at': datetime.fromtimestamp(entry['expires_at'], tz=dt_timezone.utc).isoformat(),
             }
         )

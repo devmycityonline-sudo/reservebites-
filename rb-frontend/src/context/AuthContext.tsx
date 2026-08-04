@@ -23,6 +23,7 @@ import {
   type ActivePortalRole,
   saveAuth,
   type SessionRole,
+  AUTH_SESSION_EXPIRED_EVENT,
 } from '@/lib/auth';
 
 /** Tokens for the portal bucket matching this user role (used when persisting setUser). */
@@ -96,27 +97,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (isAdminPath(path)) {
         if (getAdminRefreshToken()) {
           const adminUser = getAdminUser();
-          void refreshAccessToken((adminUser?.role as SessionRole) ?? 'super_admin');
+          void refreshAccessToken((adminUser?.role as SessionRole) ?? 'super_admin', {
+            expireOnFailure: true,
+          });
         }
         return;
       }
 
       if (isOwnerPortalPath(path)) {
         if (getOwnerRefreshToken()) {
-          void refreshAccessToken('restaurant_owner');
+          void refreshAccessToken('restaurant_owner', { expireOnFailure: true });
         }
         return;
       }
 
       if (isDeliveryAgentPath(path)) {
         if (getDeliveryAgentRefreshToken()) {
-          void refreshAccessToken('delivery_agent');
+          void refreshAccessToken('delivery_agent', { expireOnFailure: true });
         }
         return;
       }
 
       if (getCustomerRefreshToken()) {
-        void refreshAccessToken('customer');
+        void refreshAccessToken('customer', { expireOnFailure: true });
       }
     };
 
@@ -125,6 +128,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const interval = window.setInterval(refreshForPath, ACCESS_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(interval);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const onExpired = () => setIdentityVersion((prev) => prev + 1);
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const setUser = useCallback(
     (nextUser: AuthUser | null) => {

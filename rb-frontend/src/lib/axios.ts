@@ -2,7 +2,7 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 import { getApiErrorMessage } from '@/lib/apiErrors';
 import { getApiBaseUrl } from '@/lib/apiConfig';
-import { getAccessToken, getPreferredSessionRole } from '@/lib/auth';
+import { getAccessToken, getPreferredSessionRole, expireAuthSession } from '@/lib/auth';
 import { getStaffAccessToken } from '@/lib/staffAuth';
 import { getStoredPosDeviceSession } from '@/lib/deviceSession';
 import { getKioskToken, clearKioskSession } from '@/lib/kioskAuth';
@@ -149,6 +149,8 @@ api.interceptors.response.use(
       return api(originalRequest);
     }
 
+    // Refresh failed — wipe stale "logged in" UI and send user to login.
+    expireAuthSession(role, { redirect: true });
     return Promise.reject(error);
   },
 );

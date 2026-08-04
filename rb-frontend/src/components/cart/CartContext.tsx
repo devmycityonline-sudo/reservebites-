@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cartApi } from '@/services/customerApi';
-import { getAccessToken, isAdminPath } from '@/lib/auth';
+import { getAccessToken, isAdminPath, isDeliveryAgentPath, isOwnerPortalPath } from '@/lib/auth';
 import { isKioskRoute } from '@/lib/kioskAuth';
 import { MAX_ITEM_QUANTITY } from '@/lib/constants';
 import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
@@ -91,6 +91,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const onKioskRoute = isKioskRoute(pathname);
   const onAdminRoute = isAdminPath(pathname);
+  const onPartnerPortal = isOwnerPortalPath(pathname) || isDeliveryAgentPath(pathname);
   const { user } = useAuth();
   const [cart, setCart] = useState<CartAPI | null>(null);
   const [mode, setMode] = useState<OrderMode>(null);
@@ -98,7 +99,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [appliedOffer, setAppliedOffer] = useState<AppliedOfferState | null>(() => loadStoredOffer());
 
   // Path-scoped token must exist — e.g. owner session on /table/... has `user` but no customer JWT.
-  const canUseServerCart = Boolean(user && getAccessToken());
+  const canUseServerCart = Boolean(user && getAccessToken()) && !onPartnerPortal;
 
   const loadGuestIntoState = useCallback(() => {
     const guest = loadGuestCart();
@@ -107,7 +108,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fetchCart = useCallback(async () => {
-    if (onKioskRoute || onAdminRoute) {
+    if (onKioskRoute || onAdminRoute || onPartnerPortal) {
       setCart(null);
       setMode(null);
       return;
@@ -165,7 +166,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [canUseServerCart, loadGuestIntoState, onKioskRoute, onAdminRoute]);
+  }, [canUseServerCart, loadGuestIntoState, onKioskRoute, onAdminRoute, onPartnerPortal]);
 
   useEffect(() => {
     void fetchCart();

@@ -1,29 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Loader2, Lock } from 'lucide-react';
+import { ChevronDown, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
+import StaffPosPinSection from '@/components/staff/StaffPosPinSection';
 import { useBranchContext } from '@/hooks/useBranchContext';
-import { getRestaurantInitials, type StaffPermissions } from '@/lib/staffAuth';
+import { getRestaurantInitials } from '@/lib/staffAuth';
 import { cn } from '@/lib/utils';
 import { getBranches } from '@/services/restaurantService';
-import staffApi from '@/services/staffApi';
-import { posPinApi } from '@/services/posPinApi';
+import staffApi, { ApiRequestError } from '@/services/staffApi';
 
 import {
   PRIMARY,
   PRIMARY_DARK,
-  PermissionToggleGrid,
+  FieldError,
+  ModulePermissionsGrid,
   PermissionsDivider,
   ROLES,
   ROLE_PRESETS,
   SectionTitle,
-  countEnabledPermissions,
   detectRoleFromPermissions,
   fieldInputClass,
-  permissionFields,
+  fieldInputErrorClass,
   type StaffRole,
 } from './staffFormShared';
 
@@ -37,16 +37,14 @@ const OwnerEditStaff = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [branchId, setBranchId] = useState<string>('');
-  const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
+  const [selectedRole, setSelectedRole] = useState<StaffRole | null>(null);
+  const [needsRoleSelection, setNeedsRoleSelection] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [hydrated, setHydrated] = useState(false);
   const [hasPosPin, setHasPosPin] = useState(false);
-  const [pinValue, setPinValue] = useState('');
-  const [pinConfirm, setPinConfirm] = useState('');
-  const [pinSaving, setPinSaving] = useState(false);
 
-  const activePreset = useMemo(() => detectRoleFromPermissions(permissions), [permissions]);
-
+  const permissions = selectedRole ? ROLE_PRESETS[selectedRole] : null;
   const numericStaffId = Number(staffId);
 
   const { data: branchList = [] } = useQuery({
@@ -74,12 +72,23 @@ const OwnerEditStaff = () => {
     setEmail(staff.email ?? '');
     setPhone(staff.phone ?? '');
     setBranchId(staff.branch != null ? String(staff.branch) : '');
-    setPermissions({ ...staff.permissions });
+    const matched =
+      staff.role === 'waiter' ||
+      staff.role === 'manager' ||
+      staff.role === 'kitchen' ||
+      staff.role === 'pos_manager'
+        ? staff.role
+        : detectRoleFromPermissions(staff.permissions);
+    if (matched) {
+      setSelectedRole(matched);
+      setNeedsRoleSelection(false);
+    } else {
+      setSelectedRole(null);
+      setNeedsRoleSelection(true);
+    }
     setHasPosPin(Boolean(staff.has_pos_pin));
     setHydrated(true);
   }, [staff, hydrated]);
-
-  const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
 
   const branchLabel = useMemo(() => {
     if (!branchId) return 'Select branch';
@@ -89,24 +98,36 @@ const OwnerEditStaff = () => {
   const displayName = name.trim() || 'Staff Name';
   const initials = getRestaurantInitials(name.trim() || 'SN');
 
-  const applyRole = (role: StaffRole) => {
-    setPermissions({ ...ROLE_PRESETS[role] });
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
-  const togglePermission = (key: keyof StaffPermissions, checked: boolean) => {
-    setPermissions((prev) => ({ ...prev, [key]: checked }));
+  const applyRole = (role: StaffRole) => {
+    setSelectedRole(role);
+    setNeedsRoleSelection(false);
+    clearFieldError('role');
   };
 
   const handleSubmit = async () => {
     if (!restaurantId || !Number.isFinite(numericStaffId)) return;
-    if (!name.trim()) {
-      toast.error('Full name is required');
+    const nextLocal: Record<string, string> = {};
+    if (!name.trim()) nextLocal.name = 'Full name is required';
+    if (!branchId) nextLocal.branch_id = 'Select a branch for this staff member';
+    if (!selectedRole) {
+      nextLocal.role =
+        'This staff member has a custom permission set — please select a matching Access Level role';
+    }
+    if (Object.keys(nextLocal).length) {
+      setFieldErrors(nextLocal);
+      toast.error('Please fix the highlighted fields');
       return;
     }
-    if (!branchId) {
-      toast.error('Select a branch for this staff member');
-      return;
-    }
+    setFieldErrors({});
     setSaving(true);
     try {
       await staffApi.update(restaurantId, numericStaffId, {
@@ -114,12 +135,17 @@ const OwnerEditStaff = () => {
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         branch_id: Number(branchId),
-        permissions,
+        role: selectedRole!,
       });
       toast.success('Staff member updated');
       navigate('/restaurant-panel/staff');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update staff');
+      if (err instanceof ApiRequestError && Object.keys(err.fields).length > 0) {
+        setFieldErrors(err.fields);
+        toast.error('Please fix the highlighted fields');
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Failed to update staff');
+      }
     } finally {
       setSaving(false);
     }
@@ -202,9 +228,14 @@ const OwnerEditStaff = () => {
                 <input
                   id="edit-staff-name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    clearFieldError('name');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  className={cn(fieldInputClass, fieldErrors.name && fieldInputErrorClass)}
                 />
+                <FieldError message={fieldErrors.name} />
               </div>
               <div>
                 <label htmlFor="edit-staff-username" className="mb-1.5 block text-[13px] text-[#555]">
@@ -229,10 +260,15 @@ const OwnerEditStaff = () => {
                   id="edit-staff-email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError('email');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  className={cn(fieldInputClass, fieldErrors.email && fieldInputErrorClass)}
                   placeholder="staff@example.com"
                 />
+                <FieldError message={fieldErrors.email} />
               </div>
               <div>
                 <label htmlFor="edit-staff-phone" className="mb-1.5 block text-[13px] text-[#555]">
@@ -241,10 +277,15 @@ const OwnerEditStaff = () => {
                 <input
                   id="edit-staff-phone"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    clearFieldError('phone');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  className={cn(fieldInputClass, fieldErrors.phone && fieldInputErrorClass)}
                   placeholder="+91..."
                 />
+                <FieldError message={fieldErrors.phone} />
               </div>
             </div>
 
@@ -260,8 +301,16 @@ const OwnerEditStaff = () => {
                 <select
                   id="edit-staff-branch"
                   value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className={cn(fieldInputClass, 'appearance-none pr-10')}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    clearFieldError('branch_id');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.branch_id)}
+                  className={cn(
+                    fieldInputClass,
+                    'appearance-none pr-10',
+                    fieldErrors.branch_id && fieldInputErrorClass,
+                  )}
                   required
                 >
                   <option value="" disabled>
@@ -279,10 +328,11 @@ const OwnerEditStaff = () => {
                   aria-hidden
                 />
               </div>
+              <FieldError message={fieldErrors.branch_id} />
             </div>
 
             <PermissionsDivider />
-            <PermissionToggleGrid permissions={permissions} onToggle={togglePermission} />
+            <ModulePermissionsGrid permissions={permissions} />
           </div>
 
           <div className="space-y-5">
@@ -313,132 +363,51 @@ const OwnerEditStaff = () => {
               >
                 {staff.is_active ? 'Active' : 'Inactive'}
               </span>
-
-              <div className="mt-5 border-t border-[#F5F5F5] pt-4">
-                <p className="text-xs text-[#666]">
-                  <span className="font-semibold text-[#1a1a1a]">{enabledCount}</span> of{' '}
-                  {permissionFields.length} modules enabled
+              {selectedRole ? (
+                <p className="mt-4 text-xs text-[#666]">
+                  Access Level:{' '}
+                  <span className="font-semibold text-[#1a1a1a]">
+                    {ROLES.find((r) => r.id === selectedRole)?.label}
+                  </span>
                 </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#F0F0F0]">
-                  <div
-                    className="h-full rounded-full transition-all duration-200 ease-in-out"
-                    style={{
-                      width: `${(enabledCount / permissionFields.length) * 100}%`,
-                      background: `linear-gradient(90deg, ${PRIMARY}, ${PRIMARY_DARK})`,
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
             </div>
 
-            {permissions.pos ? (
-              <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
-                <div className="mb-3 flex items-center gap-2">
-                  <Lock className="h-4 w-4 text-[#E8441A]" />
-                  <SectionTitle>POS PIN</SectionTitle>
-                </div>
-                <p className="mb-3 text-xs text-[#888]">
-                  You set this PIN — staff cannot choose or view it. Required after login before POS use
-                  {hasPosPin ? ' · currently assigned' : ' · not set yet'}.
-                </p>
-                <div className="space-y-3">
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="new-password"
-                    maxLength={6}
-                    value={pinValue}
-                    onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="New 4–6 digit PIN"
-                    className={fieldInputClass}
-                  />
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="new-password"
-                    maxLength={6}
-                    value={pinConfirm}
-                    onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="Confirm PIN"
-                    className={fieldInputClass}
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={pinSaving}
-                      onClick={async () => {
-                        if (!restaurantId || !branchId) {
-                          toast.error('Select a branch first');
-                          return;
-                        }
-                        if (pinValue.length < 4 || pinValue.length > 6) {
-                          toast.error('PIN must be 4–6 digits');
-                          return;
-                        }
-                        if (pinValue !== pinConfirm) {
-                          toast.error('PIN confirmation does not match');
-                          return;
-                        }
-                        setPinSaving(true);
-                        try {
-                          await posPinApi.setStaffPin(restaurantId, numericStaffId, {
-                            pin: pinValue,
-                            branch_id: Number(branchId),
-                          });
-                          setHasPosPin(true);
-                          setPinValue('');
-                          setPinConfirm('');
-                          toast.success(hasPosPin ? 'POS PIN reset' : 'POS PIN assigned');
-                        } catch (err) {
-                          toast.error(err instanceof Error ? err.message : 'Could not save PIN');
-                        } finally {
-                          setPinSaving(false);
-                        }
-                      }}
-                      className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                      style={{ background: `linear-gradient(135deg, ${PRIMARY}, ${PRIMARY_DARK})` }}
-                    >
-                      {pinSaving ? 'Saving…' : hasPosPin ? 'Reset PIN' : 'Assign PIN'}
-                    </button>
-                    {hasPosPin ? (
-                      <button
-                        type="button"
-                        disabled={pinSaving}
-                        onClick={async () => {
-                          if (!restaurantId) return;
-                          setPinSaving(true);
-                          try {
-                            await posPinApi.revokeStaffPin(
-                              restaurantId,
-                              numericStaffId,
-                              branchId ? Number(branchId) : undefined,
-                            );
-                            setHasPosPin(false);
-                            toast.success('POS PIN revoked');
-                          } catch (err) {
-                            toast.error(err instanceof Error ? err.message : 'Could not revoke PIN');
-                          } finally {
-                            setPinSaving(false);
-                          }
-                        }}
-                        className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"
-                      >
-                        Revoke PIN
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
+            {restaurantId ? (
+              <StaffPosPinSection
+                restaurantId={restaurantId}
+                staffId={numericStaffId}
+                branchId={branchId ? Number(branchId) : null}
+                posEnabled={Boolean(permissions?.pos)}
+                hasPosPin={hasPosPin}
+                onHasPosPinChange={setHasPosPin}
+              />
             ) : null}
 
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
               <SectionTitle>Access Level</SectionTitle>
-              {activePreset === null ? (
-                <p className="mb-3 text-xs font-medium text-[#888]">Custom — permissions no longer match a preset</p>
-              ) : null}
+              {needsRoleSelection ? (
+                <div
+                  className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3"
+                  data-testid="staff-custom-role-prompt"
+                  role="alert"
+                >
+                  <p className="text-sm font-semibold text-amber-900">
+                    This staff member has a custom permission set — please select a matching role
+                  </p>
+                  <p className="mt-1 text-xs text-amber-800/90">
+                    Legacy per-module access is no longer supported. Choose one of the four Access
+                    Levels below before saving.
+                  </p>
+                </div>
+              ) : (
+                <p className="mb-3 text-xs text-[#888]">
+                  Module access is fixed for the selected role and cannot be customized.
+                </p>
+              )}
               <div className="space-y-2.5">
                 {ROLES.map((role) => {
-                  const isSelected = activePreset === role.id;
+                  const isSelected = selectedRole === role.id;
                   return (
                     <button
                       key={role.id}
@@ -462,6 +431,7 @@ const OwnerEditStaff = () => {
                   );
                 })}
               </div>
+              <FieldError message={fieldErrors.role || fieldErrors.permissions} />
             </div>
 
             <div
@@ -476,7 +446,7 @@ const OwnerEditStaff = () => {
               </p>
               <ul className="mt-2 space-y-1.5 text-xs text-[#888]">
                 <li>• Username cannot be changed after creation.</li>
-                <li>• Use role presets to quickly adjust module access.</li>
+                <li>• Access is set only by Access Level — there are no per-module toggles.</li>
                 <li>• Deactivate staff from the list page if they leave the team.</li>
               </ul>
             </div>

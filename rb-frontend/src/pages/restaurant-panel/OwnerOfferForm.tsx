@@ -57,6 +57,7 @@ const emptyForm = (restaurantId: number, code: string): OfferWritePayload => ({
   type: "FLAT",
   discountType: "PERCENTAGE",
   discountValue: 10,
+  discountFundedBy: "restaurant",
   minOrderValue: null,
   maxDiscountCap: null,
   applicableTo: [],
@@ -265,6 +266,7 @@ const OwnerOfferForm = () => {
           type: offer.type,
           discountType: offer.discountType,
           discountValue: Number(offer.discountValue),
+          discountFundedBy: offer.discountFundedBy ?? "restaurant",
           minOrderValue: offer.minOrderValue != null ? Number(offer.minOrderValue) : null,
           maxDiscountCap: offer.maxDiscountCap != null ? Number(offer.maxDiscountCap) : null,
           applicableTo: offer.applicableTo ?? [],
@@ -811,6 +813,25 @@ const OwnerOfferForm = () => {
                       })
                     }
                   />
+                </FieldGroup>
+              ) : null}
+
+              {needsDiscountFields ? (
+                <FieldGroup label="Discount funded by">
+                  <Select
+                    value={form.discountFundedBy ?? "restaurant"}
+                    onValueChange={(v) =>
+                      setForm({ ...form, discountFundedBy: v as "restaurant" | "platform" })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="restaurant">Restaurant (reduces GST taxable value)</SelectItem>
+                      <SelectItem value="platform">Platform (does not reduce restaurant GST base)</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </FieldGroup>
               ) : null}
 

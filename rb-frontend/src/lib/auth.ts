@@ -262,6 +262,44 @@ export const clearAuth = (role?: string) => {
   }
 };
 
+export const AUTH_SESSION_EXPIRED_EVENT = 'rb-auth-session-expired';
+
+export function loginPathForSessionRole(role: SessionRole): string {
+  if (role === 'restaurant_owner') return '/restaurant/login';
+  if (role === 'delivery_agent') return '/delivery-agent/login';
+  if (role === 'super_admin' || role === 'area_admin') return '/admin/login';
+  return '/';
+}
+
+/**
+ * Wipe a dead JWT session (refresh already failed). UI should stop looking "logged in".
+ * Optionally hard-redirect away from protected pages.
+ */
+export function expireAuthSession(
+  role: SessionRole,
+  options: { redirect?: boolean } = { redirect: true },
+): void {
+  clearAuth(role);
+  if (typeof window === 'undefined') return;
+
+  window.dispatchEvent(
+    new CustomEvent(AUTH_SESSION_EXPIRED_EVENT, { detail: { role } }),
+  );
+
+  if (!options.redirect) return;
+
+  const loginPath = loginPathForSessionRole(role);
+  const { pathname } = window.location;
+  if (pathname === loginPath || pathname.startsWith(`${loginPath}?`)) return;
+  // Already on a public marketing page for owners — just refresh identity.
+  if (role === 'restaurant_owner' && (pathname === '/restaurant' || pathname === '/restaurant/')) {
+    return;
+  }
+  const next = `${loginPath}?session=expired`;
+  if (`${pathname}${window.location.search}` === next) return;
+  window.location.replace(next);
+}
+
 /** Clear all portal JWT key trios (customer/owner/admin/delivery). Staff/kiosk cleared via sessionReset. */
 export const logoutAll = (): void => {
   clearAuth('super_admin');

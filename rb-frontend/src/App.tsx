@@ -358,8 +358,8 @@ const App = () => {
                   </ErrorBoundary>
                 }
               >
-              <Route element={<OwnerPanelProvider />}>
               <Route element={<OwnerRequireAuth />}>
+              <Route element={<OwnerPanelProvider />}>
                 <Route path="/restaurant-panel" element={<OwnerDashboard />} />
                 <Route path="/restaurant-panel/branches" element={<OwnerRestaurantsManagement />} />
                 <Route path="/restaurant-panel/branches/add" element={<OwnerBranchForm />} />

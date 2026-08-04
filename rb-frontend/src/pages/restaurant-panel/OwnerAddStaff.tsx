@@ -1,32 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Eye, EyeOff } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
+import StaffPosPinSection from '@/components/staff/StaffPosPinSection';
 import { useBranchContext } from '@/hooks/useBranchContext';
-import { getRestaurantInitials, type StaffPermissions } from '@/lib/staffAuth';
+import { getRestaurantInitials } from '@/lib/staffAuth';
 import { getBranches } from '@/services/restaurantService';
-import staffApi from '@/services/staffApi';
+import staffApi, { ApiRequestError, type StaffMember } from '@/services/staffApi';
 import { cn } from '@/lib/utils';
 
 import {
   PRIMARY,
   PRIMARY_DARK,
-  PermissionToggleGrid,
+  FieldError,
+  ModulePermissionsGrid,
   PermissionsDivider,
   ROLES,
   ROLE_PRESETS,
   STAFF_PASSWORD_RULES,
   SectionTitle,
-  countEnabledPermissions,
-  detectRoleFromPermissions,
   fieldInputClass,
+  fieldInputErrorClass,
   getPasswordStrength,
   getStaffPasswordRuleErrors,
   isStaffPasswordStrong,
-  permissionFields,
   type StaffRole,
 } from './staffFormShared';
 
@@ -40,10 +40,13 @@ const OwnerAddStaff = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [branchId, setBranchId] = useState<string>('');
-  const [permissions, setPermissions] = useState<StaffPermissions>({ ...ROLE_PRESETS.manager });
+  const [selectedRole, setSelectedRole] = useState<StaffRole>('manager');
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [createdStaff, setCreatedStaff] = useState<StaffMember | null>(null);
+  const [hasPosPin, setHasPosPin] = useState(false);
 
-  const activePreset = useMemo(() => detectRoleFromPermissions(permissions), [permissions]);
+  const permissions = ROLE_PRESETS[selectedRole];
 
   const { data: branches = [] } = useQuery({
     queryKey: ['owner-branches', restaurantId],
@@ -62,8 +65,6 @@ const OwnerAddStaff = () => {
     setBranchId(String(preferred));
   }, [activeBranches, branchId, contextBranchId]);
 
-  const enabledCount = useMemo(() => countEnabledPermissions(permissions), [permissions]);
-
   const passwordStrength = getPasswordStrength(password);
   const passwordRuleErrors = getStaffPasswordRuleErrors(password);
 
@@ -75,43 +76,61 @@ const OwnerAddStaff = () => {
   const displayName = name.trim() || 'Staff Name';
   const initials = getRestaurantInitials(name.trim() || 'SN');
 
-  const applyRole = (role: StaffRole) => {
-    setPermissions({ ...ROLE_PRESETS[role] });
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   };
 
-  const togglePermission = (key: keyof StaffPermissions, checked: boolean) => {
-    setPermissions((prev) => ({ ...prev, [key]: checked }));
+  const applyRole = (role: StaffRole) => {
+    setSelectedRole(role);
+    clearFieldError('role');
+  };
+
+  const goToStaffList = () => {
+    navigate('/restaurant-panel/staff');
   };
 
   const handleSubmit = async () => {
     if (!restaurantId) return;
-    if (!name.trim() || !username.trim()) {
-      toast.error('Name and username are required');
-      return;
-    }
+    const nextLocal: Record<string, string> = {};
+    if (!name.trim()) nextLocal.name = 'Full name is required';
+    if (!username.trim()) nextLocal.username = 'Username is required';
     if (!isStaffPasswordStrong(password)) {
-      toast.error(passwordRuleErrors[0] ?? 'Password does not meet requirements');
+      nextLocal.password = passwordRuleErrors[0] ?? 'Password does not meet requirements';
+    }
+    if (!branchId) nextLocal.branch_id = 'Select a branch for this staff member';
+    if (!selectedRole) nextLocal.role = 'Select an Access Level role';
+    if (Object.keys(nextLocal).length) {
+      setFieldErrors(nextLocal);
+      toast.error('Please fix the highlighted fields');
       return;
     }
-    if (!branchId) {
-      toast.error('Select a branch for this staff member');
-      return;
-    }
+    setFieldErrors({});
     setSaving(true);
     try {
-      await staffApi.create(restaurantId, {
+      const created = await staffApi.create(restaurantId, {
         name: name.trim(),
         username: username.trim(),
         password,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         branch_id: Number(branchId),
-        permissions,
+        role: selectedRole,
       });
+      setCreatedStaff(created);
+      setHasPosPin(Boolean(created.has_pos_pin));
       toast.success('Staff member created');
-      navigate('/restaurant-panel/staff');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to create staff');
+      if (err instanceof ApiRequestError && Object.keys(err.fields).length > 0) {
+        setFieldErrors(err.fields);
+        toast.error('Please fix the highlighted fields');
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Failed to create staff');
+      }
     } finally {
       setSaving(false);
     }
@@ -125,10 +144,63 @@ const OwnerAddStaff = () => {
     );
   }
 
+  if (createdStaff) {
+    const createdBranchId =
+      createdStaff.branch != null
+        ? createdStaff.branch
+        : branchId
+          ? Number(branchId)
+          : null;
+    const posEnabled = Boolean(createdStaff.permissions?.pos ?? permissions.pos);
+
+    return (
+      <OwnerPanelLayout>
+        <div className="mx-auto max-w-[640px] font-body">
+          <div className="mb-7 border-b border-[#f0f0f0] pb-5">
+            <p className="text-xs text-[#999]">Staff Management / Add New Member</p>
+            <h1 className="mt-1 text-2xl font-bold text-[#1a1a1a]">Staff account created</h1>
+          </div>
+
+          <div className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+            <div>
+              <p className="text-sm font-semibold text-emerald-900">
+                {createdStaff.name} (@{createdStaff.username}) is ready
+              </p>
+              <p className="mt-1 text-xs text-emerald-800">
+                Assign a POS PIN now if they will use POS, or skip and set it later from Edit Staff.
+              </p>
+            </div>
+          </div>
+
+          <StaffPosPinSection
+            restaurantId={restaurantId}
+            staffId={createdStaff.id}
+            branchId={createdBranchId}
+            posEnabled={posEnabled}
+            hasPosPin={hasPosPin}
+            onHasPosPinChange={setHasPosPin}
+            allowRevoke
+          />
+
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={goToStaffList}
+              className="h-[38px] rounded-lg px-5 text-sm font-semibold text-white transition-all duration-200 ease-in-out hover:opacity-95"
+              style={{ background: PRIMARY }}
+            >
+              {hasPosPin ? 'Done' : posEnabled ? 'Skip for now' : 'Continue to staff list'}
+            </button>
+          </div>
+        </div>
+      </OwnerPanelLayout>
+    );
+  }
+
   return (
     <OwnerPanelLayout>
       <div className="mx-auto max-w-[1100px] font-body">
-        {/* Page header */}
         <div
           className="mb-7 flex flex-col gap-4 border-b border-[#f0f0f0] pb-5 sm:flex-row sm:items-center sm:justify-between"
           style={{ marginBottom: 28 }}
@@ -157,9 +229,7 @@ const OwnerAddStaff = () => {
           </div>
         </div>
 
-        {/* Two-column layout */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[65%_35%]">
-          {/* Left — form card */}
           <div className="rounded-xl border border-[#F0F0F0] bg-white p-7">
             <SectionTitle>Account Information</SectionTitle>
 
@@ -171,10 +241,15 @@ const OwnerAddStaff = () => {
                 <input
                   id="staff-name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    clearFieldError('name');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  className={cn(fieldInputClass, fieldErrors.name && fieldInputErrorClass)}
                   placeholder="e.g. Rahul Sharma"
                 />
+                <FieldError message={fieldErrors.name} />
               </div>
               <div>
                 <label htmlFor="staff-username" className="mb-1.5 block text-[13px] text-[#555]">
@@ -183,10 +258,15 @@ const OwnerAddStaff = () => {
                 <input
                   id="staff-username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    clearFieldError('username');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.username)}
+                  className={cn(fieldInputClass, fieldErrors.username && fieldInputErrorClass)}
                   placeholder="e.g. rahul.s"
                 />
+                <FieldError message={fieldErrors.username} />
               </div>
             </div>
 
@@ -199,8 +279,12 @@ const OwnerAddStaff = () => {
                   id="staff-password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={cn(fieldInputClass, 'pr-10')}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearFieldError('password');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  className={cn(fieldInputClass, 'pr-10', fieldErrors.password && fieldInputErrorClass)}
                   placeholder="8+ chars, upper, lower, number, special"
                 />
                 <button
@@ -233,10 +317,7 @@ const OwnerAddStaff = () => {
                     return (
                       <li
                         key={rule.id}
-                        className={cn(
-                          'text-[11px]',
-                          ok ? 'text-emerald-600' : 'text-red-600',
-                        )}
+                        className={cn('text-[11px]', ok ? 'text-emerald-600' : 'text-red-600')}
                       >
                         {ok ? '✓' : '✗'} {rule.label}
                       </li>
@@ -244,6 +325,7 @@ const OwnerAddStaff = () => {
                   })}
                 </ul>
               ) : null}
+              <FieldError message={fieldErrors.password} />
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -255,10 +337,15 @@ const OwnerAddStaff = () => {
                   id="staff-email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError('email');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  className={cn(fieldInputClass, fieldErrors.email && fieldInputErrorClass)}
                   placeholder="staff@restaurant.com"
                 />
+                <FieldError message={fieldErrors.email} />
               </div>
               <div>
                 <label htmlFor="staff-phone" className="mb-1.5 block text-[13px] text-[#555]">
@@ -268,10 +355,15 @@ const OwnerAddStaff = () => {
                   id="staff-phone"
                   type="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className={fieldInputClass}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    clearFieldError('phone');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  className={cn(fieldInputClass, fieldErrors.phone && fieldInputErrorClass)}
                   placeholder="10-digit mobile"
                 />
+                <FieldError message={fieldErrors.phone} />
               </div>
             </div>
 
@@ -283,8 +375,16 @@ const OwnerAddStaff = () => {
                 <select
                   id="staff-branch"
                   value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className={cn(fieldInputClass, 'appearance-none pr-10')}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    clearFieldError('branch_id');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.branch_id)}
+                  className={cn(
+                    fieldInputClass,
+                    'appearance-none pr-10',
+                    fieldErrors.branch_id && fieldInputErrorClass,
+                  )}
                   required
                 >
                   <option value="" disabled>
@@ -302,17 +402,14 @@ const OwnerAddStaff = () => {
                   aria-hidden
                 />
               </div>
+              <FieldError message={fieldErrors.branch_id} />
             </div>
 
-            {/* Divider with label */}
             <PermissionsDivider />
-
-            <PermissionToggleGrid permissions={permissions} onToggle={togglePermission} />
+            <ModulePermissionsGrid permissions={permissions} />
           </div>
 
-          {/* Right — preview + role + tips */}
           <div className="space-y-5">
-            {/* Staff preview card */}
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6 text-center">
               <div
                 className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-xl font-bold text-white"
@@ -334,33 +431,24 @@ const OwnerAddStaff = () => {
               >
                 {branchLabel}
               </span>
-
-              <div className="mt-5 border-t border-[#F5F5F5] pt-4">
-                <p className="text-xs text-[#666]">
-                  <span className="font-semibold text-[#1a1a1a]">{enabledCount}</span> of{' '}
-                  {permissionFields.length} modules enabled
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#F0F0F0]">
-                  <div
-                    className="h-full rounded-full transition-all duration-200 ease-in-out"
-                    style={{
-                      width: `${(enabledCount / permissionFields.length) * 100}%`,
-                      background: `linear-gradient(90deg, ${PRIMARY}, ${PRIMARY_DARK})`,
-                    }}
-                  />
-                </div>
-              </div>
+              <p className="mt-4 text-xs text-[#666]">
+                Access Level:{' '}
+                <span className="font-semibold text-[#1a1a1a]">
+                  {ROLES.find((r) => r.id === selectedRole)?.label}
+                </span>
+              </p>
             </div>
 
-            {/* Role assignment card */}
+            <StaffPosPinSection mode="preview" posEnabled={Boolean(permissions.pos)} />
+
             <div className="rounded-xl border border-[#F0F0F0] bg-white p-6">
               <SectionTitle>Access Level</SectionTitle>
-              {activePreset === null ? (
-                <p className="mb-3 text-xs font-medium text-[#888]">Custom — permissions no longer match a preset</p>
-              ) : null}
+              <p className="mb-3 text-xs text-[#888]">
+                Choose one role. Module access is fixed for that role and cannot be customized.
+              </p>
               <div className="space-y-2.5">
                 {ROLES.map((role) => {
-                  const isSelected = activePreset === role.id;
+                  const isSelected = selectedRole === role.id;
                   return (
                     <button
                       key={role.id}
@@ -384,9 +472,9 @@ const OwnerAddStaff = () => {
                   );
                 })}
               </div>
+              <FieldError message={fieldErrors.role || fieldErrors.permissions} />
             </div>
 
-            {/* Tips card */}
             <div
               className="rounded-[10px] border p-4"
               style={{
@@ -399,8 +487,9 @@ const OwnerAddStaff = () => {
               </p>
               <ul className="mt-2 space-y-1.5 text-xs text-[#888]">
                 <li>• Use a unique username — staff will use it to sign in at their branch URL.</li>
-                <li>• Start with a role preset, then fine-tune individual module permissions.</li>
+                <li>• Access is set only by Access Level — there are no per-module toggles.</li>
                 <li>• Assign the branch where this staff member will sign in and work.</li>
+                <li>• After create, you can optionally assign a POS PIN if POS access is enabled.</li>
               </ul>
             </div>
           </div>

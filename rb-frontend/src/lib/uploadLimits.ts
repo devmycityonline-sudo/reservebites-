@@ -96,6 +96,96 @@ export async function prepareUploadFile(
   return { file, error: null };
 }
 
+export type RejectedUpload = {
+  id: string;
+  name: string;
+  size: number;
+  message: string;
+  /** Optional preview URL for image rejects (object URL or empty). */
+  previewUrl?: string;
+};
+
+/** Short, thumbnail-friendly size error (actual size + limit). */
+export function imageTooLargeMessage(bytes: number): string {
+  return `Too large (${formatBytes(bytes)}) — max ${MAX_UPLOAD_FILE_MB}MB`;
+}
+
+/** Per-file image partition: keep valid files, collect named rejects (never fail whole batch). */
+export async function partitionImageUploads(
+  files: File[],
+  options: { currentCount?: number; maxFiles?: number } = {},
+): Promise<{ accepted: File[]; rejected: RejectedUpload[]; hitMax: boolean }> {
+  const currentCount = options.currentCount ?? 0;
+  const maxFiles = options.maxFiles ?? 15;
+  const accepted: File[] = [];
+  const rejected: RejectedUpload[] = [];
+  let hitMax = false;
+
+  for (const file of files) {
+    if (currentCount + accepted.length >= maxFiles) {
+      hitMax = true;
+      continue;
+    }
+    try {
+      const { file: prepared, error } = await prepareUploadFile(file, { kind: 'image' });
+      if (error || !prepared) {
+        const isSize = file.size > MAX_UPLOAD_FILE_BYTES || /too large/i.test(error ?? '');
+        rejected.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${rejected.length}`,
+          name: file.name,
+          size: file.size,
+          message: isSize ? imageTooLargeMessage(file.size) : (error ?? imageTooLargeMessage(file.size)),
+        });
+        continue;
+      }
+      if (prepared.size > MAX_UPLOAD_FILE_BYTES) {
+        rejected.push({
+          id: `${file.name}-${prepared.size}-${file.lastModified}-${rejected.length}`,
+          name: file.name,
+          size: prepared.size,
+          message: imageTooLargeMessage(prepared.size),
+        });
+        continue;
+      }
+      accepted.push(prepared);
+    } catch {
+      rejected.push({
+        id: `${file.name}-${file.size}-${file.lastModified}-${rejected.length}`,
+        name: file.name,
+        size: file.size,
+        message:
+          file.size > MAX_UPLOAD_FILE_BYTES
+            ? imageTooLargeMessage(file.size)
+            : 'Could not process this image — try JPG/PNG under 5MB',
+      });
+    }
+  }
+
+  return { accepted, rejected, hitMax };
+}
+
+/** Pull already-selected gallery files that exceed the per-file limit into reject cards. */
+export function extractOversizedImageRejects(files: File[]): {
+  kept: File[];
+  rejected: RejectedUpload[];
+} {
+  const kept: File[] = [];
+  const rejected: RejectedUpload[] = [];
+  for (const file of files) {
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
+      rejected.push({
+        id: `oversized-${file.name}-${file.size}-${file.lastModified}-${rejected.length}`,
+        name: file.name,
+        size: file.size,
+        message: imageTooLargeMessage(file.size),
+      });
+    } else {
+      kept.push(file);
+    }
+  }
+  return { kept, rejected };
+}
+
 export type SizedFileField = { field: string; label: string; file: File | null | undefined };
 
 export function sumFileBytes(files: Array<File | null | undefined | File[]>): number {

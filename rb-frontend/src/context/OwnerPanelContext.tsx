@@ -12,7 +12,10 @@ import { Outlet, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Loader2 } from 'lucide-react';
 
+import axios from 'axios';
+
 import { pickOrderEligibleBranch } from '@/lib/branchUtils';
+import { expireAuthSession, getOwnerAccessToken } from '@/lib/auth';
 import { PanelPageSearchProvider } from '@/context/PanelPageSearchContext';
 import {
   getActiveBranchId,
@@ -156,6 +159,11 @@ export function OwnerPanelProvider({ children }: { children?: ReactNode }) {
 
   const loadContext = useCallback(
     async (preferUrlRestaurant = false) => {
+      if (!getOwnerAccessToken()) {
+        navigate('/restaurant/login', { replace: true });
+        return;
+      }
+
       const list = await getMyRestaurants();
       if (!list.length) {
         navigate('/restaurant/application');
@@ -214,8 +222,14 @@ export function OwnerPanelProvider({ children }: { children?: ReactNode }) {
       try {
         await loadContext(true);
       } catch (err) {
+        if (cancelled) return;
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (status === 401 || status === 403) {
+          expireAuthSession('restaurant_owner', { redirect: true });
+          return;
+        }
         console.error('Failed to load owner panel context:', err);
-        if (!cancelled) navigate('/restaurant/application');
+        navigate('/restaurant/application');
       } finally {
         if (!cancelled) setLoading(false);
       }

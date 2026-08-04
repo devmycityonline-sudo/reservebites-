@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractApiErrorMessage, getApiErrorMessage } from '@/lib/apiErrors';
+import { extractApiErrorMessage, extractApiFieldErrors, getApiErrorMessage } from '@/lib/apiErrors';
 import axios from 'axios';
 
 describe('extractApiErrorMessage', () => {
@@ -25,6 +25,24 @@ describe('extractApiErrorMessage', () => {
         message: "Cannot move order from 'ready' to 'completed'.",
       }),
     ).toBe("Cannot move order from 'ready' to 'completed'.");
+  });
+});
+
+describe('extractApiFieldErrors', () => {
+  it('returns simultaneous username and email messages for staff create', () => {
+    expect(
+      extractApiFieldErrors({
+        success: false,
+        error: 'Validation failed',
+        errors: {
+          username: ['This username is already taken.'],
+          email: ['A user with this email already exists.'],
+        },
+      }),
+    ).toEqual({
+      username: 'This username is already taken.',
+      email: 'A user with this email already exists.',
+    });
   });
 });
 

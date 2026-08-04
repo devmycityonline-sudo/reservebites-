@@ -57,9 +57,17 @@ def get_loyalty_program_config() -> LoyaltyProgramConfig:
             'points_per_currency_unit': Decimal('10.00'),
             'minimum_order_value_to_earn': Decimal('0.00'),
             'earn_base': LoyaltyProgramConfig.EarnBase.SUBTOTAL_EXCL_DELIVERY_TAX,
+            # PENDING PRODUCT DECISION — default preserves current platform-funded GST treatment.
+            'discount_funded_by': 'platform',
         },
     )
     return config
+
+
+def get_loyalty_discount_funded_by() -> str:
+    """Who funds loyalty redeem discounts for GST (config flag; product can flip later)."""
+    funded = (get_loyalty_program_config().discount_funded_by or 'platform').strip().lower()
+    return funded if funded in ('restaurant', 'platform') else 'platform'
 
 
 def get_loyalty_redemption_config() -> LoyaltyRedemptionConfig:

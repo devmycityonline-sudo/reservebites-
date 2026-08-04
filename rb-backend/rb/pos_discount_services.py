@@ -142,7 +142,8 @@ def apply_pos_bill_discount(
         bill = Bill.objects.select_for_update().select_related('order', 'order__branch').get(pk=bill.pk)
         order = Order.objects.select_for_update().get(pk=bill.order_id)
 
-        # POS manual discounts are restaurant-funded (reduce taxable value)
+        # POS manual / bill-level discounts are explicitly restaurant-funded
+        # (discount_funded_by='restaurant') — not inferred from legacy discount_amount alone.
         tax_result = compute_and_apply_order_tax(
             order=order,
             line_dicts=active_line_dicts_for_order(order),

@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
   IMAGE_ACCEPT,
-  MAX_UPLOAD_FILE_BYTES,
   MAX_UPLOAD_FILE_MB,
-  prepareUploadFile,
+  partitionImageUploads,
+  type RejectedUpload,
 } from '@/lib/uploadLimits';
 
 type UploadZoneProps = {
@@ -17,12 +17,14 @@ type UploadZoneProps = {
   multiple?: boolean;
   height?: number;
   onFiles: (files: File[]) => void;
+  /** Called with each rejected file (size/type) so the parent can show per-thumb errors. */
+  onRejected?: (rejects: RejectedUpload[]) => void;
   className?: string;
   linkStyle?: boolean;
   /** Existing files already selected — used to enforce maxFiles. */
   currentCount?: number;
   maxFiles?: number;
-  onReject?: (message: string) => void;
+  inputTestId?: string;
 };
 
 const UploadZone = ({
@@ -32,40 +34,30 @@ const UploadZone = ({
   multiple = false,
   height = 140,
   onFiles,
+  onRejected,
   className,
   linkStyle = false,
   currentCount = 0,
   maxFiles = 15,
-  onReject,
+  inputTestId,
 }: UploadZoneProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const pick = async (list: FileList | null) => {
     if (!list?.length) return;
 
-    const incoming = Array.from(list);
-    const accepted: File[] = [];
-    let hitMax = false;
+    const { accepted, rejected, hitMax } = await partitionImageUploads(Array.from(list), {
+      currentCount,
+      maxFiles,
+    });
 
-    for (const file of incoming) {
-      if (currentCount + accepted.length >= maxFiles) {
-        hitMax = true;
-        continue;
-      }
-      const { file: prepared, error } = await prepareUploadFile(file, { kind: 'image' });
-      if (error || !prepared) {
-        const message = error || `Each image must be under ${MAX_UPLOAD_FILE_MB}MB`;
-        onReject?.(message);
-        toast.error(message);
-        continue;
-      }
-      if (prepared.size > MAX_UPLOAD_FILE_BYTES) {
-        const message = `Each image must be under ${MAX_UPLOAD_FILE_MB}MB`;
-        onReject?.(message);
-        toast.error(message);
-        continue;
-      }
-      accepted.push(prepared);
+    if (rejected.length) {
+      onRejected?.(rejected);
+      toast.error(
+        rejected.length === 1
+          ? `1 image couldn’t be added — see below`
+          : `${rejected.length} images couldn’t be added — see below`,
+      );
     }
 
     if (hitMax) {
@@ -89,6 +81,7 @@ const UploadZone = ({
         className="hidden"
         accept={accept}
         multiple={multiple}
+        data-testid={inputTestId}
         onChange={(e) => void pick(e.target.files)}
       />
       <button

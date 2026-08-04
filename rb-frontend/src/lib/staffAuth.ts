@@ -29,7 +29,7 @@ export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   inventory: false,
 };
  
-export type StaffRoleType = 'manager' | 'staff' | 'kitchen';
+export type StaffRoleType = 'manager' | 'staff' | 'kitchen' | 'pos_manager';
 
 export interface StaffLoginData {
   access: string;
@@ -151,7 +151,7 @@ export function setStaffActiveBranch(branch: {
  
 export function getStaffRole(): StaffRoleType | null {
   const role = localStorage.getItem(STAFF_KEYS.staffRole);
-  if (role === 'manager' || role === 'staff' || role === 'kitchen') {
+  if (role === 'manager' || role === 'staff' || role === 'kitchen' || role === 'pos_manager') {
     return role;
   }
   return null;
@@ -172,12 +172,11 @@ export function getStaffId(): number | null {
   return Number.isFinite(id) ? id : null;
 }
 
-/** Modules beyond the classic waiter preset (orders + tables). */
+/** Modules beyond the classic waiter preset (orders + tables). POS alone is not floor-manager. */
 const FLOOR_MANAGER_MODULES: (keyof StaffPermissions)[] = [
   'menu',
   'reservations',
   'takeaway',
-  'pos',
   'kds',
   'inventory',
 ];
@@ -185,6 +184,7 @@ const FLOOR_MANAGER_MODULES: (keyof StaffPermissions)[] = [
 /**
  * Floor managers (and owners on the restaurant panel) keep full table controls.
  * Waiter-level = tables access without elevated modules / manager role.
+ * POS Manager (pos only) is not a floor manager.
  */
 export function isStaffFloorManager(
   perms?: StaffPermissions,
@@ -192,6 +192,7 @@ export function isStaffFloorManager(
 ): boolean {
   const resolvedRole = role !== undefined ? role : getStaffRole();
   if (resolvedRole === 'manager') return true;
+  if (resolvedRole === 'pos_manager') return false;
   const p = perms ?? getStaffPermissions();
   return FLOOR_MANAGER_MODULES.some((key) => Boolean(p[key]));
 }

@@ -44,6 +44,19 @@ class LoyaltyProgramConfig(models.Model):
         default=0,
         help_text='Fixed points credited on customer birthday (0 = disabled).',
     )
+    # PENDING PRODUCT DECISION (not a technical default): who funds loyalty redeem
+    # discounts for GST taxable-value. Default preserves current platform-funded
+    # behavior so restaurant GST base is not reduced until product flips this.
+    discount_funded_by = models.CharField(
+        max_length=20,
+        choices=[('restaurant', 'Restaurant'), ('platform', 'Platform')],
+        default='platform',
+        help_text=(
+            'PENDING PRODUCT DECISION: loyalty redeem GST funding. '
+            'platform = does not reduce restaurant taxable value (current). '
+            'restaurant = loyalty discount reduces restaurant GST base.'
+        ),
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

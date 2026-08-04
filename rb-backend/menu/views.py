@@ -464,6 +464,26 @@ class MenuBranchImportView(APIView):
                     target_item.prep_time_minutes = source_item.prep_time_minutes
                     target_item.calories = source_item.calories
                     target_item.tags = source_item.tags
+
+                    # Same tax assignment contract as MenuItemWriteSerializer / CSV import.
+                    from menu.tax_assignment import resolve_default_tax_category_id
+
+                    if source_item.tax_category_id:
+                        target_item.tax_category_id = source_item.tax_category_id
+                        target_item.tax_category_locked = bool(source_item.tax_category_locked)
+                    else:
+                        tax_category_id = resolve_default_tax_category_id(target_category)
+                        if tax_category_id is None:
+                            return error_response(
+                                (
+                                    f'Cannot import "{source_item.name}": no tax category on the '
+                                    'source item and no platform food tax default exists.'
+                                ),
+                                status.HTTP_400_BAD_REQUEST,
+                            )
+                        target_item.tax_category_id = tax_category_id
+                        target_item.tax_category_locked = True
+
                     target_item.save()
 
                     target_item.variants.all().delete()

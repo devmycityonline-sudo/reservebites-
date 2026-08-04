@@ -262,7 +262,10 @@ const PosOrderPanel = ({
   const billServiceCharge = Number(activeBill?.service_charge_amount ?? 0);
   const billServiceChargePercent = Number(activeBill?.service_charge_percent ?? 0);
   const billGst = Number(activeBill?.gst_amount ?? tax);
-  const billGstPercent = Number(activeBill?.gst_percent ?? 5);
+  const billGstPercent =
+    activeBill?.gst_percent != null && activeBill.gst_percent !== ''
+      ? Number(activeBill.gst_percent)
+      : null;
   const billDiscount = Number(activeBill?.discount_amount ?? 0);
   const billDeliveryFee = Number(activeBill?.delivery_fee ?? deliveryFee);
   const billTotal = Number(activeBill?.total ?? grandTotal);
@@ -715,7 +718,9 @@ const PosOrderPanel = ({
           <div className="flex justify-between text-slate-600">
             <span>
               {showBillBreakdown
-                ? `GST (${billGstPercent}%)`
+                ? billGstPercent != null
+                  ? `GST (${billGstPercent}%)`
+                  : 'GST'
                 : gstNotConfigured
                   ? 'GST'
                   : 'GST'}
