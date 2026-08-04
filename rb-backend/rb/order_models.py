@@ -123,6 +123,8 @@ class Order(models.Model):
     restaurant_igst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     restaurant_cess_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     restaurant_tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Settlement commission base: restaurant-liable taxable + restaurant GST
+    restaurant_revenue = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     platform_taxable_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     platform_cgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     platform_sgst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)

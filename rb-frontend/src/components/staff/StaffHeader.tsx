@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, MapPin, Menu } from 'lucide-react';
 
 import PanelNavSearch, { type SearchableNavPage } from '@/components/panel/PanelNavSearch';
+import PosPinGate from '@/components/pos/PosPinGate';
 import { Button } from '@/components/ui/button';
 import {
   buildStaffLoginPath,
@@ -21,6 +22,7 @@ import {
 } from '@/lib/staffAuth';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { staffHttp } from '@/lib/staffHttp';
+import { getStoredPosDeviceSession } from '@/lib/deviceSession';
 
 type MeUser = {
   full_name?: string;
@@ -39,6 +41,7 @@ type StaffHeaderProps = {
 const StaffHeader = ({ onMenuClick, searchablePages = [] }: StaffHeaderProps) => {
   const navigate = useNavigate();
   const [displayName, setDisplayName] = useState<string>(() => getStaffName() ?? 'Staff');
+  const [logoutPinOpen, setLogoutPinOpen] = useState(false);
 
   const restaurantName = getStaffRestaurantName() ?? 'Restaurant';
   const branchName = getStaffBranchName();
@@ -71,7 +74,7 @@ const StaffHeader = ({ onMenuClick, searchablePages = [] }: StaffHeaderProps) =>
     };
   }, []);
 
-  const handleLogout = async () => {
+  const finishLogout = async () => {
     const slug = getStaffRestaurantSlug();
     const code = getStaffBranchCode();
     const refresh = getStaffRefreshToken();
@@ -95,6 +98,39 @@ const StaffHeader = ({ onMenuClick, searchablePages = [] }: StaffHeaderProps) =>
       navigate(buildStaffLoginPath(slug, code), { replace: true });
     }
   };
+
+  const handleLogout = () => {
+    if (getStaffPermissions().pos) {
+      const stored = getStoredPosDeviceSession();
+      const branchId = stored?.branchId || getStaffBranchId();
+      const sessionId = stored?.sessionId || getStaffPosSessionId();
+      if (branchId && sessionId) {
+        setLogoutPinOpen(true);
+        return;
+      }
+    }
+    void finishLogout();
+  };
+
+  if (logoutPinOpen) {
+    const stored = getStoredPosDeviceSession();
+    const branchId = stored?.branchId || getStaffBranchId();
+    const sessionId = stored?.sessionId || getStaffPosSessionId();
+    if (branchId && sessionId) {
+      return (
+        <PosPinGate
+          branchId={branchId}
+          sessionId={sessionId}
+          mode="logout"
+          onUnlocked={() => {
+            setLogoutPinOpen(false);
+            void finishLogout();
+          }}
+          onCancel={() => setLogoutPinOpen(false)}
+        />
+      );
+    }
+  }
 
   return (
     <header className="sticky top-0 z-50 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">

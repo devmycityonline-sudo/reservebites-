@@ -87,6 +87,8 @@ def compute_pos_order_totals_from_line_items(
     line_items,
     *,
     discount_amount: Decimal = Decimal('0'),
+    restaurant_funded_discount=None,
+    platform_funded_discount=None,
     delivery_fee: Decimal = Decimal('0'),
     platform_fee: Decimal = Decimal('0'),
     packaging_fee: Decimal = Decimal('0'),
@@ -125,6 +127,8 @@ def compute_pos_order_totals_from_line_items(
     tax = compute_order_tax(
         lines=lines,
         discount_amount=discount_amount,
+        restaurant_funded_discount=restaurant_funded_discount,
+        platform_funded_discount=platform_funded_discount,
         delivery_fee=delivery_fee,
         packaging_fee=packaging_fee,
         platform_fee=platform_fee,

@@ -13,6 +13,7 @@ from rb.tax_engine import (
     compute_order_tax,
     get_platform_gstin,
     mark_tax_versions_used,
+    q2,
     resolve_item_tax_category_id,
 )
 from rb.tax_models import OrderFeeTaxLine, TaxCategoryAuditLog
@@ -121,6 +122,12 @@ def apply_tax_result_to_order(order, tax_result: OrderTaxResult, *, assign_invoi
     order.platform_cess_amount = tax_result.platform.cess_amount
     order.platform_tax_amount = tax_result.platform.tax_amount
 
+    # Restaurant settlement base: restaurant-liable taxable + restaurant GST
+    # (excludes platform fee / platform GST).
+    order.restaurant_revenue = q2(
+        tax_result.restaurant.taxable_value + tax_result.restaurant.tax_amount
+    )
+
     if assign_invoice and not order.invoice_number:
         order.invoice_number = allocate_next_invoice_number(order.branch, when=tax_result.as_of)
         from rb.tax_engine import indian_financial_year
@@ -193,18 +200,37 @@ def compute_and_apply_order_tax(
     delivery_fee=Decimal('0'),
     packaging_fee=Decimal('0'),
     platform_fee=Decimal('0'),
+    service_charge_amount=Decimal('0'),
     customer_state: str | None = None,
     as_of=None,
     assign_invoice: bool = True,
 ) -> OrderTaxResult:
+    from rb.tax_models import TaxCategory
+
     branch = order.branch
     restaurant = order.restaurant
     branch_state = getattr(branch, 'state', None) or getattr(restaurant, 'state', None)
     if customer_state is None and order.delivery_address_id:
         customer_state = getattr(order.delivery_address, 'state', None)
 
+    lines = build_tax_lines_from_order_item_dicts(line_dicts)
+    service_charge = Decimal(str(service_charge_amount or 0))
+    if service_charge > 0:
+        food = TaxCategory.objects.filter(applies_to='food', is_active=True).order_by('id').first()
+        lines.append(
+            TaxableLineInput(
+                key='fee:service',
+                description='Service charge',
+                tax_category_id=food.id if food else None,
+                amount=service_charge,
+                quantity=1,
+                is_fee=True,
+                fee_type='service',
+            )
+        )
+
     tax_result = compute_order_tax(
-        lines=build_tax_lines_from_order_item_dicts(line_dicts),
+        lines=lines,
         discount_amount=Decimal(str(discount_amount or 0)),
         restaurant_funded_discount=restaurant_funded_discount,
         platform_funded_discount=platform_funded_discount,

@@ -286,6 +286,10 @@ if not DEBUG:
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Multipart owner registration / draft payloads (must stay ≤ nginx client_max_body_size).
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.getenv('DATA_UPLOAD_MAX_MEMORY_SIZE', str(50 * 1024 * 1024)))
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(os.getenv('FILE_UPLOAD_MAX_MEMORY_SIZE', str(10 * 1024 * 1024)))
+
 # ReserveBites platform GSTIN (convenience/platform fee tax). Prefer Admin → GST Tax;
 # env values seed blank DB rows on startup (see rb.platform_gst_config).
 PLATFORM_GSTIN = os.getenv('PLATFORM_GSTIN', '').strip()

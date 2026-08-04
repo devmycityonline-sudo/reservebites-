@@ -50,6 +50,12 @@ export type AdminOrderListItem = {
   status: string;
   status_raw: string;
   amount: string;
+  tax_amount?: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  is_inter_state_tax?: boolean;
+  invoice_number?: string;
   created_at: string;
 };
 
@@ -68,6 +74,13 @@ export type AdminOrderDetail = {
   subtotal: string;
   delivery_fee: string;
   tax_amount: string;
+  cgst_amount?: string;
+  sgst_amount?: string;
+  igst_amount?: string;
+  is_inter_state_tax?: boolean;
+  invoice_number?: string;
+  restaurant_gstin?: string;
+  platform_gstin?: string;
   payment_method: string;
   payment_status: string;
   created_at: string;

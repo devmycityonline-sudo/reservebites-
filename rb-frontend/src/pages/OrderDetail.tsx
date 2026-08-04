@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Check, Copy, Crown, ExternalLink, Headset, Loader2, MapPin, Navigation, Phone, Sparkles, Truck, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy, Crown, ExternalLink, Headset, Loader2, MapPin, Navigation, Phone, Sparkles, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 
 import AppLayout from "@/components/layout/AppLayout";
@@ -59,6 +59,7 @@ const OrderDetail = () => {
   const orderId = Number(id);
   const [supportOpen, setSupportOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [itemTaxOpen, setItemTaxOpen] = useState(false);
 
   const { data: order, isLoading, isError } = useQuery({
     queryKey: ["customer-order", orderId],
@@ -777,6 +778,47 @@ const OrderDetail = () => {
                   <div className="flex justify-between text-xs text-gray-400">
                     <span>Invoice</span>
                     <span>{order.invoice_number}</span>
+                  </div>
+                ) : null}
+                {order.items.some(
+                  (item) => item.hsn_sac_code || parseFloat(item.tax_amount ?? "0") > 0,
+                ) ? (
+                  <div className="border-t border-gray-50 pt-2">
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between text-xs font-medium text-gray-600"
+                      onClick={() => setItemTaxOpen((open) => !open)}
+                    >
+                      <span>Tax breakdown by item</span>
+                      {itemTaxOpen ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    {itemTaxOpen ? (
+                      <ul className="mt-2 space-y-2 text-xs text-gray-500">
+                        {order.items.map((item) => (
+                          <li key={`tax-${item.id}`} className="rounded-lg bg-gray-50 px-2.5 py-2">
+                            <p className="font-medium text-gray-700">
+                              {item.quantity}× {item.menu_item_name}
+                            </p>
+                            <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+                              <span>HSN {item.hsn_sac_code || "—"}</span>
+                              <span>{item.tax_category_name || "—"}</span>
+                              <span>CGST {parseFloat(item.cgst_percent ?? "0").toFixed(2)}%</span>
+                              <span>SGST {parseFloat(item.sgst_percent ?? "0").toFixed(2)}%</span>
+                              {parseFloat(item.igst_percent ?? "0") > 0 ? (
+                                <span>IGST {parseFloat(item.igst_percent ?? "0").toFixed(2)}%</span>
+                              ) : null}
+                              <span className="font-medium text-gray-700">
+                                Tax ₹{parseFloat(item.tax_amount ?? "0").toFixed(2)}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </div>
                 ) : null}
                 {parseFloat(order.discount_amount) > 0 ? (

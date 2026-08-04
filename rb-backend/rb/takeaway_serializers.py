@@ -295,6 +295,7 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
     is_combo = serializers.SerializerMethodField()
     component_sub_lines = serializers.SerializerMethodField()
     menu_item_name = serializers.SerializerMethodField()
+    tax_category_name = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -317,6 +318,7 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'kitchen_status',
             'item_status',
             'hsn_sac_code',
+            'tax_category_name',
             'taxable_value',
             'undiscounted_taxable_value',
             'line_discount_amount',
@@ -333,6 +335,10 @@ class TakeawayOrderItemSerializer(serializers.ModelSerializer):
             'tax_amount',
             'tax_liable_entity',
         ]
+
+    def get_tax_category_name(self, obj):
+        cat = getattr(obj, 'tax_category', None)
+        return cat.name if cat else ''
 
     def get_menu_item_name(self, obj):
         # Prefer live menu spelling when the FK still exists (fixes typo snapshots on the board).
@@ -645,6 +651,22 @@ class OrderTrackSerializer(serializers.ModelSerializer):
             'packaging_fee',
             'platform_fee',
             'tax_amount',
+            'cgst_amount',
+            'sgst_amount',
+            'igst_amount',
+            'cess_amount',
+            'is_inter_state_tax',
+            'invoice_number',
+            'restaurant_gstin_snapshot',
+            'platform_gstin_snapshot',
+            'restaurant_cgst_amount',
+            'restaurant_sgst_amount',
+            'restaurant_igst_amount',
+            'restaurant_tax_amount',
+            'platform_cgst_amount',
+            'platform_sgst_amount',
+            'platform_igst_amount',
+            'platform_tax_amount',
             'total_amount',
             'delivery_instructions',
             'estimated_delivery_minutes',

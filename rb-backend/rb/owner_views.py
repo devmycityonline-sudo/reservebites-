@@ -518,8 +518,15 @@ class RestaurantDraftDetailView(APIView):
         if 'restaurant_name' in request.data:
             draft.restaurant_name = request.data['restaurant_name']
         if 'data' in request.data:
-            draft.data = request.data['data']
-            _sync_draft_step_fields(draft, request.data['data'])
+            incoming = request.data['data']
+            # Top-level merge so form-only autosaves can omit savedImages
+            # without wiping previously stored base64 documents.
+            if isinstance(incoming, dict):
+                prev = draft.data if isinstance(draft.data, dict) else {}
+                draft.data = {**prev, **incoming}
+            else:
+                draft.data = incoming
+            _sync_draft_step_fields(draft, draft.data if isinstance(draft.data, dict) else {})
         draft.save()
 
         return Response(_serialize_draft(draft))

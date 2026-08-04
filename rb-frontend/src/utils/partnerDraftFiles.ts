@@ -1,6 +1,7 @@
 import type { PartnerRegisterFiles } from '@/types/partnerRegisterForm';
 import type { PartnerDraftImages } from '@/utils/partnerDraftStorage';
-import { dataUrlToFile, filesToDataUrls, fileToDataUrl } from '@/utils/fileDataUrl';
+import { dataUrlToFile, fileToDataUrl } from '@/utils/fileDataUrl';
+import { compressImageFile } from '@/lib/uploadLimits';
 
 export type DraftDocumentStored = string | { data: string; name: string };
 
@@ -22,15 +23,27 @@ const extFromBlob = (blob: Blob): string => extFromMime(blob.type);
 
 const storeDocument = async (file: File | null): Promise<DraftDocumentStored | null> => {
   if (!file) return null;
-  return { data: await fileToDataUrl(file), name: file.name };
+  const prepared = file.type.startsWith('image/') ? await compressImageFile(file) : file;
+  return { data: await fileToDataUrl(prepared), name: prepared.name };
+};
+
+const storeImageList = async (files: File[]): Promise<string[]> => {
+  const urls: string[] = [];
+  for (const file of files) {
+    const prepared = await compressImageFile(file);
+    urls.push(await fileToDataUrl(prepared));
+  }
+  return urls;
 };
 
 export const filesToDraftImages = async (files: PartnerRegisterFiles): Promise<PartnerDraftImages> => ({
-  restaurantImages: await filesToDataUrls(files.restaurantImages),
-  foodImages: await filesToDataUrls(files.foodImages),
-  deliveryMenuImages: await filesToDataUrls(files.deliveryMenuImages),
-  diningMenuImages: await filesToDataUrls(files.diningMenuImages),
-  profileImage: files.profileImage ? await fileToDataUrl(files.profileImage) : null,
+  restaurantImages: await storeImageList(files.restaurantImages),
+  foodImages: await storeImageList(files.foodImages),
+  deliveryMenuImages: await storeImageList(files.deliveryMenuImages),
+  diningMenuImages: await storeImageList(files.diningMenuImages),
+  profileImage: files.profileImage
+    ? await fileToDataUrl(await compressImageFile(files.profileImage))
+    : null,
   fssaiDocument: await storeDocument(files.fssaiDocument),
   aadharDocument: await storeDocument(files.aadharDocument),
   panDocument: await storeDocument(files.panDocument),

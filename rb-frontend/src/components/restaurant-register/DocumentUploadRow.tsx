@@ -1,9 +1,8 @@
 import { Check, FileText, Upload } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
-
-const MAX_BYTES = 5 * 1024 * 1024;
+import { FILE_TOO_LARGE_MESSAGE, MAX_UPLOAD_FILE_MB, prepareUploadFile } from '@/lib/uploadLimits';
 
 type DocumentUploadRowProps = {
   icon?: string;
@@ -19,13 +18,21 @@ const formatSize = (bytes: number) => {
 
 const DocumentUploadRow = ({ icon = '📄', label, file, onChange }: DocumentUploadRowProps) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [error, setError] = useState('');
 
-  const handleFile = (f: File | null) => {
-    if (f && f.size > MAX_BYTES) {
-      alert('File must be under 5MB');
+  const handleFile = async (f: File | null) => {
+    if (!f) {
+      setError('');
+      onChange(null);
       return;
     }
-    onChange(f);
+    const { file: prepared, error: validationError } = await prepareUploadFile(f, { kind: 'document' });
+    if (validationError || !prepared) {
+      setError(validationError || FILE_TOO_LARGE_MESSAGE);
+      return;
+    }
+    setError('');
+    onChange(prepared);
   };
 
   return (
@@ -44,7 +51,7 @@ const DocumentUploadRow = ({ icon = '📄', label, file, onChange }: DocumentUpl
                 {file.name} · {formatSize(file.size)}
               </p>
             ) : (
-              <p className="text-xs text-muted-foreground">PDF, JPG or PNG · max 5MB</p>
+              <p className="text-xs text-muted-foreground">PDF, JPG or PNG · max {MAX_UPLOAD_FILE_MB}MB</p>
             )}
           </div>
         </div>
@@ -52,7 +59,7 @@ const DocumentUploadRow = ({ icon = '📄', label, file, onChange }: DocumentUpl
           <button
             type="button"
             className="shrink-0 text-xs font-medium text-red-500 hover:underline"
-            onClick={() => onChange(null)}
+            onClick={() => void handleFile(null)}
           >
             Remove
           </button>
@@ -72,8 +79,9 @@ const DocumentUploadRow = ({ icon = '📄', label, file, onChange }: DocumentUpl
         type="file"
         accept=".pdf,.jpg,.jpeg,.png"
         className="hidden"
-        onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
+        onChange={(e) => void handleFile(e.target.files?.[0] ?? null)}
       />
+      {error ? <p className="mt-2 text-sm text-red-500">{error}</p> : null}
       {file && file.type.startsWith('image/') ? (
         <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5" />

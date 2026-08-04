@@ -40,6 +40,13 @@ from rb.device_usage_views import (
     PosSessionAcquireView,
     PosSessionReleaseView,
 )
+from rb.pos_pin_views import (
+    PosPinLockView,
+    PosPinLogoutConfirmView,
+    PosPinStatusView,
+    PosPinVerifyView,
+    StaffPosPinManageView,
+)
 from rb.saas_billing_views import (
     AdminAddonModuleDetailView,
     AdminAddonModuleListCreateView,
@@ -544,6 +551,10 @@ urlpatterns = [
     ),
     path('pos/session/acquire/', PosSessionAcquireView.as_view()),
     path('pos/session/release/', PosSessionReleaseView.as_view()),
+    path('pos/pin/verify/', PosPinVerifyView.as_view()),
+    path('pos/pin/status/', PosPinStatusView.as_view()),
+    path('pos/pin/lock/', PosPinLockView.as_view()),
+    path('pos/logout-confirm/', PosPinLogoutConfirmView.as_view()),
     path('admin/loyalty/settings/', AdminLoyaltySettingsView.as_view()),
     path('admin/loyalty/tiers/', AdminLoyaltyTierConfigListView.as_view()),
     path('admin/loyalty/tiers/<int:pk>/', AdminLoyaltyTierConfigDetailView.as_view()),
@@ -741,6 +752,10 @@ urlpatterns = [
     ),
     path('restaurants/my/<int:restaurant_id>/staff/', RestaurantStaffListCreateView.as_view()),
     path('restaurants/my/<int:restaurant_id>/staff/<int:pk>/', RestaurantStaffDetailView.as_view()),
+    path(
+        'restaurants/my/<int:restaurant_id>/staff/<int:pk>/pos-pin/',
+        StaffPosPinManageView.as_view(),
+    ),
     path(
         'restaurants/my/<int:restaurant_id>/staff/<int:pk>/reset-password/',
         RestaurantStaffResetPasswordView.as_view(),

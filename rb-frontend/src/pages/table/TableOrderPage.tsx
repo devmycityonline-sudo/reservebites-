@@ -958,8 +958,10 @@ function TableOrderContent() {
                   </span>
                 </div>
               ) : null}
-              {taxUnavailable && taxError ? (
-                <p className="text-xs text-amber-700">{taxError}</p>
+              {taxUnavailable ? (
+                <p className="text-xs text-amber-700">
+                  {taxError || "Tax configuration unavailable — contact restaurant"}
+                </p>
               ) : null}
               <div className="flex justify-between border-t pt-2 text-base font-bold">
                 <span>Total</span>
@@ -971,7 +973,13 @@ function TableOrderContent() {
 
             <Button
               className="h-12 w-full rounded-xl bg-orange-500 text-base font-semibold hover:bg-orange-600"
-              disabled={placingOrder || cartLoading || branchCartItems.length === 0}
+              disabled={
+                placingOrder ||
+                cartLoading ||
+                branchCartItems.length === 0 ||
+                taxUnavailable ||
+                taxPending
+              }
               onClick={handlePlaceOrderClick}
             >
               {placingOrder ? (
