@@ -5,7 +5,6 @@ from inventory.models import (
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
-    MenuItemIngredient,
     PurchaseRequest,
     StockTransaction,
 )
@@ -40,12 +39,6 @@ class BranchStockAdmin(admin.ModelAdmin):
     list_filter = ('branch__restaurant',)
     search_fields = ('inventory_item__name', 'branch__name')
     readonly_fields = ('current_qty', 'branch', 'inventory_item', 'updated_at')
-
-
-@admin.register(MenuItemIngredient)
-class MenuItemIngredientAdmin(admin.ModelAdmin):
-    list_display = ('menu_item', 'inventory_item', 'quantity_used')
-    search_fields = ('menu_item__name', 'inventory_item__name')
 
 
 @admin.register(StockTransaction)

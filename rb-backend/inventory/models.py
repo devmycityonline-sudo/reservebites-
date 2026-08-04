@@ -3,7 +3,6 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 
-from menu.models import MenuItem
 from rb.models import Branch, Restaurant
 from rb.order_models import Order
 
@@ -98,27 +97,6 @@ class BranchStock(models.Model):
     @property
     def is_low_stock(self):
         return self.current_qty <= self.inventory_item.reorder_qty
-
-
-class MenuItemIngredient(models.Model):
-    menu_item = models.ForeignKey(
-        MenuItem,
-        on_delete=models.CASCADE,
-        related_name='ingredients',
-    )
-    inventory_item = models.ForeignKey(
-        InventoryItem,
-        on_delete=models.CASCADE,
-        related_name='used_in',
-    )
-    quantity_used = models.DecimalField(max_digits=10, decimal_places=3)
-
-    class Meta:
-        db_table = 'menu_item_ingredients'
-        unique_together = ('menu_item', 'inventory_item')
-
-    def __str__(self):
-        return f'{self.menu_item.name} → {self.inventory_item.name}'
 
 
 class StockTransfer(models.Model):

@@ -253,13 +253,4 @@ def build_kiosk_line_items(branch_id, items_data):
     if not line_items:
         raise ValueError('At least one valid menu item is required.')
 
-    from inventory.services import validate_line_items_stock
-
-    restaurant_id = line_items[0]['menu_item'].branch.restaurant_id
-    stock_unavailable = validate_line_items_stock(
-        line_items, restaurant_id=restaurant_id, branch_id=branch_id,
-    )
-    if stock_unavailable:
-        raise ValueError({'unavailable_items': stock_unavailable})
-
     return line_items

@@ -1098,22 +1098,6 @@ class PlaceOrderSerializer(serializers.Serializer):
         if unavailable:
             raise serializers.ValidationError({'unavailable_items': unavailable})
 
-        from inventory.services import check_menu_item_stock
-
-        for cart_item in cart.items.select_related('menu_item').all():
-            stock_err = check_menu_item_stock(
-                cart_item.menu_item,
-                cart_item.quantity,
-                branch_id=cart.branch_id,
-                restaurant_id=cart.branch.restaurant_id,
-            )
-            if stock_err:
-                unavailable.append(
-                    {'menu_item_id': cart_item.menu_item_id, 'message': stock_err},
-                )
-        if unavailable:
-            raise serializers.ValidationError({'unavailable_items': unavailable})
-
         if attrs['service_type'] == 'delivery':
             phone_digits = re.sub(r'\D', '', getattr(user, 'phone', None) or '')
             if len(phone_digits) > 10:

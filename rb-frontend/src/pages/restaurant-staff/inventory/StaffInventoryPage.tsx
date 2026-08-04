@@ -162,7 +162,7 @@ const StaffInventoryContent = () => {
                     <td colSpan={5} className={invEmpty}>
                       {lowOnly
                         ? 'No low-stock items right now.'
-                        : 'No ingredients set up yet. Your owner can add items from the owner panel.'}
+                        : 'No inventory items set up yet. Your owner can add items from the owner panel.'}
                     </td>
                   </tr>
                 ) : (
@@ -217,7 +217,7 @@ const StaffInventoryContent = () => {
               <p className={`${invEmpty} rounded-lg border border-slate-200 bg-white`}>
                 {lowOnly
                   ? 'No low-stock items right now.'
-                  : 'No ingredients set up yet. Your owner can add items from the owner panel.'}
+                  : 'No inventory items set up yet. Your owner can add items from the owner panel.'}
               </p>
             ) : (
               displayItems.map((item) => (

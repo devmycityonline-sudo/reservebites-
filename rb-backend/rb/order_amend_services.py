@@ -3,12 +3,6 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from inventory.services import (
-    deduct_stock_for_order,
-    order_eligible_for_stock_deduction,
-    order_has_stock_been_deducted,
-    restock_order_item_ingredients,
-)
 from menu.combo_services import format_components_snapshot_sub_lines
 from rb.order_models import Bill, Order, OrderAmendment, OrderItem, OrderItemAmendment
 from rb.pos_services import build_pos_line_items
@@ -186,18 +180,6 @@ def amend_pos_order(
                     f'Cannot remove {qty_remove} of {item.menu_item_name} — only {item.quantity} on order.',
                 )
 
-            if order_has_stock_been_deducted(order) or order.status in (
-                Order.Status.ACCEPTED,
-                Order.Status.CONFIRMED,
-                Order.Status.PREPARING,
-            ):
-                restock_order_item_ingredients(
-                    order=order,
-                    order_item=item,
-                    quantity_removed=qty_remove,
-                    created_by_id=user.id,
-                )
-
             if qty_remove >= item.quantity:
                 item.item_status = OrderItem.ItemStatus.CANCELLED
                 item.removed_at = timezone.now()
@@ -229,21 +211,6 @@ def amend_pos_order(
 
         bill_voided = _void_unpaid_bill(order)
         order = _recalculate_order_totals(order)
-
-        if new_order_items:
-            kitchen_committed = (
-                order.order_source == Order.OrderSource.POS
-                and order.status == Order.Status.PENDING
-            )
-            # Full-order netting inside deduct_stock_for_order; do not pass
-            # order_items alone (avoids double-deduct after READY→PREPARING /
-            # after _recalculate_order_totals → Order post_save already synced stock).
-            if kitchen_committed or order_eligible_for_stock_deduction(order) or order_has_stock_been_deducted(order):
-                deduct_stock_for_order(
-                    order,
-                    kitchen_committed=kitchen_committed,
-                    created_by_id=user.id,
-                )
 
     if add_items:
         from rb.kds_aggregation_service import assign_items_to_open_batch

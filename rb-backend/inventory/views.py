@@ -23,7 +23,6 @@ from inventory.models import (
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
-    MenuItemIngredient,
     PurchaseOrder,
     PurchaseOrderLine,
     PurchaseRequest,
@@ -48,8 +47,6 @@ from inventory.serializers import (
     InventoryItemSerializer,
     InventoryItemWriteSerializer,
     LowStockAlertSerializer,
-    MenuItemIngredientSerializer,
-    MenuItemIngredientWriteSerializer,
     PurchaseRequestSerializer,
     PurchaseRequestStatusSerializer,
     PurchaseRequestWriteSerializer,
@@ -364,56 +361,6 @@ class InventoryItemDetailView(APIView):
         item.is_active = False
         item.save(update_fields=['is_active'])
         return success_response(None, message='Item deactivated')
-
-
-class MenuItemIngredientView(APIView):
-    permission_classes = [IsAuthenticated, IsOwnerOrManager]
-
-    def get(self, request):
-        restaurant, err = _get_restaurant(request)
-        if err:
-            return err
-        qs = MenuItemIngredient.objects.filter(
-            menu_item__branch__restaurant=restaurant,
-        ).select_related('menu_item', 'inventory_item')
-
-        menu_item_id = request.query_params.get('menu_item_id')
-        if menu_item_id:
-            qs = qs.filter(menu_item_id=menu_item_id)
-
-        return success_list_response(MenuItemIngredientSerializer(qs, many=True).data)
-
-    def post(self, request):
-        restaurant, err = _get_restaurant(request)
-        if err:
-            return err
-        serializer = MenuItemIngredientWriteSerializer(
-            data=request.data,
-            context=_restaurant_context(request, restaurant),
-        )
-        if not serializer.is_valid():
-            return validation_error_response(serializer.errors)
-        link = serializer.save()
-        return success_response(
-            MenuItemIngredientSerializer(link).data,
-            message='Ingredient linked successfully',
-            status=status.HTTP_201_CREATED,
-        )
-
-    def delete(self, request):
-        restaurant, err = _get_restaurant(request)
-        if err:
-            return err
-        link_id = request.query_params.get('id') or request.data.get('id')
-        if not link_id:
-            return error_response('id is required.', status.HTTP_400_BAD_REQUEST)
-        link = get_object_or_404(
-            MenuItemIngredient,
-            pk=link_id,
-            menu_item__branch__restaurant=restaurant,
-        )
-        link.delete()
-        return success_response(None, message='Ingredient link removed')
 
 
 class StockTransactionListCreateView(APIView):

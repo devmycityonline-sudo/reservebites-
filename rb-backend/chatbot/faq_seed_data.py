@@ -859,10 +859,10 @@ FAQ_SEED += _faq(
 
 FAQ_SEED += _faq(
     'inventory',
-    'Recipe/ingredient links (Ingredients page) connect menu items to inventory so sales can deduct components. '
-    'Keep units consistent (kg, g, pieces) when defining ingredients and BranchStock.',
-    'ingredients,recipe,units,bom',
-    'How do ingredients link to menu items?',
+    'Inventory tracks stock items per branch (stock-in, purchasing, transfers, wastage, audits). '
+    'Keep units consistent (kg, g, pieces) when defining items and BranchStock.',
+    'inventory,stock,units,branch stock',
+    'How does inventory track stock?',
     'Why do inventory units matter?',
 )
 
