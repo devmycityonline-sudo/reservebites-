@@ -61,6 +61,22 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        brand: {
+          red: "hsl(var(--brand-red))",
+          orange: "hsl(var(--brand-orange))",
+          deep: "hsl(var(--brand-orange-deep))",
+          soft: "hsl(var(--brand-orange-soft))",
+          cream: "hsl(var(--brand-cream))",
+        },
+      },
+      spacing: {
+        "rb-1": "var(--space-1)",
+        "rb-2": "var(--space-2)",
+        "rb-3": "var(--space-3)",
+        "rb-4": "var(--space-4)",
+        "rb-5": "var(--space-5)",
+        "rb-6": "var(--space-6)",
+        "rb-8": "var(--space-8)",
       },
       borderRadius: {
         lg: "var(--radius)",

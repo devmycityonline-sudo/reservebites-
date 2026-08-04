@@ -42,6 +42,13 @@ export interface RestaurantCard {
   avg_rating: number | null;
   review_count?: number;
   offer_badge?: string | null;
+  /** Present when API sends outlet classification — do not invent client-side. */
+  outlet_type?: 'pure_veg' | 'non_veg' | 'both' | '' | null;
+  /** true/false when known; omit/null when unknown (no badge). */
+  pure_veg?: boolean | null;
+  /** Real ETA minutes when API provides it — never fake on the client. */
+  estimated_delivery_minutes?: number | null;
+  delivery_time_minutes?: number | null;
 }
 
 export interface RestaurantDetail extends Omit<RestaurantCard, 'branch_id' | 'branch_name' | 'branch_city' | 'branch_address'> {
