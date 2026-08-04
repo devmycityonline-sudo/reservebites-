@@ -56,9 +56,9 @@ def annotate_branch_distance_km(qs, lat: float, lng: float):
                             1.0,
                             greatest(
                                 -1.0,
-                                cos(radians(%s)) * cos(radians(`rb_branch`.`latitude`))
-                                * cos(radians(`rb_branch`.`longitude`) - radians(%s))
-                                + sin(radians(%s)) * sin(radians(`rb_branch`.`latitude`))
+                                cos(radians(%s)) * cos(radians(`branches`.`latitude`))
+                                * cos(radians(`branches`.`longitude`) - radians(%s))
+                                + sin(radians(%s)) * sin(radians(`branches`.`latitude`))
                             )
                         )
                     )
