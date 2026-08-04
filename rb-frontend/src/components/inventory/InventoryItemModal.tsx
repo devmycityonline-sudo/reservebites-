@@ -27,6 +27,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restaurantId: number;
+  branchId: number | null;
   item?: InventoryItem | null;
   onSaved: () => void;
 };
@@ -35,6 +36,7 @@ export default function InventoryItemModal({
   open,
   onOpenChange,
   restaurantId,
+  branchId,
   item,
   onSaved,
 }: Props) {
@@ -94,10 +96,10 @@ export default function InventoryItemModal({
         is_active: isActive,
       };
       if (item) {
-        await updateItem(restaurantId, item.id, payload);
+        await updateItem(restaurantId, branchId, item.id, payload);
         toast.success('Item updated');
       } else {
-        await createItem(restaurantId, payload);
+        await createItem(restaurantId, branchId, payload);
         toast.success('Item created');
       }
       onSaved();

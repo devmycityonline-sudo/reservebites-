@@ -30,7 +30,17 @@ export function PanelPageSearchProvider({ children }: { children: ReactNode }) {
 
   const registerPageSearch = useCallback((config: PanelPageSearchConfig) => {
     latestRef.current = config;
-    setPageSearch(config);
+    setPageSearch((prev) => {
+      if (
+        prev &&
+        prev.placeholder === config.placeholder &&
+        prev.value === config.value &&
+        prev.onChange === config.onChange
+      ) {
+        return prev;
+      }
+      return config;
+    });
   }, []);
 
   const unregisterPageSearch = useCallback(() => {
@@ -60,6 +70,11 @@ export function useRegisterPanelPageSearch(
   config: { placeholder: string; value: string; onChange: (value: string) => void } | null,
 ) {
   const ctx = usePanelPageSearchContext();
+  // Depend on stable callbacks only — the full ctx object changes whenever
+  // pageSearch updates, which would re-fire register → infinite setState loop.
+  const registerPageSearch = ctx?.registerPageSearch;
+  const unregisterPageSearch = ctx?.unregisterPageSearch;
+
   const onChangeRef = useRef(config?.onChange);
   onChangeRef.current = config?.onChange;
 
@@ -69,20 +84,19 @@ export function useRegisterPanelPageSearch(
 
   const placeholder = config?.placeholder ?? null;
   const value = config?.value ?? null;
+  const enabled = config != null;
 
   useEffect(() => {
-    if (!ctx || placeholder == null || value == null) return;
-    ctx.registerPageSearch({
+    if (!registerPageSearch || placeholder == null || value == null) return;
+    registerPageSearch({
       placeholder,
       value,
       onChange: stableOnChange,
     });
-  }, [ctx, placeholder, value, stableOnChange]);
+  }, [registerPageSearch, placeholder, value, stableOnChange]);
 
   useEffect(() => {
-    if (!ctx || config == null) return;
-    return () => ctx.unregisterPageSearch();
-    // Unregister only when the page unmounts or disables search
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx, config == null]);
+    if (!unregisterPageSearch || !enabled) return;
+    return () => unregisterPageSearch();
+  }, [unregisterPageSearch, enabled]);
 }

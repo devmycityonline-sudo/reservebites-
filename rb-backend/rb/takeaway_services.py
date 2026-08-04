@@ -53,6 +53,8 @@ TAKEAWAY_STATUS_FLOW = {
     },
     Order.Status.READY: {
         Order.Status.PREPARING,
+        # Drive-through "Call to Window" (QUEUE_ACTION_MAP at_window)
+        Order.Status.READY_FOR_PICKUP,
         Order.Status.PICKED_UP,
         Order.Status.COMPLETED,
         Order.Status.CANCELLED,

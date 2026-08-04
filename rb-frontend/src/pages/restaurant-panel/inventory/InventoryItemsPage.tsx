@@ -344,6 +344,7 @@ export const StockItemsPanel = () => {
         open={itemModalOpen}
         onOpenChange={setItemModalOpen}
         restaurantId={restaurantId}
+        branchId={branchId}
         item={editing}
         onSaved={() => void load()}
       />

@@ -20,6 +20,7 @@ import {
   invTd,
   invTdNum,
   invTh,
+  invThNum,
   invThead,
   posOrangeBtn,
 } from '@/lib/inventoryUi';
