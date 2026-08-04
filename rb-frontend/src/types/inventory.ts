@@ -139,17 +139,6 @@ export interface StockTransfer {
   lines: StockTransferLine[];
 }
 
-/** Used by ingredients page — links menu dishes to stock items */
-export interface MenuItemIngredient {
-  id: number;
-  menu_item: number;
-  menu_item_name: string;
-  inventory_item: number;
-  inventory_item_name: string;
-  inventory_item_unit: string;
-  quantity_used: string;
-}
-
 export const INVENTORY_UNITS: { value: InventoryUnit; label: string }[] = [
   { value: 'kg', label: 'Kilogram (kg)' },
   { value: 'litre', label: 'Litre' },

@@ -45,8 +45,25 @@
     --sidebar-border: 30 20% 90%;
     --sidebar-ring: 1 77% 55%;
 
-    --gradient-primary: linear-gradient(135deg, #E53935, #FF6D00);
+    /* Brand — single source (replaces hardcoded #f05a28 / #e8471a) */
+    --brand-red: 1 77% 55%;          /* #E53935 */
+    --brand-orange: 26 100% 50%;     /* #FF6D00 */
+    --brand-orange-deep: 14 82% 50%; /* ~#e8471a */
+    --brand-orange-soft: 18 90% 94%; /* ~#fde8e0 */
+    --brand-cream: 24 60% 97%;       /* ~#FDF8F5 */
+
+    --gradient-primary: linear-gradient(135deg, hsl(var(--brand-red)), hsl(var(--brand-orange)));
+    --gradient-deal: linear-gradient(135deg, hsl(var(--brand-orange)) 0%, hsl(var(--brand-orange-deep)) 55%, hsl(1 70% 42%) 100%);
     --gradient-warm: linear-gradient(135deg, hsl(30, 100%, 94%), hsl(30, 100%, 97%));
+
+    /* 8px spacing scale */
+    --space-1: 0.25rem; /* 4 */
+    --space-2: 0.5rem;  /* 8 */
+    --space-3: 0.75rem; /* 12 */
+    --space-4: 1rem;    /* 16 */
+    --space-5: 1.5rem;  /* 24 */
+    --space-6: 2rem;    /* 32 */
+    --space-8: 3rem;    /* 48 */
 
     --font-heading: 'Inter', sans-serif;
     --font-body: 'Inter', sans-serif;
@@ -280,6 +297,9 @@
   .gradient-primary {
     background: var(--gradient-primary);
   }
+  .gradient-deal {
+    background: var(--gradient-deal);
+  }
   .gradient-warm {
     background: var(--gradient-warm);
   }
@@ -288,6 +308,207 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
+  }
+
+  /* Unified focus ring — use instead of ad-hoc #f05a28 rings */
+  .rb-focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-offset-2;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Home page motion — 150–250ms ease-out; distinctive micros, gated by reduced-motion */
+  .home-ease {
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  .home-card-lift {
+    transition-property: transform, box-shadow;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  .home-img-zoom {
+    transition-property: transform;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  .home-cta {
+    transition-property: transform, box-shadow, background-color;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  .home-pill-icon {
+    transition-property: transform, background-color, color;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+  }
+
+  /* Offer discount — glow pulse draws eye to value */
+  .home-offer-discount {
+    display: inline-block;
+    transition: text-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease-out;
+  }
+
+  /* Category chip — rotate + soft bounce (not plain scale) */
+  .home-chip-bounce {
+    transition: box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Cuisine pills — hover stagger */
+  .home-cuisine-chip {
+    transition: opacity 150ms ease-out, transform 150ms ease-out, background-color 150ms ease-out;
+  }
+
+  /* Search focus micros */
+  .home-search-icon {
+    top: 50%;
+    transform: translateY(-50%);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease-out;
+  }
+  .home-search-input::placeholder {
+    opacity: 1;
+    transition: opacity 200ms ease-out;
+  }
+  .home-search-input:focus::placeholder {
+    opacity: 0;
+  }
+  .group\/search:focus-within .home-search-icon {
+    transform: translate(-3px, -50%);
+    color: hsl(var(--brand-orange-deep));
+  }
+
+  /* Favorite particle burst */
+  .fav-particle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    margin: -2px 0 0 -2px;
+    border-radius: 9999px;
+    background: hsl(var(--brand-orange));
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @keyframes home-chip-wiggle {
+    0% { transform: rotate(0deg) translateY(0); }
+    35% { transform: rotate(-8deg) translateY(-3px); }
+    70% { transform: rotate(5deg) translateY(1px); }
+    100% { transform: rotate(0deg) translateY(0); }
+  }
+
+  @keyframes home-offer-glow {
+    0%, 100% { text-shadow: 0 0 0 transparent; }
+    50% { text-shadow: 0 0 12px rgba(255, 109, 0, 0.55), 0 0 4px rgba(255, 109, 0, 0.35); }
+  }
+
+  @keyframes home-cuisine-in {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes fav-burst {
+    0% {
+      opacity: 1;
+      transform: translate(0, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--dx), var(--dy)) scale(0.35);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .home-card-lift:hover {
+      transform: translateY(-4px);
+    }
+    .group:hover .home-img-zoom,
+    .group\/card:hover .home-img-zoom {
+      transform: scale(1.05);
+    }
+    .home-cta:hover {
+      transform: scale(1.03);
+      box-shadow: 0 10px 28px rgba(255, 109, 0, 0.35);
+    }
+    .home-cta:active {
+      transform: scale(0.97);
+    }
+    .group\/pill:hover .home-pill-icon {
+      transform: scale(1.06);
+    }
+    .group\/chip:hover .home-chip-bounce {
+      animation: home-chip-wiggle 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 8px 18px rgba(255, 109, 0, 0.22);
+    }
+    .group:hover .home-offer-discount {
+      animation: home-offer-glow 700ms ease-out 1;
+      color: hsl(var(--brand-orange));
+    }
+    @media (hover: hover) {
+      .group:hover .home-cuisine-chip {
+        animation: home-cuisine-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .group:hover .home-cuisine-chip:nth-child(1) { animation-delay: 0ms; }
+      .group:hover .home-cuisine-chip:nth-child(2) { animation-delay: 50ms; }
+      .group:hover .home-cuisine-chip:nth-child(3) { animation-delay: 100ms; }
+    }
+    .fav-bursting .fav-particle {
+      animation: fav-burst 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .fav-bursting .fav-particle:nth-child(1) { --dx: -10px; --dy: -12px; animation-delay: 0ms; }
+    .fav-bursting .fav-particle:nth-child(2) { --dx: 11px; --dy: -10px; animation-delay: 20ms; }
+    .fav-bursting .fav-particle:nth-child(3) { --dx: -8px; --dy: 10px; animation-delay: 35ms; }
+    .fav-bursting .fav-particle:nth-child(4) { --dx: 10px; --dy: 9px; animation-delay: 50ms; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .home-card-lift,
+    .home-img-zoom,
+    .home-cta,
+    .home-pill-icon,
+    .home-chip-bounce,
+    .home-offer-discount,
+    .home-cuisine-chip,
+    .home-search-icon {
+      transition-property: background-color, border-color, color, opacity, box-shadow;
+      transition-duration: 150ms;
+    }
+    .home-card-lift:hover,
+    .home-cta:hover,
+    .home-cta:active,
+    .group:hover .home-img-zoom,
+    .group\/card:hover .home-img-zoom,
+    .group\/pill:hover .home-pill-icon,
+    .group\/chip:hover .home-chip-bounce,
+    .group\/search:focus-within .home-search-icon {
+      transform: none;
+      animation: none;
+    }
+    .group:hover .home-offer-discount,
+    .group:hover .home-cuisine-chip,
+    .fav-bursting .fav-particle {
+      animation: none;
+    }
+    .home-search-input:focus::placeholder {
+      opacity: 0.45;
+    }
   }
 
   .panel-page .shadow-sm {

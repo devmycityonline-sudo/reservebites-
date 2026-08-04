@@ -1,129 +1,177 @@
-import { ArrowRight, Bike, Car, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Bike, Car, ShoppingBag, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { useLocation } from "react-router-dom";
 
-import { Card, CardContent } from "@/components/ui/card";
 import { useModeSwitchGuard } from "@/hooks/useModeSwitchGuard";
-import { ORDER_MODE_HUB_PATHS } from "@/lib/orderMode";
+import { ORDER_MODE_HUB_PATHS, orderModeFromPath, type CanonicalOrderMode } from "@/lib/orderMode";
 import { cn } from "@/lib/utils";
-import deliveryImg from "@/assets/delivery_scooter.png";
-import dineOutImg from "@/assets/dine_out.png";
-import driveThroughImg from "@/assets/drive_through.png";
-import pickupImg from "@/assets/pickup_bag.png";
 
-type ServiceCardItem = {
+type ServicePill = {
+  mode: CanonicalOrderMode;
   title: string;
-  description: string;
-  Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
-  image: string;
+  short: string;
+  Icon: LucideIcon;
   route: string;
 };
 
-const cards: ServiceCardItem[] = [
+const pills: ServicePill[] = [
   {
+    mode: "delivery",
     title: "Delivery",
-    description: "Food delivered fast to your doorstep",
+    short: "To your door",
     Icon: Bike,
-    image: deliveryImg,
     route: ORDER_MODE_HUB_PATHS.delivery,
   },
   {
+    mode: "dine_in",
     title: "Dine In",
-    description: "Reserve a table & enjoy dining in",
+    short: "Book a table",
     Icon: UtensilsCrossed,
-    image: dineOutImg,
     route: ORDER_MODE_HUB_PATHS.dine_in,
   },
   {
-    title: "Drive Through",
-    description: "Pick up your order without leaving your car",
+    mode: "drive_through",
+    title: "Drive Thru",
+    short: "From your car",
     Icon: Car,
-    image: driveThroughImg,
     route: ORDER_MODE_HUB_PATHS.drive_through,
   },
   {
+    mode: "takeaway",
     title: "Takeaway",
-    description: "Place order & pick up at restaurant",
+    short: "Pick up",
     Icon: ShoppingBag,
-    image: pickupImg,
     route: ORDER_MODE_HUB_PATHS.takeaway,
   },
 ];
 
+/**
+ * Compact segmented order-mode control with a sliding active pill.
+ */
 const ServiceCards = () => {
   const { requestNavigateToMode } = useModeSwitchGuard();
+  const { pathname } = useLocation();
+  const pathMode = orderModeFromPath(pathname);
+  const [pendingMode, setPendingMode] = useState<CanonicalOrderMode | null>(null);
+  const reduceMotion = useReducedMotion();
+  const listRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
+
+  const activeMode = pendingMode ?? pathMode ?? "delivery";
+
+  useEffect(() => {
+    setPendingMode(null);
+  }, [pathMode]);
+
+  useEffect(() => {
+    const measure = () => {
+      const btn = btnRefs.current[activeMode];
+      const parent = listRef.current;
+      if (!btn || !parent) return;
+      const parentRect = parent.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      setIndicator({
+        left: btnRect.left - parentRect.left + parent.scrollLeft,
+        width: btnRect.width,
+        ready: true,
+      });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (listRef.current) ro?.observe(listRef.current);
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [activeMode]);
 
   return (
-    <section className="w-full bg-[#f5f5f5] px-4 py-4 md:px-6 md:py-5 lg:px-8 xl:px-10">
-      <div className="w-full">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {cards.map(({ title, description, Icon, image, route }) => (
-            <Card
-              key={title}
-              role="button"
-              tabIndex={0}
-              onClick={() => requestNavigateToMode(route)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  requestNavigateToMode(route);
-                }
+    <section className="relative z-[1] mt-rb-3 px-rb-4 md:mt-rb-4 md:px-6 lg:px-8 xl:px-10" aria-label="Order modes">
+      <div
+        ref={listRef}
+        className={cn(
+          "relative grid grid-cols-4 gap-0.5 rounded-2xl border border-black/[0.06] bg-white p-1 shadow-md shadow-black/[0.06]",
+          "sm:gap-1 sm:p-1.5",
+        )}
+        role="tablist"
+        aria-label="Choose how you want to order"
+      >
+        {indicator.ready ? (
+          <motion.span
+            aria-hidden
+            className="pointer-events-none absolute top-1 bottom-1 z-0 rounded-xl bg-brand-soft sm:top-1.5 sm:bottom-1.5"
+            initial={false}
+            animate={{ left: indicator.left, width: indicator.width }}
+            transition={
+              reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+            }
+          />
+        ) : null}
+
+        {pills.map(({ mode, title, short, Icon, route }) => {
+          const pressed = activeMode === mode;
+          return (
+            <button
+              key={mode}
+              ref={(node) => {
+                btnRefs.current[mode] = node;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={pressed}
+              aria-pressed={pressed}
+              aria-current={pressed ? "true" : undefined}
+              onClick={() => {
+                setPendingMode(mode);
+                requestNavigateToMode(route);
               }}
               className={cn(
-                "group relative flex h-[196px] cursor-pointer flex-col overflow-hidden rounded-2xl border-0 bg-white p-4",
-                "shadow-md transition-[transform,box-shadow] duration-200 ease-out",
-                "hover:-translate-y-1 hover:shadow-lg",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
-                "focus-visible:-translate-y-1 focus-visible:shadow-lg",
+                "group/pill relative z-[1] flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-center sm:flex-row sm:gap-2.5 sm:px-3 sm:py-2.5 sm:text-left",
+                "home-ease transition-colors duration-200 rb-focus-ring",
+                "motion-safe:active:scale-[0.98]",
+                pressed ? "text-brand-deep" : "text-gray-600 hover:text-gray-900",
               )}
             >
-              <CardContent className="relative flex h-full flex-col p-0">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fde8e0] transition-colors duration-200 group-hover:bg-[#fcd5c8] group-focus-visible:bg-[#fcd5c8]">
-                    <Icon className="h-[18px] w-[18px] text-[#f05a28]" />
-                  </div>
-                  <h3 className="pr-12 text-base font-bold text-gray-900">{title}</h3>
-                </div>
-
-                <p
-                  className="mt-1 max-w-[170px] overflow-hidden text-xs leading-relaxed text-gray-400"
-                  style={{
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
-                  }}
-                >
-                  {description}
-                </p>
-
-                <div className="mt-auto flex justify-end">
-                  <img
-                    src={image}
-                    alt={title}
-                    className="h-20 w-auto max-w-[58%] object-contain object-bottom"
-                    loading="lazy"
-                    style={{ marginBottom: "-6px" }}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  aria-label={`Explore ${title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    requestNavigateToMode(route);
-                  }}
+              <span
+                className={cn(
+                  "home-pill-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full sm:h-9 sm:w-9",
+                  pressed
+                    ? "bg-brand-orange/20 text-brand-deep"
+                    : "bg-gray-100 text-gray-600 group-hover/pill:bg-brand-soft group-hover/pill:text-brand-deep",
+                )}
+              >
+                <Icon className="h-4 w-4" aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span
                   className={cn(
-                    "absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-[#f05a28] text-white",
-                    "transition-[background-color,transform] duration-200 ease-out",
-                    "group-hover:bg-[#e04f20] group-focus-visible:bg-[#e04f20]",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/80 focus-visible:ring-offset-2",
+                    "block truncate text-[11px] font-bold leading-tight sm:text-sm",
+                    pressed ? "text-brand-deep" : "text-gray-800",
                   )}
                 >
-                  <ArrowRight className="h-5 w-5 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
-                </button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                  {title}
+                </span>
+                <span
+                  className={cn(
+                    "mt-0.5 hidden truncate text-[10px] leading-tight sm:block",
+                    pressed ? "text-brand-deep/65" : "text-muted-foreground",
+                  )}
+                >
+                  {short}
+                </span>
+              </span>
+              {pressed ? (
+                <span
+                  aria-hidden
+                  className="absolute bottom-1 left-1/2 h-0.5 w-5 -translate-x-1/2 rounded-full bg-brand-orange sm:hidden"
+                />
+              ) : null}
+            </button>
+          );
+        })}
       </div>
     </section>
   );

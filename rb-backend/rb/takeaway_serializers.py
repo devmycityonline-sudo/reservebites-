@@ -135,14 +135,6 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         if unavailable:
             raise serializers.ValidationError({'unavailable_items': unavailable})
 
-        from inventory.services import validate_line_items_stock
-
-        stock_unavailable = validate_line_items_stock(
-            line_items, restaurant_id=branch.restaurant_id, branch_id=branch.id,
-        )
-        if stock_unavailable:
-            raise serializers.ValidationError({'unavailable_items': stock_unavailable})
-
         attrs['branch'] = branch
         attrs['settings'] = settings_obj
         attrs['line_items'] = line_items
@@ -228,7 +220,7 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
         invoice_fy = indian_financial_year()
         with transaction.atomic():
             # Always create as PENDING so OrderItems exist before any ACCEPTED
-            # status signal runs deduct_stock_for_order (empty-lines race).
+            # Accept may race with item inserts; stock is managed manually via inventory.
             from rb.tax_services import apply_tax_result_to_order
             from rb.takeaway_services import apply_line_tax_snapshots
 

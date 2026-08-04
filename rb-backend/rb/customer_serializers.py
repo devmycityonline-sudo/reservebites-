@@ -258,6 +258,8 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     offer_badge = serializers.SerializerMethodField()
+    outlet_type = serializers.CharField(source='restaurant.outlet_type', read_only=True, allow_blank=True)
+    pure_veg = serializers.SerializerMethodField()
 
     class Meta:
         model = Branch
@@ -269,8 +271,16 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'accepts_takeaway',
             'is_temporarily_closed', 'temporarily_closed_until',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
-            'offer_badge',
+            'offer_badge', 'outlet_type', 'pure_veg',
         ]
+
+    def get_pure_veg(self, obj):
+        outlet = (getattr(obj.restaurant, 'outlet_type', None) or '').strip().lower()
+        if outlet == 'pure_veg':
+            return True
+        if outlet in ('non_veg', 'both'):
+            return False
+        return None
 
     def get_offer_badge(self, obj):
         badges = self.context.get('branch_offer_badges')
@@ -629,6 +639,13 @@ class CartReadSerializer(serializers.ModelSerializer):
             'platform_fee': Decimal('0'),
             'error': None,
         }
+        # Empty / new cart has no branch yet (FK null) — skip tax engine.
+        if obj.branch is None:
+            result['total_amount'] = self._subtotal(obj)
+            self._tax_preview_key = cache_key
+            self._tax_preview_result = result
+            return result
+
         try:
             lines = []
             for item in obj.items.select_related('menu_item', 'variant').all():
@@ -645,14 +662,15 @@ class CartReadSerializer(serializers.ModelSerializer):
             delivery_fee = (
                 get_branch_delivery_fee(obj.branch) if obj.service_type == 'delivery' else Decimal('0')
             )
+            restaurant = getattr(obj.branch, 'restaurant', None)
             branch_state = getattr(obj.branch, 'state', None) or getattr(
-                obj.branch.restaurant, 'state', None
+                restaurant, 'state', None
             )
             tax = compute_order_tax(
                 lines=build_tax_lines_from_order_item_dicts(lines),
                 delivery_fee=delivery_fee,
                 branch_state=branch_state,
-                restaurant_gstin=getattr(obj.branch.restaurant, 'gst_number', '') or '',
+                restaurant_gstin=getattr(restaurant, 'gst_number', '') or '',
             )
             result = {
                 'ok': True,
@@ -1077,22 +1095,6 @@ class PlaceOrderSerializer(serializers.Serializer):
                 _variant, verr = resolve_variant(menu_item, cart_item.variant_id)
                 if verr:
                     unavailable.append({'menu_item_id': cart_item.menu_item_id, 'message': verr})
-        if unavailable:
-            raise serializers.ValidationError({'unavailable_items': unavailable})
-
-        from inventory.services import check_menu_item_stock
-
-        for cart_item in cart.items.select_related('menu_item').all():
-            stock_err = check_menu_item_stock(
-                cart_item.menu_item,
-                cart_item.quantity,
-                branch_id=cart.branch_id,
-                restaurant_id=cart.branch.restaurant_id,
-            )
-            if stock_err:
-                unavailable.append(
-                    {'menu_item_id': cart_item.menu_item_id, 'message': stock_err},
-                )
         if unavailable:
             raise serializers.ValidationError({'unavailable_items': unavailable})
 

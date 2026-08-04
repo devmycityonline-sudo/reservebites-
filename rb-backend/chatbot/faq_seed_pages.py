@@ -210,19 +210,15 @@ FAQ_PAGES += _faq(
 
 FAQ_PAGES += _faq(
     'general',
-    'Menu Management has two submodules:\n'
-    '• Menu — categories, items, prices, availability, extras, CSV/import from another branch.\n'
-    '• Ingredients (BOM) — link inventory ingredients and quantities to each menu item for recipe deduction.\n'
+    'Menu Management lets you manage categories, items, prices, availability, extras, and CSV/import from another branch.\n'
     '\n'
     'Steps:\n'
-    '1. Open Menu Management → Menu; manage categories, then Add item (name, price, availability).\n'
+    '1. Open Menu Management; manage categories, then Add item (name, price, availability).\n'
     '2. Optionally Import from branch or use CSV tools if available.\n'
-    '3. Open Ingredients (BOM) and attach stock ingredients with units (kg/g/pcs) to each item.\n'
-    '4. Toggle availability so POS/kiosk/customer channels stay in sync.',
-    'explain menu,explain menu management,menu page,ingredients bom,explain bom,'
+    '3. Toggle availability so POS/kiosk/customer channels stay in sync.',
+    'explain menu,explain menu management,menu page,'
     'add menu item steps,menu submodule',
     'Explain Menu Management page',
-    'Explain Menu and Ingredients BOM',
     'How do I manage the menu step by step?',
 )
 
@@ -397,7 +393,7 @@ FAQ_PAGES += _faq(
     '2. Branches — outlets, hours, map pin.\n'
     '3. Live Orders — live queues by service mode.\n'
     '4. Point of Sale — counter POS (feature-gated).\n'
-    '5. Menu Management — Menu + Ingredients (BOM).\n'
+    '5. Menu Management — categories, items, prices, availability.\n'
     '6. Inventory — Stock, Purchasing, Transfers, Audit.\n'
     '7. Table Management — floors, tables, QR.\n'
     '8. Walk-in Queue — waiting list + entrance QR.\n'

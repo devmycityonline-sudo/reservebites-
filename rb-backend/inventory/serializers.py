@@ -9,7 +9,6 @@ from inventory.models import (
     InventoryCategory,
     InventoryItem,
     LowStockAlert,
-    MenuItemIngredient,
     PurchaseOrder,
     PurchaseOrderLine,
     PurchaseRequest,
@@ -21,7 +20,6 @@ from inventory.models import (
     Vendor,
     VendorItem,
 )
-from menu.models import MenuItem
 from rb.models import Branch, Restaurant
 
 
@@ -120,45 +118,6 @@ class InventoryItemWriteSerializer(serializers.ModelSerializer):
         if restaurant and value.restaurant_id != restaurant.id:
             raise serializers.ValidationError('Category does not belong to this restaurant.')
         return value
-
-
-class MenuItemIngredientSerializer(serializers.ModelSerializer):
-    menu_item_name = serializers.CharField(source='menu_item.name', read_only=True)
-    inventory_item_name = serializers.CharField(source='inventory_item.name', read_only=True)
-    inventory_item_unit = serializers.CharField(source='inventory_item.unit', read_only=True)
-
-    class Meta:
-        model = MenuItemIngredient
-        fields = (
-            'id',
-            'menu_item',
-            'menu_item_name',
-            'inventory_item',
-            'inventory_item_name',
-            'inventory_item_unit',
-            'quantity_used',
-        )
-        read_only_fields = ('id', 'menu_item_name', 'inventory_item_name', 'inventory_item_unit')
-
-
-class MenuItemIngredientWriteSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = MenuItemIngredient
-        fields = ('menu_item', 'inventory_item', 'quantity_used')
-
-    def validate(self, attrs):
-        restaurant = self.context.get('restaurant')
-        menu_item = attrs['menu_item']
-        inventory_item = attrs['inventory_item']
-        if restaurant:
-            if menu_item.branch.restaurant_id != restaurant.id:
-                raise serializers.ValidationError({'menu_item': 'Menu item not in this restaurant.'})
-            if inventory_item.restaurant_id != restaurant.id:
-                raise serializers.ValidationError({'inventory_item': 'Inventory item not in this restaurant.'})
-        qty = attrs.get('quantity_used')
-        if qty is not None and qty <= 0:
-            raise serializers.ValidationError({'quantity_used': 'Must be greater than zero.'})
-        return attrs
 
 
 class StockTransactionSerializer(serializers.ModelSerializer):

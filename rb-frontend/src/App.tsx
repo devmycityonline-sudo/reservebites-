@@ -125,7 +125,6 @@ import StockPage from "./pages/restaurant-panel/inventory/StockPage";
 import PurchasingPage from "./pages/restaurant-panel/inventory/PurchasingPage";
 import StockTransfersPage from "./pages/restaurant-panel/inventory/StockTransfersPage";
 import StockAuditsPage from "./pages/restaurant-panel/inventory/StockAuditsPage";
-import IngredientsPage from "./pages/restaurant-panel/inventory/IngredientsPage";
 import StaffInventoryPage from "./pages/restaurant-staff/inventory/StaffInventoryPage";
 
 // Admin pages
@@ -372,7 +371,6 @@ const App = () => {
                 <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
                 <Route path="/restaurant-panel/orders" element={<SaasLiveOpsGuard><OwnerLiveOrders /></SaasLiveOpsGuard>} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
-                <Route path="/restaurant-panel/menu/ingredients" element={<IngredientsPage />} />
                 <Route path="/restaurant-panel/inventory" element={<StockPage />} />
                 <Route path="/restaurant-panel/inventory/purchasing" element={<PurchasingPage />} />
                 <Route path="/restaurant-panel/inventory/transfers" element={<StockTransfersPage />} />
@@ -383,7 +381,6 @@ const App = () => {
                 <Route path="/restaurant-panel/inventory/vendors" element={<Navigate to="/restaurant-panel/inventory/purchasing?tab=vendors" replace />} />
                 <Route path="/restaurant-panel/inventory/purchase-orders" element={<Navigate to="/restaurant-panel/inventory/purchasing?tab=orders" replace />} />
                 <Route path="/restaurant-panel/inventory/po-variance" element={<Navigate to="/restaurant-panel/inventory/purchasing?tab=received" replace />} />
-                <Route path="/restaurant-panel/inventory/ingredients" element={<Navigate to="/restaurant-panel/menu/ingredients" replace />} />
                 <Route path="/restaurant-panel/tables" element={<OwnerTables />} />
                 <Route path="/restaurant-panel/walkin" element={<OwnerWalkInQueue />} />
                 <Route path="/restaurant-panel/reservations" element={<OwnerReservations />} />

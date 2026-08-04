@@ -6,7 +6,6 @@ import type {
   InventoryCategory,
   InventoryItem,
   LowStockAlert,
-  MenuItemIngredient,
   PurchaseRequest,
   StockAudit,
   StockTransaction,
@@ -123,36 +122,6 @@ export function deleteItem(restaurantId: number, branchId: number | null, itemId
   return api
     .delete<ApiEnvelope<null>>(`/api/inventory/items/${itemId}/`, {
       params: scopeParams(restaurantId, branchId),
-    })
-    .then(unwrap);
-}
-
-export function getIngredients(restaurantId: number, menuItemId?: number) {
-  return api
-    .get<ApiEnvelope<MenuItemIngredient[]>>('/api/inventory/ingredients/', {
-      params: {
-        restaurant_id: restaurantId,
-        menu_item_id: menuItemId || undefined,
-      },
-    })
-    .then(unwrapList);
-}
-
-export function createIngredient(
-  restaurantId: number,
-  data: { menu_item: number; inventory_item: number; quantity_used: string | number },
-) {
-  return api
-    .post<ApiEnvelope<MenuItemIngredient>>('/api/inventory/ingredients/', data, {
-      params: { restaurant_id: restaurantId },
-    })
-    .then(unwrap);
-}
-
-export function deleteIngredient(restaurantId: number, ingredientId: number) {
-  return api
-    .delete<ApiEnvelope<null>>('/api/inventory/ingredients/', {
-      params: { restaurant_id: restaurantId, id: ingredientId },
     })
     .then(unwrap);
 }

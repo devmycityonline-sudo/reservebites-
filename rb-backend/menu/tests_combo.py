@@ -4,8 +4,6 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
-from inventory.models import BranchStock, InventoryCategory, InventoryItem, MenuItemIngredient
-from inventory.services import deduct_stock_for_order
 from menu.models import MenuCategory, MenuComboComponent, MenuItem
 from rb.customer_serializers import AddToCartSerializer, PlaceOrderSerializer
 from rb.models import Branch, Restaurant, User
@@ -174,71 +172,3 @@ class ComboCartAndOrderTests(ComboMenuTestMixin, APITestCase):
         self.assertIsNotNone(line['components_snapshot'])
         self.assertEqual(len(line['components_snapshot']), 2)
         self.assertEqual(line['components_snapshot'][0]['name'], 'Burger')
-
-
-class ComboInventoryDeductionTests(ComboMenuTestMixin, APITestCase):
-    def setUp(self):
-        self.setUpBranchMenu()
-        self.combo = self._create_combo()
-        inv_category = InventoryCategory.objects.create(restaurant=self.restaurant, name='Pantry')
-        self.patty_stock = InventoryItem.objects.create(
-            restaurant=self.restaurant,
-            category=inv_category,
-            name='Patty',
-            unit=InventoryItem.Unit.PIECE,
-            current_qty=Decimal('20'),
-            reorder_qty=Decimal('2'),
-            cost_per_unit=Decimal('10'),
-        )
-        self.patty_branch_stock = BranchStock.objects.get(
-            branch=self.branch,
-            inventory_item=self.patty_stock,
-        )
-        self.patty_branch_stock.current_qty = Decimal('20')
-        self.patty_branch_stock.save(update_fields=['current_qty'])
-        MenuItemIngredient.objects.create(
-            menu_item=self.burger,
-            inventory_item=self.patty_stock,
-            quantity_used=Decimal('1'),
-        )
-
-    def test_deduct_stock_for_combo_uses_component_ingredients(self):
-        order = Order.objects.create(
-            order_number='RB99990001',
-            user=self.customer,
-            restaurant=self.restaurant,
-            branch=self.branch,
-            service_type=Order.ServiceType.TAKEAWAY,
-            status=Order.Status.CONFIRMED,
-            subtotal=Decimal('180.00'),
-            tax_amount=Decimal('0'),
-            total_amount=Decimal('180.00'),
-        )
-        OrderItem.objects.create(
-            order=order,
-            menu_item=self.combo,
-            menu_item_name=self.combo.name,
-            quantity=2,
-            unit_price=Decimal('180.00'),
-            item_total=Decimal('360.00'),
-            components_snapshot=[
-                {
-                    'menu_item_id': self.burger.id,
-                    'name': 'Burger',
-                    'quantity': 1,
-                    'variant_name': '',
-                    'unit_price': '120.00',
-                },
-                {
-                    'menu_item_id': self.fries.id,
-                    'name': 'Fries',
-                    'quantity': 1,
-                    'variant_name': '',
-                    'unit_price': '60.00',
-                },
-            ],
-        )
-
-        deduct_stock_for_order(order)
-        self.patty_branch_stock.refresh_from_db()
-        self.assertEqual(self.patty_branch_stock.current_qty, Decimal('18'))
