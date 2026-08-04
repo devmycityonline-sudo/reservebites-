@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, Clock, Flame, Leaf, Loader2, Star, Tag, Zap } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
@@ -120,7 +120,7 @@ const DriveThrough = () => {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : filteredRestaurants.length > 0 ? (
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:mt-6">
+            <div className={cn("mt-5 md:mt-6", RESTAURANT_CARD_GRID_CLASS)}>
               {filteredRestaurants.map((restaurant) => (
                 <button
                   key={getRestaurantCardKey(restaurant)}

@@ -1,7 +1,7 @@
 import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
 import { restaurantRatingValue } from "@/lib/restaurantRating";
-import RestaurantCard from "./RestaurantCard";
+import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS, RestaurantCardSkeleton } from "./RestaurantCard";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 
@@ -22,9 +22,9 @@ const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps)
         </Link>
       </div>
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
+        <div className={RESTAURANT_CARD_GRID_CLASS}>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <RestaurantCardSkeleton key={i} />
           ))}
         </div>
       ) : featured.length === 0 ? (
@@ -32,7 +32,7 @@ const TrendingRestaurants = ({ restaurants, loading }: TrendingRestaurantsProps)
           <p className="text-muted-foreground">No trending restaurants available yet.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+        <div className={RESTAURANT_CARD_GRID_CLASS}>
           {featured.map((r) => (
             <RestaurantCard key={getRestaurantCardKey(r)} restaurant={r} />
           ))}

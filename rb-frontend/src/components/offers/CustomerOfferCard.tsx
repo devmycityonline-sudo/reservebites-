@@ -1,7 +1,11 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Gift,
   Layers,
@@ -337,6 +341,155 @@ export function CustomerOfferCard({
   );
 }
 
+const GAP_PX = 12;
+const ARROW_COL_PX = 36;
+
+type RestaurantOffersCarouselProps = {
+  offers: Offer[];
+  selectedCode?: string;
+  showApply?: boolean;
+  onApply?: (offer: Offer) => void;
+  eligibilityByOfferId?: Map<number, OfferEligibilityResult>;
+  menuAvailabilityByOfferId?: Map<number, boolean>;
+  showEligibility?: boolean;
+  className?: string;
+};
+
+function getVisibleOfferCount(viewportWidth: number): number {
+  if (viewportWidth >= 1280) return 3;
+  if (viewportWidth >= 768) return 2;
+  return 1;
+}
+
+function RestaurantOffersCarousel({
+  offers,
+  selectedCode,
+  showApply,
+  onApply,
+  eligibilityByOfferId,
+  menuAvailabilityByOfferId,
+  showEligibility = false,
+  className,
+}: RestaurantOffersCarouselProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [cardWidth, setCardWidth] = useState(0);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollButtons = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) {
+      setCanScrollLeft(false);
+      setCanScrollRight(false);
+      return;
+    }
+    const { scrollLeft, scrollWidth, clientWidth } = el;
+    setCanScrollLeft(scrollLeft > 2);
+    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 2);
+  }, []);
+
+  const updateLayout = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const visible = getVisibleOfferCount(window.innerWidth);
+    const gapTotal = (visible - 1) * GAP_PX;
+    const nextWidth = Math.floor((el.clientWidth - gapTotal) / visible);
+    setCardWidth(nextWidth > 0 ? nextWidth : 0);
+    updateScrollButtons();
+  }, [updateScrollButtons]);
+
+  const scrollByPage = (direction: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el || cardWidth <= 0) return;
+    const visible = getVisibleOfferCount(window.innerWidth);
+    const pageWidth = visible * cardWidth + (visible - 1) * GAP_PX;
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const next = Math.min(max, Math.max(0, el.scrollLeft + direction * pageWidth));
+    el.scrollTo({ left: next, behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    updateLayout();
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const onScroll = () => updateScrollButtons();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(() => updateLayout());
+    ro.observe(el);
+
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [offers.length, updateLayout, updateScrollButtons]);
+
+  if (offers.length === 0) return null;
+
+  return (
+    <div className={cn("flex w-full items-stretch gap-1.5 px-2 pb-3 pt-1 sm:gap-2 sm:px-3", className)}>
+      <div className="flex w-9 shrink-0 items-center justify-center sm:w-9" style={{ width: ARROW_COL_PX }}>
+        <button
+          type="button"
+          aria-label="Previous offers"
+          tabIndex={canScrollLeft ? 0 : -1}
+          onClick={() => scrollByPage(-1)}
+          className={cn(
+            "flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50",
+            !canScrollLeft && "pointer-events-none invisible",
+          )}
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="min-w-0 flex-1 overflow-hidden">
+        <div
+          ref={scrollRef}
+          className="w-full overflow-x-auto overflow-y-hidden scrollbar-hide [-webkit-overflow-scrolling:touch]"
+        >
+          <div className="flex w-max" style={{ gap: `${GAP_PX}px` }}>
+            {offers.map((offer, index) => (
+              <div
+                key={offer.id}
+                className="box-border shrink-0"
+                style={cardWidth > 0 ? { width: `${cardWidth}px` } : { width: "min(280px, 85vw)" }}
+              >
+                <CustomerOfferCard
+                  offer={offer}
+                  index={index}
+                  selected={selectedCode === offer.code}
+                  showApply={showApply}
+                  onApply={onApply}
+                  showEligibility={showEligibility}
+                  eligibility={eligibilityByOfferId?.get(offer.id) ?? null}
+                  isMenuAvailable={menuAvailabilityByOfferId?.get(offer.id) ?? true}
+                  className="h-full"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center justify-center" style={{ width: ARROW_COL_PX }}>
+        <button
+          type="button"
+          aria-label="Next offers"
+          tabIndex={canScrollRight ? 0 : -1}
+          onClick={() => scrollByPage(1)}
+          className={cn(
+            "flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50",
+            !canScrollRight && "pointer-events-none invisible",
+          )}
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function OfferCardSkeleton() {
   return (
     <div className="flex h-full min-h-[220px] flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -375,6 +528,8 @@ export function CustomerOffersSection({
   menuLoaded = false,
   itemAvailability,
   categoryItems,
+  layout = "grid",
+  seeAllTo,
 }: {
   offers: Offer[];
   title: string;
@@ -390,6 +545,8 @@ export function CustomerOffersSection({
   menuLoaded?: boolean;
   itemAvailability?: MenuItemAvailabilityMap;
   categoryItems?: MenuCategoryItemsMap;
+  layout?: "grid" | "carousel";
+  seeAllTo?: string;
 }) {
   const availabilityMaps = useMemo(
     () => ({
@@ -443,9 +600,12 @@ export function CustomerOffersSection({
     return new Map(displayOffers.map((offer) => [offer.id, checkOfferEligibility(offer, cart)]));
   })();
 
+  const offerCountLabel = `${displayOffers.length} offer${displayOffers.length === 1 ? "" : "s"}`;
   const defaultSubtitle = showApply
-    ? `${displayOffers.length} offer${displayOffers.length === 1 ? "" : "s"} — apply now or copy a code at checkout.`
-    : `${displayOffers.length} offer${displayOffers.length === 1 ? "" : "s"} — copy a code and apply it in your cart.`;
+    ? `${offerCountLabel} — apply now or copy a code at checkout.`
+    : `${offerCountLabel} — copy a code and apply it in your cart.`;
+
+  const showSeeAll = Boolean(seeAllTo) && !loading && displayOffers.length > 1;
 
   return (
     <motion.section
@@ -459,8 +619,19 @@ export function CustomerOffersSection({
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
             <Tag className="h-4 w-4" />
           </span>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+              {showSeeAll ? (
+                <Link
+                  to={seeAllTo!}
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#f05a28] transition hover:text-[#d94f21]"
+                >
+                  See all
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               {loading ? "Loading offers…" : (subtitle ?? defaultSubtitle)}
             </p>
@@ -469,7 +640,13 @@ export function CustomerOffersSection({
       </div>
 
       {loading ? (
-        <div className="grid auto-rows-fr grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={cn(
+            layout === "carousel"
+              ? "flex gap-3 overflow-hidden p-3"
+              : "grid auto-rows-fr grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3",
+          )}
+        >
           {[0, 1, 2].map((i) => (
             <OfferCardSkeleton key={i} />
           ))}
@@ -484,6 +661,16 @@ export function CustomerOffersSection({
             No active promo codes for this order type right now. Check back soon.
           </p>
         </div>
+      ) : layout === "carousel" ? (
+        <RestaurantOffersCarousel
+          offers={displayOffers}
+          selectedCode={selectedCode}
+          showApply={showApply}
+          onApply={onApply}
+          showEligibility={Boolean(cartItems?.length)}
+          eligibilityByOfferId={eligibilityByOfferId}
+          menuAvailabilityByOfferId={menuAvailabilityByOfferId}
+        />
       ) : (
         <div className="grid auto-rows-fr grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
           {displayOffers.map((offer, index) => (

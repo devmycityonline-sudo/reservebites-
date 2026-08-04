@@ -22,9 +22,10 @@ export function needsPlanSelection(sub: SubPick): boolean {
 }
 
 export function liveOpsAllowed(sub: SubPick | null | undefined): boolean {
-  if (!sub) return true;
-  if (sub.access?.live_ops_allowed != null) return sub.access.live_ops_allowed;
-  return !needsPlanSelection(sub);
+  // Fail closed: missing subscription / access → deny live ops.
+  if (!sub) return false;
+  if (sub.access?.live_ops_allowed != null) return Boolean(sub.access.live_ops_allowed);
+  return false;
 }
 
 /**

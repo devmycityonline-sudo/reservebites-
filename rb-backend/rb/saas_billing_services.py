@@ -102,10 +102,15 @@ def create_trial_subscription(restaurant) -> RestaurantSubscription:
 
 
 def restaurant_saas_live_ops_allowed(restaurant) -> bool:
+    """Live Orders / POS / KDS allowed only with an active (or in-window trial) subscription.
+
+    Missing subscription row → denied (fail closed). Expired trial is denied at
+    read-time via RestaurantSubscription.live_ops_allowed even before cron runs.
+    """
     try:
         sub = restaurant.saas_subscription
     except RestaurantSubscription.DoesNotExist:
-        return True
+        return False
     return sub.live_ops_allowed
 
 
@@ -125,13 +130,14 @@ def get_subscription_access_payload(restaurant, branch=None) -> dict[str, Any]:
     try:
         sub = restaurant.saas_subscription
     except RestaurantSubscription.DoesNotExist:
+        # Fail closed for live ops — no subscription row means no Live Orders/POS/KDS.
         features = (
             get_branch_features(branch)
             if branch is not None
             else {
-                'pos': True,
-                'kds': True,
-                'kiosk': True,
+                'pos': False,
+                'kds': False,
+                'kiosk': False,
                 'captain_app': True,
                 'delivery': True,
             }
@@ -139,8 +145,8 @@ def get_subscription_access_payload(restaurant, branch=None) -> dict[str, Any]:
         return {
             'status': None,
             'write_allowed': True,
-            'live_ops_allowed': True,
-            'needs_plan_selection': False,
+            'live_ops_allowed': False,
+            'needs_plan_selection': True,
             'cancel_at_period_end': False,
             'trial_days_remaining': None,
             'trial_ends_at': None,

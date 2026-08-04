@@ -3,16 +3,18 @@ import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowRight,
   Building2,
+  CalendarClock,
   Clock3,
+  CreditCard,
   IndianRupee,
   Loader2,
+  LockKeyhole,
   Monitor,
   ShoppingBag,
   Star,
   TableProperties,
   Timer,
   UtensilsCrossed,
-  CalendarClock,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +25,7 @@ import StatusPill from "@/components/panel/StatusPill";
 import { STATUS_LABELS, STATUS_TONE } from "@/constants/tableManagement";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { useBranchReservationSummary } from "@/hooks/useReservations";
+import { featureEnabled, liveOpsAllowed } from "@/lib/saasBillingUtils";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 import { cn } from "@/lib/utils";
@@ -31,6 +34,7 @@ import { getRestaurantStats } from "@/services/restaurantService";
 import { getOwnerAnalytics } from "@/services/ownerAnalyticsApi";
 import type { OwnerAnalyticsDayPoint } from "@/services/ownerAnalyticsApi";
 import { getOwnerReviews } from "@/services/reviewsApi";
+import { saasBillingApi } from "@/services/saasBillingApi";
 import { listTables } from "@/services/tablesService";
 import { takeawayApi } from "@/services/takeawayApi";
 import type { Table, TableStatus } from "@/types/table";
@@ -145,6 +149,18 @@ const OwnerDashboard = () => {
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const today = format(new Date(), "yyyy-MM-dd");
 
+  const saasQuery = useQuery({
+    queryKey: ["saas-subscription", restaurantId, branchId],
+    queryFn: () => saasBillingApi.getSubscription(restaurantId!, branchId ?? undefined),
+    enabled: Boolean(restaurantId),
+    staleTime: 60_000,
+  });
+
+  const canShowLiveFeed =
+    !saasQuery.isLoading &&
+    liveOpsAllowed(saasQuery.data) &&
+    featureEnabled(saasQuery.data, "kds");
+
   const statsQuery = useQuery({
     queryKey: ["owner-dashboard-stats", restaurantId],
     queryFn: () => getRestaurantStats(restaurantId!),
@@ -161,21 +177,21 @@ const OwnerDashboard = () => {
   const takeawayQueueQuery = useQuery({
     queryKey: ["owner-dashboard-takeaway-queue", restaurantId, branchId],
     queryFn: () => takeawayApi.getQueue(restaurantId!, branchId!),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: Boolean(restaurantId && branchId) && canShowLiveFeed,
     refetchInterval: OWNER_POLL.DASHBOARD_MS,
   });
 
   const deliveryNewQuery = useQuery({
     queryKey: ["owner-dashboard-delivery-new", restaurantId, branchId],
     queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: "new" }),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: Boolean(restaurantId && branchId) && canShowLiveFeed,
     refetchInterval: OWNER_POLL.DASHBOARD_MS,
   });
 
   const deliveryPreparingQuery = useQuery({
     queryKey: ["owner-dashboard-delivery-preparing", restaurantId, branchId],
     queryFn: () => deliveryOrdersApi.list(restaurantId!, branchId!, { queue: "preparing" }),
-    enabled: Boolean(restaurantId && branchId),
+    enabled: Boolean(restaurantId && branchId) && canShowLiveFeed,
     refetchInterval: OWNER_POLL.DASHBOARD_MS,
   });
 
@@ -429,11 +445,36 @@ const OwnerDashboard = () => {
           >
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-800">Live Orders Feed</h2>
-              <Link to="/restaurant-panel/orders" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
-                View all
-              </Link>
+              {canShowLiveFeed ? (
+                <Link to="/restaurant-panel/orders" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+                  View all
+                </Link>
+              ) : null}
             </div>
-            {takeawayQueueQuery.isLoading || deliveryNewQuery.isLoading ? (
+            {saasQuery.isLoading ? (
+              <div className="flex min-h-[200px] items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              </div>
+            ) : !canShowLiveFeed ? (
+              <div className="rounded-xl border border-dashed border-orange-200 bg-orange-50/50 p-8 text-center">
+                <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-white text-orange-500 shadow-sm">
+                  <LockKeyhole className="h-6 w-6" />
+                </div>
+                <p className="text-sm font-semibold text-slate-800">Live Orders locked</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {!liveOpsAllowed(saasQuery.data)
+                    ? "An active subscription is required before live orders appear here."
+                    : "KDS is not enabled for this branch. Purchase a plan or add-on to unlock."}
+                </p>
+                <Link
+                  to="/restaurant-panel/billing/plans"
+                  className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  Plans &amp; Billing
+                </Link>
+              </div>
+            ) : takeawayQueueQuery.isLoading || deliveryNewQuery.isLoading ? (
               <div className="flex min-h-[200px] items-center justify-center">
                 <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
               </div>

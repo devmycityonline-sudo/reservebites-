@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { categoryApi, type FoodCategory } from "@/services/catalogService";
 import { publicApi } from "@/services/customerApi";
@@ -63,7 +63,7 @@ const CategoryPage = () => {
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : restaurants.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className={RESTAURANT_CARD_GRID_CLASS}>
             {restaurants.map((restaurant) => (
               <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
             ))}

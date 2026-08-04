@@ -34,6 +34,7 @@ import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import RestaurantListing from "./pages/RestaurantListing";
 import RestaurantDetail from "./pages/RestaurantDetail";
+import RestaurantOffersPage from "./pages/RestaurantOffersPage";
 import Onboarding from "./pages/Onboarding";
 import Cart from "./pages/Cart";
 import OrderTracking from "./pages/OrderTracking";
@@ -265,6 +266,7 @@ const App = () => {
               <Route path="/" element={<Index />} />
               <Route path="/restaurants" element={<RestaurantListing />} />
               <Route path="/restaurant/:id" element={<RestaurantDetail />} />
+              <Route path="/restaurant/:id/offers" element={<RestaurantOffersPage />} />
               <Route path="/restaurant/:id/reserve" element={<RestaurantReserve />} />
               <Route path="/restaurant/:id/takeaway" element={<RestaurantTakeaway />} />
               <Route path="/restaurant/:id/drive-through" element={<RestaurantDriveThrough />} />
@@ -369,7 +371,7 @@ const App = () => {
                 <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
-                <Route path="/restaurant-panel/orders" element={<SaasLiveOpsGuard><OwnerLiveOrders /></SaasLiveOpsGuard>} />
+                <Route path="/restaurant-panel/orders" element={<SaasLiveOpsGuard><SaasFeatureGuard feature="kds"><OwnerLiveOrders /></SaasFeatureGuard></SaasLiveOpsGuard>} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
                 <Route path="/restaurant-panel/inventory" element={<StockPage />} />
                 <Route path="/restaurant-panel/inventory/purchasing" element={<PurchasingPage />} />

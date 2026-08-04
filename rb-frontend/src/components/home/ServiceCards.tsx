@@ -59,7 +59,7 @@ const ServiceCards = () => {
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
 
-  const activeMode = pendingMode ?? pathMode ?? "delivery";
+  const activeMode = pendingMode ?? pathMode;
 
   useEffect(() => {
     setPendingMode(null);
@@ -67,6 +67,10 @@ const ServiceCards = () => {
 
   useEffect(() => {
     const measure = () => {
+      if (!activeMode) {
+        setIndicator({ left: 0, width: 0, ready: false });
+        return;
+      }
       const btn = btnRefs.current[activeMode];
       const parent = listRef.current;
       if (!btn || !parent) return;
@@ -140,10 +144,10 @@ const ServiceCards = () => {
                   "home-pill-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full sm:h-9 sm:w-9",
                   pressed
                     ? "bg-brand-orange/20 text-brand-deep"
-                    : "bg-gray-100 text-gray-600 group-hover/pill:bg-brand-soft group-hover/pill:text-brand-deep",
+                    : "bg-brand-orange/10 text-brand-orange group-hover/pill:bg-brand-soft group-hover/pill:text-brand-deep",
                 )}
               >
-                <Icon className="h-4 w-4" aria-hidden />
+                <Icon className="h-4 w-4 text-brand-orange" aria-hidden />
               </span>
               <span className="min-w-0">
                 <span

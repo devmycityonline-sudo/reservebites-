@@ -240,6 +240,22 @@ class IsBranchStaffOrOwnerForTakeaway(IsBranchStaffOrOwnerWithModule):
     module = 'takeaway'
 
 
+class IsBranchStaffOrOwnerForTakeawayLiveOps(IsBranchStaffOrOwnerForTakeaway):
+    """Takeaway live queue / active board — same live-ops gate as Live Orders."""
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        restaurant_id = view.kwargs.get('restaurant_id')
+        if not _live_ops_allowed_for_restaurant_id(restaurant_id):
+            self.message = (
+                'Live Orders, POS, and KDS require an active subscription. '
+                'Choose and activate a plan under Plans & Billing.'
+            )
+            return False
+        return True
+
+
 def _live_ops_allowed_for_restaurant_id(restaurant_id) -> bool:
     from rb.models import Restaurant
     from rb.saas_billing_services import restaurant_saas_live_ops_allowed
