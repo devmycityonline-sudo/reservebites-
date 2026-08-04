@@ -43,6 +43,7 @@ class LoyaltyProgramConfigSerializer(serializers.ModelSerializer):
             'max_points_per_order',
             'max_points_per_day',
             'birthday_bonus_points',
+            'discount_funded_by',
             'updated_at',
         ]
         read_only_fields = ['updated_at']

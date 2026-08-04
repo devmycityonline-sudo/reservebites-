@@ -177,6 +177,7 @@ export type PlatformCoupon = {
   discount_type: "percent" | "flat" | "free_delivery";
   discount_value: string;
   max_discount: string | null;
+  discount_funded_by?: "restaurant" | "platform";
   min_order_amount: string;
   valid_from: string;
   valid_until: string | null;

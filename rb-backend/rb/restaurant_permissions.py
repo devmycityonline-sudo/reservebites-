@@ -57,11 +57,11 @@ def staff_has_module_for_branch(user, restaurant_id, branch_id, module):
 
 
 # Modules beyond the classic waiter preset (orders + tables).
+# Note: `pos` alone is NOT floor-manager elevation — POS Manager is POS-only.
 _FLOOR_MANAGER_MODULES = (
     'menu',
     'reservations',
     'takeaway',
-    'pos',
     'kds',
     'inventory',
 )
@@ -129,6 +129,8 @@ def staff_is_assignable_as_table_waiter(staff: RestaurantStaff) -> bool:
     if staff.role == RestaurantStaff.StaffRole.KITCHEN:
         return False
     if staff.role == RestaurantStaff.StaffRole.MANAGER:
+        return False
+    if staff.role == RestaurantStaff.StaffRole.POS_MANAGER:
         return False
     if not bool(staff.get_permissions().get('tables')):
         return False

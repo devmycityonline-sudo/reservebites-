@@ -294,16 +294,19 @@ class PublicSearchTests(TestCase):
 
     def test_distance_orders_closer_branches_first_without_search(self):
         from django.db import connection
-        from django.db.utils import OperationalError
 
         table = Branch._meta.db_table
         with connection.cursor() as cursor:
-            try:
-                cursor.execute(f'SHOW COLUMNS FROM `{table}` LIKE %s', ['latitude'])
-                if not cursor.fetchone():
-                    self.skipTest('Branch lat/lng columns missing — apply rb.0071 migration')
-            except OperationalError:
-                self.skipTest('Branch table unavailable for geo check')
+            cursor.execute(f'SHOW COLUMNS FROM `{table}` LIKE %s', ['latitude'])
+            self.assertTrue(
+                cursor.fetchone(),
+                'Branch.latitude column missing — apply rb.0071_branch_delivery_geofence',
+            )
+            cursor.execute(f'SHOW COLUMNS FROM `{table}` LIKE %s', ['longitude'])
+            self.assertTrue(
+                cursor.fetchone(),
+                'Branch.longitude column missing — apply rb.0071_branch_delivery_geofence',
+            )
 
         self.italian_branch.latitude = '19.0600000'
         self.italian_branch.longitude = '72.8300000'
@@ -312,16 +315,13 @@ class PublicSearchTests(TestCase):
         self.other_branch.longitude = '72.9000000'
         self.other_branch.save(update_fields=['latitude', 'longitude'])
 
-        try:
-            qs = apply_public_restaurant_filters(
-                public_branch_queryset().filter(
-                    restaurant__slug__in=['spice-garden-search', 'trattoria-roma'],
-                ),
-                {'sort': 'relevance', 'lat': '19.061', 'lng': '72.831'},
-            )
-            ordered = list(qs)
-        except OperationalError as exc:
-            self.skipTest(f'Geo distance SQL unavailable: {exc}')
+        qs = apply_public_restaurant_filters(
+            public_branch_queryset().filter(
+                restaurant__slug__in=['spice-garden-search', 'trattoria-roma'],
+            ),
+            {'sort': 'relevance', 'lat': '19.061', 'lng': '72.831'},
+        )
+        ordered = list(qs)
 
         self.assertEqual(ordered[0].restaurant.slug, 'trattoria-roma')
 

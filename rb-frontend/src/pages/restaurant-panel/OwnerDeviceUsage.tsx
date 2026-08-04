@@ -113,6 +113,9 @@ function SessionCard({
         </div>
         <p className="mt-2 truncate text-base font-semibold text-slate-900">{session.display_name}</p>
         <p className="mt-0.5 text-xs text-slate-500">Signed in {formatWhen(session.login_at)}</p>
+        {session.last_seen ? (
+          <p className="mt-0.5 text-xs text-slate-500">Last active {formatWhen(session.last_seen)}</p>
+        ) : null}
       </div>
       <Button
         type="button"

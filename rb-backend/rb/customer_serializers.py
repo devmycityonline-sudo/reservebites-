@@ -1349,8 +1349,14 @@ class PlaceOrderSerializer(serializers.Serializer):
             rest_disc, plat_disc = discount_pools_from_offer(
                 validated_data.get('offer'), discount_amount
             )
-            # FLAG: loyalty has no funded_by — treat as platform-funded (does not reduce restaurant GST base)
-            plat_disc = plat_disc + loyalty_discount
+            # Loyalty funding is a PRODUCT CONFIG flag (default platform), not a silent hardcode.
+            # See LoyaltyProgramConfig.discount_funded_by / TODO.md — pending business decision.
+            from rb.loyalty_config_services import get_loyalty_discount_funded_by
+
+            if get_loyalty_discount_funded_by() == 'restaurant':
+                rest_disc = rest_disc + loyalty_discount
+            else:
+                plat_disc = plat_disc + loyalty_discount
             tax = compute_order_tax(
                 lines=build_tax_lines_from_order_item_dicts(order_items_data),
                 restaurant_funded_discount=rest_disc,
@@ -1388,10 +1394,15 @@ class PlaceOrderSerializer(serializers.Serializer):
         offer = validated_data.get('offer')
         from rb.takeaway_services import discount_pools_from_offer
 
-        # FLAG: loyalty discounts have no discount_funded_by upstream — treated as
-        # platform-funded so they do not silently reduce restaurant GST taxable value.
+        # Loyalty funding is a PRODUCT CONFIG flag (default platform), not a silent hardcode.
+        # See LoyaltyProgramConfig.discount_funded_by / TODO.md — pending business decision.
+        from rb.loyalty_config_services import get_loyalty_discount_funded_by
+
         rest_disc, plat_disc = discount_pools_from_offer(offer, discount_amount)
-        plat_disc = plat_disc + loyalty_discount
+        if get_loyalty_discount_funded_by() == 'restaurant':
+            rest_disc = rest_disc + loyalty_discount
+        else:
+            plat_disc = plat_disc + loyalty_discount
 
         from rb.tax_engine import MissingTaxCategoryError, compute_order_tax
         from rb.tax_services import (

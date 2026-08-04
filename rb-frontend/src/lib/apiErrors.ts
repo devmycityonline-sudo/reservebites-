@@ -137,6 +137,61 @@ export function getApiFieldError(data: unknown, field: string): string | null {
   return null;
 }
 
+/**
+ * Map DRF / ReserveBites `{ errors: { field: ["msg"] } }` (or top-level field keys)
+ * into a flat field → message record for inline form display.
+ */
+export function extractApiFieldErrors(data: unknown): Record<string, string> {
+  if (!data || typeof data !== 'object') return {};
+  const record = data as Record<string, unknown>;
+  const source =
+    record.errors && typeof record.errors === 'object' && !Array.isArray(record.errors)
+      ? (record.errors as Record<string, unknown>)
+      : record;
+
+  const result: Record<string, string> = {};
+  for (const [field, value] of Object.entries(source)) {
+    if (field === 'success' || field === 'data' || field === 'error' || field === 'message') {
+      continue;
+    }
+    const messages: string[] = [];
+    collectMessages(value, messages);
+    if (messages.length) {
+      result[field] = messages[0];
+    }
+  }
+  return result;
+}
+
+export class ApiRequestError extends Error {
+  readonly fields: Record<string, string>;
+  readonly data: unknown;
+
+  constructor(message: string, fields: Record<string, string> = {}, data?: unknown) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.fields = fields;
+    this.data = data;
+  }
+}
+
+export function toApiRequestError(err: unknown, fallback = 'Request failed'): ApiRequestError {
+  if (err instanceof ApiRequestError) return err;
+
+  let data: unknown;
+  if (axios.isAxiosError(err)) {
+    data = err.response?.data;
+  } else if (err && typeof err === 'object' && 'data' in err) {
+    data = (err as { data: unknown }).data;
+  }
+
+  const fields = extractApiFieldErrors(data);
+  const message =
+    (Object.keys(fields).length > 0 ? 'Please fix the highlighted fields' : null) ||
+    getApiErrorMessage(err, fallback);
+  return new ApiRequestError(message, fields, data);
+}
+
 export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
   const rateLimit = getRateLimitRetryMessage(err);
   if (rateLimit) return rateLimit;

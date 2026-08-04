@@ -48,7 +48,7 @@ export function computePosDraftTotals({
   };
 }
 
-/** @deprecated Prefer computePosDraftTotals + live tax preview. Kept for rare offline fallbacks. */
+/** @deprecated Prefer computePosDraftTotals + live tax preview. */
 export function computePosTotals({
   subtotal,
   serviceChargePercent,
@@ -59,15 +59,15 @@ export function computePosTotals({
 }: {
   subtotal: number;
   serviceChargePercent: number;
-  gstPercent: number | null;
+  /** Must be provided — never invent a flat 5% GST rate. */
+  gstPercent: number;
   deliveryFee?: number;
   platformFee?: number;
   discountAmount?: number;
 }) {
   const serviceCharge = computePosServiceCharge(subtotal, serviceChargePercent);
-  const gstPercentUsed = gstPercent === null ? 5 : gstPercent;
   const taxable = quantizeRupee(subtotal) + serviceCharge;
-  const gst = quantizeRupee(taxable * gstPercentUsed / 100);
+  const gst = quantizeRupee(taxable * Math.max(0, gstPercent) / 100);
   return {
     ...computePosDraftTotals({
       subtotal,
@@ -77,7 +77,7 @@ export function computePosTotals({
       platformFee,
       discountAmount,
     }),
-    gstPercentUsed,
-    gstPercentIsDefault: gstPercent === null,
+    gstPercentUsed: gstPercent,
+    gstPercentIsDefault: false,
   };
 }

@@ -401,6 +401,7 @@ export type DeviceSessionRow = {
   display_name: string;
   role: string;
   login_at: string;
+  last_seen?: string;
   expires_at: string;
   slot_number: number;
 };

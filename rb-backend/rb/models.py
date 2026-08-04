@@ -794,6 +794,7 @@ class RestaurantStaff(models.Model):
         MANAGER = 'manager', 'Manager'
         STAFF = 'staff', 'Staff'
         KITCHEN = 'kitchen', 'Kitchen'
+        POS_MANAGER = 'pos_manager', 'POS Manager'
 
     # Fallback when permissions JSON is empty/unset. Prefer the waiter preset
     # (orders + tables only) so unconfigured accounts are not treated as managers.

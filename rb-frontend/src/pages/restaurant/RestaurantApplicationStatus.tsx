@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import axios from 'axios';
 import { format } from 'date-fns';
 import { CheckCircle2, Clock, Loader2, XCircle, Plus, ArrowRight, Trash2, LayoutDashboard, FileText, Sparkles, Eye } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -47,7 +48,12 @@ const RestaurantApplicationStatus = () => {
       setApplications(data.applications || []);
       setDrafts(data.drafts || []);
     } catch (err) {
-      setError('Could not load applications and drafts.');
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 401) {
+        setError('Your session expired. Please log in again to view applications.');
+      } else {
+        setError('Could not load applications and drafts.');
+      }
     } finally {
       setLoading(false);
     }
@@ -178,7 +184,15 @@ const RestaurantApplicationStatus = () => {
 
         {error && (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 shadow-sm">
-            {error}
+            <p>{error}</p>
+            {error.toLowerCase().includes('session expired') ? (
+              <Link
+                to="/restaurant/login"
+                className="mt-2 inline-flex font-semibold text-red-700 underline hover:text-red-800"
+              >
+                Partner login
+              </Link>
+            ) : null}
           </div>
         )}
 

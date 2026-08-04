@@ -17,8 +17,13 @@ import { TOTAL_REGISTER_STEPS } from '@/constants/restaurantPartnerImages';
 import { useAuth } from '@/context/AuthContext';
 import {
   FILE_TOO_LARGE_MESSAGE,
+  MAX_UPLOAD_FILE_BYTES,
   PAYLOAD_TOO_LARGE_MESSAGE,
+  extractOversizedImageRejects,
+  formatBytes,
+  imageTooLargeMessage,
   largestFileFields,
+  type RejectedUpload,
 } from '@/lib/uploadLimits';
 import { submitPartnerRegistration, saveDraft, updateDraft, deleteDraft } from '@/services/ownerRegisterService';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
@@ -148,6 +153,9 @@ const RegistrationLayout = ({
   const [filesReady, setFilesReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
+  const [rejectedRestaurant, setRejectedRestaurant] = useState<RejectedUpload[]>([]);
+  const [rejectedCover, setRejectedCover] = useState<RejectedUpload[]>([]);
+  const [rejectedMenu, setRejectedMenu] = useState<RejectedUpload[]>([]);
   const [direction, setDirection] = useState(1);
   const isOwner = isAuthenticated && user?.role === 'restaurant_owner';
 
@@ -446,37 +454,135 @@ const RegistrationLayout = ({
 
         // nginx 413 returns HTML before Django — map to the largest upload fields.
         if (status === 413) {
+          const restaurantSplit = extractOversizedImageRejects(files.restaurantImages);
+          const menuSplit = extractOversizedImageRejects(files.deliveryMenuImages);
+          const coverSplit = files.profileImage
+            ? extractOversizedImageRejects([files.profileImage])
+            : { kept: [] as File[], rejected: [] as RejectedUpload[] };
+
+          // Prefer true per-file size rejects (name + size on thumbnail cards).
+          let restaurantRejects = restaurantSplit.rejected;
+          let menuRejects = menuSplit.rejected;
+          let coverRejects = coverSplit.rejected;
+          let nextRestaurant = restaurantSplit.kept;
+          let nextMenu = menuSplit.kept;
+          let nextCover = coverSplit.kept[0] ?? null;
+
           const oversized = largestFileFields([
             { field: 'aadharDocument', label: 'Aadhaar', file: files.aadharDocument },
             { field: 'fssaiDocument', label: 'FSSAI', file: files.fssaiDocument },
             { field: 'panDocument', label: 'PAN', file: files.panDocument },
             { field: 'gstDocument', label: 'GST', file: files.gstDocument },
             { field: 'cancelledCheque', label: 'Bank / cheque', file: files.cancelledCheque },
-            ...files.deliveryMenuImages.map((file, i) => ({
+            { field: 'profileImage', label: 'Cover / listing image', file: nextCover ?? files.profileImage },
+            ...nextMenu.map((file, i) => ({
               field: 'deliveryMenuImages',
-              label: `Menu image ${i + 1}`,
+              label: `Menu image ${i + 1} (${file.name})`,
               file,
             })),
-            ...files.restaurantImages.map((file, i) => ({
+            ...nextRestaurant.map((file, i) => ({
               field: 'restaurantImages',
-              label: `Restaurant image ${i + 1}`,
+              label: `Restaurant image ${i + 1} (${file.name})`,
               file,
             })),
           ]);
+
+          // Combined-payload 413 with no individual >5MB file: still mark the heaviest images by name.
+          if (!restaurantRejects.length && !menuRejects.length && !coverRejects.length) {
+            const heavyRestaurant = oversized.filter((o) => o.field === 'restaurantImages' && o.file);
+            for (const item of heavyRestaurant.slice(0, 3)) {
+              const file = item.file!;
+              restaurantRejects.push({
+                id: `413-${file.name}-${file.size}-${restaurantRejects.length}`,
+                name: file.name,
+                size: file.size,
+                message:
+                  file.size > MAX_UPLOAD_FILE_BYTES
+                    ? imageTooLargeMessage(file.size)
+                    : `Too heavy for upload (${formatBytes(file.size)}) — compress or remove`,
+              });
+              nextRestaurant = nextRestaurant.filter((f) => f !== file);
+            }
+            const heavyMenu = oversized.filter((o) => o.field === 'deliveryMenuImages' && o.file);
+            for (const item of heavyMenu.slice(0, 3)) {
+              const file = item.file!;
+              menuRejects.push({
+                id: `413-menu-${file.name}-${file.size}-${menuRejects.length}`,
+                name: file.name,
+                size: file.size,
+                message: `Too heavy for upload (${formatBytes(file.size)}) — compress or remove`,
+              });
+              nextMenu = nextMenu.filter((f) => f !== file);
+            }
+            const heavyCover = oversized.find((o) => o.field === 'profileImage' && o.file);
+            if (heavyCover?.file) {
+              const file = heavyCover.file;
+              coverRejects.push({
+                id: `413-cover-${file.name}-${file.size}`,
+                name: file.name,
+                size: file.size,
+                message: `Too heavy for upload (${formatBytes(file.size)}) — compress or remove`,
+              });
+              nextCover = null;
+            }
+          }
+
+          if (restaurantRejects.length) setRejectedRestaurant((prev) => [...prev, ...restaurantRejects]);
+          if (menuRejects.length) setRejectedMenu((prev) => [...prev, ...menuRejects]);
+          if (coverRejects.length) setRejectedCover((prev) => [...prev, ...coverRejects]);
+
+          setFiles((prev) => ({
+            ...prev,
+            restaurantImages: nextRestaurant,
+            deliveryMenuImages: nextMenu,
+            profileImage: nextCover,
+          }));
+
           const mapped: RegisterFieldErrors = {
             submit: PAYLOAD_TOO_LARGE_MESSAGE,
           };
-          for (const item of oversized.slice(0, 3)) {
-            mapped[item.field] = FILE_TOO_LARGE_MESSAGE;
+          if (restaurantRejects.length) {
+            mapped.restaurantImages =
+              restaurantRejects.length === 1
+                ? '1 image couldn’t be uploaded — see the red card below'
+                : `${restaurantRejects.length} images couldn’t be uploaded — see the red cards below`;
           }
+          if (menuRejects.length) {
+            mapped.menuImages =
+              menuRejects.length === 1
+                ? '1 image couldn’t be uploaded — see the red card below'
+                : `${menuRejects.length} images couldn’t be uploaded — see the red cards below`;
+          }
+          if (coverRejects.length) {
+            mapped.profileImage = 'Cover image couldn’t be uploaded — see the red card below';
+          }
+          for (const item of oversized.slice(0, 3)) {
+            if (
+              item.field !== 'restaurantImages' &&
+              item.field !== 'deliveryMenuImages' &&
+              item.field !== 'profileImage'
+            ) {
+              mapped[item.field] = FILE_TOO_LARGE_MESSAGE;
+            }
+          }
+
           const targetStep = oversized.some((f) =>
-            ['deliveryMenuImages', 'restaurantImages', 'foodImages'].includes(f.field),
-          )
+            ['deliveryMenuImages', 'restaurantImages', 'foodImages', 'profileImage'].includes(f.field),
+          ) || restaurantRejects.length || menuRejects.length || coverRejects.length
             ? 2
             : 3;
           setFieldErrors(mapped);
           goToStep(targetStep);
-          toast.error('One or more files are too large to upload.');
+          const named = [...restaurantRejects, ...menuRejects, ...coverRejects];
+          toast.error(
+            named.length === 1
+              ? `1 image couldn’t be uploaded — see ${named[0].name} below`
+              : named.length > 1
+                ? `${named.length} images couldn’t be uploaded — see red cards below`
+                : oversized.length === 1
+                  ? `1 file couldn’t be uploaded — see ${oversized[0].label} below`
+                  : `${Math.min(oversized.length, 3)} files couldn’t be uploaded — see highlighted fields below`,
+          );
           window.setTimeout(() => scrollToFirstRegisterError(mapped), 50);
           return;
         }
@@ -670,6 +776,12 @@ const RegistrationLayout = ({
                       onClearProfilePreview={() => {
                         setPreviewUrls((p) => ({ ...p, profileImage: null }));
                       }}
+                      rejectedRestaurant={rejectedRestaurant}
+                      rejectedCover={rejectedCover}
+                      rejectedMenu={rejectedMenu}
+                      onRejectedRestaurant={setRejectedRestaurant}
+                      onRejectedCover={setRejectedCover}
+                      onRejectedMenu={setRejectedMenu}
                     />
                   ) : null}
 

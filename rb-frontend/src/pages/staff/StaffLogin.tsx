@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios, { type AxiosError } from 'axios';
 import { AlertCircle, AlertTriangle, X } from 'lucide-react';
 
@@ -259,12 +259,16 @@ const StaffLogin = () => {
     restaurantSlug: string;
     branchCode: string;
   }>();
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get('session') === 'expired';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(
+    sessionExpired ? 'Session expired — please log in again.' : null,
+  );
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<{ username: boolean; password: boolean }>({
     username: false,

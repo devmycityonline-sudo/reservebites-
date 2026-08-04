@@ -1,8 +1,7 @@
 """POS staff PIN constants — single source of truth for length and lockout."""
 
-# Product default: 4–6 digit numeric PIN (kiosk uses 6; staff unlock favors short PINs).
-POS_PIN_MIN_LENGTH = 4
-POS_PIN_MAX_LENGTH = 6
+# Staff POS unlock PIN is fixed at exactly 4 numeric digits.
+POS_PIN_LENGTH = 4
 
 POS_PIN_MAX_FAILED_ATTEMPTS = 5
 POS_PIN_LOCKOUT_MINUTES = 15

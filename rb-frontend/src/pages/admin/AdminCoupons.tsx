@@ -31,6 +31,7 @@ type CouponForm = {
   discount_type: PlatformCoupon["discount_type"];
   discount_value: string;
   max_discount: string;
+  discount_funded_by: "restaurant" | "platform";
   min_order_amount: string;
   valid_from: string;
   valid_until: string;
@@ -44,6 +45,7 @@ const EMPTY_FORM: CouponForm = {
   discount_type: "percent",
   discount_value: "",
   max_discount: "",
+  discount_funded_by: "platform",
   min_order_amount: "0",
   valid_from: "",
   valid_until: "",
@@ -135,6 +137,7 @@ export default function AdminCoupons() {
       discount_type: coupon.discount_type,
       discount_value: coupon.discount_value,
       max_discount: coupon.max_discount ?? "",
+      discount_funded_by: coupon.discount_funded_by ?? "platform",
       min_order_amount: coupon.min_order_amount,
       valid_from: toLocalInputValue(coupon.valid_from),
       valid_until: toLocalInputValue(coupon.valid_until),
@@ -160,6 +163,7 @@ export default function AdminCoupons() {
       discount_type: form.discount_type,
       discount_value: form.discount_type === "free_delivery" ? "0" : form.discount_value || "0",
       max_discount: form.max_discount ? form.max_discount : null,
+      discount_funded_by: form.discount_funded_by,
       min_order_amount: form.min_order_amount || "0",
       valid_from: validFrom,
       valid_until: fromLocalInputValue(form.valid_until),
@@ -373,6 +377,26 @@ export default function AdminCoupons() {
                 />
               </div>
             )}
+            <div className="grid gap-2">
+              <Label>Discount funded by</Label>
+              <Select
+                value={form.discount_funded_by}
+                onValueChange={(v) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    discount_funded_by: v as "restaurant" | "platform",
+                  }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="platform">Platform (default — no restaurant GST reduction)</SelectItem>
+                  <SelectItem value="restaurant">Restaurant (reduces GST taxable value)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="min_order_amount">Min order (₹)</Label>
               <Input

@@ -12,6 +12,7 @@ import {
   getOwnerRefreshToken,
   getOwnerUser,
   getPreferredSessionRole,
+  expireAuthSession,
   saveAuth,
   type SessionRole,
 } from '@/lib/auth';
@@ -49,7 +50,10 @@ const storageKeysForRole = (role: SessionRole) => {
 };
 
 /** Silently refresh the access token; returns null if refresh is unavailable. */
-export async function refreshAccessToken(role?: SessionRole): Promise<string | null> {
+export async function refreshAccessToken(
+  role?: SessionRole,
+  options: { expireOnFailure?: boolean } = {},
+): Promise<string | null> {
   const effectiveRole = role ?? getPreferredSessionRole();
   if (!effectiveRole) return null;
 
@@ -62,6 +66,8 @@ export async function refreshAccessToken(role?: SessionRole): Promise<string | n
   if (existingPromise) {
     return existingPromise;
   }
+
+  const expireOnFailure = options.expireOnFailure ?? false;
 
   const refreshPromise = axios
     .post<{ access: string; refresh?: string }>(`${getApiBaseUrl()}/api/token/refresh/`, { refresh })
@@ -77,7 +83,14 @@ export async function refreshAccessToken(role?: SessionRole): Promise<string | n
       }
       return data.access;
     })
-    .catch(() => null)
+    .catch(() => {
+      if (expireOnFailure) {
+        // Don't hard-redirect from proactive background refresh — let the
+        // axios 401 interceptor redirect once a real request fails.
+        expireAuthSession(effectiveRole, { redirect: false });
+      }
+      return null;
+    })
     .finally(() => {
       refreshPromises.delete(effectiveRole);
     });

@@ -51,13 +51,15 @@ class StaffManagementTests(APITestCase):
                 'password': 'Password123!',
                 'name': 'Floor Staff',
                 'branch_id': self.branch.id,
-                'permissions': {'takeaway': True, 'kds': True},
+                'role': 'kitchen',
             },
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['data']['username'], 'floor_staff')
+        self.assertEqual(response.data['data']['role'], 'kitchen')
+        self.assertTrue(response.data['data']['permissions']['kds'])
         self.assertTrue(
             RestaurantStaff.objects.filter(restaurant=self.restaurant, user__username='floor_staff').exists()
         )
@@ -70,7 +72,7 @@ class StaffManagementTests(APITestCase):
                 'password': 'abc12345',
                 'name': 'Weak Password Staff',
                 'branch_id': self.branch.id,
-                'permissions': {'tables': True},
+                'role': 'waiter',
             },
             format='json',
         )
@@ -88,7 +90,7 @@ class StaffManagementTests(APITestCase):
                 'name': 'Staff Email A',
                 'email': 'shared.staff@example.com',
                 'branch_id': self.branch.id,
-                'permissions': {'tables': True},
+                'role': 'waiter',
             },
             format='json',
         )
@@ -102,7 +104,7 @@ class StaffManagementTests(APITestCase):
                 'name': 'Staff Email B',
                 'email': 'shared.staff@example.com',
                 'branch_id': self.branch.id,
-                'permissions': {'tables': True},
+                'role': 'waiter',
             },
             format='json',
         )
@@ -121,7 +123,7 @@ class StaffManagementTests(APITestCase):
                     'password': 'Password123!',
                     'name': username.replace('_', ' ').title(),
                     'branch_id': self.branch.id,
-                    'permissions': {'tables': True, 'orders': True},
+                    'role': 'waiter',
                 },
                 format='json',
             )
@@ -129,6 +131,85 @@ class StaffManagementTests(APITestCase):
             self.assertIsNone(
                 UserModel.objects.get(username=username).email,
             )
+
+    def test_create_rejects_custom_permissions_payload(self):
+        response = self.client.post(
+            self.base_url,
+            {
+                'username': 'custom_perm_staff',
+                'password': 'Password123!',
+                'name': 'Custom Perms',
+                'branch_id': self.branch.id,
+                'permissions': {
+                    'orders': True,
+                    'menu': False,
+                    'tables': False,
+                    'reservations': False,
+                    'takeaway': False,
+                    'pos': True,
+                    'kds': True,
+                    'inventory': False,
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            RestaurantStaff.objects.filter(user__username='custom_perm_staff').exists()
+        )
+
+    def test_create_with_role_ignores_mismatched_client_permissions(self):
+        """When role is set, mismatched permissions are rejected (not trusted)."""
+        response = self.client.post(
+            self.base_url,
+            {
+                'username': 'role_mismatch',
+                'password': 'Password123!',
+                'name': 'Mismatch',
+                'branch_id': self.branch.id,
+                'role': 'waiter',
+                'permissions': {
+                    'orders': False,
+                    'menu': False,
+                    'tables': False,
+                    'reservations': False,
+                    'takeaway': False,
+                    'pos': True,
+                    'kds': False,
+                    'inventory': False,
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_create_derives_permissions_from_role(self):
+        for access_role, must_have in (
+            ('waiter', ('orders', 'tables')),
+            ('manager', ('orders', 'menu', 'pos', 'inventory')),
+            ('kitchen', ('kds', 'menu', 'takeaway', 'inventory')),
+            ('pos_manager', ('pos',)),
+        ):
+            with self.subTest(role=access_role):
+                username = f'role_{access_role}'
+                response = self.client.post(
+                    self.base_url,
+                    {
+                        'username': username,
+                        'password': 'Password123!',
+                        'name': access_role,
+                        'branch_id': self.branch.id,
+                        'role': access_role,
+                    },
+                    format='json',
+                )
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+                self.assertEqual(response.data['data']['role'], access_role)
+                perms = response.data['data']['permissions']
+                for key in must_have:
+                    self.assertTrue(perms[key], msg=f'{access_role} missing {key}')
+                staff = RestaurantStaff.objects.get(user__username=username)
+                self.assertEqual(staff.get_permissions(), perms)
 
     def test_non_owner_cannot_list_staff(self):
         other_token = RefreshToken.for_user(self.other_owner)
@@ -216,6 +297,7 @@ class StaffManagementTests(APITestCase):
                 'password': 'Password123!',
                 'name': 'Reactivate Staff',
                 'branch_id': self.branch.id,
+                'role': 'waiter',
             },
             format='json',
         )
@@ -262,7 +344,7 @@ class StaffManagementTests(APITestCase):
                 'password': 'Password123!',
                 'name': 'Edit Staff',
                 'branch_id': self.branch.id,
-                'permissions': {'takeaway': True, 'kds': True},
+                'role': 'waiter',
             },
             format='json',
         )
@@ -273,14 +355,47 @@ class StaffManagementTests(APITestCase):
             f'{self.base_url}{staff_id}/',
             {
                 'name': 'Updated Staff Name',
-                'permissions': {'menu': True, 'tables': True},
+                'role': 'kitchen',
             },
             format='json',
         )
         self.assertEqual(update_response.status_code, status.HTTP_200_OK)
         self.assertEqual(update_response.data['data']['name'], 'Updated Staff Name')
+        self.assertEqual(update_response.data['data']['role'], 'kitchen')
         self.assertTrue(update_response.data['data']['permissions']['menu'])
+        self.assertTrue(update_response.data['data']['permissions']['kds'])
         self.assertEqual(update_response.data['data']['branch'], self.branch.id)
+
+    def test_update_rejects_custom_permissions_payload(self):
+        create_response = self.client.post(
+            self.base_url,
+            {
+                'username': 'edit_custom_block',
+                'password': 'Password123!',
+                'name': 'Edit Custom',
+                'branch_id': self.branch.id,
+                'role': 'waiter',
+            },
+            format='json',
+        )
+        staff_id = create_response.data['data']['id']
+        update_response = self.client.patch(
+            f'{self.base_url}{staff_id}/',
+            {
+                'permissions': {
+                    'orders': True,
+                    'menu': False,
+                    'tables': False,
+                    'reservations': False,
+                    'takeaway': False,
+                    'pos': True,
+                    'kds': False,
+                    'inventory': False,
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(update_response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_owner_cannot_create_staff_without_branch(self):
         response = self.client.post(
@@ -530,6 +645,7 @@ class StaffManagementTests(APITestCase):
                 'password': 'Password123!',
                 'name': 'Reset PW Staff',
                 'branch_id': self.branch.id,
+                'role': 'waiter',
             },
             format='json',
         )

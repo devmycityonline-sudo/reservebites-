@@ -4,7 +4,7 @@ import type { StaffPermissions } from '@/lib/staffAuth';
 export const PRIMARY = '#E8441A';
 export const PRIMARY_DARK = '#C0392B';
 
-export type StaffRole = 'waiter' | 'manager' | 'kitchen';
+export type StaffRole = 'waiter' | 'manager' | 'kitchen' | 'pos_manager';
 
 export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
   waiter: {
@@ -37,6 +37,16 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     kds: true,
     inventory: true,
   },
+  pos_manager: {
+    orders: false,
+    menu: false,
+    tables: false,
+    reservations: false,
+    takeaway: false,
+    pos: true,
+    kds: false,
+    inventory: false,
+  },
 };
 
 export const ROLES: {
@@ -48,6 +58,12 @@ export const ROLES: {
   { id: 'waiter', label: 'Waiter', icon: '🍽️', description: 'Floor service, tables & orders' },
   { id: 'manager', label: 'Manager', icon: '👔', description: 'Full access across all modules' },
   { id: 'kitchen', label: 'Kitchen Staff', icon: '👨‍🍳', description: 'KDS, menu & takeaway prep' },
+  {
+    id: 'pos_manager',
+    label: 'POS Manager',
+    icon: '💳',
+    description: 'Point of sale access only',
+  },
 ];
 
 export const permissionFields: {
@@ -72,6 +88,18 @@ export const PERMISSION_LABELS: Record<keyof StaffPermissions, string> = Object.
 
 export const fieldInputClass =
   'h-11 w-full rounded-lg border border-[#E8E8E8] bg-[#FAFAFA] px-3.5 text-sm text-[#1a1a1a] outline-none transition-all duration-200 ease-in-out focus:border-[#E8441A] focus:shadow-[0_0_0_3px_rgba(232,68,26,0.1)]';
+
+export const fieldInputErrorClass =
+  'border-red-400 focus:border-red-500 focus:shadow-[0_0_0_3px_rgba(239,68,68,0.15)]';
+
+export function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p className="mt-1.5 text-[12px] font-medium text-red-600" role="alert">
+      {message}
+    </p>
+  );
+}
 
 export function detectRoleFromPermissions(perms: StaffPermissions): StaffRole | null {
   for (const role of ROLES) {
@@ -141,35 +169,10 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function IosToggle({
-  checked,
-  onChange,
-  id,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  id: string;
-}) {
-  return (
-    <button
-      type="button"
-      id={id}
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        'relative h-6 w-11 shrink-0 rounded-full transition-all duration-200 ease-in-out',
-        checked ? 'bg-[#E8441A]' : 'bg-[#D1D5DB]',
-      )}
-    >
-      <span
-        className={cn(
-          'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200 ease-in-out',
-          checked ? 'left-[22px]' : 'left-0.5',
-        )}
-      />
-    </button>
-  );
+/** Ordered labels for modules enabled by a fixed Access Level role. */
+export function enabledPermissionLabels(role: StaffRole): string[] {
+  const preset = ROLE_PRESETS[role];
+  return permissionFields.filter(({ key }) => preset[key]).map(({ label }) => label);
 }
 
 export function PermissionsDivider() {
@@ -185,52 +188,53 @@ export function PermissionsDivider() {
   );
 }
 
-export function PermissionToggleGrid({
+/**
+ * Read-only Module Permissions grid (original card layout, no toggles).
+ * ON/OFF styling is driven by role-derived `permissions` from ROLE_PRESETS.
+ */
+export function ModulePermissionsGrid({
   permissions,
-  onToggle,
 }: {
-  permissions: StaffPermissions;
-  onToggle: (key: keyof StaffPermissions, checked: boolean) => void;
+  permissions: StaffPermissions | null;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+      data-testid="module-permissions-grid"
+      aria-label="Module permissions for selected role"
+      aria-live="polite"
+    >
       {permissionFields.map(({ key, label, icon, description }) => {
-        const enabled = permissions[key];
+        const enabled = Boolean(permissions?.[key]);
         return (
           <div
             key={key}
-            role="button"
-            tabIndex={0}
-            onClick={() => onToggle(key, !enabled)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onToggle(key, !enabled);
-              }
-            }}
+            data-testid={`module-perm-card-${key}`}
+            data-enabled={enabled ? 'true' : 'false'}
+            aria-disabled={!enabled}
             className={cn(
-              'flex cursor-pointer items-center justify-between rounded-[10px] border p-3.5 text-left transition-all duration-200 ease-in-out',
+              'rounded-[10px] border p-3.5 text-left',
               enabled
                 ? 'border-[rgba(232,68,26,0.2)] bg-[#FFF8F6]'
-                : 'border-[#EEEEEE] bg-white hover:border-[#E0E0E0]',
+                : 'border-[#EEEEEE] bg-white opacity-55',
             )}
           >
-            <div className="min-w-0 pr-3">
-              <div className="flex items-center gap-2">
-                <span className="text-base" aria-hidden>
-                  {icon}
-                </span>
-                <span className="text-sm font-bold text-[#1a1a1a]">{label}</span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#999]">{description}</p>
+            <div className="flex items-center gap-2">
+              <span className="text-base" aria-hidden>
+                {icon}
+              </span>
+              <span
+                className={cn(
+                  'text-sm font-bold',
+                  enabled ? 'text-[#1a1a1a]' : 'text-[#888]',
+                )}
+              >
+                {label}
+              </span>
             </div>
-            <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-              <IosToggle
-                id={`perm-${key}`}
-                checked={enabled}
-                onChange={(checked) => onToggle(key, checked)}
-              />
-            </div>
+            <p className={cn('mt-0.5 text-[11px]', enabled ? 'text-[#999]' : 'text-[#bbb]')}>
+              {description}
+            </p>
           </div>
         );
       })}

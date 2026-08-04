@@ -5,9 +5,13 @@ import { getApiErrorMessage } from '@/lib/apiErrors';
 import {
   getStaffAccessToken,
   getStaffRefreshToken,
+  getStaffBranchId,
+  getStaffPermissions,
+  getStaffPosSessionId,
   saveStaffSession,
   type StaffLoginData,
 } from '@/lib/staffAuth';
+import { getStoredPosDeviceSession } from '@/lib/deviceSession';
 import { clearAllBrowserSessions } from '@/lib/sessionReset';
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
@@ -111,9 +115,25 @@ export async function staffLogin(
 
 export async function staffLogout() {
   const refresh = getStaffRefreshToken();
+  const branchId = getStaffBranchId();
+  const sessionId = getStaffPosSessionId() || getStoredPosDeviceSession()?.sessionId || null;
+  const shouldReleasePos = Boolean(branchId && getStaffPermissions().pos);
   try {
     if (refresh) {
-      await staffHttp.post('/api/auth/logout/', { refresh });
+      await staffHttp.post('/api/auth/logout/', {
+        refresh,
+        ...(shouldReleasePos
+          ? {
+              release_pos_slot: true,
+              branch_id: branchId,
+              ...(sessionId ? { session_id: sessionId } : {}),
+            }
+          : {}),
+      });
+    } else if (shouldReleasePos && sessionId && branchId) {
+      // Best-effort slot free when refresh is already gone.
+      const { saasBillingApi } = await import('@/services/saasBillingApi');
+      await saasBillingApi.releasePosSession({ branch_id: branchId, session_id: sessionId });
     }
   } catch {
     // ignore

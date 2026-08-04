@@ -1,18 +1,37 @@
 import type { AxiosResponse } from 'axios';
+import axios from 'axios';
 
 import api from '@/lib/axios';
+import {
+  ApiRequestError,
+  extractApiErrorMessage,
+  extractApiFieldErrors,
+  getApiErrorMessage,
+  toApiRequestError,
+} from '@/lib/apiErrors';
 import type { StaffPermissions } from '@/lib/staffAuth';
+
+export { ApiRequestError };
 
 type ApiEnvelope<T> = {
   success: boolean;
   data: T;
   message?: string;
   error?: string;
+  errors?: Record<string, unknown>;
 };
 
 function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>): T {
   if (!response?.data?.success) {
-    throw new Error(String(response?.data?.error || response?.data?.message || 'Request failed'));
+    const fields = extractApiFieldErrors(response?.data);
+    throw new ApiRequestError(
+      Object.keys(fields).length > 0
+        ? 'Please fix the highlighted fields'
+        : extractApiErrorMessage(response?.data) ||
+            String(response?.data?.error || response?.data?.message || 'Request failed'),
+      fields,
+      response?.data,
+    );
   }
   return response.data.data;
 }
@@ -22,12 +41,11 @@ async function request<T>(promise: Promise<AxiosResponse<ApiEnvelope<T>>>): Prom
     const response = await promise;
     return unwrap(response);
   } catch (err: unknown) {
-    const axiosErr = err as { response?: AxiosResponse<ApiEnvelope<T>>; message?: string };
-    const body = axiosErr.response?.data;
-    if (body && body.success === false) {
-      throw new Error(String(body.error || body.message || 'Request failed'));
+    if (err instanceof ApiRequestError) throw err;
+    if (axios.isAxiosError(err)) {
+      throw toApiRequestError(err, getApiErrorMessage(err, 'Request failed'));
     }
-    throw err;
+    throw toApiRequestError(err, 'Request failed');
   }
 }
 
@@ -41,6 +59,8 @@ export interface StaffMember {
   branch: number | null;
   branch_name: string | null;
   is_active: boolean;
+  /** Fixed Access Level id, or null when legacy custom permissions remain. */
+  role?: 'waiter' | 'manager' | 'kitchen' | 'pos_manager' | null;
   permissions: StaffPermissions;
   created_at: string;
   has_pos_pin?: boolean;
@@ -53,7 +73,8 @@ export interface CreateStaffPayload {
   email?: string;
   phone?: string;
   branch_id?: number | null;
-  permissions: StaffPermissions;
+  /** Required Access Level — permissions are derived server-side. */
+  role: 'waiter' | 'manager' | 'kitchen' | 'pos_manager';
 }
 
 export interface UpdateStaffPayload {
@@ -61,7 +82,8 @@ export interface UpdateStaffPayload {
   email?: string;
   phone?: string;
   branch_id?: number | null;
-  permissions?: StaffPermissions;
+  /** Access Level — permissions are derived server-side. */
+  role?: 'waiter' | 'manager' | 'kitchen' | 'pos_manager';
   is_active?: boolean;
 }
 

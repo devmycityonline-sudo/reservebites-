@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import axios from 'axios';
 import { Delete, Loader2, Lock } from 'lucide-react';
 
 import { posPinApi, type PosPinErrorData } from '@/services/posPinApi';
@@ -11,9 +12,14 @@ type PosPinGateProps = {
   subtitle?: string;
   onUnlocked: () => void;
   onCancel?: () => void;
+  /** Called when PIN status/verify returns 401 — parent should clear session / send to login. */
+  onSessionInvalid?: () => void;
 };
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
+export const POS_PIN_STATUS_TIMEOUT_MS = 12_000;
+/** Staff POS PIN is fixed at exactly 4 digits. */
+export const POS_PIN_LENGTH = 4;
 
 /**
  * Numeric PIN keypad for POS unlock / logout confirm.
@@ -27,6 +33,7 @@ const PosPinGate = ({
   subtitle,
   onUnlocked,
   onCancel,
+  onSessionInvalid,
 }: PosPinGateProps) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -34,35 +41,61 @@ const PosPinGate = ({
   const [lockedUntil, setLockedUntil] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [hasPin, setHasPin] = useState(true);
-  const [minLength, setMinLength] = useState(4);
-  const [maxLength, setMaxLength] = useState(6);
+  const [statusLoading, setStatusLoading] = useState(mode === 'unlock');
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusNonce, setStatusNonce] = useState(0);
 
   useEffect(() => {
+    if (mode !== 'unlock') {
+      setStatusLoading(false);
+      return;
+    }
+
     let cancelled = false;
+    setStatusLoading(true);
+    setStatusError(null);
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setStatusLoading(false);
+      setStatusError('POS PIN check timed out. Check your connection and try again.');
+    }, POS_PIN_STATUS_TIMEOUT_MS);
+
     posPinApi
       .status({ branch_id: branchId, session_id: sessionId })
       .then((status) => {
         if (cancelled) return;
-        if (status.owner_bypass || (mode === 'unlock' && status.unlocked)) {
+        window.clearTimeout(timer);
+        setStatusLoading(false);
+        if (status.owner_bypass || status.unlocked) {
           onUnlocked();
           return;
         }
         setHasPin(status.has_pin);
-        setMinLength(status.min_length || 4);
-        setMaxLength(status.max_length || 6);
       })
-      .catch(() => {
-        if (!cancelled) setHasPin(true);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        window.clearTimeout(timer);
+        setStatusLoading(false);
+        if (axios.isAxiosError(err) && err.response?.status === 401) {
+          onSessionInvalid?.();
+          return;
+        }
+        setHasPin(true);
+        setStatusError(
+          err instanceof Error ? err.message : 'Could not verify POS PIN status. Try again.',
+        );
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-    // intentionally omit onUnlocked to avoid re-fetch loops
+    // intentionally omit callbacks to avoid re-fetch loops
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId, sessionId, mode]);
+  }, [branchId, sessionId, mode, statusNonce]);
 
   const submit = async (value: string) => {
-    if (submitting || value.length < minLength) return;
+    if (submitting || value.length !== POS_PIN_LENGTH) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -73,6 +106,10 @@ const PosPinGate = ({
       }
       onUnlocked();
     } catch (err: unknown) {
+      if (axios.isAxiosError(err) && err.response?.status === 401) {
+        onSessionInvalid?.();
+        return;
+      }
       const e = err as Error & { data?: PosPinErrorData };
       setPin('');
       setError(e.message || 'Incorrect PIN');
@@ -92,14 +129,61 @@ const PosPinGate = ({
       return;
     }
     setPin((prev) => {
-      if (prev.length >= maxLength) return prev;
-      return `${prev}${key}`;
+      if (prev.length >= POS_PIN_LENGTH) return prev;
+      const next = `${prev}${key}`;
+      if (next.length === POS_PIN_LENGTH) {
+        // Auto-submit on 4th digit (standard short PIN pad UX).
+        window.setTimeout(() => void submit(next), 0);
+      }
+      return next;
     });
   };
 
   const lockedLabel = lockedUntil
     ? `Locked until ${new Date(lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : null;
+
+  if (statusLoading) {
+    return (
+      <div
+        className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#0f1115] text-sm text-white/70"
+        data-testid="pos-pin-status-loading"
+      >
+        <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+        <p>Checking POS PIN…</p>
+      </div>
+    );
+  }
+
+  if (statusError) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center bg-[#0f1115] px-6"
+        data-testid="pos-pin-status-error"
+      >
+        <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#1a1d24] p-6 text-center text-sm text-white/90">
+          <p className="font-semibold text-white">Could not open POS PIN gate</p>
+          <p className="mt-2 text-white/60">{statusError}</p>
+          <button
+            type="button"
+            className="mt-5 h-10 rounded-lg bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-400"
+            onClick={() => setStatusNonce((n) => n + 1)}
+          >
+            Retry
+          </button>
+          {onCancel ? (
+            <button
+              type="button"
+              className="mt-2 w-full text-sm text-white/50 hover:text-white/80"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#0f1115] px-4">
@@ -114,19 +198,19 @@ const PosPinGate = ({
           <p className="mt-1 text-sm text-white/60">
             {subtitle ||
               (mode === 'logout'
-                ? 'Re-enter your PIN to leave this POS session.'
-                : 'Required after login before using the register.')}
+                ? 'Re-enter your 4-digit PIN to leave this POS session.'
+                : 'Enter your 4-digit PIN to unlock the register.')}
           </p>
         </div>
 
         {!hasPin ? (
           <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm text-amber-100">
-            No POS PIN assigned yet. Ask your owner or manager to set one for this branch.
+            No POS PIN assigned yet. Ask your owner or manager to set a 4-digit PIN for this branch.
           </p>
         ) : (
           <>
-            <div className="mb-4 flex justify-center gap-2">
-              {Array.from({ length: Math.max(4, pin.length || 4) }).map((_, i) => (
+            <div className="mb-4 flex justify-center gap-2" data-testid="pos-pin-dots" aria-live="polite">
+              {Array.from({ length: POS_PIN_LENGTH }).map((_, i) => (
                 <span
                   key={i}
                   className={[
@@ -166,7 +250,7 @@ const PosPinGate = ({
 
             <button
               type="button"
-              disabled={submitting || Boolean(lockedUntil) || pin.length < minLength}
+              disabled={submitting || Boolean(lockedUntil) || pin.length !== POS_PIN_LENGTH}
               onClick={() => void submit(pin)}
               className="mt-4 w-full rounded-2xl bg-orange-500 py-3 text-sm font-bold text-white disabled:opacity-40"
             >

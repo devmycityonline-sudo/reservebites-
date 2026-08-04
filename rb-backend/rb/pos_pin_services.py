@@ -12,10 +12,9 @@ from django.utils import timezone
 
 from rb.models import Branch, RestaurantStaff, StaffPosPin, StaffPosPinAuditLog, User
 from rb.pos_pin_constants import (
+    POS_PIN_LENGTH,
     POS_PIN_LOCKOUT_MINUTES,
     POS_PIN_MAX_FAILED_ATTEMPTS,
-    POS_PIN_MAX_LENGTH,
-    POS_PIN_MIN_LENGTH,
     POS_PIN_UNLOCK_TTL_SECONDS,
 )
 from rb.rate_limit_utils import client_ip
@@ -34,9 +33,9 @@ def normalize_pos_pin(raw: str | None) -> str:
     pin = (raw or '').strip()
     if not pin.isdigit():
         raise PosPinError('PIN must be numeric digits only.', code='invalid_pin_format')
-    if not (POS_PIN_MIN_LENGTH <= len(pin) <= POS_PIN_MAX_LENGTH):
+    if len(pin) != POS_PIN_LENGTH:
         raise PosPinError(
-            f'PIN must be {POS_PIN_MIN_LENGTH}–{POS_PIN_MAX_LENGTH} digits.',
+            f'PIN must be exactly {POS_PIN_LENGTH} digits.',
             code='invalid_pin_format',
         )
     return pin

@@ -13,6 +13,8 @@ from rb.models import Branch, Restaurant, RestaurantStaff, User
 from rb.platform_models import PlatformSettings
 from rb.saas_billing_models import AddonModule, BranchAddonSubscription
 from rb.saas_device_entitlements import (
+    SESSION_STALE_SECONDS,
+    SESSION_TTL_SECONDS,
     _session_cache_key,
     active_device_session_count,
     list_device_sessions,
@@ -95,6 +97,48 @@ class PosCapacityEnforcementTests(TestCase):
         self.assertTrue(ok, err)
         self.assertEqual(active_device_session_count(self.branch.id, 'pos'), 3)
 
+    def test_stale_session_freed_on_next_acquire(self):
+        """Abandoned sessions (no heartbeat past stale window) free capacity even within hard TTL."""
+        import time
+
+        meta = session_metadata_for_user(self.owner, role='staff')
+        ok, err = try_acquire_device_session(self.branch.id, 'pos', 's-stale', 1, metadata=meta)
+        self.assertTrue(ok, err)
+        self.assertEqual(active_device_session_count(self.branch.id, 'pos'), 1)
+
+        key = _session_cache_key(self.branch.id, 'pos')
+        sessions = cache.get(key)
+        self.assertIn('s-stale', sessions)
+        sessions['s-stale']['last_seen'] = time.time() - SESSION_STALE_SECONDS - 30
+        # Hard TTL still valid — only inactivity should free the slot.
+        sessions['s-stale']['expires_at'] = time.time() + (SESSION_TTL_SECONDS / 2)
+        cache.set(key, sessions, SESSION_TTL_SECONDS)
+
+        ok, err = try_acquire_device_session(self.branch.id, 'pos', 's-fresh', 1, metadata=meta)
+        self.assertTrue(ok, err)
+        self.assertIsNone(err)
+        self.assertEqual(active_device_session_count(self.branch.id, 'pos'), 1)
+        rows = list_device_sessions(self.branch.id, 'pos')
+        self.assertEqual(rows[0]['session_id'], 's-fresh')
+
+    def test_recent_heartbeat_keeps_capacity_enforced(self):
+        import time
+
+        meta = session_metadata_for_user(self.owner, role='staff')
+        ok, err = try_acquire_device_session(self.branch.id, 'pos', 's-active', 1, metadata=meta)
+        self.assertTrue(ok, err)
+
+        key = _session_cache_key(self.branch.id, 'pos')
+        sessions = cache.get(key)
+        sessions['s-active']['last_seen'] = time.time() - 60  # 1 minute ago
+        sessions['s-active']['expires_at'] = time.time() + SESSION_TTL_SECONDS
+        cache.set(key, sessions, SESSION_TTL_SECONDS)
+
+        ok, err = try_acquire_device_session(self.branch.id, 'pos', 's-other', 1, metadata=meta)
+        self.assertFalse(ok)
+        self.assertIn('1/1', err or '')
+        self.assertEqual(active_device_session_count(self.branch.id, 'pos'), 1)
+
 
 class StaffPosLoginCapacityTests(APITestCase):
     def setUp(self):
@@ -142,6 +186,7 @@ class StaffPosLoginCapacityTests(APITestCase):
             sessions = cache.get(key) or {}
             sessions[f'existing-{index}'] = {
                 'expires_at': __import__('time').time() + 3600,
+                'last_seen': __import__('time').time(),
                 'user_id': index,
                 'display_name': f'Existing {index}',
                 'role': 'staff',

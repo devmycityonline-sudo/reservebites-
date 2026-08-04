@@ -4,7 +4,9 @@ import {
   FILE_TOO_LARGE_MESSAGE,
   MAX_TOTAL_UPLOAD_BYTES,
   MAX_UPLOAD_FILE_BYTES,
+  imageTooLargeMessage,
   largestFileFields,
+  partitionImageUploads,
   sumFileBytes,
   validateUploadFile,
 } from "@/lib/uploadLimits";
@@ -50,6 +52,46 @@ describe("uploadLimits", () => {
       { field: "cancelledCheque", label: "Bank", file: makeFile("b.jpg", 3000) },
     ]);
     expect(ranked.map((r) => r.field)).toEqual(["panDocument", "cancelledCheque", "aadharDocument"]);
+  });
+
+  it("partitions a mixed restaurant-image batch: keeps valid, rejects oversized individually", async () => {
+    const ok1 = makeFile("a.jpg", 1000);
+    const ok2 = makeFile("b.jpg", 2000);
+    const ok3 = makeFile("c.jpg", 3000);
+    const big = makeFile("huge.jpg", MAX_UPLOAD_FILE_BYTES + 1024 * 100);
+
+    const { accepted, rejected, hitMax } = await partitionImageUploads([ok1, big, ok2, ok3]);
+
+    expect(hitMax).toBe(false);
+    expect(accepted).toHaveLength(3);
+    expect(accepted.map((f) => f.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].name).toBe("huge.jpg");
+    expect(rejected[0].message).toBe(imageTooLargeMessage(big.size));
+    expect(rejected[0].message).toMatch(/Too large \(/);
+    expect(rejected[0].message).toMatch(/max 5MB/);
+  });
+
+  it("rejects an oversized cover / listing image as a single named reject", async () => {
+    const big = makeFile("cover.jpg", 8.2 * 1024 * 1024);
+    const { accepted, rejected } = await partitionImageUploads([big], { maxFiles: 1 });
+
+    expect(accepted).toHaveLength(0);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].name).toBe("cover.jpg");
+    expect(rejected[0].message).toBe(imageTooLargeMessage(big.size));
+  });
+
+  it("marks each oversized file when several fail in one batch", async () => {
+    const big1 = makeFile("x.jpg", MAX_UPLOAD_FILE_BYTES + 1);
+    const big2 = makeFile("y.jpg", MAX_UPLOAD_FILE_BYTES + 2);
+    const ok = makeFile("z.jpg", 500);
+
+    const { accepted, rejected } = await partitionImageUploads([big1, ok, big2]);
+
+    expect(accepted.map((f) => f.name)).toEqual(["z.jpg"]);
+    expect(rejected.map((r) => r.name)).toEqual(["x.jpg", "y.jpg"]);
+    expect(rejected.every((r) => r.message.includes("Too large"))).toBe(true);
   });
 });
 

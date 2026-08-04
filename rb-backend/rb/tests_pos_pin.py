@@ -98,6 +98,38 @@ class PosPinSecurityTests(TestCase):
         )
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_fixed_4_digit_pin_set_and_verify(self):
+        """Exactly 4 digits assign and unlock."""
+        pin = '2468'
+        set_staff_pos_pin(
+            staff_profile=self.staff,
+            branch=self.branch,
+            raw_pin=pin,
+            actor=self.owner,
+            is_reset=True,
+        )
+        row = StaffPosPin.objects.get(staff_user=self.staff_user, branch=self.branch)
+        self.assertTrue(check_password(pin, row.pin_hash))
+
+        ok = verify_pos_pin(
+            staff_user=self.staff_user,
+            branch=self.branch,
+            pin=pin,
+            session_id='sess-2468',
+        )
+        self.assertTrue(ok.ok, ok.message)
+
+    def test_rejects_pin_not_exactly_4_digits_on_assign(self):
+        self.client.force_authenticate(user=self.owner)
+        for bad in ('123', '12345', '123456', '1234567'):
+            response = self.client.post(
+                f'/api/restaurants/my/{self.restaurant.id}/staff/{self.staff.id}/pos-pin/',
+                {'pin': bad, 'branch_id': self.branch.id},
+                format='json',
+            )
+            self.assertEqual(response.status_code, 400, bad)
+            self.assertIn('exactly 4', (response.data.get('error') or response.data.get('message') or '').lower())
+
     def test_verify_success_and_failure_remaining_attempts(self):
         set_staff_pos_pin(
             staff_profile=self.staff,
