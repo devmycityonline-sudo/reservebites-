@@ -7,6 +7,7 @@ from django.db.models import Max
 
 from menu.category_validation import validate_owner_category_name
 from menu.models import MenuCategory, MenuItem
+from menu.tax_assignment import resolve_default_tax_category_id
 from rb.models import FoodCategory
 
 MAX_IMPORT_ROWS = 500
@@ -211,6 +212,14 @@ def _import_row(branch, row, categories_created_counter):
     category, _created = resolve_or_create_category(branch, category_name, categories_created_counter)
     _validate_category_usable(category)
 
+    tax_category_id = resolve_default_tax_category_id(category)
+    if tax_category_id is None:
+        raise MenuImportRowError(
+            'No tax category available for this category and no platform food tax '
+            'default exists — contact platform support before selling this item.',
+            field='tax_category',
+        )
+
     MenuItem.objects.create(
         branch=branch,
         category=category,
@@ -227,6 +236,8 @@ def _import_row(branch, row, categories_created_counter):
         prep_time_minutes=_parse_optional_int(row.get('prep_time_minutes', ''), 'prep_time_minutes'),
         calories=_parse_optional_int(row.get('calories', ''), 'calories'),
         tags=_parse_tags(row.get('tags', '')),
+        tax_category_id=tax_category_id,
+        tax_category_locked=True,
     )
 
 

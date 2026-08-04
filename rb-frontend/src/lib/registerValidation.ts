@@ -1,5 +1,13 @@
 import { isValidWalkInIndianMobile } from '@/lib/validatePhone';
 import {
+  FILE_TOO_LARGE_MESSAGE,
+  MAX_TOTAL_UPLOAD_BYTES,
+  MAX_UPLOAD_FILE_BYTES,
+  PAYLOAD_TOO_LARGE_MESSAGE,
+  sumFileBytes,
+  validateUploadFile,
+} from '@/lib/uploadLimits';
+import {
   buildPartnerAddressLine1,
   resolveEffectiveDeliveryHours,
   type PartnerRegisterFiles,
@@ -172,6 +180,8 @@ export function validateRegisterStep3(
   }
   if (!files.aadharDocument) {
     errors.aadharDocument = 'Upload your Aadhaar card';
+  } else if (files.aadharDocument.size > MAX_UPLOAD_FILE_BYTES) {
+    errors.aadharDocument = FILE_TOO_LARGE_MESSAGE;
   }
 
   if (form.fssaiNumber && form.fssaiNumber.length !== 14) {
@@ -188,6 +198,9 @@ export function validateRegisterStep3(
   }
   if ((form.fssaiNumber || form.fssaiExpiry) && !files.fssaiDocument) {
     errors.fssaiDocument = 'Upload your FSSAI license document when FSSAI details are provided';
+  }
+  if (files.fssaiDocument && files.fssaiDocument.size > MAX_UPLOAD_FILE_BYTES) {
+    errors.fssaiDocument = FILE_TOO_LARGE_MESSAGE;
   }
   if (files.fssaiDocument && form.fssaiNumber.length !== 14) {
     errors.fssaiNumber = 'Enter the 14-digit FSSAI number for the uploaded document';
@@ -210,6 +223,8 @@ export function validateRegisterStep3(
   }
   if (!files.panDocument) {
     errors.panDocument = 'Upload your PAN card';
+  } else if (files.panDocument.size > MAX_UPLOAD_FILE_BYTES) {
+    errors.panDocument = FILE_TOO_LARGE_MESSAGE;
   }
   if (!form.accountHolderName.trim()) {
     errors.accountHolderName = 'Account holder name is required';
@@ -234,9 +249,42 @@ export function validateRegisterStep3(
   }
   if (!files.cancelledCheque) {
     errors.cancelledCheque = 'Upload a cancelled cheque';
+  } else if (files.cancelledCheque.size > MAX_UPLOAD_FILE_BYTES) {
+    errors.cancelledCheque = FILE_TOO_LARGE_MESSAGE;
   }
   if (!form.businessType) {
     errors.businessType = 'Select your business type';
+  }
+
+  const docImageTotal = sumFileBytes([
+    files.aadharDocument,
+    files.fssaiDocument,
+    files.panDocument,
+    files.gstDocument,
+    files.cancelledCheque,
+    files.profileImage,
+    files.restaurantImages,
+    files.foodImages,
+    files.deliveryMenuImages,
+    files.diningMenuImages,
+  ]);
+  if (docImageTotal > MAX_TOTAL_UPLOAD_BYTES) {
+    errors.submit = PAYLOAD_TOO_LARGE_MESSAGE;
+  }
+
+  // Catch any oversized gallery/menu image that slipped past the picker.
+  for (const [field, list] of [
+    ['restaurantImages', files.restaurantImages],
+    ['deliveryMenuImages', files.deliveryMenuImages],
+    ['foodImages', files.foodImages],
+  ] as const) {
+    for (const image of list) {
+      const msg = validateUploadFile(image, { kind: 'image' });
+      if (msg) {
+        errors[field] = msg;
+        break;
+      }
+    }
   }
 
   return errors;

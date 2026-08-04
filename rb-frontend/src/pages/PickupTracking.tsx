@@ -739,7 +739,75 @@ const PickupTracking = () => {
                   ))}
                 </div>
                 <Separator className="my-4" />
-                <div className="flex items-center justify-between">
+                <div className="space-y-1.5 text-sm text-gray-600">
+                  {parseFloat(String(track.subtotal ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>Subtotal</span>
+                      <span>{formatINR(track.subtotal ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {parseFloat(String(track.discount_amount ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>Discount</span>
+                      <span>−{formatINR(track.discount_amount ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {parseFloat(String(track.packaging_fee ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>Packaging</span>
+                      <span>{formatINR(track.packaging_fee ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {parseFloat(String(track.platform_fee ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>Platform fee</span>
+                      <span>{formatINR(track.platform_fee ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {parseFloat(String(track.delivery_fee ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>Delivery / lane fee</span>
+                      <span>{formatINR(track.delivery_fee ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {parseFloat(String(track.igst_amount ?? "0")) > 0 || track.is_inter_state_tax ? (
+                    <div className="flex justify-between">
+                      <span>IGST</span>
+                      <span>{formatINR(track.igst_amount ?? track.tax_amount ?? "0")}</span>
+                    </div>
+                  ) : parseFloat(String(track.cgst_amount ?? "0")) > 0 ||
+                    parseFloat(String(track.sgst_amount ?? "0")) > 0 ? (
+                    <>
+                      <div className="flex justify-between">
+                        <span>CGST</span>
+                        <span>{formatINR(track.cgst_amount ?? "0")}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>SGST</span>
+                        <span>{formatINR(track.sgst_amount ?? "0")}</span>
+                      </div>
+                    </>
+                  ) : parseFloat(String(track.tax_amount ?? "0")) > 0 ? (
+                    <div className="flex justify-between">
+                      <span>GST</span>
+                      <span>{formatINR(track.tax_amount ?? "0")}</span>
+                    </div>
+                  ) : null}
+                  {track.restaurant_gstin_snapshot || track.platform_gstin_snapshot ? (
+                    <div className="space-y-0.5 border-t border-gray-50 pt-2 text-xs text-gray-400">
+                      {track.restaurant_gstin_snapshot ? (
+                        <p>Restaurant GSTIN {track.restaurant_gstin_snapshot}</p>
+                      ) : null}
+                      {track.platform_gstin_snapshot ? (
+                        <p>Platform GSTIN {track.platform_gstin_snapshot}</p>
+                      ) : null}
+                      {track.invoice_number ? <p>Invoice {track.invoice_number}</p> : null}
+                    </div>
+                  ) : track.invoice_number ? (
+                    <p className="text-xs text-gray-400">Invoice {track.invoice_number}</p>
+                  ) : null}
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3">
                   <span className="font-heading text-base font-bold text-gray-900">Total</span>
                   <span className="font-heading text-lg font-bold text-gray-900">
                     {formatINR(track.total_amount ?? "0")}

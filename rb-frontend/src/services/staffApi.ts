@@ -43,6 +43,7 @@ export interface StaffMember {
   is_active: boolean;
   permissions: StaffPermissions;
   created_at: string;
+  has_pos_pin?: boolean;
 }
 
 export interface CreateStaffPayload {

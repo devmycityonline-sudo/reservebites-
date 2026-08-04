@@ -3,9 +3,12 @@ import { ImagePlus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { cn } from '@/lib/utils';
-
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/jpg']);
+import {
+  IMAGE_ACCEPT,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_UPLOAD_FILE_MB,
+  prepareUploadFile,
+} from '@/lib/uploadLimits';
 
 type UploadZoneProps = {
   label: string;
@@ -19,12 +22,13 @@ type UploadZoneProps = {
   /** Existing files already selected — used to enforce maxFiles. */
   currentCount?: number;
   maxFiles?: number;
+  onReject?: (message: string) => void;
 };
 
 const UploadZone = ({
   label,
-  hint = 'jpeg, png or jpg · max 5MB each · up to 15',
-  accept = 'image/jpeg,image/png,image/jpg',
+  hint = `jpeg, png or jpg · max ${MAX_UPLOAD_FILE_MB}MB each · up to 15`,
+  accept = IMAGE_ACCEPT,
   multiple = false,
   height = 140,
   onFiles,
@@ -32,10 +36,11 @@ const UploadZone = ({
   linkStyle = false,
   currentCount = 0,
   maxFiles = 15,
+  onReject,
 }: UploadZoneProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const pick = (list: FileList | null) => {
+  const pick = async (list: FileList | null) => {
     if (!list?.length) return;
 
     const incoming = Array.from(list);
@@ -43,23 +48,28 @@ const UploadZone = ({
     let hitMax = false;
 
     for (const file of incoming) {
-      if (!ALLOWED_TYPES.has(file.type)) {
-        toast.error('Only JPG and PNG images are accepted');
-        continue;
-      }
-      if (file.size > MAX_FILE_BYTES) {
-        toast.error('Each image must be under 5MB');
-        continue;
-      }
       if (currentCount + accepted.length >= maxFiles) {
         hitMax = true;
         continue;
       }
-      accepted.push(file);
+      const { file: prepared, error } = await prepareUploadFile(file, { kind: 'image' });
+      if (error || !prepared) {
+        const message = error || `Each image must be under ${MAX_UPLOAD_FILE_MB}MB`;
+        onReject?.(message);
+        toast.error(message);
+        continue;
+      }
+      if (prepared.size > MAX_UPLOAD_FILE_BYTES) {
+        const message = `Each image must be under ${MAX_UPLOAD_FILE_MB}MB`;
+        onReject?.(message);
+        toast.error(message);
+        continue;
+      }
+      accepted.push(prepared);
     }
 
     if (hitMax) {
-      toast.error('Maximum 15 menu images allowed');
+      toast.error(`Maximum ${maxFiles} images allowed`);
     }
 
     if (accepted.length) {
@@ -79,7 +89,7 @@ const UploadZone = ({
         className="hidden"
         accept={accept}
         multiple={multiple}
-        onChange={(e) => pick(e.target.files)}
+        onChange={(e) => void pick(e.target.files)}
       />
       <button
         type="button"

@@ -213,9 +213,14 @@ def create_pos_order(
     if offer_discount_amount < 0:
         offer_discount_amount = Decimal('0')
 
+    from rb.takeaway_services import discount_pools_from_offer
+
+    rest_disc, plat_disc = discount_pools_from_offer(offer, offer_discount_amount)
+
     delivery_fee = Decimal('0')
     platform_fee = Decimal('0')
     lane_fee = Decimal('0')
+    service_charge_amount = Decimal('0')
     estimated_ready = default_estimated_ready_at(20)
     scheduled_pickup = None
     resolved_pickup_slot = ''
@@ -226,6 +231,8 @@ def create_pos_order(
     resolved_vehicle_color = ''
 
     if service_type == Order.ServiceType.DRIVE_THROUGH:
+        from types import SimpleNamespace
+
         from rb.drive_through_services import (
             compute_drive_through_totals,
             get_drive_through_settings,
@@ -236,17 +243,19 @@ def create_pos_order(
         if not settings_obj.is_enabled:
             raise ValueError('Drive-through is not enabled for this branch.')
 
-        class _FeeOverride:
-            lane_fee = Decimal('0') if offer_free_delivery else settings_obj.lane_fee
-            platform_fee = settings_obj.platform_fee
-            branch = branch
+        settings_for_tax = SimpleNamespace(
+            lane_fee=Decimal('0') if offer_free_delivery else settings_obj.lane_fee,
+            platform_fee=settings_obj.platform_fee,
+            branch=branch,
+        )
 
         subtotal, tax_amount, lane_fee, platform_fee, total_amount, _tax_result = (
             compute_drive_through_totals(
                 line_items,
-                _FeeOverride(),
+                settings_for_tax,
                 branch=branch,
-                discount_amount=offer_discount_amount,
+                restaurant_funded_discount=rest_disc,
+                platform_funded_discount=plat_disc,
             )
         )
         delivery_fee = lane_fee
@@ -266,12 +275,14 @@ def create_pos_order(
         totals = compute_pos_order_totals_from_line_items(
             branch,
             line_items,
-            discount_amount=offer_discount_amount,
+            restaurant_funded_discount=rest_disc,
+            platform_funded_discount=plat_disc,
             delivery_fee=delivery_fee,
         )
         subtotal = totals.subtotal
         tax_amount = totals.gst_amount
         total_amount = totals.total
+        service_charge_amount = totals.service_charge_amount
         estimated_ready = default_estimated_ready_at(35)
         delivery_instructions = '\n'.join(
             [
@@ -284,11 +295,13 @@ def create_pos_order(
         totals = compute_pos_order_totals_from_line_items(
             branch,
             line_items,
-            discount_amount=offer_discount_amount,
+            restaurant_funded_discount=rest_disc,
+            platform_funded_discount=plat_disc,
         )
         subtotal = totals.subtotal
         tax_amount = totals.gst_amount
         total_amount = totals.total
+        service_charge_amount = totals.service_charge_amount
 
     table = _resolve_table(branch, table_id=table_id, table_number=table_number)
     resolved_table_number = table.table_number if table else (table_number or '').strip()
@@ -305,6 +318,13 @@ def create_pos_order(
         token_number = allocate_takeaway_token_number(branch)
 
     order_number = generate_takeaway_order_number(branch)
+    # Allocate invoice outside the order atomic() — same pattern as takeaway /
+    # drive-through — so MySQL deadlocks on cold-start invoice sequences can
+    # retry without aborting the order insert transaction.
+    from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+    invoice_number = allocate_next_invoice_number(branch)
+    invoice_fy = indian_financial_year()
     with transaction.atomic():
         order = Order.objects.create(
             order_number=order_number,
@@ -338,6 +358,8 @@ def create_pos_order(
             table_number=resolved_table_number,
             number_of_guests=max(int(guest_count or 1), 1),
             token_number=token_number,
+            invoice_number=invoice_number,
+            invoice_financial_year=invoice_fy,
             version=0,
             is_held=bool(hold_on_create),
             held_at=timezone.now() if hold_on_create else None,
@@ -359,7 +381,7 @@ def create_pos_order(
                 special_instructions=item_data.get('special_instructions', ''),
             )
 
-        # Fresh shared GST engine snapshot + invoice (all POS service types)
+        # Fresh shared GST engine snapshot (all POS service types)
         from rb.tax_services import compute_and_apply_order_tax
         from rb.takeaway_services import apply_line_tax_snapshots
 
@@ -377,11 +399,13 @@ def create_pos_order(
         tax_result = compute_and_apply_order_tax(
             order=order,
             line_dicts=line_dicts,
-            discount_amount=offer_discount_amount,
+            restaurant_funded_discount=rest_disc,
+            platform_funded_discount=plat_disc,
             delivery_fee=delivery_fee,
             packaging_fee=Decimal('0'),
             platform_fee=platform_fee,
-            assign_invoice=True,
+            service_charge_amount=service_charge_amount,
+            assign_invoice=False,
         )
         order.save()
         apply_line_tax_snapshots(created_items, tax_result)

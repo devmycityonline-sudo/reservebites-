@@ -40,6 +40,22 @@ COMPLETED_STATUSES = (
 )
 
 
+def settlement_base_for_order(order: Order) -> Decimal:
+    """Restaurant commission base — excludes platform fee / platform GST.
+
+    Prefer ``restaurant_revenue`` (set at checkout). Legacy rows fall back to
+    subtotal − restaurant-funded discount + restaurant tax.
+    """
+    revenue = Decimal(str(getattr(order, 'restaurant_revenue', None) or 0))
+    if revenue > 0:
+        return _quantize_money(revenue)
+    return _quantize_money(
+        Decimal(str(order.subtotal or 0))
+        - Decimal(str(getattr(order, 'restaurant_funded_discount', None) or 0))
+        + Decimal(str(getattr(order, 'restaurant_tax_amount', None) or 0))
+    )
+
+
 def _quantize_money(value: Decimal) -> Decimal:
     return value.quantize(Decimal('0.01'))
 
@@ -137,7 +153,7 @@ def generate_settlement_for_branch(
         return None  # no orders, no record needed
 
     gross = _quantize_money(
-        sum((order.total_amount for order in orders_qs), Decimal('0')),
+        sum((settlement_base_for_order(order) for order in orders_qs), Decimal('0')),
     )
     commission_rate = commission_rate_for_restaurant(restaurant)
     commission_amount = _quantize_money(gross * commission_rate / Decimal('100'))

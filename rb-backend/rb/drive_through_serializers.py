@@ -279,8 +279,16 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         line_items = validated_data['line_items']
         branch = validated_data['branch']
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
+        offer = validated_data.get('offer')
+        from rb.takeaway_services import discount_pools_from_offer
+
+        rest_disc, plat_disc = discount_pools_from_offer(offer, discount_amount)
         lane_fee = Decimal('0') if validated_data.get('offer_free_delivery') else None
-        kwargs = {'branch': branch, 'discount_amount': discount_amount}
+        kwargs = {
+            'branch': branch,
+            'restaurant_funded_discount': rest_disc,
+            'platform_funded_discount': plat_disc,
+        }
         # Temporary zero lane fee for free-delivery offers: patch settings copy via override
         if lane_fee is not None and lane_fee == 0:
             settings_for_tax = SimpleNamespace(
@@ -306,6 +314,11 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         pickup_minutes = validated_data['pickup_minutes']
         discount_amount = validated_data.get('offer_discount', Decimal('0'))
 
+        offer = validated_data.get('offer')
+        from rb.takeaway_services import discount_pools_from_offer
+
+        rest_disc, plat_disc = discount_pools_from_offer(offer, discount_amount)
+
         settings_for_tax = SimpleNamespace(
             lane_fee=(
                 Decimal('0')
@@ -321,10 +334,10 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
                 line_items,
                 settings_for_tax,
                 branch=branch,
-                discount_amount=discount_amount,
+                restaurant_funded_discount=rest_disc,
+                platform_funded_discount=plat_disc,
             )
         )
-        offer = validated_data.get('offer')
         ready_at = pickup_time_for_minutes(pickup_minutes)
         payment_status = self.context.get('payment_status', Order.PaymentStatus.PENDING)
         initial_status = Order.Status.PENDING

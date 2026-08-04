@@ -25,7 +25,14 @@ import {
   buildBranchOfferCodeMap,
   useMarketplaceOffers,
 } from "@/hooks/useMarketplaceOffers";
-import { getRestaurantCuisines, hasActiveDiscoveryFilters, listingFiltersToApiParams, type BasicFilterId, type SortId } from "@/lib/serviceRestaurantFilters";
+import {
+  DELIVERY_SORT_OPTIONS,
+  getRestaurantCuisines,
+  hasActiveDiscoveryFilters,
+  listingFiltersToApiParams,
+  type BasicFilterId,
+  type SortId,
+} from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
@@ -69,6 +76,11 @@ const Delivery = () => {
     () => listingFiltersToApiParams(activeFilters, sortBy, selectedCuisines),
     [filterKey, cuisineKey, sortBy],
   );
+  // Dish carousel follows filters/cuisine only — not the restaurant sort dropdown.
+  const dishListingParams = useMemo(() => {
+    const { sort: _sort, ...rest } = listingParams;
+    return rest;
+  }, [listingParams]);
   const coords = useMemo(
     () =>
       location?.lat != null && location?.lng != null
@@ -80,7 +92,11 @@ const Delivery = () => {
   const { restaurants: baselineRestaurants } = useServiceRestaurants("delivery", city, { ...coords });
   const { restaurants, loading: restaurantsLoading, cityFilterUsed, cityFilterUnconfirmed } =
     useServiceRestaurants("delivery", city, { listingParams, ...coords });
-  const { dishes, loading: dishesLoading } = useDeliveryMenuDiscovery(city, { listingParams });
+  const { dishes, loading: dishesLoading } = useDeliveryMenuDiscovery(city, { listingParams: dishListingParams });
+  const restaurantsListKey = useMemo(
+    () => `${sortBy}|${restaurants.map((r) => getRestaurantCardKey(r)).join(",")}`,
+    [sortBy, restaurants],
+  );
   const dishesListKey = useMemo(
     () => `${filterKey}|${cuisineKey}|${dishes.map((dish) => `${dish.branch_id}-${dish.id}`).join(",")}`,
     [filterKey, cuisineKey, dishes],
@@ -295,14 +311,15 @@ const Delivery = () => {
               </div>
 
               <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortId)}>
-                <SelectTrigger className="w-[140px] h-9 text-xs">
+                <SelectTrigger className="w-[170px] h-9 text-xs shrink-0">
                   <SelectValue placeholder="Sort" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="relevance">Relevance</SelectItem>
-                  <SelectItem value="rating">Top Rated</SelectItem>
-                  <SelectItem value="fastest">Fastest</SelectItem>
-                  <SelectItem value="costLow">Cost: Low</SelectItem>
+                  {DELIVERY_SORT_OPTIONS.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -386,7 +403,11 @@ const Delivery = () => {
                 ))}
               </div>
             ) : (
-              <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <motion.div
+                key={restaurantsListKey}
+                layout
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+              >
                 <AnimatePresence mode="popLayout">
                   {filteredRestaurants.map((restaurant, index) => (
                     <motion.div
@@ -394,7 +415,7 @@ const Delivery = () => {
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -20 }}
-                      transition={{ duration: 0.3, delay: index * 0.05 }}
+                      transition={{ duration: 0.3, delay: Math.min(index, 8) * 0.03 }}
                       layout
                       onClick={() => openRestaurant(restaurant)}
                       className="cursor-pointer [&_a]:pointer-events-none [&_button]:pointer-events-auto"

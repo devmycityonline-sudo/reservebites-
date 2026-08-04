@@ -99,8 +99,9 @@ export function useServiceRestaurants(
         const matched = data.filter((restaurant) => restaurantOffersService(restaurant, serviceType));
         if (!cancelled) setRestaurants(matched);
       } catch {
+        // Keep the last successful list on transient failures so a broken sort
+        // request does not wipe the page (looks like "sort did nothing").
         if (!cancelled) {
-          setRestaurants([]);
           setCityFilterUsed(undefined);
           setCityFilterUnconfirmed(false);
         }

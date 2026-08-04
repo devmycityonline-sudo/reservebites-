@@ -256,6 +256,90 @@ class PublicRestaurantDiscoveryFilterTests(TestCase):
         slugs = [row['slug'] for row in response.data['results']]
         self.assertEqual(slugs[0], 'fast-prep')
 
+    def test_sort_cost_high_orders_expensive_first(self):
+        response = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'cost_high',
+        })
+        self.assertEqual(response.status_code, 200)
+        slugs = [row['slug'] for row in response.data['results']]
+        self.assertEqual(slugs[0], 'premium-place')
+
+    def test_sort_with_customer_coords_does_not_500(self):
+        """Regression: distance RawSQL must use Branch._meta.db_table (branches), not rb_branch."""
+        response = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'cost_low',
+            'lat': '19.0760',
+            'lng': '72.8777',
+            'page_size': 5,
+        })
+        self.assertEqual(
+            response.status_code,
+            200,
+            msg=f'Expected 200 with lat/lng+sort; got {response.status_code}: {getattr(response, "data", response.content)}',
+        )
+        self.assertTrue(response.data['results'])
+        # cost_low should still put cheapest avg_cost first even when distance is annotated
+        self.assertEqual(response.data['results'][0]['slug'], 'pure-veg-kitchen')
+
+    def test_sort_cost_falls_back_to_min_menu_price_when_avg_cost_null(self):
+        self.pure_veg.avg_cost_for_two = None
+        self.pure_veg.save(update_fields=['avg_cost_for_two'])
+        self.expensive.avg_cost_for_two = None
+        self.expensive.save(update_fields=['avg_cost_for_two'])
+
+        response = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'cost_low',
+        })
+        self.assertEqual(response.status_code, 200)
+        slugs = [row['slug'] for row in response.data['results']]
+        # Budget snack @120 should beat premium steak @650 when avg_cost is null
+        self.assertLess(slugs.index('budget-bites'), slugs.index('premium-place'))
+
+    def test_sort_composes_with_pure_veg_filter(self):
+        response = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'pure_veg': 'true',
+            'sort': 'cost_low',
+        })
+        self.assertEqual(response.status_code, 200)
+        slugs = [row['slug'] for row in response.data['results']]
+        self.assertTrue(slugs)
+        self.assertEqual(slugs[0], 'pure-veg-kitchen')
+        self.assertNotIn('premium-place', slugs)
+
+    def test_sort_change_paginates_from_page_one_in_new_order(self):
+        """Page 1 under rating must be the top-rated row, not a leftover middle page."""
+        page1 = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'rating',
+            'page': 1,
+            'page_size': 1,
+        })
+        self.assertEqual(page1.status_code, 200)
+        self.assertEqual(page1.data['results'][0]['slug'], 'high-rated')
+
+        page2 = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'rating',
+            'page': 2,
+            'page_size': 1,
+        })
+        self.assertEqual(page2.status_code, 200)
+        self.assertNotEqual(page2.data['results'][0]['slug'], 'high-rated')
+
+        # Switching sort resets ordering for page 1 (API always accepts page=1).
+        cost_page1 = self.client.get('/api/public/restaurants/', {
+            'service_type': 'delivery',
+            'sort': 'cost_low',
+            'page': 1,
+            'page_size': 1,
+        })
+        self.assertEqual(cost_page1.status_code, 200)
+        self.assertEqual(cost_page1.data['results'][0]['slug'], 'pure-veg-kitchen')
+
 
 class PureVegQueryIsolationTests(TestCase):
     """Isolate pure_veg query correctness from production data quality issues."""

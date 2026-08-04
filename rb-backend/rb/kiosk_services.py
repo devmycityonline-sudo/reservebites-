@@ -100,9 +100,13 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
     line_items = validated_data['line_items']
     offer = validated_data.get('offer')
     offer_discount = validated_data.get('offer_discount') or Decimal('0')
+    from rb.takeaway_services import discount_pools_from_offer
+
+    rest_disc, plat_disc = discount_pools_from_offer(offer, offer_discount)
     subtotal, tax_amount, total_amount, tax_result = compute_takeaway_totals(
         line_items,
-        discount_amount=offer_discount,
+        restaurant_funded_discount=rest_disc,
+        platform_funded_discount=plat_disc,
         branch=branch,
     )
     guest_user = get_or_create_kiosk_guest_user(branch)
@@ -124,6 +128,13 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
     )
 
     order_number = generate_takeaway_order_number(branch)
+    # Allocate invoice outside the order atomic() — same pattern as takeaway /
+    # drive-through — so MySQL deadlocks on cold-start invoice sequences can
+    # retry without aborting the order insert transaction.
+    from rb.tax_engine import allocate_next_invoice_number, indian_financial_year
+
+    invoice_number = allocate_next_invoice_number(branch)
+    invoice_fy = indian_financial_year()
     with transaction.atomic():
         # Create PENDING first so lines exist before ACCEPTED deduction signal.
         order = Order.objects.create(
@@ -148,6 +159,8 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
             kiosk=kiosk,
             token_number=token_number,
             table_number=table_number,
+            invoice_number=invoice_number,
+            invoice_financial_year=invoice_fy,
             version=0,
         )
         for item_data in line_items:
@@ -168,7 +181,7 @@ def create_kiosk_order(kiosk: Kiosk, validated_data):
         from rb.tax_services import apply_tax_result_to_order
         from rb.takeaway_services import apply_line_tax_snapshots
 
-        apply_tax_result_to_order(order, tax_result, assign_invoice=True)
+        apply_tax_result_to_order(order, tax_result, assign_invoice=False)
         order.save()
         apply_line_tax_snapshots(order.items.all(), tax_result)
 

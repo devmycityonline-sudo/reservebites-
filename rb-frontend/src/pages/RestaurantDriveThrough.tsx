@@ -831,7 +831,11 @@ const RestaurantDriveThrough = () => {
               <p className="text-xs text-gray-500">
                 Requested pickup: {selectedPickup?.label ?? "—"} · {selectedVehicleSummary}
               </p>
-              <p className="text-lg font-bold text-gray-900">INR {bill.total.toFixed(2)}</p>
+              <p className="text-lg font-bold text-gray-900">
+                {bill.taxUnavailable || bill.taxPending
+                  ? "—"
+                  : `INR ${bill.total.toFixed(2)}`}
+              </p>
             </div>
             <Button
               className="h-11 min-w-0 flex-1 bg-[#f05a28] text-white hover:bg-[#d94f21] sm:max-w-[220px]"

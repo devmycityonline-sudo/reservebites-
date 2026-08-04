@@ -843,6 +843,92 @@ class RestaurantStaff(models.Model):
         return perms
 
 
+class StaffPosPin(models.Model):
+    """Per-staff, per-branch hashed PIN required after normal login to unlock POS."""
+
+    staff_user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='pos_pins',
+    )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.CASCADE,
+        related_name='staff_pos_pins',
+    )
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name='staff_pos_pins',
+    )
+    pin_hash = models.CharField(max_length=128)
+    set_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pos_pins_set',
+    )
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'staff_pos_pins'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['staff_user', 'branch'],
+                name='uniq_staff_pos_pin_user_branch',
+            ),
+        ]
+
+    def __str__(self):
+        return f'POS PIN user={self.staff_user_id} branch={self.branch_id}'
+
+
+class StaffPosPinAuditLog(models.Model):
+    class Action(models.TextChoices):
+        SET = 'set', 'PIN set'
+        RESET = 'reset', 'PIN reset'
+        REVOKE = 'revoke', 'PIN revoked'
+        VERIFY_SUCCESS = 'verify_success', 'PIN verified'
+        VERIFY_FAILED = 'verify_failed', 'PIN verify failed'
+        LOCKOUT = 'lockout', 'PIN lockout triggered'
+        LOGOUT_CONFIRMED = 'logout_confirmed', 'POS logout confirmed with PIN'
+
+    action = models.CharField(max_length=32, choices=Action.choices)
+    staff_user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='pos_pin_audit_events',
+    )
+    branch = models.ForeignKey(
+        Branch,
+        on_delete=models.CASCADE,
+        related_name='pos_pin_audit_events',
+    )
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name='pos_pin_audit_events',
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pos_pin_actions_performed',
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'staff_pos_pin_audit_logs'
+        ordering = ['-created_at']
+
+
 class OTP(models.Model):
     email = models.CharField(max_length=254)
     otp = models.CharField(max_length=6)
