@@ -184,6 +184,12 @@ export type SaasBillingConfig = {
   updated_at?: string;
 };
 
+export type RazorpayCheckoutPrefill = {
+  name?: string;
+  email?: string;
+  contact?: string;
+};
+
 export type ActivateSubscriptionResult = {
   subscription: RestaurantSubscription;
   razorpay_key_id?: string | null;
@@ -193,6 +199,8 @@ export type ActivateSubscriptionResult = {
   manual_offline_billing?: boolean;
   free_activation?: boolean;
   activation_charge?: string;
+  /** Server-sourced from authenticated restaurant owner (never FE cache). */
+  checkout_prefill?: RazorpayCheckoutPrefill;
   checkout_preview: InvoicePreview;
 };
 
@@ -323,6 +331,7 @@ export const saasBillingApi = {
         ApiEnvelope<{
           razorpay_key_id?: string | null;
           mandate_order?: { id: string; amount: number; currency?: string } | null;
+          checkout_prefill?: RazorpayCheckoutPrefill;
         }>
       >(`/api/restaurants/my/${restaurantId}/saas/payment-method/update/`, { action: 'init' })
       .then(unwrap),
@@ -374,7 +383,7 @@ export const saasBillingApi = {
       .then(unwrap),
   releaseDeviceSession: (
     restaurantId: number,
-    payload: { branch_id: number; device_code: 'pos' | 'kds'; session_id: string },
+    payload: { branch_id: number; device_code: 'pos' | 'kds' | 'kiosk'; session_id: string },
   ) =>
     api
       .post<ApiEnvelope<{ released: boolean }>>(
@@ -410,11 +419,12 @@ export type BranchDeviceUsage = {
   branch_id: number;
   branch_name: string;
   branch_code: string;
-  pos: { capacity: number; in_use: number; sessions: DeviceSessionRow[] };
-  kds: { capacity: number; in_use: number; sessions: DeviceSessionRow[] };
+  pos: { capacity: number; in_use: number; sessions: DeviceSessionRow[]; over_capacity?: boolean };
+  kds: { capacity: number; in_use: number; sessions: DeviceSessionRow[]; over_capacity?: boolean };
   kiosk: {
     capacity: number;
     in_use: number;
+    over_capacity?: boolean;
     devices: Array<{
       id: string;
       name: string;

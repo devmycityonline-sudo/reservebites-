@@ -75,9 +75,14 @@ import {
   tableMatchesPartySize,
 } from "@/constants/tableManagement";
 import { nextFloorPlanPosition } from "@/lib/tableChairLayout";
+import {
+  DEFAULT_MAX_SEATS_PER_TABLE,
+  validateTableSeatCapacity,
+} from "@/lib/tableCapacityValidation";
 import { useBranchContext, useRole } from "@/hooks/useBranchContext";
 import { cn } from "@/lib/utils";
 import { getBranches } from "@/services/restaurantService";
+import { getRestaurantSettings } from "@/services/restaurantSettings";
 
 const POLL_INTERVAL_MS = 30_000;
 const ALL_FLOORS = "all" as const;
@@ -226,6 +231,14 @@ const OwnerTables = () => {
     queryFn: () => getBranches(restaurantId!),
     enabled: Boolean(restaurantId),
   });
+
+  const settingsQuery = useQuery({
+    queryKey: ["restaurant-settings", restaurantId],
+    queryFn: () => getRestaurantSettings(restaurantId!),
+    enabled: Boolean(restaurantId),
+  });
+  const maxSeatsPerTable =
+    settingsQuery.data?.data?.data?.max_seats_per_table ?? DEFAULT_MAX_SEATS_PER_TABLE;
 
   const activeBranch = useMemo(
     () => branchQuery.data?.find((branch) => branch.id === branchId) ?? null,
@@ -464,6 +477,19 @@ const OwnerTables = () => {
 
   const handleAddTable = async () => {
     if (!restaurantId || !branchId || !canManageCurrentFloor) return;
+    const seatErrors = validateTableSeatCapacity(
+      Number(addForm.capacity),
+      Number(addForm.min_capacity),
+      maxSeatsPerTable,
+    );
+    if (seatErrors.capacity || seatErrors.minCapacity) {
+      setAddErrors({
+        ...(seatErrors.capacity ? { capacity: seatErrors.capacity } : {}),
+        ...(seatErrors.minCapacity ? { min_capacity: seatErrors.minCapacity } : {}),
+      });
+      toast.error("Fix the capacity fields");
+      return;
+    }
     setSaving(true);
     setAddErrors({});
     try {
@@ -502,6 +528,19 @@ const OwnerTables = () => {
 
   const handleBulkCreate = async () => {
     if (!restaurantId || !branchId || !canManageCurrentFloor) return;
+    const seatErrors = validateTableSeatCapacity(
+      Number(bulkForm.capacity),
+      Number(bulkForm.min_capacity),
+      maxSeatsPerTable,
+    );
+    if (seatErrors.capacity || seatErrors.minCapacity) {
+      setBulkErrors({
+        ...(seatErrors.capacity ? { capacity: seatErrors.capacity } : {}),
+        ...(seatErrors.minCapacity ? { min_capacity: seatErrors.minCapacity } : {}),
+      });
+      toast.error("Fix the capacity fields");
+      return;
+    }
     setSaving(true);
     setBulkErrors({});
     try {
@@ -531,8 +570,13 @@ const OwnerTables = () => {
     } catch (err) {
       if (err instanceof TablesApiError) {
         const numberError = getTableFieldError(err, "table_number");
-        if (numberError) setBulkErrors({ table_number: numberError });
-        else toast.error(err.message);
+        const capacityError = getTableFieldError(err, "capacity");
+        if (numberError || capacityError) {
+          setBulkErrors({
+            ...(numberError ? { table_number: numberError } : {}),
+            ...(capacityError ? { capacity: capacityError } : {}),
+          });
+        } else toast.error(err.message);
       } else toast.error("Failed to create tables");
     } finally {
       setSaving(false);
@@ -1316,11 +1360,32 @@ const OwnerTables = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Min capacity</Label>
-                <Input type="number" min={1} value={addForm.min_capacity} onChange={(e) => setAddForm((p) => ({ ...p, min_capacity: e.target.value }))} className="mt-1 rounded-xl" />
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxSeatsPerTable}
+                  value={addForm.min_capacity}
+                  onChange={(e) => setAddForm((p) => ({ ...p, min_capacity: e.target.value }))}
+                  className="mt-1 rounded-xl"
+                />
+                {addErrors.min_capacity ? (
+                  <p className="mt-1 text-xs text-red-600">{addErrors.min_capacity}</p>
+                ) : null}
               </div>
               <div>
                 <Label>Max capacity</Label>
-                <Input type="number" min={1} value={addForm.capacity} onChange={(e) => setAddForm((p) => ({ ...p, capacity: e.target.value }))} className="mt-1 rounded-xl" />
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxSeatsPerTable}
+                  value={addForm.capacity}
+                  onChange={(e) => setAddForm((p) => ({ ...p, capacity: e.target.value }))}
+                  className="mt-1 rounded-xl"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">Max {maxSeatsPerTable} seats</p>
+                {addErrors.capacity ? (
+                  <p className="mt-1 text-xs text-red-600">{addErrors.capacity}</p>
+                ) : null}
               </div>
             </div>
             <TableShapeSelect
@@ -1357,11 +1422,32 @@ const OwnerTables = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Min capacity</Label>
-                <Input type="number" min={1} value={bulkForm.min_capacity} onChange={(e) => setBulkForm((p) => ({ ...p, min_capacity: e.target.value }))} className="mt-1 rounded-xl" />
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxSeatsPerTable}
+                  value={bulkForm.min_capacity}
+                  onChange={(e) => setBulkForm((p) => ({ ...p, min_capacity: e.target.value }))}
+                  className="mt-1 rounded-xl"
+                />
+                {bulkErrors.min_capacity ? (
+                  <p className="mt-1 text-xs text-red-600">{bulkErrors.min_capacity}</p>
+                ) : null}
               </div>
               <div>
                 <Label>Max capacity</Label>
-                <Input type="number" min={1} value={bulkForm.capacity} onChange={(e) => setBulkForm((p) => ({ ...p, capacity: e.target.value }))} className="mt-1 rounded-xl" />
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxSeatsPerTable}
+                  value={bulkForm.capacity}
+                  onChange={(e) => setBulkForm((p) => ({ ...p, capacity: e.target.value }))}
+                  className="mt-1 rounded-xl"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">Max {maxSeatsPerTable} seats</p>
+                {bulkErrors.capacity ? (
+                  <p className="mt-1 text-xs text-red-600">{bulkErrors.capacity}</p>
+                ) : null}
               </div>
             </div>
             <TableShapeSelect

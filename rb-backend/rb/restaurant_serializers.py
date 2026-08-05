@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from rb.media_url_utils import build_media_absolute_url, normalize_media_storage_path
-from rb.models import Branch, Restaurant, User
+from rb.models import Branch, Restaurant, Table, User
 from rb.reservation_utils import WEEKDAY_KEYS
 
 SERVICE_MODE_KEYS = ('delivery', 'dine_in', 'takeaway', 'drive_through')
@@ -117,6 +117,8 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     service_modes = serializers.DictField(required=False)
     max_party_size = serializers.IntegerField(required=False, min_value=1)
     advance_booking_days = serializers.IntegerField(required=False, min_value=0)
+    max_seats_per_table = serializers.IntegerField(required=False, min_value=1)
+    tables_over_max_seats_count = serializers.IntegerField(read_only=True)
     delivery_radius_km = serializers.DecimalField(
         required=False,
         allow_null=True,
@@ -157,6 +159,14 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             'temporarily_closed_until': instance.temporarily_closed_until,
             'max_party_size': instance.max_party_size,
             'advance_booking_days': instance.advance_booking_days,
+            'max_seats_per_table': instance.max_seats_per_table,
+            'tables_over_max_seats_count': (
+                Table.objects.filter(
+                    branch__restaurant=instance,
+                    is_active=True,
+                    capacity__gt=instance.max_seats_per_table,
+                ).count()
+            ),
             'delivery_radius_km': (
                 float(instance.delivery_radius_km)
                 if instance.delivery_radius_km is not None
@@ -328,6 +338,9 @@ class RestaurantSettingsSerializer(serializers.Serializer):
 
         if 'advance_booking_days' in validated_data:
             instance.advance_booking_days = validated_data['advance_booking_days']
+
+        if 'max_seats_per_table' in validated_data:
+            instance.max_seats_per_table = validated_data['max_seats_per_table']
 
         if 'delivery_radius_km' in validated_data:
             instance.delivery_radius_km = validated_data['delivery_radius_km']
@@ -542,6 +555,7 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'branch_code',
             'address_line1',
             'address_line2',
+            'locality',
             'city',
             'state',
             'pincode',
@@ -607,6 +621,7 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             'name',
             'address_line1',
             'address_line2',
+            'locality',
             'city',
             'state',
             'pincode',
@@ -630,6 +645,25 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
         if not name:
             raise serializers.ValidationError('Branch name is required.')
         return name
+
+    def validate_locality(self, value):
+        locality = (value or '').strip()
+        if not locality:
+            return ''
+        if not re.match(r'^[a-zA-Z0-9\s\-,\.]+$', locality):
+            raise serializers.ValidationError(
+                'Area / locality may only contain letters, numbers, spaces, hyphens, commas, and periods.',
+            )
+        return locality
+
+    def validate_phone(self, value):
+        """Optional outlet phone — when provided, must be a valid 10-digit Indian mobile."""
+        raw = (value or '').strip()
+        if not raw:
+            return ''
+        from rb.reservation_services import normalize_guest_phone
+
+        return normalize_guest_phone(raw)
 
     def validate_is_warehouse(self, value):
         if not value:
@@ -674,6 +708,10 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'is_warehouse': 'A warehouse branch cannot be the primary customer-facing branch.'},
             )
+
+        from rb.india_pincode_lookup import assert_branch_address_geo_or_raise
+
+        assert_branch_address_geo_or_raise(attrs, self.instance)
         return attrs
 
     def validate_operating_hours(self, value):

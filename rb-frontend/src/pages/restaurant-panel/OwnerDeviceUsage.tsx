@@ -20,7 +20,7 @@ import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import { cn } from '@/lib/utils';
 import { saasBillingApi, type BranchDeviceUsage, type DeviceSessionRow } from '@/services/saasBillingApi';
 
-function formatWhen(value: string | undefined) {
+function formatWhen(value: string | undefined | null) {
   if (!value) return '—';
   try {
     return format(new Date(value), 'd MMM yyyy, h:mm a');
@@ -37,8 +37,8 @@ function roleLabel(role: string) {
 }
 
 function usagePercent(inUse: number, capacity: number) {
-  if (capacity <= 0) return 0;
-  return Math.min(100, Math.round((inUse / capacity) * 100));
+  if (capacity <= 0) return inUse > 0 ? 100 : 0;
+  return Math.min(100, Math.round((inUse / Math.max(capacity, inUse)) * 100));
 }
 
 function UsageRing({
@@ -47,18 +47,27 @@ function UsageRing({
   label,
   icon: Icon,
   accent,
+  overCapacity,
 }: {
   inUse: number;
   capacity: number;
   label: string;
   icon: typeof Monitor;
   accent: string;
+  overCapacity?: boolean;
 }) {
+  const over = Boolean(overCapacity || inUse > capacity);
   const pct = usagePercent(inUse, capacity);
   const free = Math.max(0, capacity - inUse);
 
   return (
-    <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+    <div
+      className={cn(
+        'rounded-2xl border bg-white p-4 shadow-sm',
+        over ? 'border-rose-200 ring-1 ring-rose-100' : 'border-slate-100',
+      )}
+      data-testid={`usage-ring-${label.toLowerCase().replace(/\s+/g, '-')}`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className={cn('flex h-11 w-11 items-center justify-center rounded-2xl', accent)}>
           <Icon className="h-5 w-5" />
@@ -75,17 +84,19 @@ function UsageRing({
         <div
           className={cn(
             'h-full rounded-full transition-all duration-500',
-            pct >= 100 ? 'bg-rose-500' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500',
+            over || pct >= 100 ? 'bg-rose-500' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500',
           )}
-          style={{ width: `${pct}%` }}
+          style={{ width: `${over ? 100 : pct}%` }}
         />
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        {capacity <= 0
+      <p className={cn('mt-2 text-xs', over ? 'font-semibold text-rose-700' : 'text-slate-500')}>
+        {capacity <= 0 && inUse === 0
           ? 'No slots on your plan for this device type'
-          : free > 0
-            ? `${free} slot${free === 1 ? '' : 's'} available`
-            : 'All slots in use'}
+          : over
+            ? `Over plan limit — ${inUse - capacity} more than entitled`
+            : free > 0
+              ? `${free} slot${free === 1 ? '' : 's'} available`
+              : 'All slots in use'}
       </p>
     </div>
   );
@@ -190,8 +201,17 @@ function DeviceSection({
   );
 }
 
-function KioskSection({ branch }: { branch: BranchDeviceUsage }) {
+function KioskSection({
+  branch,
+  onDeactivate,
+  releasingId,
+}: {
+  branch: BranchDeviceUsage;
+  onDeactivate: (kioskId: string, name: string) => void;
+  releasingId: string | null;
+}) {
   const { kiosk } = branch;
+  const over = Boolean(kiosk.over_capacity || kiosk.in_use > kiosk.capacity);
 
   return (
     <section className="space-y-3">
@@ -201,40 +221,75 @@ function KioskSection({ branch }: { branch: BranchDeviceUsage }) {
         </div>
         <div>
           <h3 className="text-base font-bold text-slate-900">Self-order kiosks</h3>
-          <p className="text-sm text-slate-500">
+          <p className={cn('text-sm', over ? 'font-medium text-rose-700' : 'text-slate-500')}>
             {kiosk.in_use} active · {kiosk.capacity} entitled on your plan
+            {over ? ' — over plan limit' : ''}
           </p>
         </div>
       </div>
 
+      {over ? (
+        <div
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          data-testid="kiosk-overage-banner"
+        >
+          You have more active kiosks than your plan allows. Deactivate unused devices below to free
+          slots, or increase capacity under Branch add-ons. New activations stay blocked until you
+          are within limit.
+        </div>
+      ) : null}
+
       {kiosk.devices.length ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          {kiosk.devices.map((device) => (
-            <div
-              key={device.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500">
-                  <Smartphone className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-900">{device.name}</p>
-                  <p className="text-xs text-slate-500 capitalize">{device.status}</p>
-                </div>
-              </div>
-              <span
-                className={cn(
-                  'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize',
-                  device.status === 'active'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-slate-100 text-slate-600',
-                )}
+          {kiosk.devices.map((device) => {
+            const isActive = device.status === 'active';
+            return (
+              <div
+                key={device.id}
+                className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm"
+                data-testid={`kiosk-device-${device.id}`}
               >
-                {device.status}
-              </span>
-            </div>
-          ))}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500">
+                      <Smartphone className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-900">{device.name}</p>
+                      <p className="text-xs text-slate-500">
+                        Last sync {formatWhen(device.last_sync)}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize',
+                      isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600',
+                    )}
+                  >
+                    {device.status}
+                  </span>
+                </div>
+                {isActive ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                    disabled={releasingId === device.id}
+                    onClick={() => onDeactivate(device.id, device.name)}
+                  >
+                    {releasingId === device.id ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <LogOut className="mr-2 h-4 w-4" />
+                    )}
+                    Deactivate
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 px-4 py-8 text-center">
@@ -267,13 +322,16 @@ const OwnerDeviceUsage = () => {
   }, [usageQuery.data, branchId]);
 
   const releaseMutation = useMutation({
-    mutationFn: (payload: { branch_id: number; device_code: 'pos' | 'kds'; session_id: string }) =>
-      saasBillingApi.releaseDeviceSession(restaurantId!, payload),
-    onSuccess: () => {
-      toast.success('Session released');
+    mutationFn: (payload: {
+      branch_id: number;
+      device_code: 'pos' | 'kds' | 'kiosk';
+      session_id: string;
+    }) => saasBillingApi.releaseDeviceSession(restaurantId!, payload),
+    onSuccess: (_data, variables) => {
+      toast.success(variables.device_code === 'kiosk' ? 'Kiosk deactivated' : 'Session released');
       qc.invalidateQueries({ queryKey: ['device-usage', restaurantId] });
     },
-    onError: (error: Error) => toast.error(error.message || 'Could not release session'),
+    onError: (error: Error) => toast.error(error.message || 'Could not free this device'),
     onSettled: () => setReleasingId(null),
   });
 
@@ -295,6 +353,20 @@ const OwnerDeviceUsage = () => {
     releaseMutation.mutate({ branch_id: branchId, device_code: deviceCode, session_id: sessionId });
   };
 
+  const handleDeactivateKiosk = async (kioskId: string, name: string) => {
+    if (!branchId) return;
+    const ok = await confirmAction({
+      title: 'Deactivate this kiosk?',
+      description: `“${name}” will stop counting against your plan. You can reactivate it later if a slot is free.`,
+      confirmLabel: 'Deactivate kiosk',
+      cancelLabel: 'Cancel',
+      destructive: true,
+    });
+    if (!ok) return;
+    setReleasingId(kioskId);
+    releaseMutation.mutate({ branch_id: branchId, device_code: 'kiosk', session_id: kioskId });
+  };
+
   const branchLabel = activeBranch?.name ?? branchUsage?.branch_name ?? 'this branch';
   const branchCode = activeBranch?.branch_code ?? branchUsage?.branch_code;
 
@@ -310,8 +382,9 @@ const OwnerDeviceUsage = () => {
               </p>
               <h2 className="mt-3 text-2xl font-bold text-slate-900">{branchLabel}</h2>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
-                See who is on POS, KDS, and kiosks for the branch selected above. Free a forgotten session
-                to open a slot for someone else.
+                See who is on POS, KDS, and kiosks for the branch selected above. Free a forgotten
+                session or deactivate an unused kiosk to open a slot for someone else. Counts refresh
+                automatically every 30 seconds.
               </p>
               {branchCode ? (
                 <p className="mt-2 text-xs font-medium text-slate-500">Branch code · {branchCode}</p>
@@ -353,6 +426,7 @@ const OwnerDeviceUsage = () => {
                 accent="bg-sky-50 text-sky-600"
                 inUse={branchUsage.pos.in_use}
                 capacity={branchUsage.pos.capacity}
+                overCapacity={branchUsage.pos.over_capacity}
               />
               <UsageRing
                 label="KDS in use"
@@ -360,6 +434,7 @@ const OwnerDeviceUsage = () => {
                 accent="bg-emerald-50 text-emerald-600"
                 inUse={branchUsage.kds.in_use}
                 capacity={branchUsage.kds.capacity}
+                overCapacity={branchUsage.kds.over_capacity}
               />
               <UsageRing
                 label="Kiosks active"
@@ -367,6 +442,7 @@ const OwnerDeviceUsage = () => {
                 accent="bg-violet-50 text-violet-600"
                 inUse={branchUsage.kiosk.in_use}
                 capacity={branchUsage.kiosk.capacity}
+                overCapacity={branchUsage.kiosk.over_capacity}
               />
             </div>
 
@@ -401,7 +477,11 @@ const OwnerDeviceUsage = () => {
             </div>
 
             <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-              <KioskSection branch={branchUsage} />
+              <KioskSection
+                branch={branchUsage}
+                releasingId={releasingId}
+                onDeactivate={(id, name) => void handleDeactivateKiosk(id, name)}
+              />
             </div>
           </>
         )}

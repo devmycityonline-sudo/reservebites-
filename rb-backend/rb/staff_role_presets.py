@@ -54,10 +54,12 @@ ROLE_PRESETS: dict[str, dict[str, bool]] = {
         'kds': True,
         'inventory': True,
     },
+    # POS operator: needs menu/tables/orders to load the POS UI (categories, floor plan, live orders).
+    # Not a full manager — reservations / takeaway / KDS / inventory stay off.
     ACCESS_ROLE_POS_MANAGER: {
-        'orders': False,
-        'menu': False,
-        'tables': False,
+        'orders': True,
+        'menu': True,
+        'tables': True,
         'reservations': False,
         'takeaway': False,
         'pos': True,

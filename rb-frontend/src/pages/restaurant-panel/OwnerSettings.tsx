@@ -379,6 +379,7 @@ const OwnerSettings = () => {
         service_modes: rest.service_modes,
         max_party_size: rest.max_party_size,
         advance_booking_days: rest.advance_booking_days,
+        max_seats_per_table: rest.max_seats_per_table,
         delivery_radius_km: rest.delivery_radius_km,
         restaurant_radius_m: rest.restaurant_radius_m,
         minimum_order_amount: rest.minimum_order_amount,
@@ -768,6 +769,39 @@ const OwnerSettings = () => {
                   }))
                 }
               />
+            </div>
+            <div className="md:col-span-2">
+              <Label>Maximum seats per table</Label>
+              <Input
+                type="number"
+                min={1}
+                value={form.max_seats_per_table ?? 12}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    max_seats_per_table: Math.max(1, Number(e.target.value) || 1),
+                  }))
+                }
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Limits how many seats you can assign when creating or editing a table. Raise this for
+                banquet-style rooms if you need larger tables.
+              </p>
+              {settings &&
+              Number(form.max_seats_per_table ?? settings.max_seats_per_table) !==
+                Number(settings.max_seats_per_table) ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Save to refresh whether any existing tables exceed the new maximum (they will not be
+                  changed automatically).
+                </p>
+              ) : (settings?.tables_over_max_seats_count ?? 0) > 0 ? (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  {settings.tables_over_max_seats_count} existing table
+                  {settings.tables_over_max_seats_count === 1 ? "" : "s"} exceed this limit. They are
+                  not changed automatically — edit them under Table Management if you want them within
+                  the new maximum.
+                </p>
+              ) : null}
             </div>
           </div>
         </section>

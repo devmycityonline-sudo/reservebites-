@@ -1,4 +1,4 @@
-"""POS Manager role: POS-only preset and API module enforcement."""
+"""POS Manager role: POS register preset (menu/tables/orders + pos) and API enforcement."""
 
 from unittest.mock import patch
 
@@ -43,7 +43,7 @@ class PosManagerRoleTests(APITestCase):
         self.client.force_authenticate(user=self.owner)
         self.base_url = f'/api/restaurants/my/{self.restaurant.id}/staff/'
 
-    def test_create_pos_manager_defaults_to_pos_only_permissions(self):
+    def test_create_pos_manager_defaults_to_pos_register_permissions(self):
         response = self.client.post(
             self.base_url,
             {
@@ -59,11 +59,12 @@ class PosManagerRoleTests(APITestCase):
         staff = RestaurantStaff.objects.get(user__username='pos_only_staff')
         self.assertEqual(staff.role, RestaurantStaff.StaffRole.POS_MANAGER)
         perms = staff.get_permissions()
-        self.assertTrue(perms['pos'])
-        for key in ('orders', 'menu', 'tables', 'reservations', 'takeaway', 'kds', 'inventory'):
+        for key in ('pos', 'menu', 'tables', 'orders'):
+            self.assertTrue(perms[key], msg=f'{key} should be on for POS Manager')
+        for key in ('reservations', 'takeaway', 'kds', 'inventory'):
             self.assertFalse(perms[key], msg=f'{key} should be off for POS Manager')
 
-    def test_create_staff_with_only_pos_toggle_succeeds(self):
+    def test_create_staff_with_pos_manager_permission_payload_succeeds(self):
         """Exact POS Manager permission set (legacy clients) still maps to pos_manager."""
         response = self.client.post(
             self.base_url,
@@ -72,23 +73,16 @@ class PosManagerRoleTests(APITestCase):
                 'password': 'Password123!',
                 'name': 'POS Toggle',
                 'branch_id': self.branch.id,
-                'permissions': {
-                    'orders': False,
-                    'menu': False,
-                    'tables': False,
-                    'reservations': False,
-                    'takeaway': False,
-                    'pos': True,
-                    'kds': False,
-                    'inventory': False,
-                },
+                'permissions': dict(ROLE_PRESETS['pos_manager']),
             },
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data['data']['role'], 'pos_manager')
         self.assertTrue(response.data['data']['permissions']['pos'])
-        self.assertFalse(response.data['data']['permissions']['orders'])
+        self.assertTrue(response.data['data']['permissions']['orders'])
+        self.assertTrue(response.data['data']['permissions']['menu'])
+        self.assertTrue(response.data['data']['permissions']['tables'])
 
     def test_create_staff_rejects_zero_permissions_but_not_pos_only(self):
         response = self.client.post(
@@ -134,7 +128,8 @@ class PosManagerRoleTests(APITestCase):
             RestaurantStaff.StaffRole.POS_MANAGER,
         )
 
-    def test_pos_manager_denied_non_pos_modules_allowed_pos_flow(self):
+    def test_pos_manager_can_load_floor_plan_menu_and_orders(self):
+        """POS Manager may call the bootstrap APIs the POS page needs (200, not 403)."""
         staff_user = User.objects.create_user(
             username='pos_mgr_user',
             password='password123',
@@ -153,33 +148,21 @@ class PosManagerRoleTests(APITestCase):
         token = RefreshToken.for_user(staff_user)
         staff_client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
 
-        self.assertTrue(
-            staff_has_module_for_branch(staff_user, self.restaurant.id, self.branch.id, 'pos')
-        )
-        for module in ('menu', 'tables', 'orders', 'kds', 'reservations', 'takeaway', 'inventory'):
+        for module in ('pos', 'menu', 'tables', 'orders'):
+            self.assertTrue(
+                staff_has_module_for_branch(staff_user, self.restaurant.id, self.branch.id, module),
+                msg=f'{module} must be allowed for POS Manager',
+            )
+        for module in ('kds', 'reservations', 'takeaway', 'inventory'):
             self.assertFalse(
                 staff_has_module_for_branch(staff_user, self.restaurant.id, self.branch.id, module),
-                msg=f'{module} must be denied for POS Manager',
+                msg=f'{module} must stay denied for POS Manager',
             )
         self.assertFalse(
             user_is_floor_manager(staff_user, self.restaurant.id, self.branch.id),
-            msg='POS-only must not count as floor manager',
+            msg='POS Manager must not count as floor manager',
         )
 
-        menu = staff_client.get(f'/api/menu/branches/{self.branch.id}/items/')
-        self.assertEqual(menu.status_code, status.HTTP_403_FORBIDDEN)
-
-        tables = staff_client.get(
-            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/tables/'
-        )
-        self.assertEqual(tables.status_code, status.HTTP_403_FORBIDDEN)
-
-        orders = staff_client.get(
-            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-orders/'
-        )
-        self.assertEqual(orders.status_code, status.HTTP_403_FORBIDDEN)
-
-        # POS permission itself is granted (capacity / SaaS are separate gates).
         with patch(
             'rb.saas_billing_services.restaurant_saas_live_ops_allowed',
             return_value=True,
@@ -187,6 +170,19 @@ class PosManagerRoleTests(APITestCase):
             from rb.pos_services import assert_pos_branch_access
 
             assert_pos_branch_access(staff_user, self.branch)
+
+            menu = staff_client.get(f'/api/menu/branches/{self.branch.id}/categories/')
+            self.assertEqual(menu.status_code, status.HTTP_200_OK, menu.data)
+
+            tables = staff_client.get(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/tables/'
+            )
+            self.assertEqual(tables.status_code, status.HTTP_200_OK, tables.data)
+
+            orders = staff_client.get(
+                f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-orders/'
+            )
+            self.assertEqual(orders.status_code, status.HTTP_200_OK, orders.data)
 
     def test_pos_manager_requires_pin_like_other_pos_staff(self):
         """PIN gate is permission-flag based (pos=True), same as Waiter/Manager with POS."""

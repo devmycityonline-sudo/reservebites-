@@ -86,6 +86,7 @@ export type Branch = {
   branch_code: string;
   address_line1: string;
   address_line2: string;
+  locality?: string;
   city: string;
   state: string;
   pincode: string;
@@ -115,6 +116,7 @@ export type BranchWrite = Partial<
     | 'name'
     | 'address_line1'
     | 'address_line2'
+    | 'locality'
     | 'city'
     | 'state'
     | 'pincode'

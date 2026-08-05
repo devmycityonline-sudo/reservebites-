@@ -6,12 +6,15 @@ or runtime enforcement.
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone as dt_timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterator
 
 from django.core.cache import cache
+from django.db import transaction
 from django.utils import timezone
 
 if TYPE_CHECKING:
@@ -34,6 +37,12 @@ SESSION_TTL_SECONDS = 90 * 60
 # Abandoned terminals (crash / hung spinner / closed tab) free the slot after this
 # much inactivity, even if hard TTL has not elapsed yet.
 SESSION_STALE_SECONDS = 45 * 60
+# Kiosk devices heartbeat every ~60s. After this much without last_sync they are
+# treated as abandoned and auto-deactivated so they stop consuming capacity.
+# Devices that never heartbeated use created_at as the activity clock.
+KIOSK_STALE_SECONDS = 15 * 60
+# Mutex around cache get→check→set for POS/KDS slots.
+DEVICE_SLOT_LOCK_WAIT_SECONDS = 5.0
 
 DEVICE_LABELS = {
     'pos': 'POS',
@@ -41,9 +50,54 @@ DEVICE_LABELS = {
     'kiosk': 'Kiosk',
 }
 
+# In-process locks (FileBasedCache is not safe for concurrent file IO / SETNX races).
+_local_slot_locks: dict[str, threading.Lock] = {}
+_local_slot_locks_guard = threading.Lock()
+
 
 def _session_cache_key(branch_id: int, device_code: str) -> str:
     return f'saas_device_sessions:{branch_id}:{device_code}'
+
+
+def _local_device_slot_lock(branch_id: int, device_code: str) -> threading.Lock:
+    key = f'{branch_id}:{device_code}'
+    with _local_slot_locks_guard:
+        lock = _local_slot_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _local_slot_locks[key] = lock
+        return lock
+
+
+@contextmanager
+def device_slot_lock(branch_id: int, device_code: str) -> Iterator[None]:
+    """Exclusive lock for mutating concurrent device session maps.
+
+    Combines an in-process threading.Lock (required for FileBasedCache / threaded
+    workers) with select_for_update on Branch (cross-process / multi-worker).
+    """
+    local = _local_device_slot_lock(branch_id, device_code)
+    if not local.acquire(timeout=DEVICE_SLOT_LOCK_WAIT_SECONDS):
+        raise DeviceSlotLockTimeoutError(
+            f'Could not lock {DEVICE_LABELS.get(device_code, device_code)} capacity for this branch. Try again.'
+        )
+    try:
+        from rb.models import Branch
+
+        with transaction.atomic():
+            # Serialize across processes sharing the same DB (gunicorn workers, etc.).
+            Branch.objects.select_for_update().filter(pk=branch_id).exists()
+            yield
+    finally:
+        local.release()
+
+
+class DeviceSlotLockTimeoutError(Exception):
+    """Raised when a device session mutation cannot obtain the mutex in time."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 def is_device_addon_code(code: str) -> bool:
@@ -172,12 +226,93 @@ def billable_units_for_branch_addon(branch: Branch, device_code: str, total_qty:
 
 
 def get_minimum_device_quantity(branch: Branch, device_code: str) -> int:
-    """Floor is only in-use hardware (active kiosks). Plan includes do not force a minimum."""
-    if device_code == 'kiosk':
-        from rb.models import Kiosk
+    """
+    Lowest allowed BranchAddonSubscription.quantity for this device type.
 
-        return Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
-    return 0
+    Prunes stale sessions/devices first so abandoned slots do not block a
+    legitimate downgrade. Kiosk = active DB rows; POS/KDS = live cache sessions.
+    """
+    if not is_device_addon_code(device_code):
+        return 0
+    if device_code == 'kiosk':
+        return count_active_kiosks(branch, prune=True)
+    # POS / KDS: _load_sessions already drops expired + stale entries.
+    return active_device_session_count(branch.id, device_code)
+
+
+def device_quantity_floor_error(device_code: str, minimum: int, requested: int) -> str:
+    """Clear reject message when an owner tries to set quantity below in-use."""
+    label = DEVICE_LABELS.get(device_code, device_code.upper())
+    if device_code == 'kiosk':
+        return (
+            f'Cannot reduce {label} seats to {requested} — {minimum} are currently active. '
+            f'Deactivate unused kiosks under Billing → Active devices, then try again.'
+        )
+    return (
+        f'Cannot reduce {label} seats to {requested} — {minimum} are currently in active use. '
+        f'Ask staff to log out, or free sessions under Billing → Active devices '
+        f'(inactive sessions clear automatically), then try again.'
+    )
+
+
+class DeviceQuantityTooLowError(Exception):
+    """Raised when syncing addon quantities below currently in-use devices."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+def prune_stale_active_kiosks(branch: Branch | None = None) -> int:
+    """
+    Deactivate abandoned kiosk devices that still hold status=active.
+
+    Mirrors POS/KDS stale-session prune, but for DB-backed kiosk rows: without
+    this, forgotten test devices keep counting against entitled capacity forever.
+    Returns number of kiosks deactivated.
+    """
+    from datetime import timedelta
+
+    from rb.models import Kiosk
+
+    cutoff = timezone.now() - timedelta(seconds=KIOSK_STALE_SECONDS)
+    qs = Kiosk.objects.filter(status=Kiosk.Status.ACTIVE)
+    if branch is not None:
+        qs = qs.filter(branch=branch)
+
+    # Never synced: abandon if registration itself is older than the stale window.
+    never_synced = qs.filter(last_sync__isnull=True, created_at__lt=cutoff)
+    # Synced once but heartbeat stopped.
+    heartbeat_stale = qs.filter(last_sync__isnull=False, last_sync__lt=cutoff)
+
+    stale_ids = list(never_synced.values_list('id', flat=True)) + list(
+        heartbeat_stale.values_list('id', flat=True)
+    )
+    if not stale_ids:
+        return 0
+    return Kiosk.objects.filter(id__in=stale_ids).update(status=Kiosk.Status.INACTIVE)
+
+
+def deactivate_kiosk_device(branch: Branch, kiosk_id: str) -> tuple[bool, str]:
+    """Owner-driven free of a kiosk capacity slot (sets status=inactive)."""
+    from rb.models import Kiosk
+
+    kiosk = Kiosk.objects.filter(branch=branch, pk=kiosk_id).first()
+    if kiosk is None:
+        return False, 'Kiosk not found for this branch.'
+    if kiosk.status != Kiosk.Status.ACTIVE:
+        return True, ''
+    kiosk.status = Kiosk.Status.INACTIVE
+    kiosk.save(update_fields=['status'])
+    return True, ''
+
+
+def count_active_kiosks(branch: Branch, *, prune: bool = True) -> int:
+    from rb.models import Kiosk
+
+    if prune:
+        prune_stale_active_kiosks(branch)
+    return Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
 
 
 def provision_branch_device_addons(
@@ -245,7 +380,8 @@ def sync_branch_device_addon_quantities(
         if addon is None:
             continue
         minimum = get_minimum_device_quantity(branch, code)
-        qty = max(qty, minimum)
+        if qty < minimum:
+            raise DeviceQuantityTooLowError(device_quantity_floor_error(code, minimum, qty))
         row, _ = BranchAddonSubscription.objects.get_or_create(
             branch=branch,
             addon=addon,
@@ -374,53 +510,69 @@ def try_acquire_device_session(
 
     Returns (True, None) on success, (False, error_message) when at capacity.
     Re-acquiring an existing session_id only refreshes TTL — existing sessions are untouched.
+    Serialized via device_slot_lock so concurrent last-slot races cannot both succeed.
     """
     if allowed <= 0:
         in_use = active_device_session_count(branch_id, device_code)
         return False, device_capacity_error_message(device_code, in_use=in_use, capacity=allowed)
 
     session_id = str(session_id)
-    sessions = _load_sessions(branch_id, device_code)
-    in_use = len(sessions)
+    try:
+        with device_slot_lock(branch_id, device_code):
+            sessions = _load_sessions(branch_id, device_code)
+            in_use = len(sessions)
 
-    if session_id not in sessions and in_use >= allowed:
-        return False, device_capacity_error_message(device_code, in_use=in_use, capacity=allowed)
+            if session_id not in sessions and in_use >= allowed:
+                return False, device_capacity_error_message(device_code, in_use=in_use, capacity=allowed)
 
-    now = time.time()
-    entry = dict(metadata or {})
-    if session_id in sessions:
-        entry = {**sessions[session_id], **entry}
-    entry.setdefault('user_id', None)
-    entry.setdefault('display_name', 'Unknown user')
-    entry.setdefault('role', 'unknown')
-    entry.setdefault('login_at', timezone.now().isoformat())
-    entry['last_seen'] = now
-    entry['expires_at'] = now + SESSION_TTL_SECONDS
-    sessions[session_id] = entry
-    _save_sessions(branch_id, device_code, sessions)
-    return True, None
+            now = time.time()
+            entry = dict(metadata or {})
+            if session_id in sessions:
+                entry = {**sessions[session_id], **entry}
+            entry.setdefault('user_id', None)
+            entry.setdefault('display_name', 'Unknown user')
+            entry.setdefault('role', 'unknown')
+            entry.setdefault('login_at', timezone.now().isoformat())
+            entry['last_seen'] = now
+            entry['expires_at'] = now + SESSION_TTL_SECONDS
+            sessions[session_id] = entry
+            _save_sessions(branch_id, device_code, sessions)
+            return True, None
+    except DeviceSlotLockTimeoutError as exc:
+        return False, exc.message
 
 
 def touch_device_session(branch_id: int, device_code: str, session_id: str) -> bool:
     """Refresh last_seen / TTL for an existing session. Returns False if missing/stale."""
-    sessions = _load_sessions(branch_id, device_code)
     session_id = str(session_id)
-    entry = sessions.get(session_id)
-    if entry is None:
+    try:
+        with device_slot_lock(branch_id, device_code):
+            sessions = _load_sessions(branch_id, device_code)
+            entry = sessions.get(session_id)
+            if entry is None:
+                return False
+            now = time.time()
+            entry = dict(entry)
+            entry['last_seen'] = now
+            entry['expires_at'] = now + SESSION_TTL_SECONDS
+            sessions[session_id] = entry
+            _save_sessions(branch_id, device_code, sessions)
+            return True
+    except DeviceSlotLockTimeoutError:
         return False
-    now = time.time()
-    entry = dict(entry)
-    entry['last_seen'] = now
-    entry['expires_at'] = now + SESSION_TTL_SECONDS
-    sessions[session_id] = entry
-    _save_sessions(branch_id, device_code, sessions)
-    return True
 
 
 def release_device_session(branch_id: int, device_code: str, session_id: str) -> None:
-    sessions = _load_sessions(branch_id, device_code)
-    sessions.pop(str(session_id), None)
-    _save_sessions(branch_id, device_code, sessions)
+    try:
+        with device_slot_lock(branch_id, device_code):
+            sessions = _load_sessions(branch_id, device_code)
+            sessions.pop(str(session_id), None)
+            _save_sessions(branch_id, device_code, sessions)
+    except DeviceSlotLockTimeoutError:
+        # Best-effort: still attempt an unlocked release so logout is not stuck forever.
+        sessions = _load_sessions(branch_id, device_code)
+        sessions.pop(str(session_id), None)
+        _save_sessions(branch_id, device_code, sessions)
 
 
 def active_device_session_count(branch_id: int, device_code: str) -> int:
@@ -453,6 +605,8 @@ def list_device_sessions(branch_id: int, device_code: str) -> list[dict[str, Any
 def build_branch_device_usage(branch: Branch) -> dict[str, Any]:
     from rb.models import Kiosk
 
+    prune_stale_active_kiosks(branch)
+
     pos_capacity = get_branch_device_total(branch, 'pos')
     kds_capacity = get_branch_device_total(branch, 'kds')
     kiosk_capacity = get_branch_device_total(branch, 'kiosk')
@@ -463,6 +617,7 @@ def build_branch_device_usage(branch: Branch) -> dict[str, Any]:
         .order_by('name')
         .values('id', 'name', 'status', 'last_sync', 'created_at')
     )
+    active_count = sum(1 for k in kiosks if k['status'] == 'active')
     for kiosk in kiosks:
         kiosk['id'] = str(kiosk['id'])
         if kiosk.get('last_sync'):
@@ -478,16 +633,19 @@ def build_branch_device_usage(branch: Branch) -> dict[str, Any]:
             'capacity': pos_capacity,
             'in_use': len(pos_sessions),
             'sessions': pos_sessions,
+            'over_capacity': len(pos_sessions) > pos_capacity,
         },
         'kds': {
             'capacity': kds_capacity,
             'in_use': len(kds_sessions),
             'sessions': kds_sessions,
+            'over_capacity': len(kds_sessions) > kds_capacity,
         },
         'kiosk': {
             'capacity': kiosk_capacity,
-            'in_use': sum(1 for k in kiosks if k['status'] == 'active'),
+            'in_use': active_count,
             'devices': kiosks,
+            'over_capacity': active_count > kiosk_capacity,
         },
     }
 
@@ -518,13 +676,13 @@ def session_metadata_for_user(user, *, role: str | None = None) -> dict[str, Any
 
 def check_can_add_active_kiosk(branch: Branch) -> tuple[bool, str]:
     allowed = get_branch_device_total(branch, 'kiosk')
-    from rb.models import Kiosk
-
-    active = Kiosk.objects.filter(branch=branch, status=Kiosk.Status.ACTIVE).count()
+    active = count_active_kiosks(branch, prune=True)
     if active >= allowed:
         return (
             False,
-            f'Kiosk limit reached ({active}/{allowed} active). Increase kiosks in Billing → Branch extras.',
+            f'Kiosk limit reached ({active}/{allowed} active). '
+            f'Deactivate an unused kiosk under Billing → Active devices, '
+            f'or increase kiosks in Billing → Branch extras.',
         )
     return True, ''
 

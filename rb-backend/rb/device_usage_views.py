@@ -9,6 +9,7 @@ from rb.saas_billing_services import restaurant_saas_live_ops_allowed
 from rb.saas_device_entitlements import (
     active_device_session_count,
     build_restaurant_device_usage,
+    deactivate_kiosk_device,
     get_branch_device_total,
     is_device_addon_code,
     new_device_session_id,
@@ -124,7 +125,11 @@ class OwnerDeviceUsageView(APIView):
 
 
 class OwnerReleaseDeviceSessionView(APIView):
-    """POST /api/restaurants/my/<restaurant_id>/device-usage/release/"""
+    """POST /api/restaurants/my/<restaurant_id>/device-usage/release/
+
+    POS/KDS: free a concurrent cache session.
+    Kiosk: deactivate a registered device (frees an entitled slot).
+    """
 
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
@@ -136,14 +141,23 @@ class OwnerReleaseDeviceSessionView(APIView):
 
         if not branch_id or not device_code or not session_id:
             return error_response('branch_id, device_code, and session_id are required.', 400)
-        if device_code not in ('pos', 'kds'):
-            return error_response('Only POS and KDS sessions can be released from this screen.', 400)
+        if device_code not in ('pos', 'kds', 'kiosk'):
+            return error_response('device_code must be pos, kds, or kiosk.', 400)
         if not is_device_addon_code(device_code):
             return error_response('Invalid device type.', 400)
 
         branch = restaurant.branches.filter(pk=branch_id).first()
         if branch is None:
             return error_response('Branch not found.', 404)
+
+        if device_code == 'kiosk':
+            ok, err = deactivate_kiosk_device(branch, session_id)
+            if not ok:
+                return error_response(err or 'Could not deactivate kiosk.', 404)
+            return success_response(
+                {'released': True, 'session_id': session_id, 'device_code': 'kiosk'},
+                message='Kiosk deactivated. That slot is free for another device.',
+            )
 
         release_device_session(int(branch_id), device_code, session_id)
         return success_response(

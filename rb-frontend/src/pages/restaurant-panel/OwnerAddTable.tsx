@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -11,11 +12,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DEFAULT_TABLE_SHAPE } from "@/constants/tableShapes";
 import { useBranchContext } from "@/hooks/useBranchContext";
+import {
+  DEFAULT_MAX_SEATS_PER_TABLE,
+  validateTableSeatCapacity,
+} from "@/lib/tableCapacityValidation";
+import { cn } from "@/lib/utils";
 import { listFloors } from "@/services/floorsService";
+import { getRestaurantSettings } from "@/services/restaurantSettings";
 import { createTable, getTableFieldError, TablesApiError } from "@/services/tablesService";
 import type { Floor } from "@/types/floor";
 import type { TableShape } from "@/types/table";
-import { cn } from "@/lib/utils";
 
 type FormErrors = {
   tableNumber?: string;
@@ -38,6 +44,14 @@ const OwnerAddTable = () => {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
 
+  const { data: settingsRes } = useQuery({
+    queryKey: ["restaurant-settings", restaurantId],
+    queryFn: () => getRestaurantSettings(restaurantId!),
+    enabled: !!restaurantId,
+  });
+  const maxSeatsPerTable =
+    settingsRes?.data?.data?.max_seats_per_table ?? DEFAULT_MAX_SEATS_PER_TABLE;
+
   const loadFloors = useCallback(async () => {
     if (!restaurantId || !branchId) return;
     setLoadingFloors(true);
@@ -59,9 +73,13 @@ const OwnerAddTable = () => {
   const validate = () => {
     const next: FormErrors = {};
     if (!tableNumber.trim()) next.tableNumber = "Table number is required";
-    if (!capacity || Number(capacity) <= 0) next.capacity = "Capacity must be greater than 0";
-    if (!minCapacity || Number(minCapacity) <= 0) next.minCapacity = "Minimum capacity must be greater than 0";
-    if (Number(minCapacity) > Number(capacity)) next.minCapacity = "Minimum cannot exceed capacity";
+    const seatErrors = validateTableSeatCapacity(
+      Number(capacity),
+      Number(minCapacity),
+      maxSeatsPerTable,
+    );
+    if (seatErrors.capacity) next.capacity = seatErrors.capacity;
+    if (seatErrors.minCapacity) next.minCapacity = seatErrors.minCapacity;
     if (!floorId) next.floor = "Select a floor";
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -91,10 +109,15 @@ const OwnerAddTable = () => {
       navigate("/restaurant-panel/tables");
     } catch (err) {
       if (err instanceof TablesApiError) {
+        const capacityError = getTableFieldError(err, "capacity");
+        const minCapacityError = getTableFieldError(err, "min_capacity");
         const fieldError = getTableFieldError(err, "table_number");
-        if (fieldError) {
-          setErrors((prev) => ({ ...prev, tableNumber: fieldError }));
-        }
+        setErrors((prev) => ({
+          ...prev,
+          ...(fieldError ? { tableNumber: fieldError } : {}),
+          ...(capacityError ? { capacity: capacityError } : {}),
+          ...(minCapacityError ? { minCapacity: minCapacityError } : {}),
+        }));
         toast.error(err.message);
       } else {
         toast.error(err instanceof Error ? err.message : "Failed to add table");
@@ -138,6 +161,9 @@ const OwnerAddTable = () => {
             <div>
               <Label>Capacity</Label>
               <Input
+                type="number"
+                min={1}
+                max={maxSeatsPerTable}
                 value={capacity}
                 onChange={(event) => {
                   setCapacity(event.target.value.replace(/[^\d]/g, ""));
@@ -146,11 +172,15 @@ const OwnerAddTable = () => {
                 placeholder="Capacity"
                 className={cn(errors.capacity ? "border-red-500 field-shake" : "")}
               />
+              <p className="mt-1 text-xs text-muted-foreground">Max {maxSeatsPerTable} seats</p>
               {errors.capacity ? <p className="mt-1 text-xs text-red-500">{errors.capacity}</p> : null}
             </div>
             <div>
               <Label>Min capacity</Label>
               <Input
+                type="number"
+                min={1}
+                max={maxSeatsPerTable}
                 value={minCapacity}
                 onChange={(event) => {
                   setMinCapacity(event.target.value.replace(/[^\d]/g, ""));
@@ -181,9 +211,8 @@ const OwnerAddTable = () => {
                 setFloorId(value);
                 setErrors((prev) => ({ ...prev, floor: undefined }));
               }}
-              disabled={loadingFloors}
             >
-              <SelectTrigger className={cn(errors.floor ? "border-red-500 field-shake" : "")}>
+              <SelectTrigger className={cn(errors.floor ? "border-red-500" : "")}>
                 <SelectValue placeholder={loadingFloors ? "Loading floors…" : "Select floor"} />
               </SelectTrigger>
               <SelectContent>
@@ -195,18 +224,11 @@ const OwnerAddTable = () => {
               </SelectContent>
             </Select>
             {errors.floor ? <p className="mt-1 text-xs text-red-500">{errors.floor}</p> : null}
-            {!loadingFloors && floors.length === 0 ? (
-              <p className="mt-1 text-xs text-amber-600">Add a floor from Tables before creating tables.</p>
-            ) : null}
           </div>
 
-          <Button
-            className="rounded-xl bg-orange-500 text-white hover:bg-orange-600"
-            disabled={saving}
-            onClick={() => void save()}
-          >
+          <Button onClick={() => void save()} disabled={saving}>
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Save Table
+            Save table
           </Button>
         </div>
       </div>

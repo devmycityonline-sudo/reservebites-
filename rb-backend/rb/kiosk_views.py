@@ -35,12 +35,11 @@ class OwnerKioskListCreateView(APIView):
 
     def post(self, request, restaurant_id, branch_id):
         branch = get_owner_branch_or_404(request.user, restaurant_id, branch_id)
-        from rb.saas_device_entitlements import check_can_add_active_kiosk
+        from django.db import transaction
 
-        ok, message = check_can_add_active_kiosk(branch)
-        if not ok:
-            return error_response(message, status.HTTP_403_FORBIDDEN)
         from rb.branch_querysets import validate_branch_allows_orders
+        from rb.models import Branch
+        from rb.saas_device_entitlements import check_can_add_active_kiosk
 
         try:
             validate_branch_allows_orders(branch, field='branch_id')
@@ -52,7 +51,15 @@ class OwnerKioskListCreateView(APIView):
         )
         if not serializer.is_valid():
             return validation_error_response(serializer.errors)
-        kiosk = serializer.save()
+
+        with transaction.atomic():
+            # Serialize capacity check + create so two concurrent creates cannot both
+            # pass when only one kiosk seat remains.
+            Branch.objects.select_for_update().get(pk=branch.pk)
+            ok, message = check_can_add_active_kiosk(branch)
+            if not ok:
+                return error_response(message, status.HTTP_403_FORBIDDEN)
+            kiosk = serializer.save()
         return success_response(
             OwnerKioskSerializer(kiosk).data,
             message='Kiosk created successfully',
