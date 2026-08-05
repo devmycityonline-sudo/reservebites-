@@ -248,24 +248,28 @@ class OwnerBranchDetailView(APIView):
         branch = serializer.save()
         if device_qty:
             from rb.device_provisioning_services import get_branch_device_quantities, sync_branch_device_allocations
-            from rb.saas_device_entitlements import sync_branch_device_addon_quantities
+            from rb.saas_device_entitlements import DeviceQuantityTooLowError, sync_branch_device_addon_quantities
 
             current = get_branch_device_quantities(branch)
             kiosk_qty = device_qty.get('kiosk_qty', current['kiosk'])
             pos_qty = device_qty.get('pos_qty', current['pos'])
             kds_qty = device_qty.get('kds_qty', current['kds'])
+            # Reject below in-use floors before mutating legacy allocations.
+            try:
+                sync_branch_device_addon_quantities(
+                    branch,
+                    kiosk_qty=kiosk_qty,
+                    pos_qty=pos_qty,
+                    kds_qty=kds_qty,
+                )
+            except DeviceQuantityTooLowError as exc:
+                return error_response(exc.message, status.HTTP_400_BAD_REQUEST)
             sync_branch_device_allocations(
                 branch,
                 kiosk_qty=kiosk_qty,
                 pos_qty=pos_qty,
                 kds_qty=kds_qty,
                 log_adjustments=True,
-            )
-            sync_branch_device_addon_quantities(
-                branch,
-                kiosk_qty=kiosk_qty,
-                pos_qty=pos_qty,
-                kds_qty=kds_qty,
             )
         return success_response(
             OwnerBranchSerializer(branch).data,

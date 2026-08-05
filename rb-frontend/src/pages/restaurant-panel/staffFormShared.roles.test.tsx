@@ -12,12 +12,12 @@ import {
 } from '@/pages/restaurant-panel/staffFormShared';
 
 describe('fixed Access Level roles', () => {
-  it('defaults to POS only when pos_manager is selected', () => {
+  it('defaults to POS register modules when pos_manager is selected', () => {
     const preset = ROLE_PRESETS.pos_manager;
     expect(preset.pos).toBe(true);
-    expect(preset.orders).toBe(false);
-    expect(preset.menu).toBe(false);
-    expect(preset.tables).toBe(false);
+    expect(preset.orders).toBe(true);
+    expect(preset.menu).toBe(true);
+    expect(preset.tables).toBe(true);
     expect(preset.reservations).toBe(false);
     expect(preset.takeaway).toBe(false);
     expect(preset.kds).toBe(false);
@@ -43,7 +43,7 @@ describe('fixed Access Level roles', () => {
 
   it('enabledPermissionLabels match Waiter and POS Manager presets', () => {
     expect(enabledPermissionLabels('waiter')).toEqual(['Tables', 'Orders']);
-    expect(enabledPermissionLabels('pos_manager')).toEqual(['POS']);
+    expect(enabledPermissionLabels('pos_manager')).toEqual(['Menu', 'Tables', 'POS', 'Orders']);
   });
 
   it('updates the main-column grid from ROLE_PRESETS for every role', () => {

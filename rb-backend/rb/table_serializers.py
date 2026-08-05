@@ -23,6 +23,43 @@ def _validate_capacity_bounds(attrs, instance=None):
         )
 
 
+def _restaurant_max_seats(branch) -> int | None:
+    if branch is None:
+        return None
+    restaurant = getattr(branch, 'restaurant', None)
+    if restaurant is None:
+        return None
+    return max(1, int(restaurant.max_seats_per_table or 12))
+
+
+def _validate_against_restaurant_max(attrs, *, branch, instance=None):
+    """Reject capacity / min_capacity above the owner's restaurant max_seats_per_table."""
+    max_seats = _restaurant_max_seats(branch)
+    if max_seats is None:
+        return
+
+    capacity = attrs.get('capacity')
+    if capacity is None and instance is not None:
+        capacity = instance.capacity
+    min_capacity = attrs.get('min_capacity')
+    if min_capacity is None and instance is not None:
+        min_capacity = instance.min_capacity
+
+    errors = {}
+    if capacity is not None and capacity > max_seats:
+        errors['capacity'] = (
+            f'Capacity cannot exceed {max_seats} seats per table '
+            f'(your restaurant maximum). Change this under Settings → Reservations.'
+        )
+    if min_capacity is not None and min_capacity > max_seats:
+        errors['min_capacity'] = (
+            f'Minimum capacity cannot exceed {max_seats} seats per table '
+            f'(your restaurant maximum). Change this under Settings → Reservations.'
+        )
+    if errors:
+        raise serializers.ValidationError(errors)
+
+
 def _validate_floor_branch(branch, floor_id):
     if floor_id is None:
         return
@@ -227,6 +264,7 @@ class TableWriteSerializer(serializers.ModelSerializer):
                     {'table_number': 'A table with this number already exists in this branch.'}
                 )
         _validate_capacity_bounds(attrs, self.instance)
+        _validate_against_restaurant_max(attrs, branch=branch, instance=self.instance)
         floor = attrs.get('floor')
         if floor is not None and branch is not None:
             _validate_floor_branch(branch, floor.id)
@@ -269,6 +307,7 @@ class TableBulkCreateSerializer(serializers.Serializer):
                 {'min_capacity': 'Minimum capacity cannot exceed maximum capacity.'}
             )
         branch = self.context.get('branch')
+        _validate_against_restaurant_max(attrs, branch=branch)
         floor_id = attrs.get('floor')
         if branch is not None and floor_id is not None:
             _validate_floor_branch(branch, floor_id)

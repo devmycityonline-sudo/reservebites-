@@ -45,6 +45,9 @@ export interface RestaurantSettings {
   temporarily_closed_until: string | null;
   max_party_size: number;
   advance_booking_days: number;
+  max_seats_per_table: number;
+  /** Active tables whose capacity exceeds the current max_seats_per_table (not auto-truncated). */
+  tables_over_max_seats_count: number;
   delivery_radius_km: number | null;
   restaurant_radius_m: number | null;
   minimum_order_amount: string | number;

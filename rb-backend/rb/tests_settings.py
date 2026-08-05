@@ -53,6 +53,15 @@ class RestaurantSettingsTests(APITestCase):
         self.assertEqual(response.data['data']['cuisine_type'], 'North Indian, Mughlai')
         self.assertEqual(response.data['data']['address'], 'Satellite Road, Ahmedabad')
         self.assertTrue(response.data['data']['service_modes']['delivery'])
+        self.assertEqual(response.data['data']['max_seats_per_table'], 12)
+        self.assertEqual(response.data['data']['tables_over_max_seats_count'], 0)
+
+    def test_owner_can_update_max_seats_per_table(self):
+        response = self.client.patch(self.url, {'max_seats_per_table': 24}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['max_seats_per_table'], 24)
+        self.restaurant.refresh_from_db()
+        self.assertEqual(self.restaurant.max_seats_per_table, 24)
 
     def test_owner_can_patch_partial_settings(self):
         response = self.client.patch(self.url, {'name': 'New Name'}, format='json')

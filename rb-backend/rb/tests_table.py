@@ -93,6 +93,85 @@ class TableManagementTests(TestCase):
         self.assertEqual(table.capacity, 6)
         self.assertEqual(table.zone, 'Patio')
 
+    def test_create_table_rejects_capacity_above_restaurant_max(self):
+        self.restaurant.max_seats_per_table = 12
+        self.restaurant.save(update_fields=['max_seats_per_table'])
+        response = self.client.post(
+            self.base_url,
+            {'table_number': 'Huge', 'capacity': 2000, 'min_capacity': 1},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        errors = response.data.get('errors') or {}
+        self.assertIn('capacity', errors)
+        self.assertIn('12', str(errors['capacity']))
+        self.assertEqual(Table.objects.count(), 0)
+
+    def test_create_table_at_max_seats_succeeds(self):
+        self.restaurant.max_seats_per_table = 12
+        self.restaurant.save(update_fields=['max_seats_per_table'])
+        response = self.client.post(
+            self.base_url,
+            {'table_number': 'T12', 'capacity': 12, 'min_capacity': 2},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['data']['capacity'], 12)
+
+    def test_create_table_rejects_zero_and_negative_capacity(self):
+        for capacity in (0, -3):
+            response = self.client.post(
+                self.base_url,
+                {'table_number': f'Bad{capacity}', 'capacity': capacity},
+                format='json',
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+
+    def test_edit_table_rejects_capacity_above_max(self):
+        table = Table.objects.create(
+            branch=self.branch,
+            table_number='T-edit',
+            capacity=4,
+            min_capacity=1,
+        )
+        self.restaurant.max_seats_per_table = 8
+        self.restaurant.save(update_fields=['max_seats_per_table'])
+        response = self.client.patch(
+            f'{self.base_url}{table.id}/',
+            {'capacity': 20},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        table.refresh_from_db()
+        self.assertEqual(table.capacity, 4)
+
+    def test_lowering_max_seats_does_not_alter_existing_tables(self):
+        table = Table.objects.create(
+            branch=self.branch,
+            table_number='Banquet',
+            capacity=20,
+            min_capacity=10,
+        )
+        settings_url = f'/api/restaurants/my/{self.restaurant.id}/settings/'
+        response = self.client.patch(
+            settings_url,
+            {'max_seats_per_table': 12},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['max_seats_per_table'], 12)
+        self.assertEqual(response.data['data']['tables_over_max_seats_count'], 1)
+        table.refresh_from_db()
+        self.assertEqual(table.capacity, 20)
+        self.assertEqual(table.min_capacity, 10)
+
+    def test_new_restaurant_default_max_seats_per_table_is_12(self):
+        self.assertEqual(self.restaurant.max_seats_per_table, 12)
+        settings_url = f'/api/restaurants/my/{self.restaurant.id}/settings/'
+        response = self.client.get(settings_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['max_seats_per_table'], 12)
+
     def test_list_excludes_soft_deleted_tables(self):
         Table.objects.create(branch=self.branch, table_number='T1', capacity=4, is_active=False)
         response = self.client.get(self.base_url)

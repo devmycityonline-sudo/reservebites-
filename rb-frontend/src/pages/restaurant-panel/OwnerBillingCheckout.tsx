@@ -145,6 +145,7 @@ const OwnerBillingCheckout = () => {
         const chargeLabel = money(
           (mandate.amount ?? 0) / 100 || preview?.grand_total || 0,
         );
+        const prefill = activation.checkout_prefill;
         await new Promise<void>((resolve, reject) => {
           void openRazorpayCheckout({
             key,
@@ -155,6 +156,13 @@ const OwnerBillingCheckout = () => {
               ? `Add-ons first cycle — ${chargeLabel}`
               : `First billing cycle — ${chargeLabel} (plan, add-ons & GST)`,
             order_id: mandate.id,
+            prefill: prefill
+              ? {
+                  name: prefill.name || undefined,
+                  email: prefill.email || undefined,
+                  contact: prefill.contact || undefined,
+                }
+              : undefined,
             theme: { color: '#ea580c' },
             handler: (response: RazorpaySuccessResponse) => {
               paymentId = response.razorpay_payment_id;

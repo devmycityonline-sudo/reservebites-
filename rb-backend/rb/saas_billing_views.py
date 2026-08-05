@@ -56,6 +56,7 @@ from rb.saas_razorpay import (
     handle_saas_addon_payment_link_webhook,
     handle_saas_razorpay_webhook_event,
     handle_saas_subscription_webhook_event,
+    saas_checkout_prefill_for_owner,
     verify_saas_mandate_payment,
 )
 from rb.kiosk_razorpay import get_razorpay_key_id, verify_razorpay_webhook_signature
@@ -261,9 +262,10 @@ class OwnerBranchAddonsView(APIView):
         if is_device_addon_code(addon.code):
             minimum = get_minimum_device_quantity(branch, addon.code)
             if qty < minimum:
+                from rb.saas_device_entitlements import device_quantity_floor_error
+
                 return error_response(
-                    f'Cannot go below {minimum}: {minimum} active kiosk(s) are still registered. '
-                    f'Deactivate them first, then set quantity to 0.',
+                    device_quantity_floor_error(addon.code, minimum, qty),
                     status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -473,10 +475,11 @@ class OwnerActivateSubscriptionView(APIView):
                     status.HTTP_502_BAD_GATEWAY,
                 )
             if not customer_id:
+                prefill = saas_checkout_prefill_for_owner(owner)
                 customer_id = create_saas_customer(
-                    name=owner.full_name or owner.username or restaurant.name,
-                    email=owner.email or '',
-                    contact=getattr(restaurant, 'phone', '') or '',
+                    name=prefill['name'] or restaurant.name,
+                    email=prefill['email'],
+                    contact=prefill['contact'],
                     restaurant_id=restaurant.id,
                 ) or ''
                 if customer_id:
@@ -500,6 +503,7 @@ class OwnerActivateSubscriptionView(APIView):
                 mandate_order = create_mandate_order(
                     amount=checkout_amount,
                     restaurant_id=restaurant.id,
+                    customer_id=customer_id,
                 )
                 if not mandate_order or not mandate_order.get('id'):
                     return error_response(
@@ -540,6 +544,7 @@ class OwnerActivateSubscriptionView(APIView):
                 'manual_offline_billing': manual_offline,
                 'free_activation': free_activation,
                 'activation_charge': str(activation_charge),
+                'checkout_prefill': saas_checkout_prefill_for_owner(owner),
                 'checkout_preview': {
                     'subtotal': str(preview.subtotal),
                     'discount_total': str(preview.discount_total),
@@ -650,10 +655,11 @@ class OwnerActivateAddonsOnlyView(APIView):
                     status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
             if not customer_id:
+                prefill = saas_checkout_prefill_for_owner(owner)
                 customer_id = create_saas_customer(
-                    name=owner.full_name or owner.username or restaurant.name,
-                    email=owner.email or '',
-                    contact=getattr(restaurant, 'phone', '') or '',
+                    name=prefill['name'] or restaurant.name,
+                    email=prefill['email'],
+                    contact=prefill['contact'],
                     restaurant_id=restaurant.id,
                 ) or ''
                 if customer_id:
@@ -671,6 +677,7 @@ class OwnerActivateAddonsOnlyView(APIView):
                 mandate_order = create_mandate_order(
                     amount=activation_charge,
                     restaurant_id=restaurant.id,
+                    customer_id=customer_id,
                 )
                 if not mandate_order or not mandate_order.get('id'):
                     return error_response(
@@ -687,6 +694,7 @@ class OwnerActivateAddonsOnlyView(APIView):
                 'manual_offline_billing': manual_offline,
                 'free_activation': free_activation,
                 'activation_charge': str(activation_charge),
+                'checkout_prefill': saas_checkout_prefill_for_owner(owner),
                 'checkout_preview': {
                     'subtotal': str(preview.subtotal),
                     'discount_total': str(preview.discount_total),
@@ -886,11 +894,29 @@ class OwnerUpdatePaymentMethodView(APIView):
 
         action = (request.data.get('action') or 'init').lower()
         if action == 'init':
-            mandate_order = create_mandate_order(amount=Decimal('1.00'), restaurant_id=restaurant.id)
+            owner = restaurant.owner
+            customer_id = sub.razorpay_customer_id
+            if not customer_id:
+                prefill = saas_checkout_prefill_for_owner(owner)
+                customer_id = create_saas_customer(
+                    name=prefill['name'] or restaurant.name,
+                    email=prefill['email'],
+                    contact=prefill['contact'],
+                    restaurant_id=restaurant.id,
+                ) or ''
+                if customer_id:
+                    sub.razorpay_customer_id = customer_id
+                    sub.save(update_fields=['razorpay_customer_id', 'updated_at'])
+            mandate_order = create_mandate_order(
+                amount=Decimal('1.00'),
+                restaurant_id=restaurant.id,
+                customer_id=customer_id or None,
+            )
             return success_response(
                 {
                     'razorpay_key_id': get_razorpay_key_id(),
                     'mandate_order': mandate_order,
+                    'checkout_prefill': saas_checkout_prefill_for_owner(owner),
                 },
                 message='Complete Razorpay authorization to update your payment method.',
             )

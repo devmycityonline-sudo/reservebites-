@@ -269,6 +269,9 @@ class Restaurant(models.Model):
     restaurant_radius_m = models.PositiveIntegerField(null=True, blank=True)
     max_party_size = models.PositiveIntegerField(default=8)
     advance_booking_days = models.PositiveIntegerField(default=30)
+    # Owner-configurable ceiling for Table.capacity / min_capacity (create/edit).
+    # Default 12 is the first-visit owner-facing prefill — not a platform hard cap.
+    max_seats_per_table = models.PositiveIntegerField(default=12)
     delivery_type = models.CharField(max_length=20, blank=True, default='')
     bank_account_number = models.CharField(max_length=20, blank=True, default='')
     ifsc_code = models.CharField(max_length=11, blank=True, default='')
@@ -352,6 +355,7 @@ class Branch(models.Model):
     address = models.TextField(blank=True, default='')
     address_line1 = models.CharField(max_length=255, blank=True, default='')
     address_line2 = models.CharField(max_length=255, blank=True, default='')
+    locality = models.CharField(max_length=100, blank=True, default='')
     city = models.CharField(max_length=100, blank=True, default='')
     state = models.CharField(max_length=100, blank=True, default='')
     pincode = models.CharField(max_length=10, blank=True, default='')

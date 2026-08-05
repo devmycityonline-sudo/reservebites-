@@ -184,7 +184,7 @@ const FLOOR_MANAGER_MODULES: (keyof StaffPermissions)[] = [
 /**
  * Floor managers (and owners on the restaurant panel) keep full table controls.
  * Waiter-level = tables access without elevated modules / manager role.
- * POS Manager (pos only) is not a floor manager.
+ * POS Manager (POS register modules) is not a floor manager.
  */
 export function isStaffFloorManager(
   perms?: StaffPermissions,

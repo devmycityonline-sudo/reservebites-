@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { INDIAN_STATES } from '@/constants/indianStates';
+import { lookupIndiaPincode } from '@/lib/indiaPincodeLookup';
 import { step3Schema } from '@/types/restaurantRegisterForm';
 import type { RegisterFormState } from '@/types/restaurantRegisterForm';
 
@@ -25,19 +26,18 @@ const Step3Location = ({ form, onChange, onBack, onNext }: Step3LocationProps) =
     const fetchPin = async () => {
       setPinLoading(true);
       try {
-        const res = await fetch(`https://api.postalpincode.in/pincode/${form.pincode}`);
-        const data = await res.json();
-        const post = data?.[0]?.PostOffice?.[0];
-        if (!cancelled && post) {
-          onChange({ city: post.District || form.city, state: post.State || form.state });
+        const status = await lookupIndiaPincode(form.pincode);
+        if (!cancelled && status.ok) {
+          onChange({
+            city: status.result.city || form.city,
+            state: status.result.stateCanonical || status.result.state || form.state,
+          });
         }
-      } catch {
-        /* ignore */
       } finally {
         if (!cancelled) setPinLoading(false);
       }
     };
-    fetchPin();
+    void fetchPin();
     return () => {
       cancelled = true;
     };

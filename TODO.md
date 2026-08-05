@@ -282,6 +282,13 @@
 - **Home/Work address uniqueness** is enforced at the application/serializer level only, not with a DB unique constraint on `(user, label)`. Low risk at current scale, but a race condition (e.g. rapid double-submit or two simultaneous requests) could theoretically create two Home/Work addresses. Consider adding a DB-level unique constraint later for stronger guarantees, alongside a data-cleanup migration for any legacy duplicates that exist by then.
 - **Also:** legacy Other-type addresses saved before this fix still show generic "Other" text until the customer edits them to add a nickname — expected, not a bug, consistent with the grandfather approach used elsewhere.
 
+## Branch address: city/state/pincode geo validation (legacy grandfather)
+- **Status:** Noted — logged 05-Aug-2026 after pincode↔state cross-validation shipped (`rb/india_pincode_lookup.py`, Owner Branch Address step).
+- **API behavior:** Geo mismatch is enforced only when a create/update **touches** `city` / `state` / `pincode`. Unrelated patches (name, hours, map coords, warehouse flag, etc.) do **not** re-validate existing postal fields — same grandfather spirit as customer address “legacy row can still be edited” for non-address changes.
+- **Owner edit form:** Save always sends the full branch payload (including address) and validates the Address step, so the next full Save after opening Edit can surface a mismatch. Opening Edit also auto-fills City/State from a successful pincode lookup, which usually soft-corrects bad data before save.
+- **Acceptable outcome:** No silent rewrite of live branch rows; fix-on-next-address-edit (or soft autofill). Optional later: one-off admin report of branches whose stored state ≠ postal lookup for pincode — not required now.
+- **Test:** `test_legacy_mismatched_branch_allows_unrelated_patch` in `rb/tests_india_pincode_lookup.py`.
+
 ## Walk-in queue: "find my spot" phone recovery (deferred)
 - **Status:** Open — deferred; logged 27-Jul-2026. **NOT built.** Lower priority; not urgent.
 - **Walk-in queue "find my spot" recovery flow (phone number lookup):** NOT built, deferred. Scope: new public endpoint `POST /api/walkin/<branch_id>/find/` with exact phone match, branch-scoped, generic 404 (no existence leak), rate-limited (5–10/min per IP), returns token only for waiting/called status. Estimate ~0.5–1 day. Covers the edge case where a guest loses their status link (cleared browser data, different device, or past the 4-hour QR-resume window). The misleading "keep page open" copy has already been fixed, which resolves the main QA-reported confusion; this recovery flow is a smaller, lower-priority follow-up, not urgent.

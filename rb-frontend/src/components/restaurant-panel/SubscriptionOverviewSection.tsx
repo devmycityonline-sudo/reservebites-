@@ -150,6 +150,13 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
           name: 'ReserveBites',
           description: '₹1 verification — update your saved payment method for plan billing.',
           order_id: mandate.id,
+          prefill: init.checkout_prefill
+            ? {
+                name: init.checkout_prefill.name || undefined,
+                email: init.checkout_prefill.email || undefined,
+                contact: init.checkout_prefill.contact || undefined,
+              }
+            : undefined,
           theme: { color: '#ea580c' },
           handler: (response: RazorpaySuccessResponse) => {
             paymentId = response.razorpay_payment_id;

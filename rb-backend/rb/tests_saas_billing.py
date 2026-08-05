@@ -645,6 +645,172 @@ class SaasActivateSubscriptionTests(APITestCase):
         self.assertEqual(sub.razorpay_subscription_id, 'sub_activate_test')
         self.assertEqual(response.data['data']['razorpay_subscription']['id'], 'sub_activate_test')
 
+    @patch('rb.saas_billing_views.saas_online_billing_required', return_value=True)
+    @patch('rb.saas_billing_views.saas_razorpay_payments_enabled', return_value=True)
+    @patch('rb.saas_billing_views.get_manual_offline_billing', return_value=False)
+    @patch('rb.saas_billing_views.create_saas_subscription')
+    @patch('rb.saas_billing_views.create_mandate_order')
+    @patch('rb.saas_billing_views.create_saas_customer', return_value='cust_owner_phone')
+    @patch('rb.saas_billing_views.ensure_razorpay_plans_for_subscription_plan')
+    def test_activate_checkout_prefill_uses_authenticated_owner_phone(
+        self,
+        _ensure_plans,
+        mock_create_customer,
+        mock_mandate,
+        mock_subscription,
+        *_mocks,
+    ):
+        self.owner.phone = '9694943194'
+        self.owner.full_name = 'Owner One'
+        self.owner.save(update_fields=['phone', 'full_name'])
+        mock_mandate.return_value = {'id': 'order_prefill', 'amount': 100, 'currency': 'INR'}
+        mock_subscription.return_value = {'id': 'sub_prefill'}
+
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/saas/activate/',
+            {'plan_id': self.plan.id, 'billing_cycle': 'monthly'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        prefill = response.data['data']['checkout_prefill']
+        self.assertEqual(prefill['contact'], '+919694943194')
+        self.assertEqual(prefill['email'], self.owner.email)
+        self.assertEqual(prefill['name'], 'Owner One')
+        mock_create_customer.assert_called_once()
+        customer_kwargs = mock_create_customer.call_args.kwargs
+        self.assertEqual(customer_kwargs['contact'], '+919694943194')
+        self.assertEqual(customer_kwargs['email'], self.owner.email)
+        mock_mandate.assert_called_once()
+        self.assertEqual(mock_mandate.call_args.kwargs.get('customer_id'), 'cust_owner_phone')
+
+    @patch('rb.saas_billing_views.saas_online_billing_required', return_value=True)
+    @patch('rb.saas_billing_views.saas_razorpay_payments_enabled', return_value=True)
+    @patch('rb.saas_billing_views.get_manual_offline_billing', return_value=False)
+    @patch('rb.saas_billing_views.create_saas_subscription')
+    @patch('rb.saas_billing_views.create_mandate_order')
+    @patch('rb.saas_billing_views.create_saas_customer', return_value='cust_b')
+    @patch('rb.saas_billing_views.ensure_razorpay_plans_for_subscription_plan')
+    def test_activate_prefill_follows_owner_phone_update_not_stale_value(
+        self,
+        _ensure_plans,
+        mock_create_customer,
+        mock_mandate,
+        mock_subscription,
+        *_mocks,
+    ):
+        """Existing razorpay_customer_id must still return CURRENT owner phone in prefill."""
+        sub = RestaurantSubscription.objects.get(restaurant=self.restaurant)
+        sub.razorpay_customer_id = 'cust_existing'
+        sub.save(update_fields=['razorpay_customer_id', 'updated_at'])
+
+        self.owner.phone = '9012345678'
+        self.owner.save(update_fields=['phone'])
+        mock_mandate.return_value = {'id': 'order_fresh', 'amount': 100, 'currency': 'INR'}
+        mock_subscription.return_value = {'id': 'sub_fresh'}
+
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/saas/activate/',
+            {'plan_id': self.plan.id, 'billing_cycle': 'monthly'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['data']['checkout_prefill']['contact'], '+919012345678')
+        # Customer already existed — do not recreate with stale empty restaurant.phone.
+        mock_create_customer.assert_not_called()
+
+    @patch('rb.saas_billing_views.get_razorpay_key_id', return_value='rzp_test_key')
+    @patch('rb.saas_billing_views.create_mandate_order')
+    def test_payment_method_update_prefill_is_owner_phone(self, mock_mandate, _key):
+        sub = RestaurantSubscription.objects.get(restaurant=self.restaurant)
+        sub.status = RestaurantSubscription.Status.ACTIVE
+        sub.plan = self.plan
+        sub.razorpay_customer_id = 'cust_pm'
+        sub.save(update_fields=['status', 'plan', 'razorpay_customer_id', 'updated_at'])
+        self.owner.phone = '9876501234'
+        self.owner.save(update_fields=['phone'])
+        mock_mandate.return_value = {'id': 'order_pm', 'amount': 100, 'currency': 'INR'}
+
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/saas/payment-method/update/',
+            {'action': 'init'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['data']['checkout_prefill']['contact'], '+919876501234')
+
+
+class SaasCheckoutPrefillIsolationTests(APITestCase):
+    """Two owners in the same browser session must never share checkout contact."""
+
+    def setUp(self):
+        PlatformSettings.get_solo()
+        self.plan = SubscriptionPlan.objects.create(
+            name='Isolation Plan',
+            tier='isolation_plan',
+            price_monthly_per_branch=Decimal('1000.00'),
+            price_annual_per_branch=Decimal('10000.00'),
+            razorpay_plan_id_monthly='plan_iso',
+        )
+
+    def _owner_client(self, username, email, phone):
+        owner = UserModel.objects.create_user(
+            username=username,
+            email=email,
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+            phone=phone,
+            full_name=username,
+        )
+        restaurant = Restaurant.objects.create(
+            name=f'Rest {username}',
+            slug=f'rest-{username}',
+            owner=owner,
+            is_active=True,
+            approval_status='approved',
+        )
+        Branch.objects.create(
+            restaurant=restaurant,
+            branch_code=f'br-{username}',
+            name='Main',
+            city='Pune',
+            is_active=True,
+        )
+        create_trial_subscription(restaurant)
+        client = APIClient()
+        token = RefreshToken.for_user(owner)
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {token.access_token}')
+        return owner, restaurant, client
+
+    @patch('rb.saas_billing_views.saas_online_billing_required', return_value=True)
+    @patch('rb.saas_billing_views.saas_razorpay_payments_enabled', return_value=True)
+    @patch('rb.saas_billing_views.get_manual_offline_billing', return_value=False)
+    @patch('rb.saas_billing_views.create_saas_subscription', return_value={'id': 'sub_iso'})
+    @patch('rb.saas_billing_views.create_mandate_order', return_value={'id': 'ord_iso', 'amount': 100})
+    @patch('rb.saas_billing_views.create_saas_customer', return_value='cust_iso')
+    @patch('rb.saas_billing_views.ensure_razorpay_plans_for_subscription_plan')
+    def test_two_owners_get_distinct_checkout_contacts(self, *_mocks):
+        _owner_a, rest_a, client_a = self._owner_client('iso-a', 'iso-a@ex.com', '9111111111')
+        _owner_b, rest_b, client_b = self._owner_client('iso-b', 'iso-b@ex.com', '9222222222')
+
+        res_a = client_a.post(
+            f'/api/restaurants/my/{rest_a.id}/saas/activate/',
+            {'plan_id': self.plan.id, 'billing_cycle': 'monthly'},
+            format='json',
+        )
+        res_b = client_b.post(
+            f'/api/restaurants/my/{rest_b.id}/saas/activate/',
+            {'plan_id': self.plan.id, 'billing_cycle': 'monthly'},
+            format='json',
+        )
+        self.assertEqual(res_a.status_code, status.HTTP_200_OK, res_a.data)
+        self.assertEqual(res_b.status_code, status.HTTP_200_OK, res_b.data)
+        self.assertEqual(res_a.data['data']['checkout_prefill']['contact'], '+919111111111')
+        self.assertEqual(res_b.data['data']['checkout_prefill']['contact'], '+919222222222')
+        self.assertNotEqual(
+            res_a.data['data']['checkout_prefill']['contact'],
+            res_b.data['data']['checkout_prefill']['contact'],
+        )
+
 
 class SaasLiveOpsApiEnforcementTests(APITestCase):
     def setUp(self):

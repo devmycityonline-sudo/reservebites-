@@ -37,10 +37,11 @@ export const ROLE_PRESETS: Record<StaffRole, StaffPermissions> = {
     kds: true,
     inventory: true,
   },
+  // Needs menu/tables/orders so the POS UI can load categories, floor plan, and live orders.
   pos_manager: {
-    orders: false,
-    menu: false,
-    tables: false,
+    orders: true,
+    menu: true,
+    tables: true,
     reservations: false,
     takeaway: false,
     pos: true,
@@ -62,7 +63,7 @@ export const ROLES: {
     id: 'pos_manager',
     label: 'POS Manager',
     icon: '💳',
-    description: 'Point of sale access only',
+    description: 'POS register — menu, tables & orders',
   },
 ];
 

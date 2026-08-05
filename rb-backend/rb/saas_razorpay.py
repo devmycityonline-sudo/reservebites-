@@ -25,19 +25,41 @@ def _auth():
     )
 
 
+def normalize_saas_billing_contact(raw: str | None) -> str:
+    """Normalize owner phone for Razorpay customer/prefill (E.164-ish +91 for 10-digit IN mobiles)."""
+    digits = ''.join(ch for ch in (raw or '') if ch.isdigit())
+    if digits.startswith('91') and len(digits) >= 12:
+        digits = digits[-10:]
+    if len(digits) == 10:
+        return f'+91{digits}'
+    return digits[:15]
+
+
+def saas_checkout_prefill_for_owner(owner) -> dict[str, str]:
+    """Contact shown in Razorpay checkout — always from the authenticated restaurant owner."""
+    return {
+        'name': ((getattr(owner, 'full_name', None) or getattr(owner, 'username', None) or '')[:120]),
+        'email': (getattr(owner, 'email', None) or '')[:254],
+        'contact': normalize_saas_billing_contact(getattr(owner, 'phone', None)),
+    }
+
+
 def create_saas_customer(*, name: str, email: str, contact: str, restaurant_id: int) -> str | None:
     if not razorpay_configured():
         return None
+    payload = {
+        'name': name[:120],
+        'email': email,
+        'fail_existing': '0',
+        'notes': {'restaurant_id': str(restaurant_id)},
+    }
+    normalized = normalize_saas_billing_contact(contact)
+    if normalized:
+        payload['contact'] = normalized[:15]
     response = requests.post(
         f'{RAZORPAY_API}/customers',
         auth=_auth(),
-        json={
-            'name': name[:120],
-            'email': email,
-            'contact': contact[:15],
-            'fail_existing': '0',
-            'notes': {'restaurant_id': str(restaurant_id)},
-        },
+        json=payload,
         timeout=20,
     )
     if response.status_code not in (200, 201):
@@ -185,23 +207,31 @@ def create_addon_payment_link(
     }
 
 
-def create_mandate_order(*, amount: Decimal, restaurant_id: int) -> dict | None:
+def create_mandate_order(
+    *,
+    amount: Decimal,
+    restaurant_id: int,
+    customer_id: str | None = None,
+) -> dict | None:
     """Razorpay order for SaaS activation checkout (first cycle or ₹1 card re-verify)."""
     if not razorpay_configured():
         return None
     amount_paise = max(100, int(amount * 100))  # Razorpay minimum ₹1
+    payload: dict = {
+        'amount': amount_paise,
+        'currency': 'INR',
+        'receipt': f'saas-mandate-{restaurant_id}'[:40],
+        'notes': {'restaurant_id': str(restaurant_id), 'kind': 'saas_mandate'},
+        'payment': {
+            'capture': 'automatic',
+        },
+    }
+    if customer_id:
+        payload['customer_id'] = customer_id
     response = requests.post(
         f'{RAZORPAY_API}/orders',
         auth=_auth(),
-        json={
-            'amount': amount_paise,
-            'currency': 'INR',
-            'receipt': f'saas-mandate-{restaurant_id}'[:40],
-            'notes': {'restaurant_id': str(restaurant_id), 'kind': 'saas_mandate'},
-            'payment': {
-                'capture': 'automatic',
-            },
-        },
+        json=payload,
         timeout=20,
     )
     if response.status_code not in (200, 201):

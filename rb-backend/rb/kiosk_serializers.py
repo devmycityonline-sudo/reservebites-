@@ -108,17 +108,27 @@ class OwnerKioskUpdateSerializer(serializers.ModelSerializer):
         allowed = {choice for choice, _ in Kiosk.Status.choices}
         if value not in allowed:
             raise serializers.ValidationError('Invalid kiosk status.')
-        if (
-            value == Kiosk.Status.ACTIVE
-            and self.instance
-            and self.instance.status != Kiosk.Status.ACTIVE
-        ):
-            from rb.saas_device_entitlements import check_can_add_active_kiosk
-
-            ok, message = check_can_add_active_kiosk(self.instance.branch)
-            if not ok:
-                raise serializers.ValidationError(message)
         return value
+
+    def update(self, instance, validated_data):
+        new_status = validated_data.get('status', instance.status)
+        activating = (
+            new_status == Kiosk.Status.ACTIVE and instance.status != Kiosk.Status.ACTIVE
+        )
+        if not activating:
+            return super().update(instance, validated_data)
+
+        from django.db import transaction
+
+        from rb.models import Branch
+        from rb.saas_device_entitlements import check_can_add_active_kiosk
+
+        with transaction.atomic():
+            Branch.objects.select_for_update().get(pk=instance.branch_id)
+            ok, message = check_can_add_active_kiosk(instance.branch)
+            if not ok:
+                raise serializers.ValidationError({'status': message})
+            return super().update(instance, validated_data)
 
 
 class KioskActivateSerializer(serializers.Serializer):

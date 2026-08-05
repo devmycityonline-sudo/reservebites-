@@ -188,7 +188,7 @@ class StaffManagementTests(APITestCase):
             ('waiter', ('orders', 'tables')),
             ('manager', ('orders', 'menu', 'pos', 'inventory')),
             ('kitchen', ('kds', 'menu', 'takeaway', 'inventory')),
-            ('pos_manager', ('pos',)),
+            ('pos_manager', ('pos', 'menu', 'tables', 'orders')),
         ):
             with self.subTest(role=access_role):
                 username = f'role_{access_role}'
