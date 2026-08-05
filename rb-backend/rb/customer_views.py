@@ -104,20 +104,31 @@ class CartItemUpdateView(APIView):
         if not item:
             return Response({'detail': 'Item not found.'}, status=404)
 
+        update_fields = []
         qty = request.data.get('quantity')
         if qty is not None:
             qty = int(qty)
             max_qty = getattr(settings, 'CART_MAX_ITEM_QUANTITY', 20)
             if qty <= 0:
                 item.delete()
-            elif qty > max_qty:
+                from rb.order_models import Cart
+                cart = Cart.objects.get(user=request.user)
+                return Response(CartReadSerializer(cart, context={'request': request}).data)
+            if qty > max_qty:
                 return Response(
                     {'quantity': [f'Maximum {max_qty} of this item per order.']},
                     status=400,
                 )
-            else:
-                item.quantity = qty
-                item.save(update_fields=['quantity'])
+            item.quantity = qty
+            update_fields.append('quantity')
+
+        if 'special_instructions' in request.data:
+            note = request.data.get('special_instructions')
+            item.special_instructions = ('' if note is None else str(note))[:500]
+            update_fields.append('special_instructions')
+
+        if update_fields:
+            item.save(update_fields=update_fields)
 
         from rb.order_models import Cart
         cart = Cart.objects.get(user=request.user)

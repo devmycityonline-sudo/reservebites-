@@ -12,14 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   getSavedCustomization,
   matchesSavedCustomization,
   saveCustomization,
 } from "@/lib/itemCustomizationMemory";
+import { getMenuItemImage, MENU_ITEM_IMAGE_FALLBACK } from "@/lib/menuItemImage";
 import type { APIMenuItem, AddToCartPayload } from "@/types/customer";
 import { MAX_ITEM_QUANTITY } from "@/lib/constants";
 
@@ -74,7 +73,6 @@ const MenuItemCustomizeSheet = ({
   const [variantId, setVariantId] = useState<string>("");
   const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
   const [quantity, setQuantity] = useState(1);
-  const [instructions, setInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const isCombo = item?.item_type === "combo";
@@ -85,7 +83,6 @@ const MenuItemCustomizeSheet = ({
       setVariantId("");
       setSelectedAddons([]);
       setQuantity(Math.min(MAX_ITEM_QUANTITY, Math.max(1, initialValues?.quantity ?? 1)));
-      setInstructions(initialValues?.special_instructions ?? "");
       return;
     }
     const saved = initialValues
@@ -106,8 +103,7 @@ const MenuItemCustomizeSheet = ({
     setVariantId(defaultVariant ? String(defaultVariant.id) : "");
     setSelectedAddons(saved?.selected_addons ?? []);
     setQuantity(Math.min(MAX_ITEM_QUANTITY, Math.max(1, initialValues?.quantity ?? 1)));
-    setInstructions(saved?.special_instructions ?? "");
-  }, [item, open, initialValues]);
+  }, [item, open, initialValues, isCombo]);
 
   const isLastOrdered = useMemo(() => {
     if (!item) return false;
@@ -201,13 +197,13 @@ const MenuItemCustomizeSheet = ({
         variant_id: vId,
         quantity,
         selected_addons: selectedAddons,
-        special_instructions: instructions.trim(),
+        special_instructions: "",
         service_type: serviceType,
       });
       saveCustomization(item.id, {
         variant_id: vId,
         selected_addons: selectedAddons,
-        special_instructions: instructions.trim(),
+        special_instructions: "",
       });
       onOpenChange(false);
     } finally {
@@ -220,6 +216,19 @@ const MenuItemCustomizeSheet = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <div className="-mx-6 -mt-6 mb-4 overflow-hidden rounded-t-lg">
+          <img
+            src={getMenuItemImage(item.image)}
+            alt={item.name}
+            className="h-44 w-full object-cover sm:h-52"
+            onError={(e) => {
+              if (e.currentTarget.src !== MENU_ITEM_IMAGE_FALLBACK) {
+                e.currentTarget.src = MENU_ITEM_IMAGE_FALLBACK;
+              }
+            }}
+          />
+        </div>
+
         <DialogHeader>
           <div className="flex items-center gap-2">
             <DialogTitle>{item.name}</DialogTitle>
@@ -230,7 +239,9 @@ const MenuItemCustomizeSheet = ({
             ) : null}
           </div>
           <DialogDescription>
-            {isCombo ? "Fixed combo — includes the items below" : item.description || "Customize your order"}
+            {isCombo
+              ? "Fixed combo — includes the items below"
+              : item.description || "Choose options and add to your order"}
           </DialogDescription>
         </DialogHeader>
 
@@ -348,17 +359,6 @@ const MenuItemCustomizeSheet = ({
             </section>
           ))
             : null}
-
-          <section>
-            <Label className="text-sm font-semibold">Special instructions</Label>
-            <Textarea
-              className="mt-2"
-              placeholder="E.g. less spicy, no onion..."
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              rows={2}
-            />
-          </section>
 
           <section className="rounded-xl border bg-muted/40 p-3">
             <div className="flex items-center justify-between">

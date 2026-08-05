@@ -39,6 +39,7 @@ import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { getRestaurantOffersPath } from "@/lib/restaurantBranch";
@@ -69,7 +70,7 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
+  const { items, addItem, updateQuantity, updateSpecialInstructions, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
   const {
     ensureCartBranch,
     switchDialogOpen,
@@ -382,7 +383,7 @@ const RestaurantDetail = () => {
     [menuCategories, foodFilter],
   );
 
-  // Deep-link from dish carousel / search: scroll to ?item= and briefly highlight.
+  // Deep-link from dish carousel / search: scroll to ?item=, highlight, open add/customize popup.
   useEffect(() => {
     if (!deepLinkItemId || menuLoading || pageLoading || menuCategories.length === 0) return;
     if (deepLinkHandledRef.current === deepLinkItemId) return;
@@ -392,10 +393,15 @@ const RestaurantDetail = () => {
     );
     if (!parentCategory) return;
 
+    const targetItem = parentCategory.items.find((item) => item.id === deepLinkItemId);
+    if (!targetItem) return;
+
     deepLinkHandledRef.current = deepLinkItemId;
     setFoodFilter("all");
     setActiveCategory(String(parentCategory.id));
     setHighlightedItemId(deepLinkItemId);
+    setCustomizeItem(targetItem);
+    setCustomizeOpen(true);
 
     const timer = window.setTimeout(() => {
       const el = menuItemRefs.current[deepLinkItemId];
@@ -655,32 +661,6 @@ const RestaurantDetail = () => {
     await addToCart(payload, customizeItem, customizeItem.name);
   };
 
-  const handleAddItem = async (item: APIMenuItem, options?: { skipGuard?: boolean }) => {
-    if (!selectedBranchId || !restaurant) return;
-
-    if (orderingDisabled) {
-      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
-      return;
-    }
-
-    if (!options?.skipGuard) {
-      const allowed = await guardCurrentBranch();
-      if (!allowed) return;
-    }
-
-    const payload: AddToCartPayload = {
-      branch_id: selectedBranchId,
-      menu_item_id: item.id,
-      variant_id: null,
-      quantity: 1,
-      selected_addons: [],
-      special_instructions: "",
-      service_type: cartServiceType,
-    };
-
-    await addToCart(payload, item, item.name);
-  };
-
   const openCustomizeOrAdd = async (item: APIMenuItem) => {
     if (!selectedBranchId || !restaurant) return;
 
@@ -692,12 +672,8 @@ const RestaurantDetail = () => {
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
 
-    if (itemNeedsCustomization(item)) {
-      setCustomizeItem(item);
-      setCustomizeOpen(true);
-      return;
-    }
-    void handleAddItem(item, { skipGuard: true });
+    setCustomizeItem(item);
+    setCustomizeOpen(true);
   };
 
   const handleDecreaseItem = async (menuItemId: number) => {
@@ -1210,10 +1186,22 @@ const RestaurantDetail = () => {
                             initial={{ opacity: 0, y: 10 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
+                            role="button"
+                            tabIndex={orderingDisabled ? -1 : 0}
+                            onClick={() => {
+                              if (!orderingDisabled) void openCustomizeOrAdd(item);
+                            }}
+                            onKeyDown={(event) => {
+                              if (orderingDisabled) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                void openCustomizeOrAdd(item);
+                              }
+                            }}
                             className={cn(
-                              "group flex items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
+                              "group flex cursor-pointer items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
                               orderingDisabled
-                                ? "border-gray-300 bg-gray-200/80"
+                                ? "cursor-not-allowed border-gray-300 bg-gray-200/80"
                                 : isHighlighted
                                   ? "border-[#f05a28] bg-[#fff7f4] shadow-md ring-2 ring-[#f05a28]/30"
                                   : "border-gray-100/90 bg-white hover:border-orange-100 hover:shadow-md hover:shadow-orange-500/5",
@@ -1281,6 +1269,7 @@ const RestaurantDetail = () => {
                                     "absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border px-1 py-0.5 shadow-md",
                                     orderingDisabled ? "border-gray-300 bg-gray-300/95" : "border-orange-100 bg-white/95",
                                   )}
+                                  onClick={(event) => event.stopPropagation()}
                                 >
                                   <button
                                     type="button"
@@ -1313,7 +1302,10 @@ const RestaurantDetail = () => {
                                 <button
                                   type="button"
                                   disabled={orderingDisabled}
-                                  onClick={() => void openCustomizeOrAdd(item)}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void openCustomizeOrAdd(item);
+                                  }}
                                   className={cn(
                                     "absolute -bottom-2 -right-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transition-all duration-200",
                                     orderingDisabled
@@ -1421,30 +1413,47 @@ const RestaurantDetail = () => {
                       <p className="text-sm text-gray-500">Add items from the menu to get started.</p>
                     ) : (
                       <>
-                        <ul className="max-h-64 space-y-3 overflow-y-auto">
+                        <ul className="max-h-72 space-y-4 overflow-y-auto">
                           {restaurantCartItems.map((ci) => (
-                            <li key={ci.id} className="flex items-center gap-3 text-sm">
-                              <img
-                                src={getMenuItemImage(ci.menu_item_image)}
-                                alt={ci.menu_item_name}
-                                className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
-                                onError={(e) => {
-                                  const fallback = getMenuItemImage(null);
-                                  if (e.currentTarget.src !== fallback) {
-                                    e.currentTarget.src = fallback;
-                                  }
+                            <li key={ci.id} className="space-y-2 text-sm">
+                              <div className="flex items-center gap-3">
+                                <img
+                                  src={getMenuItemImage(ci.menu_item_image)}
+                                  alt={ci.menu_item_name}
+                                  className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
+                                  onError={(e) => {
+                                    const fallback = getMenuItemImage(null);
+                                    if (e.currentTarget.src !== fallback) {
+                                      e.currentTarget.src = fallback;
+                                    }
+                                  }}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
+                                  {ci.variant_name ? (
+                                    <p className="truncate text-[11px] text-gray-500">{ci.variant_name}</p>
+                                  ) : null}
+                                  <p className="mt-0.5 text-xs font-medium text-gray-500">Qty {ci.quantity}</p>
+                                </div>
+                                <span className="shrink-0 font-bold text-gray-900">
+                                  ₹{formatMoneyAmount(ci.item_total)}
+                                </span>
+                              </div>
+                              <Textarea
+                                rows={2}
+                                className="min-h-[2.5rem] resize-none text-xs"
+                                placeholder="Special instructions (e.g. less spicy)"
+                                defaultValue={ci.special_instructions || ""}
+                                key={`${ci.id}-${ci.special_instructions || ""}`}
+                                onBlur={(event) => {
+                                  const next = event.target.value.trim();
+                                  const prev = (ci.special_instructions || "").trim();
+                                  if (next === prev) return;
+                                  void updateSpecialInstructions(ci.id, next).catch(() => {
+                                    toast.error("Could not save instructions");
+                                  });
                                 }}
                               />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
-                                {ci.variant_name ? (
-                                  <p className="truncate text-[11px] text-gray-500">{ci.variant_name}</p>
-                                ) : null}
-                                <p className="mt-0.5 text-xs font-medium text-gray-500">Qty {ci.quantity}</p>
-                              </div>
-                              <span className="shrink-0 font-bold text-gray-900">
-                                ₹{formatMoneyAmount(ci.item_total)}
-                              </span>
                             </li>
                           ))}
                         </ul>

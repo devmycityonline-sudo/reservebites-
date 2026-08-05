@@ -21,6 +21,8 @@ import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import type { MarketplaceOffer } from "@/types/offer";
 
 const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
+/** Home strip preview; full list is on /offers. */
+const HOME_TOP_OFFERS_PREVIEW = 8;
 
 const Index = () => {
   const navigate = useNavigate();
@@ -39,8 +41,7 @@ const Index = () => {
     return PLACEHOLDER_CITIES.has(trimmed.toLowerCase()) ? undefined : trimmed;
   }, [location?.city]);
 
-  /** Only show “See all” when home is truncated or the strip is long enough to justify it. */
-  const showSeeAllOffers = topOffersTotal > topOffers.length || topOffers.length > 4;
+  const showSeeAllOffers = !topOffersLoading && topOffersTotal > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -110,8 +111,9 @@ const Index = () => {
           data = (await offerApi.listMarketplace("delivery")).data;
         }
         if (!cancelled) {
-          setTopOffersTotal(data.length);
-          setTopOffers(data.slice(0, 8));
+          const list = Array.isArray(data) ? data : [];
+          setTopOffersTotal(list.length);
+          setTopOffers(list.slice(0, HOME_TOP_OFFERS_PREVIEW));
         }      } catch {
         if (!cancelled) {
           setTopOffers([]);
@@ -167,11 +169,11 @@ const Index = () => {
               </h2>
               <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals near you</p>
             </div>
-            {!topOffersLoading && showSeeAllOffers ? (
+            {showSeeAllOffers ? (
               <button
                 type="button"
-                onClick={() => navigate("/delivery")}
-                className="rb-focus-ring shrink-0 text-sm font-medium text-primary hover:underline"
+                onClick={() => navigate("/offers")}
+                className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-colors hover:bg-brand-soft hover:underline"
               >
                 See all offers
               </button>
@@ -189,7 +191,10 @@ const Index = () => {
               aria-label="Top offers"
               seeAll={
                 showSeeAllOffers
-                  ? { label: "See all", onClick: () => navigate("/delivery") }
+                  ? {
+                      label: "See all offers",
+                      onClick: () => navigate("/offers"),
+                    }
                   : undefined
               }
             >

@@ -45,6 +45,8 @@ type DishSearchCardProps = {
   quantity: number;
   isLoading?: boolean;
   variant?: "default" | "carousel";
+  /** Service mode for restaurant deep-link (e.g. delivery). */
+  mode?: string;
   onAdd: () => void;
   onIncrease: () => void;
   onDecrease: () => void;
@@ -137,6 +139,7 @@ const DishSearchCard = ({
   quantity,
   isLoading = false,
   variant = "default",
+  mode,
   onAdd,
   onIncrease,
   onDecrease,
@@ -160,6 +163,7 @@ const DishSearchCard = ({
 
   const dishDetailPath = getRestaurantDetailPath(dish.restaurant_slug, dish.branch_id, {
     item: dish.id,
+    ...(mode ? { mode } : {}),
   });
 
   if (isCarousel) {

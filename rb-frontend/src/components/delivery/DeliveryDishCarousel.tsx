@@ -203,6 +203,7 @@ export function DeliveryDishCarousel({
                 <DishSearchCard
                   variant="carousel"
                   dish={dish}
+                  mode="delivery"
                   quantity={getQuantity(dish.id)}
                   isLoading={actionLoadingId === dish.id}
                   onAdd={() => onAdd(dish)}

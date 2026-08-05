@@ -35,6 +35,7 @@ import NotFound from "./pages/NotFound";
 import RestaurantListing from "./pages/RestaurantListing";
 import RestaurantDetail from "./pages/RestaurantDetail";
 import RestaurantOffersPage from "./pages/RestaurantOffersPage";
+import MarketplaceOffersPage from "./pages/MarketplaceOffersPage";
 import Onboarding from "./pages/Onboarding";
 import Cart from "./pages/Cart";
 import OrderTracking from "./pages/OrderTracking";
@@ -284,6 +285,7 @@ const App = () => {
               {/* Order-mode hubs: navigating BETWEEN these with a non-empty cart must go through
                   ModeNavLink / requestNavigateToMode (useModeSwitchGuard) — raw <Link> or
                   navigate() bypasses the clear-cart confirm and will quietly regress QA. */}
+              <Route path="/offers" element={<MarketplaceOffersPage />} />
               <Route path="/delivery" element={<Delivery />} />
               <Route path="/takeaway" element={<Takeaway />} />
               <Route path="/dine-in" element={<DineIn />} />
