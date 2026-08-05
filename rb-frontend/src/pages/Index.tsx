@@ -189,14 +189,6 @@ const Index = () => {
             <HomeScrollRail
               className="mt-rb-4"
               aria-label="Top offers"
-              seeAll={
-                showSeeAllOffers
-                  ? {
-                      label: "See all offers",
-                      onClick: () => navigate("/offers"),
-                    }
-                  : undefined
-              }
             >
               {topOffers.map((deal) => (
                 <button
