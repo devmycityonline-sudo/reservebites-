@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import { SlidersHorizontal, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { publicApi } from "@/services/customerApi";
@@ -114,13 +114,13 @@ const RestaurantListing = () => {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className={RESTAURANT_CARD_GRID_CLASS}>
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-56 rounded-xl bg-muted animate-pulse" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className={RESTAURANT_CARD_GRID_CLASS}>
             {filtered.map((r) => (
               <RestaurantCard key={getRestaurantCardKey(r)} restaurant={r} />
             ))}

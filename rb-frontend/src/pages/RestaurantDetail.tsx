@@ -25,7 +25,7 @@ import PageContainer from "@/components/layout/PageContainer";
 import { publicApi, favoritesApi } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { dealApi } from "@/services/dealService";
-import { CustomerOfferCard, CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
+import { CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
 import RestaurantReviewsSection from "@/components/restaurants/RestaurantReviewsSection";
 import type { PublicRestaurantDeal } from "@/types/deal";
 import { toApiServiceType, type Offer } from "@/types/offer";
@@ -39,8 +39,10 @@ import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
+import { getRestaurantOffersPath } from "@/lib/restaurantBranch";
 import { useCartContext } from "@/components/cart/CartContext";
 import CartSwitchRestaurantDialog from "@/components/cart/CartSwitchRestaurantDialog";
 import { useCartRestaurantGuard } from "@/hooks/useCartRestaurantGuard";
@@ -58,22 +60,9 @@ import { getMenuItemImage } from "@/lib/menuItemImage";
 import { getTemporaryClosureMessage } from "@/lib/restaurantClosure";
 const ALL_CATEGORY_ID = "all";
 
-const priceRangeLabels: Record<string, string> = {
-  budget: "₹",
-  mid: "₹₹",
-  premium: "₹₹₹",
-  "": "₹₹",
-};
-
 /** Page-local visual tokens — candidate for shared restaurant-detail theme later */
 const rdCard =
   "rounded-2xl border border-gray-100/90 bg-white shadow-sm shadow-gray-200/40 transition-all duration-200";
-const rdPill =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 sm:text-sm";
-const rdPillActive =
-  "border-[#f05a28] bg-[#f05a28] text-white shadow-md shadow-orange-500/25";
-const rdPillInactive =
-  "border-gray-200 bg-gray-50 text-gray-600 hover:border-orange-200 hover:bg-orange-50/80 hover:text-gray-900";
 const rdHeroBtn =
   "h-11 w-11 rounded-full border border-white/20 bg-black/30 text-white backdrop-blur-md transition-all duration-200 hover:scale-105 hover:bg-black/50 hover:text-white active:scale-95";
 
@@ -81,7 +70,7 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { items, addItem, updateQuantity, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
+  const { items, addItem, updateQuantity, updateSpecialInstructions, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
   const {
     ensureCartBranch,
     switchDialogOpen,
@@ -117,15 +106,15 @@ const RestaurantDetail = () => {
       ? modeParam
       : "delivery";
   const offerServiceType = toApiServiceType(currentMode);
-  const offersSectionTitle = "Offers & promo codes";
+  const offersSectionTitle = "Offers";
   const offersSubtitle =
     currentMode === "dine-in"
-      ? "Promo codes for dine-in orders · tap code to copy"
+      ? "Tap a code to copy · apply at checkout"
       : currentMode === "takeaway"
-        ? "Promo codes for takeaway orders · tap code to copy"
+        ? "Tap a code to copy · apply at checkout"
         : currentMode === "drive-through"
-          ? "Promo codes for drive-through orders · tap code to copy"
-          : "Promo codes for delivery orders · tap code to copy";
+          ? "Tap a code to copy · apply at checkout"
+          : "Tap a code to copy · apply at checkout";
 
   useEffect(() => {
     if (currentMode === "dine-in") setMode("dine_in");
@@ -394,7 +383,7 @@ const RestaurantDetail = () => {
     [menuCategories, foodFilter],
   );
 
-  // Deep-link from dish carousel / search: scroll to ?item= and briefly highlight.
+  // Deep-link from dish carousel / search: scroll to ?item=, highlight, open add/customize popup.
   useEffect(() => {
     if (!deepLinkItemId || menuLoading || pageLoading || menuCategories.length === 0) return;
     if (deepLinkHandledRef.current === deepLinkItemId) return;
@@ -404,10 +393,15 @@ const RestaurantDetail = () => {
     );
     if (!parentCategory) return;
 
+    const targetItem = parentCategory.items.find((item) => item.id === deepLinkItemId);
+    if (!targetItem) return;
+
     deepLinkHandledRef.current = deepLinkItemId;
     setFoodFilter("all");
     setActiveCategory(String(parentCategory.id));
     setHighlightedItemId(deepLinkItemId);
+    setCustomizeItem(targetItem);
+    setCustomizeOpen(true);
 
     const timer = window.setTimeout(() => {
       const el = menuItemRefs.current[deepLinkItemId];
@@ -499,7 +493,13 @@ const RestaurantDetail = () => {
       ? 'Dine-in bookings unavailable'
       : '';
   const deliveryTimeLabel = "~30 min";
-  const priceRangeLabel = priceRangeLabels[restaurant?.price_range ?? ""] ?? "₹₹";
+  const avgCostForTwo =
+    restaurant?.avg_cost_for_two != null && Number(restaurant.avg_cost_for_two) > 0
+      ? Number(restaurant.avg_cost_for_two)
+      : null;
+  /** Never show bare ₹ / ₹₹ placeholders — only a real cost-for-two amount. */
+  const costLabel =
+    avgCostForTwo != null ? `₹${avgCostForTwo.toLocaleString("en-IN")} for two` : null;
   const restaurantSlug = restaurant?.slug ?? slug ?? "";
 
   const cartServiceType: AddToCartPayload["service_type"] =
@@ -567,13 +567,32 @@ const RestaurantDetail = () => {
     menuTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const offersSeeAllPath =
+    restaurantSlug && selectedBranchId
+      ? getRestaurantOffersPath(restaurantSlug, selectedBranchId, { mode: currentMode })
+      : undefined;
+
   const offerSectionProps = {
     offers: pageOffers,
     title: offersSectionTitle,
     selectedCode: cartRestaurantId === restaurant?.id ? appliedOffer?.code : undefined,
     showApply: !orderingDisabled,
     onApply: (offer: Offer) => void handleApplyOffer(offer),
+    layout: "carousel" as const,
+    seeAllTo: offersSeeAllPath,
   };
+
+  /** Deals that already map to a listed promo code — avoid showing the same offer twice. */
+  const uniquePageDeals = useMemo(() => {
+    const offerCodes = new Set(
+      pageOffers.map((offer) => offer.code.trim().toUpperCase()).filter(Boolean),
+    );
+    return pageDeals.filter((deal) => {
+      const linked = deal.linked_offer_code?.trim().toUpperCase();
+      if (!linked) return true;
+      return !offerCodes.has(linked);
+    });
+  }, [pageDeals, pageOffers]);
 
   const cartUnitPrice = (
     item: APIMenuItem,
@@ -642,32 +661,6 @@ const RestaurantDetail = () => {
     await addToCart(payload, customizeItem, customizeItem.name);
   };
 
-  const handleAddItem = async (item: APIMenuItem, options?: { skipGuard?: boolean }) => {
-    if (!selectedBranchId || !restaurant) return;
-
-    if (orderingDisabled) {
-      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
-      return;
-    }
-
-    if (!options?.skipGuard) {
-      const allowed = await guardCurrentBranch();
-      if (!allowed) return;
-    }
-
-    const payload: AddToCartPayload = {
-      branch_id: selectedBranchId,
-      menu_item_id: item.id,
-      variant_id: null,
-      quantity: 1,
-      selected_addons: [],
-      special_instructions: "",
-      service_type: cartServiceType,
-    };
-
-    await addToCart(payload, item, item.name);
-  };
-
   const openCustomizeOrAdd = async (item: APIMenuItem) => {
     if (!selectedBranchId || !restaurant) return;
 
@@ -679,12 +672,8 @@ const RestaurantDetail = () => {
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
 
-    if (itemNeedsCustomization(item)) {
-      setCustomizeItem(item);
-      setCustomizeOpen(true);
-      return;
-    }
-    void handleAddItem(item, { skipGuard: true });
+    setCustomizeItem(item);
+    setCustomizeOpen(true);
   };
 
   const handleDecreaseItem = async (menuItemId: number) => {
@@ -860,56 +849,34 @@ const RestaurantDetail = () => {
                   ) : (
                     <span className="text-white/75">{ratingSummary.countText}</span>
                   )}
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 shrink-0" />
-                    {deliveryTimeLabel}
-                  </span>
-                  <span className="font-semibold text-white">{priceRangeLabel}</span>
+                  {locationLabel ? (
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{locationLabel}</span>
+                    </span>
+                  ) : null}
+                  {currentMode !== "dine-in" ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      {deliveryTimeLabel}
+                    </span>
+                  ) : null}
+                  {costLabel ? <span className="font-semibold text-white">{costLabel}</span> : null}
                 </div>
               </div>
             </div>
           </div>
 
           <div className="mb-6 space-y-4">
-            <div className={cn(rdCard, "grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 sm:gap-3 sm:p-4")}>
-              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50/60 px-3 py-2">
-                <Star className="h-4 w-4 shrink-0 fill-[#f05a28] text-[#f05a28]" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Rating</p>
-                  <p className="truncate text-sm font-bold text-gray-900">
-                    {ratingSummary.hasReviews ? ratingSummary.avgText : "New"}
-                  </p>
-                </div>
-              </div>
-              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2">
-                <UtensilsCrossed className="h-4 w-4 shrink-0 text-[#f05a28]" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Cuisine</p>
-                  <p className="truncate text-sm font-semibold text-gray-800" title={restaurantCuisine.join(", ")}>
-                    {restaurantCuisine[0] ?? "Multi-cuisine"}
-                    {restaurantCuisine.length > 1 ? ` +${restaurantCuisine.length - 1}` : ""}
-                  </p>
-                </div>
-              </div>
-              <div className="col-span-2 flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 sm:col-span-1">
-                <MapPin className="h-4 w-4 shrink-0 text-[#f05a28]" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Location</p>
-                  <p className="truncate text-sm font-semibold text-gray-800" title={locationLabel}>
-                    {locationLabel || "Nearby"}
-                  </p>
-                </div>
-              </div>
-              <div className="flex min-h-11 items-center gap-2 rounded-xl bg-gray-50 px-3 py-2">
-                <Clock className="h-4 w-4 shrink-0 text-[#f05a28]" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Delivery</p>
-                  <p className="truncate text-sm font-semibold text-gray-800">
-                    {deliveryTimeLabel} · {priceRangeLabel}
-                  </p>
-                </div>
-              </div>
-            </div>
+            {selectedBranch ? (
+              <p className="px-0.5 text-sm text-gray-600">
+                Ordering from{" "}
+                <span className="font-semibold text-gray-900">{selectedBranch.name}</span>
+                {restaurantCuisine.length > 0 ? (
+                  <span className="text-gray-400"> · {restaurantCuisine.slice(0, 3).join(", ")}</span>
+                ) : null}
+              </p>
+            ) : null}
 
           {closureMessage ? (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-white px-4 py-3 text-sm text-amber-950 shadow-sm">
@@ -922,7 +889,7 @@ const RestaurantDetail = () => {
             </div>
           ) : null}
 
-          {pageDeals.length > 0 ? (
+          {uniquePageDeals.length > 0 ? (
             <div className={cn(rdCard, "overflow-hidden border-emerald-100/80 bg-gradient-to-br from-emerald-50/70 via-white to-white p-3 sm:p-4")}>
               <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Deals for you</p>
               {dealApplyError ? (
@@ -931,7 +898,7 @@ const RestaurantDetail = () => {
                 </p>
               ) : null}
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {pageDeals.map((deal) => (
+                {uniquePageDeals.map((deal) => (
                   <div
                     key={deal.id}
                     className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-emerald-200/80 bg-white/90 px-3 py-2 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md"
@@ -957,29 +924,6 @@ const RestaurantDetail = () => {
                       </button>
                     ) : null}
                   </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {pageOffers.length > 0 ? (
-            <div
-              className={cn(
-                rdCard,
-                "border-orange-100/80 bg-gradient-to-br from-orange-50/50 via-white to-white p-3 sm:p-4",
-                orderingDisabled && "opacity-60 grayscale",
-              )}
-            >
-              <p className="text-xs font-bold uppercase tracking-wider text-[#f05a28]">Promo codes</p>
-              <p className="mt-0.5 text-xs text-gray-500">Tap a code to copy · applies at checkout</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {pageOffers.map((offer) => (
-                  <CustomerOfferCard
-                    key={offer.id}
-                    offer={offer}
-                    compact
-                    className="min-h-11 border-orange-200/70 bg-white px-3 py-2 text-xs shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md"
-                  />
                 ))}
               </div>
             </div>
@@ -1092,18 +1036,6 @@ const RestaurantDetail = () => {
                 className={cn("mb-6", orderingDisabled && "opacity-60 grayscale")}
               />
 
-              {restaurant ? (
-                <div className="mb-6">
-                  <RestaurantReviewsSection
-                    restaurantId={restaurant.id}
-                    restaurantName={restaurant.name}
-                    branchId={selectedBranchId}
-                    avgRating={restaurant.avg_rating}
-                    reviewCount={restaurant.review_count}
-                  />
-                </div>
-              ) : null}
-
               <div
                 className={cn(
                   orderingDisabled && "rounded-2xl border border-gray-300 bg-gray-100 p-4 md:p-5",
@@ -1116,37 +1048,8 @@ const RestaurantDetail = () => {
                 <p className={cn("mt-1 text-sm", orderingDisabled ? "text-gray-500" : "text-gray-500")}>
                   {orderingDisabled
                     ? "Browse only — ordering is paused until the restaurant reopens"
-                    : selectedBranch
-                      ? `Ordering from ${selectedBranch.name}`
-                      : "Curated dishes for every craving"}
+                    : "Pick a diet filter, then browse by category"}
                 </p>
-              </div>
-
-              <div className="mb-5 flex flex-wrap items-center gap-2 px-1">
-                <span className="w-full text-[10px] font-bold uppercase tracking-wider text-gray-400 sm:w-auto sm:pr-1">
-                  Diet
-                </span>
-                {(
-                  [
-                    { id: "all" as const, label: "All", dot: null },
-                    { id: "veg" as const, label: "Veg", dot: "bg-green-600" },
-                    { id: "non_veg" as const, label: "Non-veg", dot: "bg-red-600" },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => handleFoodFilterChange(option.id)}
-                    className={cn(
-                      rdPill,
-                      "border",
-                      foodFilter === option.id ? rdPillActive : rdPillInactive,
-                    )}
-                  >
-                    {option.dot ? <span className={cn("h-2 w-2 rounded-full", option.dot)} /> : null}
-                    {option.label}
-                  </button>
-                ))}
               </div>
 
               {menuLoading ? (
@@ -1158,30 +1061,80 @@ const RestaurantDetail = () => {
 
               <div
                 className={cn(
-                  "sticky top-[7.25rem] z-10 -mx-1 mb-6 flex gap-2 overflow-x-auto rounded-2xl border px-2 py-2 scrollbar-hide md:top-[4.5rem]",
+                  "sticky top-[7.25rem] z-10 mb-6 space-y-3 rounded-2xl border px-3 py-3 scrollbar-hide md:top-[4.5rem]",
                   orderingDisabled
                     ? "border-gray-300 bg-gray-100"
                     : "border-gray-100 bg-white/95 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90",
                 )}
               >
-                {menuTabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => scrollToCategory(tab.id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200",
-                      orderingDisabled
-                        ? activeCategory === tab.id
-                          ? "bg-gray-700 text-white shadow-sm"
-                          : "bg-gray-200/80 text-gray-600 hover:bg-gray-300"
-                        : activeCategory === tab.id
-                          ? "bg-[#f05a28] text-white shadow-md shadow-orange-500/25"
-                          : "bg-gray-100 text-gray-600 hover:bg-orange-50 hover:text-gray-900",
-                    )}
-                  >
-                    {tab.name}
-                  </button>
-                ))}
+                <div
+                  className={cn(
+                    "inline-flex w-full max-w-md rounded-full p-1",
+                    orderingDisabled ? "bg-gray-200/80" : "bg-gray-100",
+                  )}
+                  role="group"
+                  aria-label="Diet filter"
+                >
+                  {(
+                    [
+                      { id: "all" as const, label: "All", tone: null },
+                      { id: "veg" as const, label: "Veg", tone: "bg-green-600" },
+                      { id: "non_veg" as const, label: "Non-veg", tone: "bg-red-600" },
+                    ] as const
+                  ).map((option) => {
+                    const active = foodFilter === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => handleFoodFilterChange(option.id)}
+                        className={cn(
+                          "inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all duration-200 sm:text-sm",
+                          active
+                            ? orderingDisabled
+                              ? "bg-gray-700 text-white shadow-sm"
+                              : "bg-white text-gray-900 shadow-sm ring-1 ring-black/5"
+                            : "text-gray-500 hover:text-gray-800",
+                        )}
+                      >
+                        {option.tone ? (
+                          <span
+                            className={cn(
+                              "inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border bg-white",
+                              option.id === "veg" ? "border-green-600" : "border-red-600",
+                            )}
+                            aria-hidden
+                          >
+                            <span className={cn("h-1.5 w-1.5 rounded-full", option.tone)} />
+                          </span>
+                        ) : null}
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 scrollbar-hide">
+                  {menuTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => scrollToCategory(tab.id)}
+                      className={cn(
+                        "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-all duration-200",
+                        orderingDisabled
+                          ? activeCategory === tab.id
+                            ? "bg-gray-700 text-white shadow-sm"
+                            : "bg-gray-200/80 text-gray-600 hover:bg-gray-300"
+                          : activeCategory === tab.id
+                            ? "bg-[#f05a28] text-white shadow-md shadow-orange-500/25"
+                            : "bg-gray-50 text-gray-600 ring-1 ring-gray-200 hover:bg-orange-50 hover:text-gray-900",
+                      )}
+                    >
+                      {tab.name}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="mb-36 space-y-8">
@@ -1233,10 +1186,22 @@ const RestaurantDetail = () => {
                             initial={{ opacity: 0, y: 10 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
+                            role="button"
+                            tabIndex={orderingDisabled ? -1 : 0}
+                            onClick={() => {
+                              if (!orderingDisabled) void openCustomizeOrAdd(item);
+                            }}
+                            onKeyDown={(event) => {
+                              if (orderingDisabled) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                void openCustomizeOrAdd(item);
+                              }
+                            }}
                             className={cn(
-                              "group flex items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
+                              "group flex cursor-pointer items-start gap-3 rounded-2xl border p-4 shadow-sm transition-all duration-200 sm:gap-4 sm:p-5",
                               orderingDisabled
-                                ? "border-gray-300 bg-gray-200/80"
+                                ? "cursor-not-allowed border-gray-300 bg-gray-200/80"
                                 : isHighlighted
                                   ? "border-[#f05a28] bg-[#fff7f4] shadow-md ring-2 ring-[#f05a28]/30"
                                   : "border-gray-100/90 bg-white hover:border-orange-100 hover:shadow-md hover:shadow-orange-500/5",
@@ -1304,6 +1269,7 @@ const RestaurantDetail = () => {
                                     "absolute -bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border px-1 py-0.5 shadow-md",
                                     orderingDisabled ? "border-gray-300 bg-gray-300/95" : "border-orange-100 bg-white/95",
                                   )}
+                                  onClick={(event) => event.stopPropagation()}
                                 >
                                   <button
                                     type="button"
@@ -1336,7 +1302,10 @@ const RestaurantDetail = () => {
                                 <button
                                   type="button"
                                   disabled={orderingDisabled}
-                                  onClick={() => void openCustomizeOrAdd(item)}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void openCustomizeOrAdd(item);
+                                  }}
                                   className={cn(
                                     "absolute -bottom-2 -right-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transition-all duration-200",
                                     orderingDisabled
@@ -1373,50 +1342,24 @@ const RestaurantDetail = () => {
               </>
               )}
               </div>
+
+              {restaurant ? (
+                <div className="mt-8 mb-6">
+                  <RestaurantReviewsSection
+                    restaurantId={restaurant.id}
+                    restaurantName={restaurant.name}
+                    branchId={selectedBranchId}
+                    avgRating={restaurant.avg_rating}
+                    reviewCount={restaurant.review_count}
+                  />
+                </div>
+              ) : null}
             </>
           )}
             </div>
 
             <aside className="hidden lg:sticky lg:top-24 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:block">
               <div className="space-y-4">
-                <div className="overflow-hidden rounded-2xl border border-gray-100/80 bg-white shadow-lg shadow-gray-200/50 ring-1 ring-black/[0.03]">
-                  <div className="h-1 bg-gradient-to-r from-[#f05a28] via-orange-400 to-orange-200" />
-                  <img
-                    src={restaurantImage}
-                    alt=""
-                    className="h-36 w-full object-cover"
-                    aria-hidden
-                  />
-                  <div className="p-5">
-                    <h3 className="font-heading text-lg font-bold text-gray-900">{restaurant.name}</h3>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600">
-                      {ratingSummary.hasReviews ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 font-semibold text-gray-900">
-                          <Star className="h-4 w-4 fill-[#f05a28] text-[#f05a28]" />
-                          {ratingSummary.avgText}
-                          <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
-                        </span>
-                      ) : (
-                        <span className="text-xs font-medium text-gray-500">{ratingSummary.countText}</span>
-                      )}
-                      <span className="text-gray-300">·</span>
-                      <span>{deliveryTimeLabel}</span>
-                      <span className="text-gray-300">·</span>
-                      <span className="font-semibold">{priceRangeLabel}</span>
-                    </div>
-                    <p className="mt-2 text-sm text-gray-500">{restaurantCuisine.join(", ")}</p>
-                    <p className="mt-2 flex items-start gap-1.5 text-sm text-gray-600">
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f05a28]" />
-                      <span>{locationLabel}</span>
-                    </p>
-                    {selectedBranch ? (
-                      <p className="mt-2 inline-flex rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-[#f05a28]">
-                        {selectedBranch.name}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-
                 {currentMode === "dine-in" ? (
                   <div className={cn(rdCard, "p-5 shadow-md")}>
                     <h4 className="font-heading text-sm font-bold text-gray-900">Dine-in</h4>
@@ -1458,6 +1401,9 @@ const RestaurantDetail = () => {
                       <h4 className={cn("font-heading text-sm font-bold", orderingDisabled ? "text-gray-600" : "text-gray-900")}>
                         Your order
                       </h4>
+                      {selectedBranch ? (
+                        <p className="mt-0.5 truncate text-xs text-gray-500">{selectedBranch.name}</p>
+                      ) : null}
                     </div>
                     <div className="p-5">
                     {orderingDisabled ? (
@@ -1467,22 +1413,56 @@ const RestaurantDetail = () => {
                       <p className="text-sm text-gray-500">Add items from the menu to get started.</p>
                     ) : (
                       <>
-                        <ul className="max-h-56 space-y-3 overflow-y-auto">
+                        <ul className="max-h-72 space-y-4 overflow-y-auto">
                           {restaurantCartItems.map((ci) => (
-                            <li key={ci.id} className="flex items-start justify-between gap-2 text-sm">
-                              <span className="text-gray-700">
-                                <span className="font-semibold text-gray-900">{ci.quantity}×</span> {ci.menu_item_name}
-                              </span>
-                              <span className="shrink-0 font-bold text-gray-900">
-                                {formatInrPrice(ci.item_total)}
-                              </span>
+                            <li key={ci.id} className="space-y-2 text-sm">
+                              <div className="flex items-center gap-3">
+                                <img
+                                  src={getMenuItemImage(ci.menu_item_image)}
+                                  alt={ci.menu_item_name}
+                                  className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
+                                  onError={(e) => {
+                                    const fallback = getMenuItemImage(null);
+                                    if (e.currentTarget.src !== fallback) {
+                                      e.currentTarget.src = fallback;
+                                    }
+                                  }}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
+                                  {ci.variant_name ? (
+                                    <p className="truncate text-[11px] text-gray-500">{ci.variant_name}</p>
+                                  ) : null}
+                                  <p className="mt-0.5 text-xs font-medium text-gray-500">Qty {ci.quantity}</p>
+                                </div>
+                                <span className="shrink-0 font-bold text-gray-900">
+                                  ₹{formatMoneyAmount(ci.item_total)}
+                                </span>
+                              </div>
+                              <Textarea
+                                rows={2}
+                                className="min-h-[2.5rem] resize-none text-xs"
+                                placeholder="Special instructions (e.g. less spicy)"
+                                defaultValue={ci.special_instructions || ""}
+                                key={`${ci.id}-${ci.special_instructions || ""}`}
+                                onBlur={(event) => {
+                                  const next = event.target.value.trim();
+                                  const prev = (ci.special_instructions || "").trim();
+                                  if (next === prev) return;
+                                  void updateSpecialInstructions(ci.id, next).catch(() => {
+                                    toast.error("Could not save instructions");
+                                  });
+                                }}
+                              />
                             </li>
                           ))}
                         </ul>
                         <div className="mt-4 border-t border-gray-100 pt-4">
                           <div className="flex items-center justify-between text-sm font-semibold text-gray-900">
                             <span>{restaurantItemCount} items</span>
-                            <span className="text-base font-bold text-[#f05a28]">{formatInrPrice(restaurantCartTotal)}</span>
+                            <span className="text-base font-bold text-[#f05a28]">
+                              ₹{formatMoneyAmount(restaurantCartTotal)}
+                            </span>
                           </div>
                           <Button
                             className={cn(

@@ -158,7 +158,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
   restaurant_owner: [
     { label: "Dashboard", path: "/restaurant-panel", icon: LayoutDashboard, end: true },
     { label: "Branches", path: "/restaurant-panel/branches", icon: Building2 },
-    { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines },
+    { label: "Live Orders", path: "/restaurant-panel/orders", icon: AudioLines, requireFeature: "kds" },
     { label: "Point of Sale", path: "/pos", icon: Monitor, plainLink: true, requireFeature: "pos" },
     { label: "Menu Management", path: "/restaurant-panel/menu", icon: SquareMenu },
     { label: "Inventory", path: "/restaurant-panel/inventory", icon: Package,

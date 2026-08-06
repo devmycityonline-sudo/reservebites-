@@ -184,7 +184,12 @@ class RestaurantSubscription(models.Model):
             self.Status.PAST_DUE,
         ):
             return False
-        if self.status in (self.Status.TRIAL, self.Status.ACTIVE):
+        # Expired trial is denied at read-time even if cron hasn't flipped status yet.
+        if self.status == self.Status.TRIAL:
+            if self.trial_ends_at and self.trial_ends_at < timezone.now():
+                return False
+            return True
+        if self.status == self.Status.ACTIVE:
             return True
         # PENDING_ACTIVATION stays locked until payment is confirmed.
         return False

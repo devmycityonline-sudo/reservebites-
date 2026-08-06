@@ -1,9 +1,12 @@
 import { useMemo } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, {
+  RestaurantCardSkeleton,
+  RESTAURANT_CARD_GRID_CLASS,
+} from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import { filterRestaurantsForDineCollection } from "@/lib/dineInCollectionFilters";
@@ -139,20 +142,31 @@ const DineCollection = () => {
 
         <section className="container mx-auto mt-4 max-w-7xl px-4 md:mt-5">
           {loading ? (
-            <div className="flex items-center justify-center py-16 text-muted-foreground">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              Loading restaurants…
+            <div className={RESTAURANT_CARD_GRID_CLASS}>
+              {Array.from({ length: 4 }).map((_, index) => (
+                <RestaurantCardSkeleton key={index} />
+              ))}
             </div>
           ) : filteredRestaurants.length === 0 ? (
-            <div className="rounded-xl border bg-white py-16 text-center">
-              <p className="text-muted-foreground">No restaurants in this collection right now.</p>
+            <div className="rounded-2xl border bg-white px-6 py-16 text-center shadow-sm">
+              <p className="font-heading text-base font-semibold text-gray-900">No restaurants here yet</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Try another collection or browse all dine-out restaurants.
+              </p>
+              <Button
+                type="button"
+                className="mt-4 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                onClick={() => navigate("/dine-in")}
+              >
+                Back to Dine In
+              </Button>
             </div>
           ) : (
             <>
               <h3 className="mb-3 text-base font-semibold text-gray-900">
                 {filteredRestaurants.length} Restaurants
               </h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className={RESTAURANT_CARD_GRID_CLASS}>
                 {filteredRestaurants.map((restaurant) => (
                   <button
                     key={`${restaurant.id}-${restaurant.branch_id}`}
@@ -165,7 +179,7 @@ const DineCollection = () => {
                       )
                     }
                     className={cn(
-                      "text-left transition-[transform,box-shadow] duration-200 ease-out",
+                      "h-full text-left transition-[transform,box-shadow] duration-200 ease-out",
                       "hover:-translate-y-1",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
                       "focus-visible:-translate-y-1",

@@ -141,7 +141,14 @@ export function DeliveryDishCarousel({
         style={{ gridTemplateColumns: `repeat(${visibleCount}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: visibleCount }).map((_, index) => (
-          <div key={index} className="h-60 min-w-0 animate-pulse rounded-2xl bg-muted sm:h-64 lg:h-72" />
+          <div key={index} className="min-w-0">
+            <div className="aspect-[5/4] w-full animate-pulse rounded-[1.25rem] bg-muted" />
+            <div className="mt-6 space-y-2 px-0.5">
+              <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+              <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+            </div>
+          </div>
         ))}
       </div>
     );
@@ -163,7 +170,10 @@ export function DeliveryDishCarousel({
         <button
           type="button"
           className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md transition hover:bg-gray-50",
+            "flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
+            "transition-[background-color,color,box-shadow] duration-200",
+            "hover:bg-brand-soft hover:text-brand-deep hover:shadow-lg",
+            "rb-focus-ring",
             !canScrollLeft && "pointer-events-none invisible",
           )}
           onClick={() => scrollPage(-1)}
@@ -193,6 +203,7 @@ export function DeliveryDishCarousel({
                 <DishSearchCard
                   variant="carousel"
                   dish={dish}
+                  mode="delivery"
                   quantity={getQuantity(dish.id)}
                   isLoading={actionLoadingId === dish.id}
                   onAdd={() => onAdd(dish)}
@@ -212,7 +223,10 @@ export function DeliveryDishCarousel({
         <button
           type="button"
           className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md transition hover:bg-gray-50",
+            "flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
+            "transition-[background-color,color,box-shadow] duration-200",
+            "hover:bg-brand-soft hover:text-brand-deep hover:shadow-lg",
+            "rb-focus-ring",
             !canScrollRight && "pointer-events-none invisible",
           )}
           onClick={() => scrollPage(1)}

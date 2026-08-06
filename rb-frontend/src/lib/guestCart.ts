@@ -282,6 +282,19 @@ export function updateGuestCartQuantity(localId: number, quantity: number): Gues
   return store;
 }
 
+export function updateGuestCartInstructions(
+  localId: number,
+  specialInstructions: string,
+): GuestCartStore | null {
+  const store = loadGuestCart();
+  if (!store) return null;
+  const line = store.items.find((item) => item.localId === localId);
+  if (!line) return store;
+  line.payload.special_instructions = specialInstructions.slice(0, 500);
+  saveGuestCart(store);
+  return store;
+}
+
 export function removeGuestCartItem(localId: number): GuestCartStore | null {
   return updateGuestCartQuantity(localId, 0);
 }

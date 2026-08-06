@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { ArrowDownAZ, ArrowUpAZ, Loader2, SearchX, Star, Store, UtensilsCrossed } from "lucide-react";
 
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, {
+  RESTAURANT_CARD_GRID_CLASS,
+  RESTAURANT_CARD_MEDIA_CLASS,
+} from "@/components/home/RestaurantCard";
 import DishSearchCard from "@/components/search/DishSearchCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -81,10 +84,10 @@ function FilterChip({
 
 function RestaurantResultsSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className={RESTAURANT_CARD_GRID_CLASS}>
       {Array.from({ length: 4 }).map((_, index) => (
         <div key={index} className="overflow-hidden rounded-xl border bg-card">
-          <Skeleton className="h-44 w-full rounded-none" />
+          <Skeleton className={cn(RESTAURANT_CARD_MEDIA_CLASS, "rounded-none")} />
           <div className="space-y-2 p-3">
             <Skeleton className="h-5 w-3/4" />
             <Skeleton className="h-3 w-1/2" />
@@ -223,7 +226,7 @@ const SearchResults = ({
             count={results.length}
             icon={<Store className="h-4 w-4 text-primary" />}
           />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className={RESTAURANT_CARD_GRID_CLASS}>
             {results.map((restaurant) => (
               <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
             ))}

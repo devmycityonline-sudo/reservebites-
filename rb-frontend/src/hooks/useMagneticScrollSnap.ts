@@ -3,6 +3,7 @@ import { type RefObject, useEffect } from "react";
 /**
  * After scroll settles, gently center the nearest [data-magnetic] child.
  * Uses scrollLeft only (no layout thrash). Respects reduced-motion.
+ * Skips while [data-programmatic-scroll] is set (arrow / code-driven scrolls).
  */
 export function useMagneticScrollSnap(
   ref: RefObject<HTMLElement | null>,
@@ -16,8 +17,10 @@ export function useMagneticScrollSnap(
     let settleTimer = 0;
     let snapping = false;
 
+    const isProgrammatic = () => el.dataset.programmaticScroll === "1";
+
     const settle = () => {
-      if (snapping) return;
+      if (snapping || isProgrammatic()) return;
       const items = Array.from(el.querySelectorAll<HTMLElement>("[data-magnetic]"));
       if (items.length === 0) return;
 
@@ -57,6 +60,7 @@ export function useMagneticScrollSnap(
     };
 
     const onScroll = () => {
+      if (isProgrammatic()) return;
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(settle, 90);
     };

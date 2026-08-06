@@ -18,6 +18,7 @@ import {
   guestCartToApi,
   loadGuestCart,
   removeGuestCartItem,
+  updateGuestCartInstructions,
   updateGuestCartQuantity,
   type AddToCartDisplayMeta,
 } from '@/lib/guestCart';
@@ -67,6 +68,7 @@ interface CartContextValue {
   addItem: (payload: AddToCartPayload, meta: AddToCartDisplayMeta) => Promise<void>;
   removeItem: (itemId: number) => Promise<void>;
   updateQuantity: (itemId: number, quantity: number) => Promise<void>;
+  updateSpecialInstructions: (itemId: number, specialInstructions: string) => Promise<void>;
   clearCart: () => Promise<void>;
   setMode: (mode: OrderMode) => void;
   refreshCart: () => Promise<void>;
@@ -384,6 +386,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setCart(res.data);
   };
 
+  const updateSpecialInstructions = async (itemId: number, specialInstructions: string) => {
+    const trimmed = specialInstructions.slice(0, 500);
+    if (!canUseServerCart) {
+      const store = updateGuestCartInstructions(itemId, trimmed);
+      setCart(store ? guestCartToApi(store) : null);
+      return;
+    }
+    const res = await cartApi.updateItemInstructions(itemId, trimmed);
+    setCart(res.data);
+  };
+
   const clearCart = async () => {
     if (canUseServerCart) {
       await cartApi.clear();
@@ -417,6 +430,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         addItem,
         removeItem,
         updateQuantity,
+        updateSpecialInstructions,
         clearCart,
         setMode,
         refreshCart: fetchCart,

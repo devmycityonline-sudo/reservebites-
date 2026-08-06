@@ -408,6 +408,19 @@
     100% { transform: rotate(0deg) translateY(0); }
   }
 
+  @keyframes home-category-marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  .home-category-marquee {
+    animation: home-category-marquee 40s linear infinite;
+  }
+
+  .group\/marquee:hover .home-category-marquee {
+    animation-play-state: paused;
+  }
+
   @keyframes home-offer-glow {
     0%, 100% { text-shadow: 0 0 0 transparent; }
     50% { text-shadow: 0 0 12px rgba(255, 109, 0, 0.55), 0 0 4px rgba(255, 109, 0, 0.35); }
@@ -485,10 +498,14 @@
     .home-pill-icon,
     .home-chip-bounce,
     .home-offer-discount,
+    .home-category-marquee,
     .home-cuisine-chip,
     .home-search-icon {
       transition-property: background-color, border-color, color, opacity, box-shadow;
       transition-duration: 150ms;
+    }
+    .home-category-marquee {
+      animation: none !important;
     }
     .home-card-lift:hover,
     .home-cta:hover,

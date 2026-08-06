@@ -6,7 +6,7 @@ import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useLocation2 } from "@/components/location/LocationContext";
 import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
-import RestaurantCard, { RestaurantCardSkeleton } from "@/components/home/RestaurantCard";
+import RestaurantCard, { RestaurantCardSkeleton, RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import CategoryMarquee from "@/components/home/CategoryMarquee";
 import HomeScrollRail from "@/components/home/HomeScrollRail";
 import { publicApi, type MarqueeCategory } from "@/services/customerApi";
@@ -21,6 +21,8 @@ import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import type { MarketplaceOffer } from "@/types/offer";
 
 const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
+/** Home strip preview; full list is on /offers. */
+const HOME_TOP_OFFERS_PREVIEW = 8;
 
 const Index = () => {
   const navigate = useNavigate();
@@ -32,11 +34,14 @@ const Index = () => {
   const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
   const [topOffers, setTopOffers] = useState<MarketplaceOffer[]>([]);
   const [topOffersLoading, setTopOffersLoading] = useState(true);
+  const [topOffersTotal, setTopOffersTotal] = useState(0);
   const cityFilter = useMemo(() => {
     const trimmed = location?.city?.trim();
     if (!trimmed) return undefined;
     return PLACEHOLDER_CITIES.has(trimmed.toLowerCase()) ? undefined : trimmed;
   }, [location?.city]);
+
+  const showSeeAllOffers = !topOffersLoading && topOffersTotal > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -105,9 +110,15 @@ const Index = () => {
         if (cityFilter && data.length === 0) {
           data = (await offerApi.listMarketplace("delivery")).data;
         }
-        if (!cancelled) setTopOffers(data.slice(0, 20));
-      } catch {
-        if (!cancelled) setTopOffers([]);
+        if (!cancelled) {
+          const list = Array.isArray(data) ? data : [];
+          setTopOffersTotal(list.length);
+          setTopOffers(list.slice(0, HOME_TOP_OFFERS_PREVIEW));
+        }      } catch {
+        if (!cancelled) {
+          setTopOffers([]);
+          setTopOffersTotal(0);
+        }
       } finally {
         if (!cancelled) setTopOffersLoading(false);
       }
@@ -156,13 +167,13 @@ const Index = () => {
               <h2 id="top-offers-heading" className="text-xl font-bold text-gray-900">
                 Top Offers Near You
               </h2>
-              <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals for delivery</p>
+              <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals near you</p>
             </div>
-            {!topOffersLoading && topOffers.length > 0 ? (
+            {showSeeAllOffers ? (
               <button
                 type="button"
-                onClick={() => navigate("/delivery")}
-                className="rb-focus-ring shrink-0 text-sm font-medium text-primary hover:underline"
+                onClick={() => navigate("/offers")}
+                className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-colors hover:bg-brand-soft hover:underline"
               >
                 See all offers
               </button>
@@ -178,7 +189,6 @@ const Index = () => {
             <HomeScrollRail
               className="mt-rb-4"
               aria-label="Top offers"
-              seeAll={{ label: "See all", onClick: () => navigate("/delivery") }}
             >
               {topOffers.map((deal) => (
                 <button
@@ -288,7 +298,7 @@ const Index = () => {
           <CityFilterHint show={cityFilterUnconfirmed} className="mt-rb-3" />
 
           {restaurantsLoading ? (
-            <div className="mt-rb-4 grid grid-cols-1 gap-rb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className={cn("mt-rb-4", RESTAURANT_CARD_GRID_CLASS)}>
               {Array.from({ length: 6 }).map((_, i) => (
                 <RestaurantCardSkeleton key={i} />
               ))}
@@ -308,7 +318,7 @@ const Index = () => {
               </button>
             </div>
           ) : (
-            <div className="mt-rb-4 grid grid-cols-1 gap-rb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className={cn("mt-rb-4", RESTAURANT_CARD_GRID_CLASS)}>
               {discoverRestaurants.map((restaurant) => (
                 <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
               ))}

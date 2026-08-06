@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   BriefcaseBusiness,
   Clock3,
@@ -20,7 +21,11 @@ import { motion, useReducedMotion } from "framer-motion";
 import dineOutImage from "@/assets/dine_out.png";
 import AppLayout from "@/components/layout/AppLayout";
 import MobileAppOnlyModal from "@/components/dine-in/MobileAppOnlyModal";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, {
+  RestaurantCardSkeleton,
+  RESTAURANT_CARD_GRID_CLASS,
+  RESTAURANT_CARD_MEDIA_CLASS,
+} from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -32,7 +37,7 @@ import {
 } from "@/hooks/useMarketplaceOffers";
 import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
 import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
-import { getRestaurantCoverImage } from "@/lib/restaurantImage";
+import { getRestaurantCoverImage, RESTAURANT_IMAGE_FALLBACK } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary, restaurantRatingValue } from "@/lib/restaurantRating";
 import type { RestaurantCard } from "@/types/customer";
 
@@ -236,10 +241,10 @@ const DineIn = () => {
 
       const offersPass = !appliedFilters.offersOnly || Boolean(restaurant.offer_badge);
 
-      const morePass =
-        !appliedFilters.outdoorSeating &&
-        (!appliedFilters.openNow || restaurant.is_open_now) &&
-        !appliedFilters.petFriendly;
+      const outdoorPass =
+        !appliedFilters.outdoorSeating ||
+        /outdoor|rooftop|patio/i.test(`${restaurant.branch_name} ${restaurant.name}`);
+      const openNowPass = !appliedFilters.openNow || restaurant.is_open_now;
 
       const vibePass = (() => {
         switch (activeVibe) {
@@ -264,7 +269,7 @@ const DineIn = () => {
         }
       })();
 
-      return cuisinePass && ratingPass && costPass && offersPass && morePass && vibePass;
+      return cuisinePass && ratingPass && costPass && offersPass && outdoorPass && openNowPass && vibePass;
     });
 
     return [...base].sort((a, b) => {
@@ -334,6 +339,30 @@ const DineIn = () => {
   return (
     <AppLayout>
       <div className="min-h-screen w-full bg-[#f8f8f8] pb-10">
+        <div className="sticky top-16 z-40 border-b bg-white/95 shadow-sm backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-6 lg:px-8 xl:px-10">
+            <div className="flex items-center gap-3">
+              <Button type="button" variant="ghost" size="icon" onClick={() => navigate(-1)}>
+                <ArrowLeft className="h-5 w-5" />
+              </Button>
+              <h1 className="font-heading text-xl font-bold">Dine In</h1>
+            </div>
+            <button
+              type="button"
+              onClick={openFilters}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#f05a28]/20 bg-[#fff4ee] px-3 py-1.5 text-xs font-semibold text-[#f05a28] transition hover:bg-[#ffe8dc]"
+            >
+              <ListFilter className="h-3.5 w-3.5" />
+              Filters
+              {appliedFilterCount > 0 ? (
+                <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f05a28] px-1.5 text-[10px] font-bold text-white">
+                  {appliedFilterCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        </div>
+
         <section className="relative mx-4 mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mx-6 md:mt-4 md:h-[260px] md:rounded-3xl lg:mx-8 lg:h-[280px] xl:mx-10">
           <img
             src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop"
@@ -400,23 +429,28 @@ const DineIn = () => {
                 className="w-full"
               />
               <p className="mt-2 text-xs text-muted-foreground">{advanceFiltered.length} results</p>
-              <div className="mt-3 overflow-y-auto max-h-[60vh] grid gap-2">
+              <div className="mt-3 max-h-[60vh] grid gap-2 overflow-y-auto">
                 {advanceFiltered.map((restaurant, idx) => (
                   <button
                     key={getRestaurantCardKey(restaurant)}
                     type="button"
                     onClick={() => handleSelectForReserve(restaurant)}
-                    className="w-full flex items-center gap-3 rounded-lg p-3 transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:bg-muted hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 text-left"
+                    className="flex w-full items-center gap-3 rounded-xl border border-transparent p-3 text-left transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-orange-100 hover:bg-orange-50/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
                   >
                     <img
                       src={getRestaurantCoverImage(restaurant) ?? getDishImage(undefined, idx)}
                       alt={restaurant.name}
-                      className="h-12 w-12 rounded-md object-cover"
+                      className="h-12 w-12 rounded-lg object-cover"
+                      onError={(e) => {
+                        if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
+                          e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
+                        }
+                      }}
                     />
                     <div className="min-w-0">
-                      <p className="font-medium text-sm truncate">{restaurant.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{getRestaurantBranchLabel(restaurant)}</p>
-                      <p className="text-xs text-muted-foreground truncate">
+                      <p className="truncate text-sm font-medium">{restaurant.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{getRestaurantBranchLabel(restaurant)}</p>
+                      <p className="truncate text-xs text-muted-foreground">
                         {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two
                         {formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).hasReviews
                           ? ` • ${formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).avgText}★`
@@ -492,100 +526,168 @@ const DineIn = () => {
         </section>
 
         <section className="mt-5 w-full px-4 md:px-6 lg:px-8 xl:px-10">
-          <div className="rounded-2xl border bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-bold text-gray-900">Top Dine-Out Collections</p>
-              <p className="text-xs text-gray-500">Tap a collection to open a dedicated restaurant list</p>
+          <div className="rounded-2xl border bg-white p-4 shadow-sm sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-gray-900">Top Dine-Out Collections</p>
+                <p className="text-xs text-gray-500">Tap a collection to open a dedicated restaurant list</p>
+              </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto scrollbar-hide">
-            <div className="flex w-max gap-3 pb-1">
-              {dineCollections.map((collection, index) => (
-                <motion.button
-                  key={collection.id}
-                  type="button"
-                  onClick={() => navigate(`/dine-in/collections/${collection.id}`)}
-                  initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-                  whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.05, duration: 0.35 }}
-                  className={cn(
-                    "group relative w-56 overflow-hidden rounded-xl border bg-white text-left shadow-sm",
-                    "transition-[transform,box-shadow] duration-200 ease-out",
-                    "hover:-translate-y-1 hover:shadow-md",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
-                    "focus-visible:-translate-y-1 focus-visible:shadow-md",
-                  )}
-                >
-                  <img
-                    src={getDishImage(collection.image, index)}
-                    alt={collection.title}
-                    className="h-32 w-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-3 text-white">
-                    <p className="line-clamp-1 text-sm font-semibold">{collection.title}</p>
-                    <p className="mt-1 line-clamp-1 text-xs text-white/90">{collection.subtitle}</p>
-                  </div>
-                </motion.button>
-              ))}
+            <div className="overflow-x-auto scrollbar-hide">
+              <div className="flex w-max gap-3 pb-1">
+                {dineCollections.map((collection, index) => (
+                  <motion.button
+                    key={collection.id}
+                    type="button"
+                    onClick={() => navigate(`/dine-in/collections/${collection.id}`)}
+                    initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+                    whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: index * 0.05, duration: 0.35 }}
+                    className={cn(
+                      "group relative w-52 shrink-0 overflow-hidden rounded-2xl border bg-white text-left shadow-sm sm:w-56",
+                      "transition-[transform,box-shadow] duration-200 ease-out",
+                      "hover:-translate-y-1 hover:shadow-md",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                      "focus-visible:-translate-y-1 focus-visible:shadow-md",
+                    )}
+                  >
+                    <div className={RESTAURANT_CARD_MEDIA_CLASS}>
+                      <img
+                        src={getDishImage(collection.image, index)}
+                        alt={collection.title}
+                        className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                        onError={(e) => {
+                          if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
+                            e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
+                          }
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 p-3 text-white">
+                        <p className="line-clamp-1 text-sm font-semibold">{collection.title}</p>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-white/90">{collection.subtitle}</p>
+                      </div>
+                    </div>
+                  </motion.button>
+                ))}
+              </div>
             </div>
-          </div>
           </div>
         </section>
 
         <section className="mt-5 w-full px-4 md:px-6 lg:px-8 xl:px-10">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-base font-semibold text-gray-900">{filteredRestaurants.length} Dine Out Restaurants</h3>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="inline-flex items-center gap-1 rounded-md text-xs font-semibold text-[#f05a28] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
-              onClick={openFilters}
+              onClick={() => setActiveVibe("all")}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                activeVibe === "all"
+                  ? "border-[#f05a28] bg-[#f05a28] text-white shadow-sm"
+                  : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
+              )}
             >
-              <ListFilter className="h-3.5 w-3.5" />
-              Refine
+              All vibes
             </button>
+            {vibePills.map((vibe) => {
+              const Icon = vibe.icon;
+              const selected = activeVibe === vibe.id;
+              return (
+                <button
+                  key={vibe.id}
+                  type="button"
+                  onClick={() => setActiveVibe(selected ? "all" : vibe.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                    selected
+                      ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28] shadow-sm"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {vibe.label}
+                </button>
+              );
+            })}
           </div>
 
-            {loading ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="h-56 rounded-xl bg-muted animate-pulse" />
-                ))}
-              </div>
-            ) : (
-            <motion.div
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-            initial="hidden"
-            animate="show"
-            variants={{
-              hidden: { opacity: 0 },
-              show: { opacity: 1, transition: { staggerChildren: 0.06 } },
-            }}
-          >
-            {filteredRestaurants.map((restaurant) => (
-              <motion.button
-                key={getRestaurantCardKey(restaurant)}
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-gray-900">
+              {filteredRestaurants.length} Dine Out Restaurants
+            </h3>
+            {appliedFilterCount > 0 ? (
+              <button
                 type="button"
-                onClick={() => {
-                  const offerCode = offerCodeMap.get(restaurant.branch_id);
-                  navigate(
-                    getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
-                      mode: "dine-in",
-                      offer: offerCode,
-                    }),
-                  );
-                }}
-                className="text-left transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 [&_a]:pointer-events-none [&_button]:pointer-events-auto"
-                variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
+                className="text-xs font-semibold text-[#f05a28] hover:underline"
+                onClick={clearAllFilters}
               >
-                <RestaurantCard restaurant={restaurant} />
-              </motion.button>
-            ))}
-          </motion.div>
+                Clear filters
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md text-xs font-semibold text-[#f05a28] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
+                onClick={openSortFilters}
+              >
+                <ListFilter className="h-3.5 w-3.5" />
+                Refine
+              </button>
             )}
+          </div>
+
+          {loading ? (
+            <div className={RESTAURANT_CARD_GRID_CLASS}>
+              {Array.from({ length: 4 }).map((_, index) => (
+                <RestaurantCardSkeleton key={index} />
+              ))}
+            </div>
+          ) : filteredRestaurants.length === 0 ? (
+            <div className="rounded-2xl border bg-white px-6 py-14 text-center shadow-sm">
+              <p className="font-heading text-base font-semibold text-gray-900">No restaurants match</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Try another vibe or clear your filters to see more places.
+              </p>
+              <Button
+                type="button"
+                className="mt-4 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                onClick={clearAllFilters}
+              >
+                Clear filters
+              </Button>
+            </div>
+          ) : (
+            <motion.div
+              className={RESTAURANT_CARD_GRID_CLASS}
+              initial="hidden"
+              animate="show"
+              variants={{
+                hidden: { opacity: 0 },
+                show: { opacity: 1, transition: { staggerChildren: 0.06 } },
+              }}
+            >
+              {filteredRestaurants.map((restaurant) => (
+                <motion.button
+                  key={getRestaurantCardKey(restaurant)}
+                  type="button"
+                  onClick={() => {
+                    const offerCode = offerCodeMap.get(restaurant.branch_id);
+                    navigate(
+                      getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
+                        mode: "dine-in",
+                        offer: offerCode,
+                      }),
+                    );
+                  }}
+                  className="h-full text-left transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 [&_a]:pointer-events-none [&_button]:pointer-events-auto"
+                  variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
+                >
+                  <RestaurantCard restaurant={restaurant} />
+                </motion.button>
+              ))}
+            </motion.div>
+          )}
         </section>
       </div>
 
@@ -835,7 +937,15 @@ const DineIn = () => {
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
-            <Button type="button" variant="ghost" className="text-gray-700" onClick={() => setDraftFilters(defaultFilters)}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-gray-700"
+              onClick={() => {
+                setDraftFilters(defaultFilters);
+                setDraftVibe("all");
+              }}
+            >
               Clear all
             </Button>
             <Button type="button" className="bg-[#f05a28] text-white hover:bg-[#d94f21]" onClick={applyFilters}>

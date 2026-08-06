@@ -134,8 +134,20 @@ export const cartApi = {
   addItem: (payload: AddToCartPayload) =>
     api.post<CartAPI>('/api/cart/add/', payload),
 
-  updateItem: (itemId: number, quantity: number) =>
-    api.patch<CartAPI>(`/api/cart/items/${itemId}/`, { quantity }),
+  updateItem: (
+    itemId: number,
+    quantity: number,
+    options?: { special_instructions?: string },
+  ) =>
+    api.patch<CartAPI>(`/api/cart/items/${itemId}/`, {
+      quantity,
+      ...(options?.special_instructions !== undefined
+        ? { special_instructions: options.special_instructions }
+        : {}),
+    }),
+
+  updateItemInstructions: (itemId: number, special_instructions: string) =>
+    api.patch<CartAPI>(`/api/cart/items/${itemId}/`, { special_instructions }),
 
   removeItem: (itemId: number) =>
     api.delete<CartAPI>(`/api/cart/items/${itemId}/`),

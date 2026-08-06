@@ -31,3 +31,14 @@ export function getRestaurantDetailPath(
   }
   return `/restaurant/${slug}?${params.toString()}`;
 }
+
+export function getRestaurantOffersPath(
+  slug: string,
+  branchId: number,
+  options?: { mode?: string },
+): string {
+  const params = new URLSearchParams();
+  params.set('branch', String(branchId));
+  if (options?.mode) params.set('mode', options.mode);
+  return `/restaurant/${slug}/offers?${params.toString()}`;
+}

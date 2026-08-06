@@ -10,12 +10,24 @@ import { getTemporaryClosureShortLabel } from "@/lib/restaurantClosure";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-const priceRangeLabel: Record<string, string> = {
-  budget: "₹",
-  mid: "₹₹",
-  premium: "₹₹₹",
-  "": "₹₹",
-};
+/** Shared listing grid — keeps card (and image) widths consistent across home + service pages. */
+export const RESTAURANT_CARD_GRID_CLASS =
+  "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+
+/** Shorter shared media frame used on every restaurant card image. */
+export const RESTAURANT_CARD_MEDIA_CLASS =
+  "relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-muted";
+
+const RESTAURANT_CARD_IMG_CLASS =
+  "home-img-zoom absolute inset-0 h-full w-full object-cover object-center";
+
+function formatCardCostLabel(restaurant: CustomerRestaurantCard): string | null {
+  const avg = restaurant.avg_cost_for_two;
+  if (avg != null && Number(avg) > 0) {
+    return `₹${Number(avg).toLocaleString("en-IN")} for two`;
+  }
+  return null;
+}
 
 function isApiRestaurant(
   restaurant: CustomerRestaurantCard | MockRestaurant,
@@ -38,28 +50,10 @@ function resolveEtaMinutes(restaurant: CustomerRestaurantCard): number | null {
   return Math.round(Number(raw));
 }
 
-/**
- * Veg / non-veg indicator only when API provides signal.
- * - pure_veg === true → veg
- * - pure_veg === false → non-veg
- * - outlet_type pure_veg / non_veg when pure_veg omitted
- * - missing / both / '' → no badge
- */
-function resolveDietBadge(
-  restaurant: CustomerRestaurantCard,
-): "veg" | "non_veg" | null {
-  if (restaurant.pure_veg === true) return "veg";
-  if (restaurant.pure_veg === false) return "non_veg";
-  const outlet = (restaurant.outlet_type || "").trim().toLowerCase();
-  if (outlet === "pure_veg") return "veg";
-  if (outlet === "non_veg") return "non_veg";
-  return null;
-}
-
 export function RestaurantCardSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cn("overflow-hidden rounded-xl border bg-card", className)}>
-      <div className="aspect-[4/3] animate-pulse bg-muted" />
+    <div className={cn("h-full overflow-hidden rounded-xl border bg-card", className)}>
+      <div className={cn(RESTAURANT_CARD_MEDIA_CLASS, "animate-pulse")} />
       <div className="space-y-2 p-3">
         <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
         <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
@@ -71,21 +65,6 @@ export function RestaurantCardSkeleton({ className }: { className?: string }) {
     </div>
   );
 }
-
-const DietDot = ({ kind }: { kind: "veg" | "non_veg" }) => (
-  <span
-    className={cn(
-      "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border",
-      kind === "veg" ? "border-green-600" : "border-red-600",
-    )}
-    title={kind === "veg" ? "Pure veg" : "Non-veg"}
-    aria-label={kind === "veg" ? "Pure vegetarian" : "Serves non-vegetarian"}
-  >
-    <span
-      className={cn("h-2 w-2 rounded-full", kind === "veg" ? "bg-green-600" : "bg-red-600")}
-    />
-  </span>
-);
 
 const RestaurantCard = ({
   restaurant,
@@ -102,20 +81,22 @@ const RestaurantCard = ({
       : "Closed";
     const offerBadge = restaurant.offer_badge?.trim() || null;
     const etaMinutes = resolveEtaMinutes(restaurant);
-    const diet = resolveDietBadge(restaurant);
     const cuisineChips = (restaurant.cuisine_types || []).filter(Boolean).slice(0, 3);
 
     return (
-      <div className="group relative">
+      <div className="group relative h-full">
         <RestaurantFavoriteButton restaurantId={restaurant.id} className="z-20" />
-        <Link to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)} className="block rb-focus-ring rounded-xl">
-          <div className="home-card-lift relative overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
-            <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+        <Link
+          to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}
+          className="block h-full rb-focus-ring rounded-xl"
+        >
+          <div className="home-card-lift relative flex h-full flex-col overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
+            <div className={RESTAURANT_CARD_MEDIA_CLASS}>
               <img
                 src={image}
                 alt={restaurant.name}
                 loading="lazy"
-                className="home-img-zoom h-full w-full object-cover"
+                className={RESTAURANT_CARD_IMG_CLASS}
                 onError={(e) => {
                   if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
                     e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
@@ -127,18 +108,13 @@ const RestaurantCard = ({
                   {formatOfferBadgeLabel(offerBadge)}
                 </Badge>
               ) : null}
-              {diet ? (
-                <span className="absolute bottom-2 left-2 z-[1] rounded-md bg-white/95 p-1 shadow-sm">
-                  <DietDot kind={diet} />
-                </span>
-              ) : null}
               {!showClosedOverlay ? null : (
                 <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center bg-black/40 px-3 text-center text-sm font-semibold text-white">
                   {closedOverlayLabel}
                 </div>
               )}
             </div>
-            <div className="p-3">
+            <div className="flex flex-1 flex-col p-3">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="truncate font-heading font-semibold text-foreground">{restaurant.name}</h3>
                 {ratingSummary.hasReviews ? (
@@ -161,7 +137,7 @@ const RestaurantCard = ({
                   ))}
                 </div>
               ) : null}
-              <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted-foreground">
                 {etaMinutes != null ? (
                   <span className="flex items-center gap-1">
                     <Clock className="h-3 w-3" />
@@ -172,7 +148,10 @@ const RestaurantCard = ({
                   <MapPin className="h-3 w-3 shrink-0" />
                   {restaurant.branch_city || restaurant.locality}
                 </span>
-                <span className="shrink-0">{priceRangeLabel[restaurant.price_range] ?? "₹₹"}</span>
+                {(() => {
+                  const cost = formatCardCostLabel(restaurant);
+                  return cost ? <span className="shrink-0">{cost}</span> : null;
+                })()}
               </div>
             </div>
           </div>
@@ -184,14 +163,14 @@ const RestaurantCard = ({
   const { id, name, cuisine, rating, priceRange, deliveryTime, distance, image, offer } = restaurant;
 
   return (
-    <Link to={`/restaurant/${id}`} className="group block rb-focus-ring rounded-xl">
-      <div className="home-card-lift relative overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
-        <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+    <Link to={`/restaurant/${id}`} className="group block h-full rb-focus-ring rounded-xl">
+      <div className="home-card-lift relative flex h-full flex-col overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
+        <div className={RESTAURANT_CARD_MEDIA_CLASS}>
           <img
             src={image}
             alt={name}
             loading="lazy"
-            className="home-img-zoom h-full w-full object-cover"
+            className={RESTAURANT_CARD_IMG_CLASS}
             onError={(e) => {
               if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
                 e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
@@ -199,12 +178,12 @@ const RestaurantCard = ({
             }}
           />
           {offer ? (
-            <div className="absolute bottom-2 left-2">
+            <div className="absolute bottom-2 left-2 z-[1]">
               <Badge className="gradient-primary border-0 text-xs font-bold text-primary-foreground">{offer}</Badge>
             </div>
           ) : null}
         </div>
-        <div className="p-3">
+        <div className="flex flex-1 flex-col p-3">
           <div className="flex items-start justify-between gap-2">
             <h3 className="truncate font-heading font-semibold text-foreground">{name}</h3>
             <div className="flex shrink-0 items-center gap-1 rounded-md bg-green-600 px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
@@ -224,7 +203,7 @@ const RestaurantCard = ({
               ))}
             </div>
           ) : null}
-          <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+          <div className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted-foreground">
             {deliveryTime ? (
               <span className="flex items-center gap-1">
                 <Clock className="h-3 w-3" />

@@ -14,6 +14,7 @@ from rb.order_models import Order
 from rb.restaurant_permissions import (
     IsBranchOwner,
     IsBranchStaffOrOwnerForTakeaway,
+    IsBranchStaffOrOwnerForTakeawayLiveOps,
     get_branch_for_user,
     get_owner_branch_or_404,
 )
@@ -564,7 +565,7 @@ class TakeawayQueueView(APIView):
     (for Owner Live Orders Completed tab) instead of the active queue.
     """
 
-    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeaway]
+    permission_classes = [IsAuthenticated, IsBranchStaffOrOwnerForTakeawayLiveOps]
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)

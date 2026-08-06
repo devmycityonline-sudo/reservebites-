@@ -357,6 +357,67 @@ class SaasInvoiceCalculationTests(TestCase):
         self.assertFalse(access['live_ops_allowed'])
 
 
+class SaasLiveOpsAllowedRootTests(TestCase):
+    """Read-time live_ops_allowed: expired trial + missing subscription fail closed."""
+
+    def setUp(self):
+        PlatformSettings.get_solo()
+        self.owner = UserModel.objects.create_user(
+            username='saas-liveops-owner',
+            email='saas-liveops@example.com',
+            password='pass12345',
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.restaurant = Restaurant.objects.create(
+            name='LiveOps Rest',
+            slug='liveops-rest',
+            owner=self.owner,
+            is_active=True,
+            approval_status='approved',
+        )
+
+    def test_expired_trial_denied_before_cron_flips_status(self):
+        from rb.saas_billing_services import restaurant_saas_live_ops_allowed
+
+        sub = create_trial_subscription(self.restaurant)
+        self.assertEqual(sub.status, RestaurantSubscription.Status.TRIAL)
+        sub.trial_ends_at = timezone.now() - timedelta(hours=1)
+        sub.save(update_fields=['trial_ends_at', 'updated_at'])
+
+        sub.refresh_from_db()
+        self.assertEqual(sub.status, RestaurantSubscription.Status.TRIAL)
+        self.assertFalse(sub.live_ops_allowed)
+        self.assertFalse(restaurant_saas_live_ops_allowed(self.restaurant))
+        access = get_subscription_access_payload(self.restaurant)
+        self.assertFalse(access['live_ops_allowed'])
+
+    def test_active_trial_still_allows_live_ops(self):
+        from rb.saas_billing_services import restaurant_saas_live_ops_allowed
+
+        sub = create_trial_subscription(self.restaurant)
+        sub.trial_ends_at = timezone.now() + timedelta(days=7)
+        sub.save(update_fields=['trial_ends_at', 'updated_at'])
+
+        self.assertTrue(sub.live_ops_allowed)
+        self.assertTrue(restaurant_saas_live_ops_allowed(self.restaurant))
+
+    def test_missing_subscription_row_fails_closed(self):
+        from rb.saas_billing_services import restaurant_saas_live_ops_allowed
+
+        other = Restaurant.objects.create(
+            name='No Sub Rest',
+            slug='no-sub-rest',
+            owner=self.owner,
+            is_active=True,
+            approval_status='approved',
+        )
+        self.assertFalse(RestaurantSubscription.objects.filter(restaurant=other).exists())
+        self.assertFalse(restaurant_saas_live_ops_allowed(other))
+        access = get_subscription_access_payload(other)
+        self.assertFalse(access['live_ops_allowed'])
+        self.assertTrue(access['needs_plan_selection'])
+
+
 class SaasCancelAtPeriodEndTests(TestCase):
     def setUp(self):
         PlatformSettings.get_solo()

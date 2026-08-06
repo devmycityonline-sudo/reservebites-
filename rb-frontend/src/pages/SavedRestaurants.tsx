@@ -3,7 +3,7 @@ import { Heart, Loader2 } from "lucide-react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
-import RestaurantCard from "@/components/home/RestaurantCard";
+import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { useAuth } from "@/context/AuthContext";
 import { favoritesApi } from "@/services/customerApi";
@@ -76,7 +76,7 @@ const SavedRestaurants = () => {
             </button>
           </div>
         ) : saved.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className={RESTAURANT_CARD_GRID_CLASS}>
             {saved.map((restaurant) => (
               <RestaurantCard key={`${restaurant.id}-${restaurant.branch_id}`} restaurant={restaurant} />
             ))}
