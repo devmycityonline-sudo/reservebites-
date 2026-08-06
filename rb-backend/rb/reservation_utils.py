@@ -48,12 +48,26 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
     weekday = reservation_date.weekday()
 
     hours_map = branch.operating_hours or {}
+    if not hours_map and getattr(branch, 'restaurant', None):
+        hours_map = branch.restaurant.operating_hours or {}
+
     day_hours = resolve_day_hours(hours_map, weekday)
     if day_hours is None and getattr(branch, 'restaurant', None):
         day_hours = resolve_day_hours(branch.restaurant.operating_hours or {}, weekday)
     day_hours = day_hours or {}
 
-    intervals = iter_day_intervals(day_hours, reservation_date, interval_minutes)
+    previous_day_hours = resolve_day_hours(hours_map, (weekday - 1) % 7) or {}
+    if not previous_day_hours and getattr(branch, 'restaurant', None):
+        previous_day_hours = resolve_day_hours(
+            branch.restaurant.operating_hours or {}, (weekday - 1) % 7
+        ) or {}
+
+    intervals = iter_day_intervals(
+        day_hours,
+        reservation_date,
+        interval_minutes,
+        previous_day_hours=previous_day_hours,
+    )
 
     slots = []
     for virtual_id, start_t, end_t in intervals:

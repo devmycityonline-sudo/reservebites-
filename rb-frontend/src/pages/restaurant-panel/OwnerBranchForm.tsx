@@ -22,6 +22,8 @@ import { INDIAN_STATES } from '@/constants/indianStates';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
 import {
   lookupIndiaPincode,
+  looksLikeCountryName,
+  PINCODE_CITY_STATE_MANUAL_MSG,
   pincodeStateMismatchMessage,
   statesMatch,
 } from '@/lib/indiaPincodeLookup';
@@ -42,6 +44,7 @@ import {
   loadOwnerBranchDraft,
   saveOwnerBranchDraft,
 } from '@/utils/ownerBranchDraftStorage';
+import { mapsLinkForCoords, olaGeocodeAddress } from '@/lib/olaMaps';
 import type { BranchWrite } from '@/types/restaurant';
 import {
   DAYS,
@@ -61,13 +64,35 @@ const inputClass = 'mt-1.5 rounded-xl border-slate-200 bg-white focus-visible:ri
 
 const STEPS = [
   { id: 'basics', label: 'Basics' },
-  { id: 'address', label: 'Address' },
-  { id: 'location', label: 'Map' },
+  { id: 'address_map', label: 'Address & Map' },
   { id: 'hours', label: 'Hours' },
   { id: 'review', label: 'Review' },
 ] as const;
 
 type StepId = (typeof STEPS)[number]['id'];
+
+/** Inline field errors for the multi-step branch form (extensible by key). */
+type FieldErrors = {
+  name?: string;
+  phone?: string;
+  address_line1?: string;
+  locality?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  location?: string;
+  hours?: string;
+};
+
+const BASICS_ERROR_KEYS = ['name', 'phone'] as const satisfies readonly (keyof FieldErrors)[];
+const ADDRESS_MAP_ERROR_KEYS = [
+  'address_line1',
+  'locality',
+  'city',
+  'state',
+  'pincode',
+  'location',
+] as const satisfies readonly (keyof FieldErrors)[];
 
 const emptyForm = (): BranchFormState => ({
   name: '',
@@ -88,6 +113,17 @@ const emptyForm = (): BranchFormState => ({
   is_warehouse: false,
 });
 
+function omitFieldErrors(
+  prev: FieldErrors,
+  keys: readonly (keyof FieldErrors)[],
+): FieldErrors {
+  const next = { ...prev };
+  for (const key of keys) {
+    delete next[key];
+  }
+  return next;
+}
+
 const OwnerBranchForm = () => {
   const navigate = useNavigate();
   const { branchId } = useParams<{ branchId?: string }>();
@@ -99,28 +135,29 @@ const OwnerBranchForm = () => {
   const [restaurantId, setRestaurantId] = useState<number | null>(ownerPanel?.restaurantId ?? null);
   const [restaurantName, setRestaurantName] = useState(ownerPanel?.activeRestaurant?.name ?? '');
   const [form, setForm] = useState<BranchFormState>(emptyForm);
-  const [hoursError, setHoursError] = useState('');
   const [areaLabel, setAreaLabel] = useState('');
   const [areaSubtext, setAreaSubtext] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
-  const [phoneError, setPhoneError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [pinLoading, setPinLoading] = useState(false);
-  const [pincodeError, setPincodeError] = useState('');
   const [pinLookupWarning, setPinLookupWarning] = useState('');
-  /** True when locality currently came from pincode autofill (not manual typing). */
-  const [localityWasAutoFilled, setLocalityWasAutoFilled] = useState(false);
-  const localityWasAutoFilledRef = useRef(false);
   /** Skip persisting until initial load/restore finishes (avoids wiping a draft with emptyForm). */
   const draftReady = useRef(false);
   /** Last successful postal lookup for the current 6-digit pin (used for cross-check). */
   const lastPinLookup = useRef<{ pin: string; city: string; state: string } | null>(null);
-
-  const markLocalityAutoFilled = (value: boolean) => {
-    localityWasAutoFilledRef.current = value;
-    setLocalityWasAutoFilled(value);
-  };
+  /** Only forward-geocode the map when the user typed the pincode (not map autofill). */
+  const pinTypedByUserRef = useRef(false);
 
   const step = STEPS[stepIndex];
+
+  const clearFieldError = (key: keyof FieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   useEffect(() => {
     const pin = (form.pincode || '').trim();
@@ -138,43 +175,82 @@ const OwnerBranchForm = () => {
         setPinLoading(false);
         if (!status.ok) {
           lastPinLookup.current = null;
+          // Clear stale city/state so leftover values aren't mistaken for this pin.
+          setForm((prev) => ({ ...prev, city: '', state: '' }));
           if (status.reason === 'not_found') {
-            setPincodeError('No Indian Post office found for this pincode');
+            setFieldErrors((prev) => ({
+              ...prev,
+              pincode: 'No Indian Post office found for this pincode',
+              city: PINCODE_CITY_STATE_MANUAL_MSG,
+              state: PINCODE_CITY_STATE_MANUAL_MSG,
+            }));
           } else if (status.reason === 'unavailable') {
-            setPincodeError('');
+            setFieldErrors((prev) => {
+              const next = { ...prev };
+              delete next.pincode;
+              next.city = PINCODE_CITY_STATE_MANUAL_MSG;
+              next.state = PINCODE_CITY_STATE_MANUAL_MSG;
+              return next;
+            });
             setPinLookupWarning(
-              'Could not verify pincode against postal records right now — please double-check City/State.',
+              'Could not verify pincode against postal records right now — please enter City/State manually.',
             );
           }
           return;
         }
         const { result } = status;
+        const nextCity = (result.city || '').trim();
+        const nextState = (result.stateCanonical || result.state || '').trim();
         lastPinLookup.current = {
           pin: result.pincode,
-          city: result.city,
-          state: result.stateCanonical || result.state,
+          city: nextCity,
+          state: nextState,
         };
-        const suggestedArea = (result.area || '').trim();
-        let appliedAutoLocality = false;
-        setForm((prev) => {
-          const currentLocality = (prev.locality || '').trim();
-          const shouldFillLocality =
-            Boolean(suggestedArea) && (!currentLocality || localityWasAutoFilledRef.current);
-          if (shouldFillLocality) appliedAutoLocality = true;
-          return {
-            ...prev,
-            city: result.city || prev.city,
-            state: result.stateCanonical || result.state || prev.state,
-            pincode: result.pincode,
-            locality: shouldFillLocality ? suggestedArea : prev.locality,
-          };
+        setForm((prev) => ({
+          ...prev,
+          // Never keep prev.city/state when lookup did not resolve them.
+          city: nextCity,
+          state: nextState,
+          pincode: result.pincode,
+        }));
+        setFieldErrors((prev) => {
+          const next = { ...prev };
+          delete next.pincode;
+          if (nextCity) delete next.city;
+          else next.city = PINCODE_CITY_STATE_MANUAL_MSG;
+          if (nextState) delete next.state;
+          else next.state = PINCODE_CITY_STATE_MANUAL_MSG;
+          return next;
         });
-        if (appliedAutoLocality) {
-          markLocalityAutoFilled(true);
+        if (!nextCity || !nextState) {
+          setPinLookupWarning(PINCODE_CITY_STATE_MANUAL_MSG);
         }
-        setPincodeError('');
+
+        // Forward-geocode pin → move map pin only when the user typed the pin
+        // (avoids map→pincode→geocode feedback that jumps a precise pin).
+        if (!pinTypedByUserRef.current) return;
+        pinTypedByUserRef.current = false;
+        const geocodeQuery = [nextCity, nextState, pin, 'India'].filter(Boolean).join(', ');
+        try {
+          const coords = await olaGeocodeAddress(geocodeQuery);
+          if (cancelled || !coords) return;
+          setForm((prev) => ({
+            ...prev,
+            latitude: coords.lat,
+            longitude: coords.lng,
+            google_maps_link: mapsLinkForCoords(coords.lat, coords.lng),
+          }));
+          setFieldErrors((prev) => {
+            if (!prev.location) return prev;
+            const next = { ...prev };
+            delete next.location;
+            return next;
+          });
+        } catch {
+          /* pin city/state already applied; leave map as-is */
+        }
       })();
-    }, 350);
+    }, 500);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -276,92 +352,92 @@ const OwnerBranchForm = () => {
     return () => window.clearTimeout(timer);
   }, [isEdit, restaurantId, loading, form, stepIndex, areaLabel, areaSubtext]);
 
-  const validateHours = () => {
+  const validateHours = (): boolean => {
     const hasOpenDay = DAYS.some((day) => dayHasOpenFlexibleSlot(form.operating_hours[day.key]));
     if (!hasOpenDay) {
-      setHoursError('At least one day must be open with a time slot');
+      setFieldErrors((prev) => ({
+        ...prev,
+        hours: 'At least one day must be open with a time slot',
+      }));
       return false;
     }
     const scheduleError = validateFlexibleOperatingHours(form.operating_hours);
     if (scheduleError) {
-      setHoursError(scheduleError);
+      // Slot-level inline errors (incl. cross-day overnight) are shown in the grid —
+      // avoid a duplicate long message at the bottom of the whole week.
+      clearFieldError('hours');
       return false;
     }
-    setHoursError('');
+    clearFieldError('hours');
     return true;
   };
 
-  const validateAddressStep = (): boolean => {
+  const validateBasicsStep = (): boolean => {
+    const next: FieldErrors = {};
+    if (!form.name?.trim()) {
+      next.name = 'Branch name is required';
+    }
+    const phone = (form.phone || '').trim();
+    if (phone && !isValidWalkInIndianMobile(phone)) {
+      next.phone = formatWalkInPhoneError();
+    }
+    setFieldErrors((prev) => ({ ...omitFieldErrors(prev, BASICS_ERROR_KEYS), ...next }));
+    return Object.keys(next).length === 0;
+  };
+
+  const validateAddressMapStep = (): boolean => {
+    const next: FieldErrors = {};
+    if (form.latitude == null || form.longitude == null) {
+      next.location = 'Please set your branch location on the map';
+    }
     if (!(form.address_line1 || '').trim()) {
-      toast.error('Address line 1 is required');
-      return false;
+      next.address_line1 = 'Address line 1 is required';
     }
     const locality = (form.locality || '').trim();
-    if (locality && !/^[a-zA-Z0-9\s\-,\.]+$/.test(locality)) {
-      toast.error(
-        'Area / locality may only contain letters, numbers, spaces, hyphens, commas, and periods',
-      );
-      return false;
+    if (!locality) {
+      next.locality = 'Area / locality is required';
+    } else if (!/^[a-zA-Z0-9\s\-,\.]+$/.test(locality)) {
+      next.locality =
+        'Area / locality may only contain letters, numbers, spaces, hyphens, commas, and periods';
     }
     if (!(form.city || '').trim()) {
-      toast.error('City is required');
-      return false;
+      next.city = 'City is required';
+    } else if (looksLikeCountryName(form.city)) {
+      next.city = 'That looks like a country name — please enter an Indian city';
     }
     if (!(form.state || '').trim()) {
-      toast.error('State is required');
-      return false;
+      next.state = 'State is required';
     }
     const pin = (form.pincode || '').trim();
     if (!/^\d{6}$/.test(pin)) {
-      setPincodeError('Pincode must be exactly 6 digits');
-      toast.error('Enter a valid 6-digit pincode');
-      return false;
+      next.pincode = 'Pincode must be exactly 6 digits';
+    } else {
+      const lookup = lastPinLookup.current;
+      if (lookup && lookup.pin === pin && form.state && !statesMatch(lookup.state, form.state)) {
+        next.pincode = pincodeStateMismatchMessage(lookup.state, form.state);
+      } else if (fieldErrors.pincode && fieldErrors.pincode.startsWith('No Indian Post')) {
+        next.pincode = fieldErrors.pincode;
+      }
     }
-    const lookup = lastPinLookup.current;
-    if (lookup && lookup.pin === pin && form.state && !statesMatch(lookup.state, form.state)) {
-      const message = pincodeStateMismatchMessage(lookup.state, form.state);
-      setPincodeError(message);
-      toast.error(message);
-      return false;
-    }
-    if (pincodeError) {
-      toast.error(pincodeError);
-      return false;
-    }
-    return true;
+    setFieldErrors((prev) => ({ ...omitFieldErrors(prev, ADDRESS_MAP_ERROR_KEYS), ...next }));
+    return Object.keys(next).length === 0;
   };
 
   const validateStep = (id: StepId): boolean => {
-    if (id === 'basics') {
-      if (!form.name?.trim()) {
-        toast.error('Branch name is required');
-        return false;
-      }
-      const phone = (form.phone || '').trim();
-      if (phone && !isValidWalkInIndianMobile(phone)) {
-        const message = formatWalkInPhoneError();
-        setPhoneError(message);
-        toast.error(message);
-        return false;
-      }
-      setPhoneError('');
-      return true;
-    }
-    if (id === 'address') {
-      return validateAddressStep();
-    }
-    if (id === 'hours') {
-      if (!validateHours()) {
-        toast.error('Please set operating hours');
-        return false;
-      }
-      return true;
+    if (id === 'basics') return validateBasicsStep();
+    if (id === 'address_map') return validateAddressMapStep();
+    if (id === 'hours') return validateHours();
+    if (id === 'review') {
+      return validateBasicsStep() && validateAddressMapStep() && validateHours();
     }
     return true;
   };
 
   const goNext = () => {
-    if (!validateStep(step.id)) return;
+    if (!validateStep(step.id)) {
+      toast.error('Please fix the errors below');
+      return;
+    }
     setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
   };
 
@@ -371,7 +447,22 @@ const OwnerBranchForm = () => {
 
   const handleSubmit = async () => {
     if (!restaurantId) return;
-    if (!validateStep('basics') || !validateAddressStep() || !validateHours()) return;
+
+    if (!validateBasicsStep()) {
+      setStepIndex(0);
+      toast.error('Please fix the errors below');
+      return;
+    }
+    if (!validateAddressMapStep()) {
+      setStepIndex(1);
+      toast.error('Please fix the errors below');
+      return;
+    }
+    if (!validateHours()) {
+      setStepIndex(2);
+      toast.error('Please fix the errors below');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -446,7 +537,13 @@ const OwnerBranchForm = () => {
                 type="button"
                 onClick={() => {
                   if (i < stepIndex) setStepIndex(i);
-                  else if (i === stepIndex + 1 && validateStep(step.id)) setStepIndex(i);
+                  else if (i === stepIndex + 1) {
+                    if (!validateStep(step.id)) {
+                      toast.error('Please fix the errors below');
+                      return;
+                    }
+                    setStepIndex(i);
+                  }
                 }}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition',
@@ -472,35 +569,47 @@ const OwnerBranchForm = () => {
             <div>
               <Label>Branch name *</Label>
               <Input
-                className={inputClass}
+                className={cn(inputClass, fieldErrors.name && 'border-red-400')}
                 value={form.name || ''}
-                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, name: e.target.value }));
+                  clearFieldError('name');
+                }}
                 placeholder="e.g. Satellite Branch"
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.name)}
               />
+              {fieldErrors.name ? (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.name}</p>
+              ) : null}
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
                 <Label>Phone</Label>
                 <Input
-                  className={cn(inputClass, phoneError && 'border-red-400')}
+                  className={cn(inputClass, fieldErrors.phone && 'border-red-400')}
                   value={form.phone || ''}
                   inputMode="numeric"
                   maxLength={10}
                   placeholder="10-digit mobile (optional)"
+                  aria-invalid={Boolean(fieldErrors.phone)}
                   onChange={(e) => {
                     const next = normalizeIndianMobileDigits(e.target.value).slice(0, 10);
                     setForm((p) => ({ ...p, phone: next }));
                     if (!next) {
-                      setPhoneError('');
+                      clearFieldError('phone');
                     } else if (!isValidWalkInIndianMobile(next)) {
-                      setPhoneError(formatWalkInPhoneError());
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        phone: formatWalkInPhoneError(),
+                      }));
                     } else {
-                      setPhoneError('');
+                      clearFieldError('phone');
                     }
                   }}
                 />
-                {phoneError ? (
-                  <p className="mt-1 text-xs text-red-600">{phoneError}</p>
+                {fieldErrors.phone ? (
+                  <p className="mt-1 text-xs text-red-600">{fieldErrors.phone}</p>
                 ) : (
                   <p className="mt-1 text-xs text-muted-foreground">Optional outlet contact number</p>
                 )}
@@ -535,73 +644,113 @@ const OwnerBranchForm = () => {
           </FormSectionCard>
         ) : null}
 
-        {step.id === 'address' ? (
+        {step.id === 'address_map' ? (
           <FormSectionCard
-            icon="📬"
-            title="Address"
-            desc="Postal address shown on receipts and delivery forms."
+            icon="📍"
+            title="Address & Map"
+            desc="Enter the postal address, then set the branch pin on the map."
             className="mb-0"
           >
             <div className="grid gap-4">
+              <p className="text-sm font-semibold text-slate-900">Postal address</p>
               <div>
-                <Label>Address line 1</Label>
+                <Label>Address line 1 *</Label>
                 <Input
-                  className={inputClass}
+                  className={cn(inputClass, fieldErrors.address_line1 && 'border-red-400')}
                   value={form.address_line1 || ''}
-                  onChange={(e) => setForm((p) => ({ ...p, address_line1: e.target.value }))}
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setForm((p) => ({ ...p, address_line1: e.target.value }));
+                    clearFieldError('address_line1');
+                  }}
                   placeholder="Street, building, area"
+                  aria-required="true"
+                  aria-invalid={Boolean(fieldErrors.address_line1)}
                 />
+                {fieldErrors.address_line1 ? (
+                  <p className="mt-1 text-xs text-red-600">{fieldErrors.address_line1}</p>
+                ) : null}
               </div>
               <div>
                 <Label>Address line 2</Label>
                 <Input
                   className={inputClass}
                   value={form.address_line2 || ''}
+                  autoComplete="off"
                   onChange={(e) => setForm((p) => ({ ...p, address_line2: e.target.value }))}
                   placeholder="Landmark (optional)"
                 />
               </div>
               <div>
-                <Label>Area / locality</Label>
+                <Label>Area / locality *</Label>
                 <Input
-                  className={inputClass}
+                  className={cn(inputClass, fieldErrors.locality && 'border-red-400')}
                   value={form.locality || ''}
-                  data-autofilled={localityWasAutoFilled ? '1' : '0'}
+                  autoComplete="off"
                   onChange={(e) => {
-                    const next = e.target.value;
-                    setForm((p) => ({ ...p, locality: next }));
-                    // Manual edit (including clear) — do not treat as pincode autofill.
-                    markLocalityAutoFilled(false);
+                    setForm((p) => ({ ...p, locality: e.target.value }));
+                    clearFieldError('locality');
                   }}
-                  placeholder="Auto-filled from pincode (editable)"
+                  placeholder="e.g. Adajan, Vesu, Satellite"
+                  aria-required="true"
+                  aria-invalid={Boolean(fieldErrors.locality)}
                 />
+                {fieldErrors.locality ? (
+                  <p className="mt-1 text-xs text-red-600">{fieldErrors.locality}</p>
+                ) : null}
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <Label>City</Label>
+                  <Label>City *</Label>
                   <Input
-                    className={inputClass}
+                    className={cn(inputClass, fieldErrors.city && 'border-red-400')}
                     value={form.city || ''}
-                    onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
+                    autoComplete="off"
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setForm((p) => ({ ...p, city: next }));
+                      if (looksLikeCountryName(next)) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          city: 'That looks like a country name — please enter an Indian city',
+                        }));
+                      } else {
+                        clearFieldError('city');
+                      }
+                    }}
                     placeholder="Filled from pincode"
+                    aria-required="true"
+                    aria-invalid={Boolean(fieldErrors.city)}
                   />
+                  {fieldErrors.city ? (
+                    <p className="mt-1 text-xs text-red-600">{fieldErrors.city}</p>
+                  ) : null}
                 </div>
                 <div>
-                  <Label>State</Label>
+                  <Label>State *</Label>
                   <Select
                     value={form.state || ''}
                     onValueChange={(v) => {
                       setForm((p) => ({ ...p, state: v }));
+                      clearFieldError('state');
                       const lookup = lastPinLookup.current;
                       const pin = (form.pincode || '').trim();
                       if (lookup && lookup.pin === pin && !statesMatch(lookup.state, v)) {
-                        setPincodeError(pincodeStateMismatchMessage(lookup.state, v));
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          pincode: pincodeStateMismatchMessage(lookup.state, v),
+                        }));
                       } else if (lookup && lookup.pin === pin) {
-                        setPincodeError('');
+                        clearFieldError('pincode');
                       }
                     }}
                   >
-                    <SelectTrigger className={inputClass}>
+                    <SelectTrigger
+                      className={cn(inputClass, fieldErrors.state && 'border-red-400')}
+                      aria-required="true"
+                      aria-invalid={Boolean(fieldErrors.state)}
+                      autoComplete="off"
+                    >
                       <SelectValue placeholder="Select state" />
                     </SelectTrigger>
                     <SelectContent>
@@ -612,19 +761,26 @@ const OwnerBranchForm = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                  {fieldErrors.state ? (
+                    <p className="mt-1 text-xs text-red-600">{fieldErrors.state}</p>
+                  ) : null}
                 </div>
                 <div>
-                  <Label>Pincode</Label>
+                  <Label>Pincode *</Label>
                   <div className="relative">
                     <Input
-                      className={cn(inputClass, pincodeError && 'border-red-400')}
+                      className={cn(inputClass, fieldErrors.pincode && 'border-red-400')}
                       value={form.pincode || ''}
                       inputMode="numeric"
                       maxLength={6}
+                      autoComplete="off"
+                      aria-required="true"
+                      aria-invalid={Boolean(fieldErrors.pincode)}
                       onChange={(e) => {
                         const next = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        pinTypedByUserRef.current = true;
                         setForm((p) => ({ ...p, pincode: next }));
-                        setPincodeError('');
+                        clearFieldError('pincode');
                         setPinLookupWarning('');
                       }}
                       placeholder="6-digit PIN"
@@ -633,55 +789,65 @@ const OwnerBranchForm = () => {
                       <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
                     ) : null}
                   </div>
-                  {pincodeError ? (
-                    <p className="mt-1 text-xs text-red-600">{pincodeError}</p>
+                  {fieldErrors.pincode ? (
+                    <p className="mt-1 text-xs text-red-600">{fieldErrors.pincode}</p>
                   ) : pinLookupWarning ? (
                     <p className="mt-1 text-xs text-amber-700">{pinLookupWarning}</p>
                   ) : (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      City, state and area auto-fill from this pincode
+                      City, state, and map pin update from this pincode
                     </p>
                   )}
                 </div>
               </div>
             </div>
-          </FormSectionCard>
-        ) : null}
 
-        {step.id === 'location' ? (
-          <FormSectionCard
-            icon="📍"
-            title="Map & delivery area"
-            desc="Search, click the map, or use your current location."
-            className="mb-0"
-          >
-            <BranchLocationPicker
-              value={{
-                latitude: form.latitude,
-                longitude: form.longitude,
-                delivery_radius_km: form.delivery_radius_km,
-                google_maps_link: form.google_maps_link || '',
-                city: form.city,
-                pincode: form.pincode,
-                address_line1: form.address_line1,
-              }}
-              areaLabel={areaLabel}
-              areaSubtext={areaSubtext}
-              onChange={(patch) => {
-                if (patch.areaLabel) setAreaLabel(patch.areaLabel);
-                if (patch.areaSubtext) setAreaSubtext(patch.areaSubtext);
-                setForm((p) => ({
-                  ...p,
-                  latitude: patch.latitude ?? p.latitude,
-                  longitude: patch.longitude ?? p.longitude,
-                  delivery_radius_km: patch.delivery_radius_km ?? p.delivery_radius_km,
-                  google_maps_link: patch.google_maps_link ?? p.google_maps_link,
-                  city: patch.city ?? p.city,
-                  pincode: patch.pincode ?? p.pincode,
-                  address_line1: patch.address_line1 ?? p.address_line1,
-                }));
-              }}
-            />
+            <div className="mt-6 border-t border-slate-100 pt-6">
+              <p className="mb-4 text-sm font-semibold text-slate-900">Map & delivery area</p>
+              <BranchLocationPicker
+                value={{
+                  latitude: form.latitude,
+                  longitude: form.longitude,
+                  delivery_radius_km: form.delivery_radius_km,
+                  google_maps_link: form.google_maps_link || '',
+                  city: form.city,
+                  state: form.state,
+                  pincode: form.pincode,
+                  address_line1: form.address_line1,
+                  locality: form.locality,
+                }}
+                areaLabel={areaLabel}
+                areaSubtext={areaSubtext}
+                locationError={fieldErrors.location}
+                onChange={(patch) => {
+                  if (patch.areaLabel) setAreaLabel(patch.areaLabel);
+                  if (patch.areaSubtext) setAreaSubtext(patch.areaSubtext);
+                  if (patch.pincode != null) {
+                    pinTypedByUserRef.current = false;
+                  }
+                  setForm((p) => ({
+                    ...p,
+                    latitude: patch.latitude ?? p.latitude,
+                    longitude: patch.longitude ?? p.longitude,
+                    delivery_radius_km: patch.delivery_radius_km ?? p.delivery_radius_km,
+                    google_maps_link: patch.google_maps_link ?? p.google_maps_link,
+                    city: patch.city ?? p.city,
+                    state: patch.state ?? p.state,
+                    pincode: patch.pincode ?? p.pincode,
+                    address_line1: patch.address_line1 ?? p.address_line1,
+                    locality: patch.locality ?? p.locality,
+                  }));
+                  if (patch.latitude != null && patch.longitude != null) {
+                    clearFieldError('location');
+                  }
+                  if (patch.locality) clearFieldError('locality');
+                  if (patch.city) clearFieldError('city');
+                  if (patch.state) clearFieldError('state');
+                  if (patch.pincode) clearFieldError('pincode');
+                  if (patch.address_line1) clearFieldError('address_line1');
+                }}
+              />
+            </div>
           </FormSectionCard>
         ) : null}
 
@@ -689,16 +855,17 @@ const OwnerBranchForm = () => {
           <FormSectionCard
             icon="🕐"
             title="Operating hours"
-            desc="When this branch accepts orders."
+            desc="When this branch accepts orders. At least one open day with a time slot is required."
             className="mb-0"
           >
             <DayWiseSlotHoursGrid
               value={form.operating_hours}
               onChange={(operating_hours) => {
                 setForm((p) => ({ ...p, operating_hours }));
-                setHoursError('');
+                clearFieldError('hours');
               }}
-              error={hoursError}
+              error={fieldErrors.hours}
+              required
             />
           </FormSectionCard>
         ) : null}

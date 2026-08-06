@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { addDays, format, parseISO } from 'date-fns';
 import {
@@ -23,6 +23,10 @@ import BookingDatePicker from '@/components/reservations/BookingDatePicker';
 import { ModeNavLink } from '@/hooks/useModeSwitchGuard';
 import { ORDER_MODE_HUB_PATHS } from '@/lib/orderMode';
 import { useAuth } from '@/context/AuthContext';
+import {
+  consumeReservationWizardDraft,
+  saveReservationWizardDraft,
+} from '@/lib/reservationWizardDraft';
 import {
   useAvailableTables,
   useBranchReservationSetup,
@@ -163,11 +167,59 @@ const RestaurantReserve = () => {
     }
   }, [user]);
 
+  const skipBranchResetRef = useRef(false);
+  const skipTableResetRef = useRef(false);
+  const pendingRestoreRef = useRef<ReturnType<typeof consumeReservationWizardDraft>>(null);
+  const [pendingAutoConfirm, setPendingAutoConfirm] = useState(false);
+  const autoConfirmAttemptedRef = useRef(false);
+
+  // Capture Google-return draft once per mount (path must match).
   useEffect(() => {
+    if (!slug) return;
+    const path = `${window.location.pathname}${window.location.search}`;
+    const draft = consumeReservationWizardDraft(path);
+    if (draft && draft.slug === slug) {
+      pendingRestoreRef.current = draft;
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    if (skipBranchResetRef.current) {
+      skipBranchResetRef.current = false;
+      return;
+    }
     setStep(0);
     setSelectedTime('');
     setSelectedTableId(null);
   }, [branchId]);
+
+  // Re-apply wizard fields after branch settles (when restoring after Google login).
+  useEffect(() => {
+    const draft = pendingRestoreRef.current;
+    if (!draft || loadingRestaurant) return;
+    if (draft.branchId != null && branchId !== draft.branchId) {
+      if (branches.some((b) => b.id === draft.branchId)) {
+        skipBranchResetRef.current = true;
+        setBranchId(draft.branchId);
+      }
+      return;
+    }
+    if (!branchId) return;
+
+    setStep(draft.step);
+    setDate(draft.date);
+    setPartySize(draft.partySize);
+    skipTableResetRef.current = true;
+    setSelectedTime(draft.selectedTime);
+    setSelectedTableId(draft.selectedTableId);
+    setActiveFloorId(draft.activeFloorId);
+    if (draft.guestName) setGuestName(draft.guestName);
+    if (draft.guestPhone) setGuestPhone(draft.guestPhone);
+    if (draft.guestEmail) setGuestEmail(draft.guestEmail);
+    setSpecialRequests(draft.specialRequests || '');
+    if (draft.autoConfirm) setPendingAutoConfirm(true);
+    pendingRestoreRef.current = null;
+  }, [loadingRestaurant, branchId, branches]);
 
   const bId = branchId ?? 0;
   const {
@@ -270,6 +322,10 @@ const RestaurantReserve = () => {
   }, [visibleTables, partySize]);
 
   useEffect(() => {
+    if (skipTableResetRef.current) {
+      skipTableResetRef.current = false;
+      return;
+    }
     setSelectedTableId(null);
     setActiveFloorId('all');
   }, [branchId, date, partySize, selectedTime]);
@@ -278,12 +334,42 @@ const RestaurantReserve = () => {
   const selectedTable = tables.find((table) => table.id === selectedTableId);
   const dateOptions = useMemo(() => quickDateOptions(), []);
 
-  const handleConfirm = async () => {
-    if (!isAuthenticated) {
-      setLoginSheetOpen(true);
-      return;
-    }
-    if (!date || !selectedTime || !branchId) return;
+  const persistWizardForAuth = useCallback(() => {
+    if (!slug) return;
+    const path = `${window.location.pathname}${window.location.search}`;
+    saveReservationWizardDraft({
+      path,
+      slug,
+      branchId,
+      step,
+      date,
+      partySize,
+      selectedTime,
+      selectedTableId,
+      activeFloorId,
+      guestName,
+      guestPhone,
+      guestEmail,
+      specialRequests,
+      autoConfirm: true,
+    });
+  }, [
+    slug,
+    branchId,
+    step,
+    date,
+    partySize,
+    selectedTime,
+    selectedTableId,
+    activeFloorId,
+    guestName,
+    guestPhone,
+    guestEmail,
+    specialRequests,
+  ]);
+
+  const submitReservation = useCallback(async () => {
+    if (!date || !selectedTime || !branchId) return false;
 
     const errors: typeof fieldErrors = {};
 
@@ -306,7 +392,7 @@ const RestaurantReserve = () => {
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      return;
+      return false;
     }
 
     setFieldErrors({});
@@ -326,7 +412,49 @@ const RestaurantReserve = () => {
       reservation_number: result.reservation_number,
       confirmation_code: result.confirmation_code,
     });
+    return true;
+  }, [
+    date,
+    selectedTime,
+    branchId,
+    guestName,
+    guestPhone,
+    guestEmail,
+    selectedTableId,
+    partySize,
+    specialRequests,
+    createReservation,
+  ]);
+
+  const handleConfirm = async () => {
+    if (!isAuthenticated) {
+      persistWizardForAuth();
+      setLoginSheetOpen(true);
+      return;
+    }
+    await submitReservation();
   };
+
+  // After Google return: wizard restored + authenticated → auto-submit once.
+  useEffect(() => {
+    if (!pendingAutoConfirm || !isAuthenticated) return;
+    if (autoConfirmAttemptedRef.current) return;
+    if (!date || !selectedTime || !branchId) return;
+    if (loadingRestaurant || (bId > 0 && loadingReservationSetup)) return;
+    autoConfirmAttemptedRef.current = true;
+    setPendingAutoConfirm(false);
+    void submitReservation();
+  }, [
+    pendingAutoConfirm,
+    isAuthenticated,
+    date,
+    selectedTime,
+    branchId,
+    bId,
+    loadingRestaurant,
+    loadingReservationSetup,
+    submitReservation,
+  ]);
 
   if (loadingRestaurant || (bId > 0 && loadingReservationSetup)) {
     return (
@@ -1093,7 +1221,10 @@ const RestaurantReserve = () => {
       <ProceedToPayLoginSheet
         open={loginSheetOpen}
         onOpenChange={setLoginSheetOpen}
-        onAuthenticated={() => setLoginSheetOpen(false)}
+        onAuthenticated={() => {
+          setLoginSheetOpen(false);
+          void submitReservation();
+        }}
       />
     </AppLayout>
   );

@@ -10,8 +10,6 @@ export type IndiaPincodeLookupResult = {
   state: string;
   /** Matched name from INDIAN_STATES when possible */
   stateCanonical: string | null;
-  /** Post office / area name suggestion from India Post */
-  area: string;
 };
 
 export type IndiaPincodeLookupStatus =
@@ -88,7 +86,6 @@ export async function lookupIndiaPincode(pincode: string): Promise<IndiaPincodeL
     }
     const state = String(post.State).trim();
     const city = String(post.District || post.Name || '').trim();
-    const area = String(post.Name || '').trim();
     return {
       ok: true,
       result: {
@@ -96,7 +93,6 @@ export async function lookupIndiaPincode(pincode: string): Promise<IndiaPincodeL
         city,
         state,
         stateCanonical: canonicalizeIndianState(state),
-        area,
       },
     };
   } catch {
@@ -107,3 +103,37 @@ export async function lookupIndiaPincode(pincode: string): Promise<IndiaPincodeL
 export function pincodeStateMismatchMessage(pincodeState: string, selectedState: string): string {
   return `This pincode belongs to ${pincodeState}, not ${selectedState} — please check City/State/Pincode`;
 }
+
+/** Lightweight guard against browser autofill dumping a country name into City. */
+const LIKELY_COUNTRY_NAME_KEYS = new Set([
+  'afghanistan',
+  'bangladesh',
+  'bhutan',
+  'china',
+  'india',
+  'maldives',
+  'myanmar',
+  'nepal',
+  'pakistan',
+  'sri lanka',
+  'usa',
+  'u.s.a.',
+  'united states',
+  'united states of america',
+  'uk',
+  'u.k.',
+  'united kingdom',
+  'canada',
+  'australia',
+  'uae',
+  'united arab emirates',
+  'singapore',
+]);
+
+export function looksLikeCountryName(value: string): boolean {
+  const key = normalizeKey(value);
+  return Boolean(key) && LIKELY_COUNTRY_NAME_KEYS.has(key);
+}
+
+export const PINCODE_CITY_STATE_MANUAL_MSG =
+  'Could not auto-fill city/state for this pincode — please enter manually';

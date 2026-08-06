@@ -614,6 +614,12 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
     kiosk_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
     pos_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
     kds_qty = serializers.IntegerField(required=False, min_value=1, write_only=True)
+    locality = serializers.CharField(
+        required=True,
+        allow_blank=True,
+        max_length=100,
+        error_messages={'required': 'Area / locality is required.'},
+    )
 
     class Meta:
         model = Branch
@@ -649,7 +655,7 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
     def validate_locality(self, value):
         locality = (value or '').strip()
         if not locality:
-            return ''
+            raise serializers.ValidationError('Area / locality is required.')
         if not re.match(r'^[a-zA-Z0-9\s\-,\.]+$', locality):
             raise serializers.ValidationError(
                 'Area / locality may only contain letters, numbers, spaces, hyphens, commas, and periods.',

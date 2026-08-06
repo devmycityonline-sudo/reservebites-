@@ -144,7 +144,10 @@ export function validateRegisterStep2(
       errors.deliveryHours = 'Set at least one open delivery day with a time slot';
     } else {
       const scheduleError = validateFlexibleOperatingHours(deliveryHours, 'delivery');
-      if (scheduleError) errors.deliveryHours = scheduleError;
+      if (scheduleError) {
+        // Cross-day / slot errors are shown inline on DayWiseSlotHoursGrid.
+        errors.deliveryHours = 'Please fix the highlighted schedule errors';
+      }
     }
   }
 
@@ -154,7 +157,9 @@ export function validateRegisterStep2(
       errors.diningHours = 'Set at least one open dine-in day with a time slot';
     } else {
       const scheduleError = validateFlexibleOperatingHours(diningHours, 'dine-in');
-      if (scheduleError) errors.diningHours = scheduleError;
+      if (scheduleError) {
+        errors.diningHours = 'Please fix the highlighted schedule errors';
+      }
     }
   }
 

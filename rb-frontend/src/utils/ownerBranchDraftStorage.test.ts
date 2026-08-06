@@ -4,7 +4,9 @@ import {
   clearOwnerBranchDraft,
   loadOwnerBranchDraft,
   ownerBranchDraftKey,
+  remapLegacyOwnerBranchDraftStepIndex,
   saveOwnerBranchDraft,
+  OWNER_BRANCH_DRAFT_STEPS_VERSION,
   OWNER_BRANCH_DRAFT_TTL_MS,
 } from './ownerBranchDraftStorage';
 
@@ -84,5 +86,36 @@ describe('ownerBranchDraftStorage', () => {
     vi.setSystemTime(new Date(Date.now() + OWNER_BRANCH_DRAFT_TTL_MS + 60_000));
     expect(loadOwnerBranchDraft(14)).toBeNull();
     expect(localStorage.getItem(ownerBranchDraftKey(14))).toBeNull();
+  });
+
+  it('remaps legacy 5-step indices onto the 4-step Address & Map wizard', () => {
+    expect(remapLegacyOwnerBranchDraftStepIndex(0)).toBe(0);
+    expect(remapLegacyOwnerBranchDraftStepIndex(1)).toBe(1);
+    expect(remapLegacyOwnerBranchDraftStepIndex(2)).toBe(1);
+    expect(remapLegacyOwnerBranchDraftStepIndex(3)).toBe(2);
+    expect(remapLegacyOwnerBranchDraftStepIndex(4)).toBe(3);
+  });
+
+  it('loads legacy drafts without stepsVersion using remapped stepIndex', () => {
+    localStorage.setItem(
+      ownerBranchDraftKey(14),
+      JSON.stringify({
+        form: { name: 'Legacy' },
+        stepIndex: 3,
+        savedAt: new Date().toISOString(),
+      }),
+    );
+    const draft = loadOwnerBranchDraft(14);
+    expect(draft?.stepIndex).toBe(2);
+    expect(draft?.stepsVersion).toBe(OWNER_BRANCH_DRAFT_STEPS_VERSION);
+  });
+
+  it('keeps current-version stepIndex without remapping', () => {
+    saveOwnerBranchDraft(14, {
+      form: { name: 'Current' } as never,
+      stepIndex: 2,
+      stepsVersion: OWNER_BRANCH_DRAFT_STEPS_VERSION,
+    });
+    expect(loadOwnerBranchDraft(14)?.stepIndex).toBe(2);
   });
 });

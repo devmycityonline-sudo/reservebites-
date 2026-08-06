@@ -104,11 +104,14 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
   const handleAuthSuccess = (data: LoginResponse) => {
     login(data.access, data.refresh, data.user);
     toast.success("Welcome to ReserveBites!");
-    onClose();
+    // New users: close without running the resume callback, then go to onboarding.
     if (shouldRouteToOnboarding(data.is_new_user)) {
+      onClose();
       navigate("/onboarding");
       return;
     }
+    // Existing users: fire resume callback first (it closes the modal via context),
+    // never call onClose() first — that nulls onSuccessRef before the callback runs.
     onAuthSuccess?.();
   };
 

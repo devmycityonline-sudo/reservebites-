@@ -13,6 +13,7 @@ type Props = {
     locality: string,
     city: string,
     pincode: string,
+    state?: string,
   ) => void;
   /** When true, show inline empty/error hints under the input (customer flows). */
   showFeedback?: boolean;
@@ -115,6 +116,7 @@ const LocationSearch = ({
       result.mainText,
       result.city,
       result.pincode,
+      result.state,
     );
   };
 

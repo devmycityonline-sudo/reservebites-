@@ -49,6 +49,7 @@ class WarehouseBranchTests(APITestCase):
             f'/api/restaurants/my/{self.restaurant.id}/branches/',
             {
                 'name': 'Second Warehouse',
+                'locality': 'Peenya',
                 'city': 'Bengaluru',
                 'is_active': True,
                 'is_warehouse': True,

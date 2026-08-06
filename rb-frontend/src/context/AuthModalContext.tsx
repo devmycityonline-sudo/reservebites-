@@ -40,6 +40,7 @@ export const AuthModalProvider = ({ children }: { children: React.ReactNode }) =
   }, []);
 
   const handleAuthSuccess = useCallback(() => {
+    // Capture before closing so close()/dismiss cannot wipe the resume callback.
     const callback = onSuccessRef.current;
     onSuccessRef.current = null;
     onDismissRef.current = null;

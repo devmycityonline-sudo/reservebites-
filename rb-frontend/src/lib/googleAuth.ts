@@ -10,6 +10,7 @@ export const GOOGLE_CLIENT_ID =
 export const GOOGLE_CALLBACK_PATH = "/auth/google/callback";
 
 const PKCE_VERIFIER_KEY = "rb_google_pkce_verifier";
+export const GOOGLE_RETURN_PATH_KEY = "rb_google_return_path";
 
 /** Prefer env override so each environment matches Google Cloud Console exactly. */
 export const getGoogleCallbackUrl = () =>
@@ -41,6 +42,35 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
   const data = new TextEncoder().encode(verifier);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return base64UrlEncode(digest);
+}
+
+/** Only allow same-origin relative paths (no open redirects). */
+export function sanitizeGoogleReturnPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const trimmed = path.trim();
+  if (!trimmed.startsWith("/")) return null;
+  if (trimmed.startsWith("//")) return null;
+  if (trimmed.startsWith(GOOGLE_CALLBACK_PATH)) return null;
+  return trimmed;
+}
+
+export function storeGoogleReturnPath(path?: string): void {
+  const candidate =
+    path ??
+    `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const safe = sanitizeGoogleReturnPath(candidate);
+  if (safe) {
+    sessionStorage.setItem(GOOGLE_RETURN_PATH_KEY, safe);
+  } else {
+    sessionStorage.removeItem(GOOGLE_RETURN_PATH_KEY);
+  }
+}
+
+/** Read and clear the stored post-Google return path. */
+export function consumeGoogleReturnPath(): string | null {
+  const raw = sessionStorage.getItem(GOOGLE_RETURN_PATH_KEY);
+  sessionStorage.removeItem(GOOGLE_RETURN_PATH_KEY);
+  return sanitizeGoogleReturnPath(raw);
 }
 
 /**
@@ -91,11 +121,30 @@ export async function authenticateWithGoogle(
   return data;
 }
 
+/**
+ * Resolve where to send the user after Google auth.
+ * Precedence: onboarding (new user) > stored return path > backend redirect_to > `/`.
+ */
+export function resolveGooglePostLoginDestination(options: {
+  isNewUser?: boolean;
+  backendRedirectTo?: string | null;
+  storedReturnPath?: string | null;
+}): string {
+  if (options.isNewUser === true) return "/onboarding";
+  const stored = sanitizeGoogleReturnPath(options.storedReturnPath);
+  if (stored) return stored;
+  const backend = sanitizeGoogleReturnPath(options.backendRedirectTo);
+  if (backend) return backend;
+  return "/";
+}
+
 /** Redirect-based Google sign-in (authorization code + PKCE). */
-export async function redirectToGoogleSignIn() {
+export async function redirectToGoogleSignIn(returnPath?: string) {
   if (!GOOGLE_CLIENT_ID) {
     throw new Error("Google client ID is not configured");
   }
+
+  storeGoogleReturnPath(returnPath);
 
   const codeVerifier = generateCodeVerifier();
   const codeChallenge = await generateCodeChallenge(codeVerifier);

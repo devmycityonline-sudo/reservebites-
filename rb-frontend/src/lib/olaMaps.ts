@@ -160,6 +160,62 @@ export async function olaReverseGeocodeRaw(
   return data.results?.[0] ?? null;
 }
 
+/** Forward-geocode an address string (e.g. "395010 India") to coordinates. */
+export async function olaGeocodeAddress(
+  address: string,
+  options?: { signal?: AbortSignal },
+): Promise<{ lat: number; lng: number } | null> {
+  const key = getOlaMapsApiKey();
+  const q = address.trim();
+  if (!key || !q) return null;
+
+  const url = new URL(`${OLA_PLACES_BASE}/geocode`);
+  url.searchParams.set("address", q);
+  url.searchParams.set("api_key", key);
+
+  const res = await fetch(url.toString(), {
+    signal: options?.signal ?? AbortSignal.timeout(8000),
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as {
+    status?: string;
+    geocodingResults?: Array<{ geometry?: { location?: { lat?: number; lng?: number } } }>;
+    results?: Array<{ geometry?: { location?: { lat?: number; lng?: number } } }>;
+  };
+  const status = (data.status ?? "").toLowerCase();
+  if (status && status !== "ok") return null;
+
+  const hit = data.geocodingResults?.[0] ?? data.results?.[0];
+  const lat = hit?.geometry?.location?.lat;
+  const lng = hit?.geometry?.location?.lng;
+  if (!isFiniteCoord(lat) || !isFiniteCoord(lng)) return null;
+  return { lat, lng };
+}
+
+/**
+ * Prefer the most specific neighbourhood / sublocality component from an Ola
+ * reverse-geocode payload.
+ */
+export function extractOlaNeighbourhood(raw: OlaReverseGeocodeRaw | null | undefined): string {
+  if (!raw) return "";
+  const components = raw.address_components ?? [];
+  const priority = [
+    "neighborhood",
+    "neighbourhood",
+    "sublocality_level_2",
+    "sublocality_level_1",
+    "sublocality",
+  ];
+  for (const type of priority) {
+    const hit = components.find((c) => c.types?.includes(type));
+    const name = (hit?.long_name || hit?.short_name || "").trim();
+    if (name) return name;
+  }
+  return (raw.name || "").trim();
+}
+
 export function mapsLinkForCoords(lat: number, lng: number): string {
   return `https://www.google.com/maps?q=${lat},${lng}`;
 }

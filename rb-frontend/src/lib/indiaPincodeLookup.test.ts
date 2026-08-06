@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import {
   canonicalizeIndianState,
+  looksLikeCountryName,
   pincodeStateMismatchMessage,
   statesMatch,
   lookupIndiaPincode,
@@ -45,7 +46,7 @@ describe('indiaPincodeLookup', () => {
     if (status.ok) {
       expect(status.result.city).toBe('Ahmedabad');
       expect(status.result.stateCanonical).toBe('Gujarat');
-      expect(status.result.area).toBe('Navrangpura');
+      expect(status.result).not.toHaveProperty('area');
     }
   });
 
@@ -53,5 +54,13 @@ describe('indiaPincodeLookup', () => {
     vi.mocked(fetch).mockRejectedValue(new Error('network down'));
     const status = await lookupIndiaPincode('380051');
     expect(status).toEqual({ ok: false, reason: 'unavailable' });
+  });
+
+  it('flags country names that browsers may autofill into City', () => {
+    expect(looksLikeCountryName('pakistan')).toBe(true);
+    expect(looksLikeCountryName('Pakistan')).toBe(true);
+    expect(looksLikeCountryName('India')).toBe(true);
+    expect(looksLikeCountryName('Ahmedabad')).toBe(false);
+    expect(looksLikeCountryName('')).toBe(false);
   });
 });

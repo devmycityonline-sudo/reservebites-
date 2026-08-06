@@ -51,12 +51,15 @@ const CuisineMultiSelect = ({
     );
   };
 
+  const limitReachedMessage = `You've reached the ${MAX_CUISINE_SELECTIONS} cuisine limit. Remove one to add another.`;
+
   const addCuisine = (cuisine: string) => {
     if (value.includes(cuisine)) {
       return;
     }
     if (value.length >= MAX_CUISINE_SELECTIONS) {
-      setLimitError(`You can select up to ${MAX_CUISINE_SELECTIONS} cuisines`);
+      setCustomError('');
+      setLimitError(limitReachedMessage);
       return;
     }
     setLimitError('');
@@ -82,6 +85,11 @@ const CuisineMultiSelect = ({
   };
 
   const addCustomCuisine = () => {
+    if (value.length >= MAX_CUISINE_SELECTIONS) {
+      setCustomError('');
+      setLimitError(limitReachedMessage);
+      return;
+    }
     const label = normalizeCuisineLabel(customInput);
     if (label.length < 2) {
       setCustomError('Enter at least 2 characters');
@@ -131,19 +139,25 @@ const CuisineMultiSelect = ({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {filtered.map((cuisine) => {
             const selected = value.includes(cuisine);
+            // Keep clickable at the cap so we can show limitError (disabled buttons swallow clicks).
             const atLimit = !selected && value.length >= MAX_CUISINE_SELECTIONS;
             return (
               <button
                 key={cuisine}
                 type="button"
-                disabled={atLimit}
                 onClick={() => toggle(cuisine)}
+                title={
+                  atLimit
+                    ? `Limit reached (${MAX_CUISINE_SELECTIONS}/${MAX_CUISINE_SELECTIONS}) — remove a cuisine to add this one`
+                    : undefined
+                }
+                aria-disabled={atLimit || undefined}
                 className={cn(
                   'flex items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm transition-all',
                   selected
                     ? 'border-primary bg-primary text-white shadow-md shadow-primary/20'
                     : 'border-gray-200 bg-white hover:border-orange-200 hover:bg-orange-50/50',
-                  atLimit && 'cursor-not-allowed opacity-50',
+                  atLimit && 'cursor-not-allowed opacity-50 hover:border-gray-200 hover:bg-white',
                 )}
               >
                 <span>{cuisine}</span>
@@ -199,8 +213,18 @@ const CuisineMultiSelect = ({
             <button
               type="button"
               onClick={addCustomCuisine}
-              disabled={!customInput.trim() || value.length >= MAX_CUISINE_SELECTIONS}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!customInput.trim()}
+              title={
+                value.length >= MAX_CUISINE_SELECTIONS
+                  ? `Limit reached (${MAX_CUISINE_SELECTIONS}/${MAX_CUISINE_SELECTIONS}) — remove a cuisine to add another`
+                  : undefined
+              }
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50',
+                value.length >= MAX_CUISINE_SELECTIONS &&
+                  customInput.trim() &&
+                  'cursor-not-allowed opacity-50 hover:bg-primary',
+              )}
             >
               <Plus className="h-4 w-4" />
               Add

@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Loader2, MapPin, Navigation } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 import LocationSearch from '@/components/restaurant-register/LocationSearch';
-import { Button } from '@/components/ui/button';
+import InteractiveMapPicker from '@/components/shared/InteractiveMapPicker';
 import { getBranchCities } from '@/lib/branchCitiesCache';
 import { CITIES_BY_STATE } from '@/constants/indianGeo';
 import {
@@ -12,7 +12,6 @@ import {
 
 const DEFAULT_LAT = 23.0225;
 const DEFAULT_LNG = 72.5714;
-const PAN_STEP = 0.0015;
 const REVERSE_TIMEOUT_MS = 8000;
 const KNOWN_INDIA_CITIES = Object.values(CITIES_BY_STATE).flat();
 const MANUAL_FALLBACK_MSG =
@@ -43,12 +42,6 @@ function resolveCoords(lat: number | null, lng: number | null) {
     lng: lng ?? DEFAULT_LNG,
     hasPin: lat != null && lng != null,
   };
-}
-
-function embedMapUrl(lat: number, lng: number) {
-  const delta = 0.012;
-  const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat}%2C${lng}`;
 }
 
 function roundCoordinate(value: number, decimals = 7): number {
@@ -167,22 +160,6 @@ const CustomerAddressLocationPicker = ({
     [onLocationResolved],
   );
 
-  const handleMapClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (resolving) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    const delta = 0.012;
-    const newLng = lng + (x - 0.5) * 2 * delta;
-    const newLat = lat - (y - 0.5) * 2 * delta;
-    void resolveAndEmit(newLat, newLng);
-  };
-
-  const pan = (dLat: number, dLng: number) => {
-    if (resolving) return;
-    void resolveAndEmit(lat + dLat, lng + dLng);
-  };
-
   return (
     <div className="w-full min-w-0 space-y-3">
       <LocationSearch
@@ -205,88 +182,29 @@ const CustomerAddressLocationPicker = ({
       <div className="overflow-hidden rounded-xl border border-orange-100 bg-slate-50 shadow-sm">
         {/* ~200px: usable on 320–375px without burying the form fields */}
         <div className="relative h-[200px] max-h-[42vh] w-full sm:h-[220px] sm:max-h-none">
-          <iframe
-            key={`${lat.toFixed(5)}-${lng.toFixed(5)}`}
-            title="Delivery address map"
-            src={embedMapUrl(lat, lng)}
-            className="absolute inset-0 h-full w-full border-0"
-            loading="lazy"
-          />
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={handleMapClick}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                handleMapClick(e as unknown as React.MouseEvent<HTMLDivElement>);
-              }
+          <InteractiveMapPicker
+            lat={lat}
+            lng={lng}
+            disabled={resolving}
+            onLocationSelect={(newLat, newLng) => {
+              if (resolving) return;
+              void resolveAndEmit(newLat, newLng);
             }}
-            className="absolute inset-0 z-[1] cursor-crosshair touch-manipulation"
-            aria-label="Tap the map to set delivery location"
-            aria-disabled={resolving}
+            hint="Drag map to pan · tap or drag pin"
+            ariaLabel="Delivery address map"
+            busyOverlay={
+              resolving ? (
+                <>
+                  <Loader2 className="h-6 w-6 animate-spin text-[#f05a28]" />
+                  <p className="text-center text-xs font-medium text-slate-700">Looking up address…</p>
+                </>
+              ) : null
+            }
           />
-          <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/10 via-transparent to-transparent" />
-          <div className="pointer-events-none absolute left-1/2 top-1/2 z-[3] -translate-x-1/2 -translate-y-full">
-            <MapPin className="h-8 w-8 fill-orange-500 text-orange-600 drop-shadow-lg" />
-          </div>
-          {resolving ? (
-            <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center gap-2 bg-white/60 px-3">
-              <Loader2 className="h-6 w-6 animate-spin text-[#f05a28]" />
-              <p className="text-center text-xs font-medium text-slate-700">Looking up address…</p>
-            </div>
-          ) : (
-            <p className="pointer-events-none absolute bottom-2 left-2 z-[3] max-w-[calc(100%-1rem)] truncate rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow">
-              Tap map to move pin
-            </p>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-t border-orange-50 bg-white px-2 py-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-lg sm:h-8 sm:w-8"
-            disabled={resolving}
-            onClick={() => pan(PAN_STEP, 0)}
-            aria-label="Pan north"
-          >
-            <Navigation className="h-3.5 w-3.5 -rotate-45" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-lg sm:h-8 sm:w-8"
-            disabled={resolving}
-            onClick={() => pan(0, -PAN_STEP)}
-            aria-label="Pan west"
-          >
-            <Navigation className="h-3.5 w-3.5 rotate-[135deg]" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-lg sm:h-8 sm:w-8"
-            disabled={resolving}
-            onClick={() => pan(0, PAN_STEP)}
-            aria-label="Pan east"
-          >
-            <Navigation className="h-3.5 w-3.5 -rotate-[135deg]" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-lg sm:h-8 sm:w-8"
-            disabled={resolving}
-            onClick={() => pan(-PAN_STEP, 0)}
-            aria-label="Pan south"
-          >
-            <Navigation className="h-3.5 w-3.5 rotate-45" />
-          </Button>
-          <p className="ml-auto max-w-[9rem] truncate pr-1 text-[10px] text-slate-400 sm:max-w-none">
+          <p className="ml-auto max-w-none truncate pr-1 text-[10px] text-slate-400">
             Optional — or type below
           </p>
         </div>

@@ -1,17 +1,18 @@
 import { useCallback, useMemo, useRef } from 'react';
-import { LocateFixed, MapPin, Navigation } from 'lucide-react';
+import { LocateFixed } from 'lucide-react';
 
 import LocationSearch from '@/components/restaurant-register/LocationSearch';
+import InteractiveMapPicker from '@/components/shared/InteractiveMapPicker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { mapsLinkForCoords } from '@/lib/olaMaps';
+import { canonicalizeIndianState } from '@/lib/indiaPincodeLookup';
 import { reverseGeocode } from '@/lib/reverseGeocode';
+import { cn } from '@/lib/utils';
 
 const DEFAULT_LAT = 23.0225;
 const DEFAULT_LNG = 72.5714;
-const PAN_STEP = 0.0015;
-const MAP_DELTA = 0.012;
 
 export type BranchLocationValue = {
   latitude: number | null;
@@ -19,8 +20,10 @@ export type BranchLocationValue = {
   delivery_radius_km: number | null;
   google_maps_link: string;
   city?: string;
+  state?: string;
   pincode?: string;
   address_line1?: string;
+  locality?: string;
 };
 
 type BranchLocationPickerProps = {
@@ -28,6 +31,8 @@ type BranchLocationPickerProps = {
   onChange: (patch: Partial<BranchLocationValue> & { areaLabel?: string; areaSubtext?: string }) => void;
   areaLabel?: string;
   areaSubtext?: string;
+  /** Inline error when pin is required but missing (from parent fieldErrors). */
+  locationError?: string;
 };
 
 function resolveCoords(lat: number | null, lng: number | null) {
@@ -38,12 +43,13 @@ function resolveCoords(lat: number | null, lng: number | null) {
   };
 }
 
-function embedMapUrl(lat: number, lng: number) {
-  const bbox = `${lng - MAP_DELTA},${lat - MAP_DELTA},${lng + MAP_DELTA},${lat + MAP_DELTA}`;
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat}%2C${lng}`;
-}
-
-const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: BranchLocationPickerProps) => {
+const BranchLocationPicker = ({
+  value,
+  onChange,
+  areaLabel,
+  areaSubtext,
+  locationError,
+}: BranchLocationPickerProps) => {
   const { lat, lng, hasPin } = useMemo(
     () => resolveCoords(value.latitude, value.longitude),
     [value.latitude, value.longitude],
@@ -51,7 +57,11 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
   const geocodeSeq = useRef(0);
 
   const setCoords = useCallback(
-    (newLat: number, newLng: number, extras?: Partial<BranchLocationValue> & { areaLabel?: string; areaSubtext?: string }) => {
+    (
+      newLat: number,
+      newLng: number,
+      extras?: Partial<BranchLocationValue> & { areaLabel?: string; areaSubtext?: string },
+    ) => {
       onChange({
         latitude: newLat,
         longitude: newLng,
@@ -69,34 +79,28 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
       try {
         const geo = await reverseGeocode(newLat, newLng);
         if (seq !== geocodeSeq.current) return;
-        const areaLabelNext = geo.area;
-        const areaSubtextNext = [geo.area, geo.city, geo.state, geo.pincode].filter(Boolean).join(', ');
+        const area = geo.area && geo.area !== 'Your Area' ? geo.area : '';
+        const city = geo.city && geo.city !== 'Your City' ? geo.city : '';
+        const areaLabelNext = area || geo.area;
+        const areaSubtextNext = [area || geo.area, city || geo.city, geo.state, geo.pincode]
+          .filter(Boolean)
+          .join(', ');
         setCoords(newLat, newLng, {
           areaLabel: areaLabelNext,
           areaSubtext: areaSubtextNext,
-          address_line1: geo.area || value.address_line1,
-          city: geo.city || value.city,
+          // geo.area is the neighbourhood/locality signal from reverse geocode
+          address_line1: area || value.address_line1,
+          locality: area || value.locality,
+          city: city || value.city,
+          state: (geo.state ? canonicalizeIndianState(geo.state) || geo.state : '') || value.state,
           pincode: geo.pincode || value.pincode,
         });
       } catch {
         /* coords already set */
       }
     },
-    [setCoords, value.address_line1, value.city, value.pincode],
+    [setCoords, value.address_line1, value.locality, value.city, value.state, value.pincode],
   );
-
-  const handleMapClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    const newLng = lng + (x - 0.5) * 2 * MAP_DELTA;
-    const newLat = lat - (y - 0.5) * 2 * MAP_DELTA;
-    void autofillFromCoords(newLat, newLng);
-  };
-
-  const pan = (dLat: number, dLng: number) => {
-    void autofillFromCoords(lat + dLat, lng + dLng);
-  };
 
   const useCurrentLocation = () => {
     if (!navigator.geolocation) return;
@@ -110,62 +114,36 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
   return (
     <div className="space-y-4">
       <LocationSearch
-        onSelect={(newLat, newLng, name, subtext, locality, city, pincode) =>
+        onSelect={(newLat, newLng, name, subtext, locality, city, pincode, state) =>
           setCoords(newLat, newLng, {
             areaLabel: name,
             areaSubtext: subtext,
             address_line1: locality || name,
+            locality: locality || name || value.locality,
             city: city || value.city,
+            state: (state ? canonicalizeIndianState(state) || state : '') || value.state,
             pincode: pincode || value.pincode,
           })
         }
       />
 
-      <div className="overflow-hidden rounded-2xl border border-orange-100 bg-slate-50 shadow-sm">
+      <div
+        className={cn(
+          'overflow-hidden rounded-2xl border bg-slate-50 shadow-sm',
+          locationError ? 'border-red-400' : 'border-orange-100',
+        )}
+      >
         <div className="relative h-[220px] sm:h-[280px]">
-          <iframe
-            key={`${lat.toFixed(5)}-${lng.toFixed(5)}`}
-            title="Branch location map"
-            src={embedMapUrl(lat, lng)}
-            className="absolute inset-0 h-full w-full border-0"
-            loading="lazy"
+          <InteractiveMapPicker
+            lat={lat}
+            lng={lng}
+            onLocationSelect={autofillFromCoords}
+            hint="Drag map to pan · click or drag pin · autofills address"
+            ariaLabel="Branch location map"
           />
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={handleMapClick}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                handleMapClick(e as unknown as React.MouseEvent<HTMLDivElement>);
-              }
-            }}
-            className="absolute inset-0 z-[1] cursor-crosshair"
-            aria-label="Click on the map to set branch location"
-          />
-          <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/15 via-transparent to-transparent" />
-          <div className="pointer-events-none absolute left-1/2 top-1/2 z-[3] -translate-x-1/2 -translate-y-full">
-            <MapPin className="h-9 w-9 fill-orange-500 text-orange-600 drop-shadow-lg" />
-          </div>
-          <p className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-slate-700 shadow">
-            Click map to move pin · autofills address
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-orange-50 bg-white px-3 py-2.5">
-          <div className="flex gap-1">
-            <Button type="button" variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={() => pan(PAN_STEP, 0)} aria-label="Pan north">
-              <Navigation className="h-3.5 w-3.5 -rotate-45" />
-            </Button>
-            <Button type="button" variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={() => pan(0, -PAN_STEP)} aria-label="Pan west">
-              <Navigation className="h-3.5 w-3.5 rotate-[135deg]" />
-            </Button>
-            <Button type="button" variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={() => pan(0, PAN_STEP)} aria-label="Pan east">
-              <Navigation className="h-3.5 w-3.5 -rotate-[135deg]" />
-            </Button>
-            <Button type="button" variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={() => pan(-PAN_STEP, 0)} aria-label="Pan south">
-              <Navigation className="h-3.5 w-3.5 rotate-45" />
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-orange-50 bg-white px-3 py-2.5">
           <Button
             type="button"
             variant="outline"
@@ -179,6 +157,8 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
         </div>
       </div>
 
+      {locationError ? <p className="text-xs text-red-600">{locationError}</p> : null}
+
       {hasPin && (areaLabel || areaSubtext) ? (
         <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3">
           <p className="text-sm font-semibold text-slate-900">{areaLabel}</p>
@@ -188,9 +168,9 @@ const BranchLocationPicker = ({ value, onChange, areaLabel, areaSubtext }: Branc
         <p className="text-xs text-slate-500">
           Pin set at {lat.toFixed(5)}, {lng.toFixed(5)} — resolving address…
         </p>
-      ) : (
+      ) : !locationError ? (
         <p className="text-xs text-amber-700">Search or click the map to set your branch location.</p>
-      )}
+      ) : null}
 
       <div className="rounded-xl border border-orange-100 bg-orange-50/30 px-4 py-4">
         <div className="flex items-center justify-between gap-3">

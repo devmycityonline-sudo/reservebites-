@@ -4,6 +4,9 @@ import {
   DAYS,
   defaultFlexibleOperatingHours,
   defaultOperatingHours,
+  hoursNeedFlexibleBackend,
+  toBackendFlexibleOperatingHours,
+  toBackendOperatingHours,
   type DayKey,
 } from '@/types/restaurantRegister';
 import type { BusinessType, RegisterFiles, RegisterFormState } from '@/types/restaurantRegisterForm';
@@ -121,24 +124,32 @@ export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
   phoneVerified: false,
 });
 
-export const buildOperatingHours = (form: PartnerRegisterForm): OperatingHours => {
+export const buildOperatingHours = (
+  form: PartnerRegisterForm,
+): Record<string, unknown> => {
   const hasDelivery = form.serviceTypes.includes('delivery');
   const hasDineIn = form.serviceTypes.includes('dine_in');
 
+  let flexible: FlexibleOperatingHours;
   if (hasDelivery) {
-    const delivery = hasDineIn
+    flexible = hasDineIn
       ? resolveEffectiveDeliveryHours(
           form.deliveryHours,
           form.diningHours,
           form.deliveryLinkedToDining,
         )
       : form.deliveryHours;
-    return collapseFlexibleToLegacyHours(delivery);
+  } else if (hasDineIn) {
+    flexible = form.diningHours;
+  } else {
+    flexible = form.deliveryHours;
   }
-  if (hasDineIn) {
-    return collapseFlexibleToLegacyHours(form.diningHours);
+
+  // Overnight / 24h / multi-slot cannot be losslessly collapsed to legacy single windows.
+  if (hoursNeedFlexibleBackend(flexible)) {
+    return toBackendFlexibleOperatingHours(flexible);
   }
-  return collapseFlexibleToLegacyHours(form.deliveryHours);
+  return toBackendOperatingHours(collapseFlexibleToLegacyHours(flexible));
 };
 
 export const buildCuisineTypesForSubmit = (form: PartnerRegisterForm): string[] => {
@@ -168,7 +179,7 @@ export const partnerFormToRegister = (form: PartnerRegisterForm): RegisterFormSt
     pincode: form.pincode || '380001',
     state: form.state || 'Gujarat',
     city: form.city || 'Ahmedabad',
-    operatingHours: buildOperatingHours(form),
+    operatingHours: buildOperatingHours(form) as RegisterFormState['operatingHours'],
     outletType: form.outletType || 'both',
     priceRange: form.priceRange || 'mid',
     serviceTypes,

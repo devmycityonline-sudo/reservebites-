@@ -1066,14 +1066,32 @@ class OwnerRegisterSerializer(serializers.Serializer):
         return parsed
 
     def _validate_flexible_operating_hours(self, hours):
-        """Reject close<=open and overlapping/duplicate slots per day (legacy or slots format)."""
+        """Reject invalid close/open, overlaps; allow overnight when closes_next_day is set."""
         if not isinstance(hours, dict):
             return
+
+        def _slot_key(open_t, close_t, closes_next):
+            return (open_t, close_t, bool(closes_next))
+
+        def _overlaps(a_open, a_close, a_next, b_open, b_close, b_next):
+            # Absolute minutes on a shared synthetic day index 0 / 1 for overnight.
+            def bounds(open_t, close_t, closes_next):
+                start = sum(int(p) * m for p, m in zip(open_t.split(':'), (60, 1)))
+                close_m = sum(int(p) * m for p, m in zip(close_t.split(':'), (60, 1)))
+                end = (24 * 60 + close_m) if closes_next else close_m
+                return start, end
+
+            a_start, a_end = bounds(a_open, a_close, a_next)
+            b_start, b_end = bounds(b_open, b_close, b_next)
+            return a_start < b_end and a_end > b_start
 
         for day_name, day_data in hours.items():
             if not isinstance(day_data, dict):
                 continue
             if not day_data.get('is_open', False):
+                continue
+
+            if day_data.get('is_24_hours') in (True, 'true', 'True', 1, '1'):
                 continue
 
             slots = day_data.get('slots')
@@ -1084,31 +1102,50 @@ class OwnerRegisterSerializer(serializers.Serializer):
                         continue
                     open_t = str(slot.get('open') or '').strip()
                     close_t = str(slot.get('close') or '').strip()
+                    closes_next = bool(slot.get('closes_next_day'))
                     if not open_t or not close_t:
                         raise serializers.ValidationError({
                             'operating_hours': (
                                 f'{day_name}: slot {index + 1} is missing open or close time.'
                             ),
                         })
-                    if close_t <= open_t:
+                    if not closes_next and close_t <= open_t:
                         raise serializers.ValidationError({
                             'operating_hours': (
                                 f'{day_name}: closing time must be after opening time '
-                                f'({open_t}–{close_t}).'
+                                f'({open_t}–{close_t}), or set closes_next_day for overnight.'
                             ),
                         })
-                    normalized.append((open_t, close_t))
+                    open_parts = [int(p) for p in open_t.split(':')[:2]]
+                    close_parts = [int(p) for p in close_t.split(':')[:2]]
+                    open_m = open_parts[0] * 60 + open_parts[1]
+                    close_m = close_parts[0] * 60 + close_parts[1]
+                    duration = (24 * 60 - open_m + close_m) if closes_next else (close_m - open_m)
+                    if duration < 15:
+                        raise serializers.ValidationError({
+                            'operating_hours': (
+                                f'{day_name}: each slot must be at least 15 minutes.'
+                            ),
+                        })
+                    if closes_next and duration >= 24 * 60:
+                        raise serializers.ValidationError({
+                            'operating_hours': (
+                                f'{day_name}: overnight slots must be shorter than 24 hours '
+                                f'(use is_24_hours for a full day).'
+                            ),
+                        })
+                    normalized.append((open_t, close_t, closes_next))
 
-                for i, (a_open, a_close) in enumerate(normalized):
-                    for b_open, b_close in normalized[i + 1 :]:
-                        if a_open == b_open and a_close == b_close:
+                for i, (a_open, a_close, a_next) in enumerate(normalized):
+                    for b_open, b_close, b_next in normalized[i + 1 :]:
+                        if _slot_key(a_open, a_close, a_next) == _slot_key(b_open, b_close, b_next):
                             raise serializers.ValidationError({
                                 'operating_hours': (
                                     f'{day_name}: duplicate time slots are not allowed '
                                     f'({a_open}–{a_close}).'
                                 ),
                             })
-                        if a_open < b_close and a_close > b_open:
+                        if _overlaps(a_open, a_close, a_next, b_open, b_close, b_next):
                             raise serializers.ValidationError({
                                 'operating_hours': (
                                     f'{day_name}: time slots overlap '
@@ -1119,6 +1156,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
 
             open_t = str(day_data.get('open') or '').strip()
             close_t = str(day_data.get('close') or '').strip()
+            # Legacy single-window: same-day only.
             if open_t and close_t and close_t <= open_t:
                 raise serializers.ValidationError({
                     'operating_hours': (

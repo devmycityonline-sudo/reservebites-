@@ -91,6 +91,7 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             {
                 'name': 'Main',
                 'address_line1': 'CG Road',
+                'locality': 'Navrangpura',
                 'city': 'Ahmedabad',
                 'state': 'Himachal Pradesh',
                 'pincode': '380051',
@@ -111,6 +112,7 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             {
                 'name': 'Main',
                 'address_line1': 'CG Road',
+                'locality': 'Navrangpura',
                 'city': 'Ahmedabad',
                 'state': 'Gujarat',
                 'pincode': '380051',
@@ -128,6 +130,7 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             {
                 'name': 'Fallback Branch',
                 'address_line1': 'Somewhere',
+                'locality': 'Satellite',
                 'city': 'Ahmedabad',
                 'state': 'Himachal Pradesh',
                 'pincode': '380051',
@@ -136,6 +139,26 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+
+    @patch('rb.india_pincode_lookup.lookup_india_pincode', return_value=None)
+    def test_create_rejects_blank_locality(self, _mock):
+        response = self.client.post(
+            self.url,
+            {
+                'name': 'No Locality',
+                'address_line1': 'CG Road',
+                'locality': '   ',
+                'city': 'Ahmedabad',
+                'state': 'Gujarat',
+                'pincode': '380051',
+                'is_active': True,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('locality', str(response.data).lower())
+        self.assertIn('area / locality is required', str(response.data).lower())
+        self.assertEqual(Branch.objects.count(), 0)
 
     @patch('rb.india_pincode_lookup.lookup_india_pincode')
     def test_patch_address_rejects_mismatch(self, mock_lookup):
@@ -165,6 +188,7 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             {
                 'name': 'Phone Bad',
                 'phone': 'sdggfg5656',
+                'locality': 'Satellite',
                 'city': 'Ahmedabad',
                 'is_active': True,
             },
@@ -177,7 +201,13 @@ class OwnerBranchAddressGeoApiTests(TestCase):
     def test_create_accepts_blank_or_valid_phone(self, _mock):
         blank = self.client.post(
             self.url,
-            {'name': 'No Phone', 'phone': '', 'city': 'Ahmedabad', 'is_active': True},
+            {
+                'name': 'No Phone',
+                'phone': '',
+                'locality': 'Satellite',
+                'city': 'Ahmedabad',
+                'is_active': True,
+            },
             format='json',
         )
         self.assertEqual(blank.status_code, status.HTTP_201_CREATED, blank.data)
@@ -187,6 +217,7 @@ class OwnerBranchAddressGeoApiTests(TestCase):
             {
                 'name': 'Valid Phone',
                 'phone': '9876543210',
+                'locality': 'Satellite',
                 'city': 'Ahmedabad',
                 'is_active': True,
             },

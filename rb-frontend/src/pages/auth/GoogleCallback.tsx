@@ -4,8 +4,12 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
-import { authenticateWithGoogle, parseGoogleCallbackParams } from "@/lib/googleAuth";
-import { shouldRouteToOnboarding } from "@/lib/authPostLoginRouting";
+import {
+  authenticateWithGoogle,
+  consumeGoogleReturnPath,
+  parseGoogleCallbackParams,
+  resolveGooglePostLoginDestination,
+} from "@/lib/googleAuth";
 
 const GoogleCallback = () => {
   const navigate = useNavigate();
@@ -18,11 +22,12 @@ const GoogleCallback = () => {
     handledRef.current = true;
 
     const completeSignIn = async () => {
+      const storedReturnPath = consumeGoogleReturnPath();
       const { code, codeVerifier, error } = parseGoogleCallbackParams();
 
       if (!code || !codeVerifier) {
         toast.error(error || "Google sign-in failed");
-        navigate("/", { replace: true });
+        navigate(storedReturnPath || "/", { replace: true });
         return;
       }
 
@@ -31,14 +36,15 @@ const GoogleCallback = () => {
         const data = await authenticateWithGoogle(code, codeVerifier);
         login(data.access, data.refresh, data.user);
         toast.success("Signed in with Google");
-        if (shouldRouteToOnboarding(data.is_new_user)) {
-          navigate("/onboarding", { replace: true });
-        } else {
-          navigate(data.user.redirect_to || "/", { replace: true });
-        }
+        const destination = resolveGooglePostLoginDestination({
+          isNewUser: data.is_new_user === true,
+          backendRedirectTo: data.user.redirect_to,
+          storedReturnPath,
+        });
+        navigate(destination, { replace: true });
       } catch (err) {
         toast.error(getApiErrorMessage(err, "Google sign-in failed"));
-        navigate("/", { replace: true });
+        navigate(storedReturnPath || "/", { replace: true });
       }
     };
 
