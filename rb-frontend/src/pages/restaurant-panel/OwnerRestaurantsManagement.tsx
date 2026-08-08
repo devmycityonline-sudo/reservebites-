@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import {
   deleteBranch,
   getBranches,
@@ -135,24 +136,24 @@ const OwnerRestaurantsManagement = () => {
   return (
     <OwnerPanelLayout>
       <motion.div
-        className="space-y-6"
+        className="space-y-4 sm:space-y-6"
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
-        <div className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-orange-100 bg-white p-5 shadow-sm">
-          <div>
+        <div className="flex flex-col gap-4 rounded-2xl border border-orange-100 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <p className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-orange-600">
               <Building2 className="h-3.5 w-3.5" /> Branch Hub
             </p>
-            <h1 className="mt-2 text-2xl font-bold text-slate-800">Branch Management</h1>
+            <h1 className="mt-2 text-xl font-bold text-slate-800 sm:text-2xl">Branch Management</h1>
             <p className="mt-1 text-sm text-slate-500">
               {restaurantName ? `${restaurantName} · ` : ''}
               Add and manage your outlet locations.
             </p>
           </div>
           {restaurantId ? (
-            <Button className="rounded-xl bg-orange-500 hover:bg-orange-600" asChild>
+            <Button className="w-full shrink-0 rounded-xl bg-orange-500 hover:bg-orange-600 sm:w-auto" asChild>
               <Link to="/restaurant-panel/branches/add">
                 <Plus className="mr-2 h-4 w-4" /> Add Branch
               </Link>
@@ -160,7 +161,7 @@ const OwnerRestaurantsManagement = () => {
           ) : null}
         </div>
 
-        <div className="rounded-3xl bg-white p-5 shadow-sm">
+        <div className="rounded-2xl bg-white p-4 shadow-sm sm:rounded-3xl sm:p-5">
           <div className="mb-4">
             <h2 className="text-lg font-bold text-slate-800">Your branches</h2>
             <p className="text-sm text-slate-500">{branches.length} branches</p>
@@ -206,16 +207,16 @@ const BranchTable = ({
       {branches.map((branch) => (
         <div
           key={branch.id}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4"
+          className="flex flex-col gap-4 rounded-xl border border-slate-100 p-4 sm:flex-row sm:items-start sm:justify-between"
         >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {branch.is_primary ? (
-                <Crown className="h-4 w-4 text-amber-500" />
+                <Crown className="h-4 w-4 shrink-0 text-amber-500" />
               ) : (
-                <Store className="h-4 w-4 text-slate-400" />
+                <Store className="h-4 w-4 shrink-0 text-slate-400" />
               )}
-              <p className="font-semibold text-slate-800">{branch.name}</p>
+              <p className="min-w-0 break-words font-semibold text-slate-800">{branch.name}</p>
               {branch.is_primary ? (
                 <Badge className="bg-amber-100 text-amber-700">Primary</Badge>
               ) : null}
@@ -223,17 +224,27 @@ const BranchTable = ({
                 <Badge className="bg-violet-100 text-violet-700">Warehouse</Badge>
               ) : null}
             </div>
-            <p className="mt-1 flex items-center gap-1 text-sm text-slate-500">
-              <MapPinned className="h-3.5 w-3.5 shrink-0" />
-              {branch.city}, {branch.state} · {branch.phone || 'No phone'}
+            <p className="flex items-start gap-1 text-sm text-slate-500">
+              <MapPinned className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 break-words">
+                {branch.city}, {branch.state} · {branch.phone || 'No phone'}
+              </span>
             </p>
-            <p className="mt-1 flex items-start gap-1 text-xs text-slate-400">
+            <p className="flex items-start gap-1 text-xs text-slate-400">
               <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{formatDaySlots(branch)}</span>
+              <span className="line-clamp-2 sm:line-clamp-3" title={formatDaySlots(branch)}>
+                {formatDaySlots(branch)}
+              </span>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 rounded-lg border border-slate-100 px-3 py-1.5">
+
+          <div
+            className={cn(
+              'flex w-full flex-col gap-2 sm:w-auto sm:min-w-[12rem] sm:items-stretch',
+              'sm:flex-row sm:flex-wrap sm:items-center sm:justify-end',
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 sm:justify-start sm:py-1.5">
               <span className="text-xs text-slate-500">Active</span>
               <Switch checked={branch.is_active} onCheckedChange={() => onToggle(branch)} />
             </div>
@@ -241,13 +252,13 @@ const BranchTable = ({
               <Button
                 size="sm"
                 variant="outline"
-                className="rounded-lg"
+                className="w-full rounded-lg sm:w-auto"
                 onClick={() => onSetPrimary(branch)}
               >
                 <Star className="mr-1 h-3.5 w-3.5" /> Set primary
               </Button>
             ) : null}
-            <Button size="sm" variant="outline" className="rounded-lg" asChild>
+            <Button size="sm" variant="outline" className="w-full rounded-lg sm:w-auto" asChild>
               <Link to={`/restaurant-panel/branches/${branch.id}/edit`}>
                 <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
               </Link>
@@ -255,7 +266,7 @@ const BranchTable = ({
             <Button
               size="sm"
               variant="outline"
-              className="rounded-lg text-red-600 hover:bg-red-50"
+              className="w-full rounded-lg text-red-600 hover:bg-red-50 sm:w-auto"
               disabled={branch.is_primary}
               onClick={() => onDelete(branch)}
             >

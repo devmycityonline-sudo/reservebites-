@@ -38,6 +38,10 @@ type Props = {
   onConfirm: (payload: AddToCartPayload) => Promise<void>;
   initialValues?: InitialCustomization;
   confirmLabel?: string;
+  /** Dine-in browse: show details only, no add-to-cart. */
+  browseOnly?: boolean;
+  onBrowseAction?: () => void;
+  browseActionLabel?: string;
 };
 
 function parsePrice(value: string): number {
@@ -69,6 +73,9 @@ const MenuItemCustomizeSheet = ({
   onConfirm,
   initialValues,
   confirmLabel,
+  browseOnly = false,
+  onBrowseAction,
+  browseActionLabel,
 }: Props) => {
   const [variantId, setVariantId] = useState<string>("");
   const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
@@ -239,9 +246,11 @@ const MenuItemCustomizeSheet = ({
             ) : null}
           </div>
           <DialogDescription>
-            {isCombo
-              ? "Fixed combo — includes the items below"
-              : item.description || "Choose options and add to your order"}
+            {browseOnly
+              ? item.description || "Menu details — order with staff when dining in"
+              : isCombo
+                ? "Fixed combo — includes the items below"
+                : item.description || "Choose options and add to your order"}
           </DialogDescription>
         </DialogHeader>
 
@@ -360,46 +369,84 @@ const MenuItemCustomizeSheet = ({
           ))
             : null}
 
-          <section className="rounded-xl border bg-muted/40 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Quantity</span>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                >
-                  <Minus className="h-4 w-4" />
-                </Button>
-                <span className="w-6 text-center font-bold">{quantity}</span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className={cn("h-8 w-8", quantity >= MAX_ITEM_QUANTITY && "cursor-not-allowed opacity-50")}
-                  disabled={quantity >= MAX_ITEM_QUANTITY}
-                  onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
+          {!browseOnly ? (
+            <section className="rounded-xl border bg-muted/40 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Quantity</span>
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-8 w-8"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <span className="w-6 text-center font-bold">{quantity}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className={cn("h-8 w-8", quantity >= MAX_ITEM_QUANTITY && "cursor-not-allowed opacity-50")}
+                    disabled={quantity >= MAX_ITEM_QUANTITY}
+                    onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
-            </div>
-            {quantity >= MAX_ITEM_QUANTITY ? (
-              <p className="mt-1 text-xs text-muted-foreground">Maximum {MAX_ITEM_QUANTITY} per order</p>
-            ) : null}
-          </section>
+              {quantity >= MAX_ITEM_QUANTITY ? (
+                <p className="mt-1 text-xs text-muted-foreground">Maximum {MAX_ITEM_QUANTITY} per order</p>
+              ) : null}
+            </section>
+          ) : (
+            <section className="rounded-xl border bg-muted/40 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Price</span>
+                <span className="text-sm font-bold">₹{lineTotal.toFixed(0)}</span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Browse only — book a table or order with staff for dine-in
+              </p>
+            </section>
+          )}
         </div>
 
-        <DialogFooter>
-          <Button
-            className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
-            onClick={() => void handleAdd()}
-            disabled={submitting}
-          >
-            {submitting ? "Adding..." : confirmLabel ?? `Add to cart — ₹${lineTotal.toFixed(0)}`}
-          </Button>
+        <DialogFooter className={browseOnly && onBrowseAction ? "flex-col gap-2 sm:flex-col" : undefined}>
+          {browseOnly ? (
+            <>
+              {onBrowseAction ? (
+                <Button
+                  className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onBrowseAction();
+                  }}
+                >
+                  {browseActionLabel ?? "Book Table"}
+                </Button>
+              ) : null}
+              <Button
+                variant={onBrowseAction ? "outline" : "default"}
+                className={cn(
+                  "w-full",
+                  !onBrowseAction && "bg-[#f05a28] text-white hover:bg-[#d94f21]",
+                )}
+                onClick={() => onOpenChange(false)}
+              >
+                Close
+              </Button>
+            </>
+          ) : (
+            <Button
+              className="w-full bg-[#f05a28] text-white hover:bg-[#d94f21]"
+              onClick={() => void handleAdd()}
+              disabled={submitting}
+            >
+              {submitting ? "Adding..." : confirmLabel ?? `Add to cart — ₹${lineTotal.toFixed(0)}`}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

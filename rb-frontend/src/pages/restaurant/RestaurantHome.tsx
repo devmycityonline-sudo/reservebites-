@@ -13,6 +13,7 @@ import {
 import PartnerBenefitsSection from '@/components/restaurant-auth/PartnerBenefitsSection';
 import PartnerHeroSection from '@/components/restaurant-auth/PartnerHeroSection';
 import PartnerHowItWorksSection from '@/components/restaurant-auth/PartnerHowItWorksSection';
+import PartnerWhatYouGetSection from '@/components/restaurant-auth/PartnerWhatYouGetSection';
 import PartnerLandingFooter from '@/components/restaurant-auth/PartnerLandingFooter';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
@@ -81,7 +82,7 @@ const RestaurantHome = () => {
             : 'border-b border-white/10 bg-[#0f0a08]/80 backdrop-blur-xl',
         )}
       >
-        <div className="mx-auto flex items-center justify-between px-5 py-4 sm:px-8">
+        <div className="relative mx-auto flex items-center justify-between px-5 py-4 sm:px-8">
           <Link to="/restaurant" className="group flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-orange-500 shadow-lg shadow-primary/30 transition-transform duration-300 ease group-hover:scale-105">
               <Sparkles className="h-5 w-5 text-white" />
@@ -105,6 +106,27 @@ const RestaurantHome = () => {
               </span>
             </div>
           </Link>
+
+          <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 md:flex">
+            <Link
+              to="/about"
+              className={cn(
+                'text-sm font-semibold transition-colors duration-300 ease hover:text-primary',
+                navOnHero ? 'text-white/90 hover:text-orange-200' : 'text-foreground/80',
+              )}
+            >
+              About Us
+            </Link>
+            <a
+              href="#partner-with-us"
+              className={cn(
+                'text-sm font-semibold transition-colors duration-300 ease hover:text-primary',
+                navOnHero ? 'text-white/90 hover:text-orange-200' : 'text-foreground/80',
+              )}
+            >
+              Partner with us
+            </a>
+          </nav>
 
           <div className="hidden items-center gap-3 sm:flex">
             {isOwnerSession ? (
@@ -203,6 +225,26 @@ const RestaurantHome = () => {
             )}
           >
             <div className="flex flex-col gap-3">
+              <Link
+                to="/about"
+                onClick={() => setMenuOpen(false)}
+                className={cn(
+                  'rounded-full px-4 py-2.5 text-center text-sm font-semibold',
+                  scrolled ? 'text-foreground' : 'text-white',
+                )}
+              >
+                About Us
+              </Link>
+              <a
+                href="#partner-with-us"
+                onClick={() => setMenuOpen(false)}
+                className={cn(
+                  'rounded-full px-4 py-2.5 text-center text-sm font-semibold',
+                  scrolled ? 'text-foreground' : 'text-white',
+                )}
+              >
+                Partner with us
+              </a>
               {isOwnerSession ? (
                 <>
                   <div className="rounded-2xl border border-orange-100 bg-orange-50/60 px-4 py-3">
@@ -257,6 +299,7 @@ const RestaurantHome = () => {
 
       <PartnerBenefitsSection />
       <PartnerHowItWorksSection />
+      <PartnerWhatYouGetSection />
 
       <PartnerLandingFooter />
     </div>

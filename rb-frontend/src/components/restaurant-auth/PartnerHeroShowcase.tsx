@@ -24,8 +24,8 @@ const SHOWCASE_CARDS = {
     elevation: 'high' as const,
     rotate: 0,
     entranceDelay: 0.45,
-    className: 'left-0 top-0 z-10 w-[55%]',
-    imageClassName: 'h-[340px]',
+    className: 'left-0 top-0 z-10 w-[58%]',
+    imageClassName: 'h-[420px] xl:h-[460px]',
     labelPosition: 'top-left' as const,
     showSubtitle: false,
     subtitle: '',
@@ -38,8 +38,8 @@ const SHOWCASE_CARDS = {
     elevation: 'mid' as const,
     rotate: 2,
     entranceDelay: 0.58,
-    className: 'left-[48%] top-0 z-20 w-[44%]',
-    imageClassName: 'h-[172px]',
+    className: 'left-[50%] top-0 z-20 w-[48%]',
+    imageClassName: 'h-[220px] xl:h-[240px]',
     labelPosition: 'bottom-right' as const,
     showSubtitle: true,
   },
@@ -51,8 +51,8 @@ const SHOWCASE_CARDS = {
     elevation: 'mid' as const,
     rotate: -2,
     entranceDelay: 0.72,
-    className: 'right-0 top-[188px] z-[15] w-[42%]',
-    imageClassName: 'h-[160px]',
+    className: 'right-0 top-[236px] xl:top-[256px] z-[15] w-[46%]',
+    imageClassName: 'h-[200px] xl:h-[220px]',
     labelPosition: 'bottom-left' as const,
     showSubtitle: true,
   },
@@ -207,7 +207,7 @@ function ShowcaseImageCard({
   );
 }
 
-function LivePartnerFlowPanel({ entranceDelay }: { entranceDelay: number }) {
+export function LivePartnerFlowPanel({ entranceDelay = 0.65 }: { entranceDelay?: number }) {
   const reducedMotion = useReducedMotion();
 
   return (
@@ -220,23 +220,23 @@ function LivePartnerFlowPanel({ entranceDelay }: { entranceDelay: number }) {
       <div
         className={cn(
           RADIUS,
-          'border border-white/12 bg-white/[0.06] p-5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-xl',
+          'border border-white/12 bg-white/[0.06] p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-xl sm:p-5',
           ELEVATION_CLASS.mid,
         )}
       >
-        <div className="mb-4 h-px w-full bg-gradient-to-r from-transparent via-orange-400/40 to-transparent" />
+        <div className="mb-3 h-px w-full bg-gradient-to-r from-transparent via-orange-400/40 to-transparent sm:mb-4" />
 
         <div>
-          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-white/70">
+          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-white/80 sm:text-sm">
             <LiveBroadcastDot />
             Live partner flow
           </p>
-          <h3 className="mt-2 text-lg font-bold leading-snug text-white">
+          <h3 className="mt-2.5 text-xl font-bold leading-snug text-white sm:text-2xl">
             Built to feel fast, modern, and trustworthy
           </h3>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3.5">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-5 sm:grid-cols-4">
           {LIVE_FLOW_CHIPS.map((chip, i) => (
             <motion.div
               key={chip.label}
@@ -244,14 +244,14 @@ function LivePartnerFlowPanel({ entranceDelay }: { entranceDelay: number }) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: entranceDelay + 0.12 + i * 0.1, duration: 0.4, ease: 'easeOut' }}
               whileHover={reducedMotion ? undefined : { y: -2 }}
-              className="partner-showcase-chip flex h-full min-h-[92px] cursor-default items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4 transition-[border-color,background-color,transform] duration-300 ease hover:border-white/20 hover:bg-white/[0.07]"
+              className="partner-showcase-chip flex h-full min-h-[88px] cursor-default flex-col items-start gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 transition-[border-color,background-color,transform] duration-300 ease hover:border-white/20 hover:bg-white/[0.07] sm:min-h-[96px]"
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/10">
-                <chip.Icon className="h-3.5 w-3.5 text-orange-100" strokeWidth={2} />
+                <chip.Icon className="h-4 w-4 text-orange-100" strokeWidth={2} />
               </span>
-              <div className="flex min-w-0 flex-1 flex-col justify-center">
-                <p className="text-[11px] font-semibold leading-tight text-white">{chip.label}</p>
-                <p className="mt-1 text-[10px] leading-snug text-white/55">{chip.value}</p>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <p className="text-sm font-semibold leading-tight text-white">{chip.label}</p>
+                <p className="mt-1 text-xs leading-snug text-white/60">{chip.value}</p>
               </div>
             </motion.div>
           ))}
@@ -271,12 +271,11 @@ const PartnerHeroShowcase = () => {
       transition={{ delay: 0.35, duration: 0.5 }}
       className="hidden w-full lg:block"
     >
-      <div className="mx-auto flex w-full max-w-[520px] flex-col gap-7 xl:max-w-[540px]">
-        {/* Image cluster — separate from panel, no overlap */}
-        <div className="relative h-[360px] w-full overflow-visible px-2 pt-2">
+      <div className="mx-auto w-full max-w-[560px] xl:max-w-[600px]">
+        <div className="relative h-[460px] w-full overflow-visible px-1 pt-1 xl:h-[500px]">
           <div className="pointer-events-none absolute inset-0" aria-hidden>
-            <div className="absolute left-4 top-10 h-36 w-36 rounded-full bg-orange-500/15 blur-[64px]" />
-            <div className="absolute right-2 top-20 h-28 w-28 rounded-full bg-red-500/10 blur-[56px]" />
+            <div className="absolute left-4 top-10 h-44 w-44 rounded-full bg-orange-500/15 blur-[64px]" />
+            <div className="absolute right-2 top-20 h-36 w-36 rounded-full bg-red-500/10 blur-[56px]" />
           </div>
 
           <ShowcaseImageCard
@@ -295,9 +294,6 @@ const PartnerHeroShowcase = () => {
             labelPosition={SHOWCASE_CARDS.growth.labelPosition}
           />
         </div>
-
-        {/* 28px gap (gap-7) between cluster and panel */}
-        <LivePartnerFlowPanel entranceDelay={0.85} />
       </div>
     </motion.div>
   );

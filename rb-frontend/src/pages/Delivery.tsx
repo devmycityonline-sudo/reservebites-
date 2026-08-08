@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Bike,
+  ChevronDown,
   Clock,
   Flame,
   Leaf,
@@ -33,6 +34,7 @@ import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import { useDeliveryMenuDiscovery } from "@/hooks/useDeliveryMenuDiscovery";
 import { useDishSearchCart } from "@/hooks/useDishSearchCart";
+import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import {
   buildBranchOfferCodeMap,
@@ -63,26 +65,17 @@ const filterChips: Array<{ id: BasicFilterId; label: string; icon?: React.Compon
   { id: "non_veg", label: "Non-Veg only", icon: UtensilsCrossed },
 ];
 
-const formatCountdown = (targetMs: number) => {
-  const diff = Math.max(0, targetMs - Date.now());
-  const totalSeconds = Math.floor(diff / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return { days, hours, minutes, seconds };
-};
-
 const Delivery = () => {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
   const { location } = useLocation2();
   const city = location?.city;
+  const restaurantGridPageSize = useRestaurantGridPageSize(2);
   const [activeFilters, setActiveFilters] = useState<Set<BasicFilterId>>(new Set());
   const [selectedCuisines, setSelectedCuisines] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortId>("relevance");
-  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [cuisineOptions, setCuisineOptions] = useState<string[]>([]);
+  const [restaurantVisibleCount, setRestaurantVisibleCount] = useState(restaurantGridPageSize);
 
   const filterKey = useMemo(() => [...activeFilters].sort().join(","), [activeFilters]);
   const cuisineKey = useMemo(() => [...selectedCuisines].sort().join(","), [selectedCuisines]);
@@ -110,6 +103,11 @@ const Delivery = () => {
     () => `${sortBy}|${restaurants.map((r) => getRestaurantCardKey(r)).join(",")}`,
     [sortBy, restaurants],
   );
+
+  useEffect(() => {
+    setRestaurantVisibleCount(restaurantGridPageSize);
+  }, [restaurantsListKey, restaurantGridPageSize]);
+
   const dishesListKey = useMemo(
     () => `${filterKey}|${cuisineKey}|${dishes.map((dish) => `${dish.branch_id}-${dish.id}`).join(",")}`,
     [filterKey, cuisineKey, dishes],
@@ -146,30 +144,6 @@ const Delivery = () => {
   }, [marketplaceOffers, restaurants]);
 
   const offerCodeMap = useMemo(() => buildBranchOfferCodeMap(offers), [offers]);
-
-  const nearestOfferEnd = useMemo(() => {
-    if (!offers.length) return null;
-    return offers.reduce((min, offer) => {
-      const end = new Date(offer.endDate).getTime();
-      return end < min ? end : min;
-    }, Number.POSITIVE_INFINITY);
-  }, [offers]);
-
-  useEffect(() => {
-    if (!nearestOfferEnd || !Number.isFinite(nearestOfferEnd)) return;
-    const tick = () => {
-      const next = formatCountdown(nearestOfferEnd);
-      setTimeLeft({
-        days: next.days,
-        hours: next.hours,
-        minutes: next.minutes,
-        seconds: next.seconds,
-      });
-    };
-    tick();
-    const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
-  }, [nearestOfferEnd]);
 
   const openRestaurant = (restaurant: RestaurantCardType) => {
     const offerCode = offerCodeMap.get(restaurant.branch_id);
@@ -221,6 +195,8 @@ const Delivery = () => {
   const filtersActive = hasActiveDiscoveryFilters(activeFilters, selectedCuisines);
   const dishesHeading = filtersActive ? "Dishes matching filters" : "What people are ordering";
   const loading = restaurantsLoading;
+  const hasMoreRestaurants = restaurantVisibleCount < filteredRestaurants.length;
+  const visibleRestaurants = filteredRestaurants.slice(0, restaurantVisibleCount);
 
   return (
     <AppLayout>
@@ -274,7 +250,7 @@ const Delivery = () => {
               animate={{ opacity: 1, y: 0 }}
               className="mt-6"
             >
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-orange to-brand-deep text-white shadow-md shadow-brand-orange/30">
                     <Flame className="h-4 w-4" />
@@ -286,16 +262,6 @@ const Delivery = () => {
                     <p className="text-[11px] text-slate-500">Grab deals before they expire</p>
                   </div>
                 </div>
-                {nearestOfferEnd && Number.isFinite(nearestOfferEnd) ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-brand-orange/20 bg-white px-3 py-1.5 shadow-sm">
-                    <Clock className="h-3.5 w-3.5 text-brand-orange" />
-                    <span className="text-[11px] font-semibold text-brand-deep">
-                      {timeLeft.days > 0
-                        ? `${timeLeft.days}d ${timeLeft.hours}h left`
-                        : `${String(timeLeft.hours).padStart(2, "0")}:${String(timeLeft.minutes).padStart(2, "0")}:${String(timeLeft.seconds).padStart(2, "0")}`}
-                    </span>
-                  </div>
-                ) : null}
               </div>
 
               <DeliveryLiveOffersCarousel
@@ -311,8 +277,8 @@ const Delivery = () => {
             </div>
           ) : null}
 
-          {/* Filters */}
-          <div className="sticky top-[calc(64px+57px)] z-30 -mx-4 mt-6 border-y border-black/[0.05] bg-white/95 px-4 py-4 shadow-[0_4px_20px_rgba(15,23,42,0.04)] backdrop-blur-md md:-mx-6 md:px-6">
+          {/* Filters — same content column as offers/dishes (no negative margin bleed) */}
+          <div className="sticky top-[calc(64px+57px)] z-30 mt-6 rounded-2xl border border-slate-200/90 bg-white px-4 py-4 shadow-[0_4px_20px_rgba(15,23,42,0.04)] backdrop-blur-md sm:px-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">
                 Filters
@@ -466,29 +432,49 @@ const Delivery = () => {
             </div>
             {loading ? (
               <div className={RESTAURANT_CARD_GRID_CLASS}>
-                {Array.from({ length: 8 }).map((_, index) => (
+                {Array.from({ length: restaurantGridPageSize }).map((_, index) => (
                   <div key={index} className="h-56 animate-pulse rounded-2xl bg-white/80" />
                 ))}
               </div>
             ) : (
-              <motion.div key={restaurantsListKey} layout className={RESTAURANT_CARD_GRID_CLASS}>
-                <AnimatePresence mode="popLayout">
-                  {filteredRestaurants.map((restaurant, index) => (
-                    <motion.div
-                      key={getRestaurantCardKey(restaurant)}
-                      initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={reduceMotion ? undefined : { opacity: 0, y: -12 }}
-                      transition={{ duration: 0.25, delay: Math.min(index, 8) * 0.03 }}
-                      layout
-                      onClick={() => openRestaurant(restaurant)}
-                      className="cursor-pointer [&_a]:pointer-events-none [&_button]:pointer-events-auto"
+              <>
+                <motion.div key={restaurantsListKey} layout className={RESTAURANT_CARD_GRID_CLASS}>
+                  <AnimatePresence mode="popLayout">
+                    {visibleRestaurants.map((restaurant, index) => (
+                      <motion.div
+                        key={getRestaurantCardKey(restaurant)}
+                        initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, y: -12 }}
+                        transition={{ duration: 0.25, delay: Math.min(index, 8) * 0.03 }}
+                        layout
+                        onClick={() => openRestaurant(restaurant)}
+                        className="cursor-pointer [&_a]:pointer-events-none [&_button]:pointer-events-auto"
+                      >
+                        <RestaurantCard restaurant={restaurant} />
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </motion.div>
+
+                {hasMoreRestaurants ? (
+                  <div className="mt-8 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setRestaurantVisibleCount((prev) =>
+                          Math.min(prev + restaurantGridPageSize, filteredRestaurants.length),
+                        )
+                      }
+                      className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
                     >
-                      <RestaurantCard restaurant={restaurant} />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </motion.div>
+                      View more
+                      <ChevronDown className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                ) : null}
+              </>
             )}
 
             {!loading && filteredRestaurants.length === 0 ? (

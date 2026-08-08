@@ -143,8 +143,11 @@ type RestaurantMenuItemCardProps = {
   quantity: number;
   displayPrice: string;
   orderingDisabled?: boolean;
+  /** Show menu details without add-to-cart controls (e.g. dine-in browse). */
+  browseOnly?: boolean;
   onAdd: () => void;
   onDecrease: () => void;
+  onOpenDetail?: (item: APIMenuItem) => void;
 };
 
 export function RestaurantMenuItemCard({
@@ -152,20 +155,37 @@ export function RestaurantMenuItemCard({
   quantity,
   displayPrice,
   orderingDisabled = false,
+  browseOnly = false,
   onAdd,
   onDecrease,
+  onOpenDetail,
 }: RestaurantMenuItemCardProps) {
   const descriptionLine = menuItemDescriptionLine(item);
   const veg = isVegFoodType(item.food_type);
+  const muted = orderingDisabled && !browseOnly;
+  const clickable = browseOnly && Boolean(onOpenDetail);
 
   return (
     <motion.article
       initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={() => {
+        if (clickable) onOpenDetail?.(item);
+      }}
+      onKeyDown={(event) => {
+        if (!clickable) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpenDetail?.(item);
+        }
+      }}
       className={cn(
         "flex h-full min-h-[148px] flex-col rounded-2xl border shadow-sm transition-shadow hover:shadow-md",
-        orderingDisabled ? "border-gray-300 bg-gray-200/80" : "border-slate-200 bg-white",
+        muted ? "border-gray-300 bg-gray-200/80" : "border-slate-200 bg-white",
+        clickable && "cursor-pointer hover:border-orange-200",
       )}
     >
       <div className="flex h-full flex-1 gap-4 p-4">
@@ -178,7 +198,7 @@ export function RestaurantMenuItemCard({
               <span
                 className={cn(
                   "h-3 w-3 rounded-full",
-                  orderingDisabled ? "bg-gray-400" : veg ? "bg-green-600" : "bg-red-600",
+                  muted ? "bg-gray-400" : veg ? "bg-green-600" : "bg-red-600",
                 )}
               />
             </span>
@@ -186,7 +206,7 @@ export function RestaurantMenuItemCard({
               <span
                 className={cn(
                   "inline-flex items-center gap-1 text-[11px] font-semibold",
-                  orderingDisabled ? "text-gray-500" : "text-[#f05a28]",
+                  muted ? "text-gray-500" : "text-[#f05a28]",
                 )}
               >
                 <Flame className="h-3.5 w-3.5" /> Bestseller
@@ -197,7 +217,7 @@ export function RestaurantMenuItemCard({
           <h4
             className={cn(
               "line-clamp-2 text-base font-bold leading-snug",
-              orderingDisabled ? "text-gray-600" : "text-gray-900",
+              muted ? "text-gray-600" : "text-gray-900",
             )}
           >
             {item.name}
@@ -206,7 +226,7 @@ export function RestaurantMenuItemCard({
           <p
             className={cn(
               "mt-2 h-10 text-sm leading-5 line-clamp-2",
-              descriptionLine ? (orderingDisabled ? "text-gray-500" : "text-slate-500") : "text-transparent",
+              descriptionLine ? (muted ? "text-gray-500" : "text-slate-500") : "text-transparent",
             )}
             title={descriptionLine || undefined}
           >
@@ -216,7 +236,7 @@ export function RestaurantMenuItemCard({
           <p
             className={cn(
               "mt-auto pt-2 text-base font-bold",
-              orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
+              muted ? "text-gray-600" : "text-[#f05a28]",
             )}
           >
             {displayPrice}
@@ -229,23 +249,23 @@ export function RestaurantMenuItemCard({
             alt={item.name}
             className={cn(
               "absolute inset-0 h-full w-full rounded-xl object-cover",
-              orderingDisabled && "opacity-55 grayscale",
+              muted && "opacity-55 grayscale",
             )}
           />
-          {quantity > 0 ? (
+          {!browseOnly && quantity > 0 ? (
             <div
               className={cn(
                 "absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-2.5 py-1 shadow-md",
-                orderingDisabled ? "bg-gray-300/95" : "bg-white/95 ring-1 ring-slate-200",
+                muted ? "bg-gray-300/95" : "bg-white/95 ring-1 ring-slate-200",
               )}
             >
               <button type="button" onClick={onDecrease} aria-label={`Decrease ${item.name}`}>
-                <Minus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-600" : "text-[#f05a28]")} />
+                <Minus className={cn("h-3.5 w-3.5", muted ? "text-gray-600" : "text-[#f05a28]")} />
               </button>
               <span
                 className={cn(
                   "min-w-[1rem] text-center text-xs font-bold",
-                  orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
+                  muted ? "text-gray-600" : "text-[#f05a28]",
                 )}
               >
                 {quantity}
@@ -257,10 +277,11 @@ export function RestaurantMenuItemCard({
                 aria-label={`Increase ${item.name}`}
                 className={cn(orderingDisabled && "cursor-not-allowed opacity-50")}
               >
-                <Plus className={cn("h-3.5 w-3.5", orderingDisabled ? "text-gray-500" : "text-[#f05a28]")} />
+                <Plus className={cn("h-3.5 w-3.5", muted ? "text-gray-500" : "text-[#f05a28]")} />
               </button>
             </div>
-          ) : (
+          ) : null}
+          {!browseOnly && quantity <= 0 ? (
             <button
               type="button"
               disabled={orderingDisabled}
@@ -275,7 +296,7 @@ export function RestaurantMenuItemCard({
             >
               <Plus className="h-4 w-4" />
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </motion.article>
@@ -293,9 +314,11 @@ type RestaurantMenuCategorySectionProps = {
   sectionRef?: (el: HTMLElement | null) => void;
   quantityByItem: Record<number, number>;
   orderingDisabled?: boolean;
+  browseOnly?: boolean;
   getDisplayPrice: (item: APIMenuItem) => string;
   onAddItem: (item: APIMenuItem) => void;
   onDecreaseItem: (itemId: number) => void;
+  onOpenDetail?: (item: APIMenuItem) => void;
 };
 
 export function RestaurantMenuCategorySection({
@@ -303,9 +326,11 @@ export function RestaurantMenuCategorySection({
   sectionRef,
   quantityByItem,
   orderingDisabled = false,
+  browseOnly = false,
   getDisplayPrice,
   onAddItem,
   onDecreaseItem,
+  onOpenDetail,
 }: RestaurantMenuCategorySectionProps) {
   const categoryLabel = formatMenuTitleCase(group.name);
 
@@ -315,13 +340,13 @@ export function RestaurantMenuCategorySection({
         <h3
           className={cn(
             "text-xl font-bold tracking-tight",
-            orderingDisabled ? "text-gray-600" : "text-gray-900",
+            orderingDisabled && !browseOnly ? "text-gray-600" : "text-gray-900",
           )}
         >
           {categoryLabel}
         </h3>
-        <p className={cn("text-xs", orderingDisabled ? "text-gray-500" : "text-slate-500")}>
-          {categoryLabel} · {group.items.length} items
+        <p className={cn("text-xs", orderingDisabled && !browseOnly ? "text-gray-500" : "text-slate-500")}>
+          {group.items.length} item{group.items.length === 1 ? "" : "s"}
         </p>
       </div>
       <div className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2">
@@ -329,11 +354,13 @@ export function RestaurantMenuCategorySection({
           <RestaurantMenuItemCard
             key={item.id}
             item={item}
-            quantity={quantityByItem[item.id] || 0}
+            quantity={browseOnly ? 0 : quantityByItem[item.id] || 0}
             displayPrice={getDisplayPrice(item)}
             orderingDisabled={orderingDisabled}
+            browseOnly={browseOnly}
             onAdd={() => onAddItem(item)}
             onDecrease={() => onDecreaseItem(item.id)}
+            onOpenDetail={onOpenDetail}
           />
         ))}
       </div>
