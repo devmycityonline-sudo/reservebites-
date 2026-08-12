@@ -44,7 +44,7 @@ const statusBadge = (status: string) => {
   return map[status] || 'bg-gray-100 text-gray-600';
 };
 
-const Reservations = () => {
+const Reservations = ({ embedded = false }: { embedded?: boolean }) => {
   const [activeTab, setActiveTab] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
   const [cancelId, setCancelId] = useState<number | null>(null);
@@ -68,9 +68,8 @@ const Reservations = () => {
     }
   };
 
-  return (
-    <AppLayout>
-      <div className="mx-auto max-w-3xl px-4 py-8">
+  const body = (
+      <div className={embedded ? 'w-full' : 'mx-auto max-w-3xl px-4 py-8'}>
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold">My Reservations</h1>
@@ -234,8 +233,10 @@ const Reservations = () => {
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </AppLayout>
   );
+
+  if (embedded) return body;
+  return <AppLayout>{body}</AppLayout>;
 };
 
 export default Reservations;

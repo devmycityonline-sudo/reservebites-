@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import {
   CalendarCheck,
   Camera,
@@ -52,15 +52,28 @@ import {
   normalizeIndianMobileDigits,
 } from "@/lib/validatePhone";
 import type { ProfileResponse } from "@/types/profile";
+import OrderHistory from "@/pages/OrderHistory";
+import SupportTickets from "@/pages/SupportTickets";
+import Reservations from "@/pages/Reservations";
+import SavedRestaurants from "@/pages/SavedRestaurants";
+import MyReviews from "@/pages/MyReviews";
+import Onboarding from "@/pages/Onboarding";
 
-const QUICK_LINKS = [
-  { icon: ReceiptText, label: "My Orders", hint: "Track & reorder", to: "/orders", tone: "bg-orange-50 text-[#f05a28]" },
-  { icon: Headset, label: "Support", hint: "Tickets & help", to: "/support-tickets", tone: "bg-sky-50 text-sky-600" },
-  { icon: CalendarCheck, label: "Reservations", hint: "Upcoming bookings", to: "/reservations", tone: "bg-violet-50 text-violet-600" },
-  { icon: Heart, label: "Saved", hint: "Favorite places", to: "/saved", tone: "bg-rose-50 text-rose-600" },
-  { icon: Star, label: "Reviews", hint: "Your ratings", to: "/reviews", tone: "bg-amber-50 text-amber-600" },
-  { icon: Settings, label: "Preferences", hint: "Food & alerts", to: "/onboarding", tone: "bg-slate-100 text-slate-600" },
+const PROFILE_TABS = [
+  { id: "overview", label: "Overview", hint: "Profile & rewards", icon: User, tone: "bg-orange-50 text-[#f05a28]" },
+  { id: "orders", label: "My Orders", hint: "Track & reorder", icon: ReceiptText, tone: "bg-orange-50 text-[#f05a28]" },
+  { id: "support", label: "Support", hint: "Tickets & help", icon: Headset, tone: "bg-sky-50 text-sky-600" },
+  { id: "reservations", label: "Reservations", hint: "Upcoming bookings", icon: CalendarCheck, tone: "bg-violet-50 text-violet-600" },
+  { id: "saved", label: "Saved", hint: "Favorite places", icon: Heart, tone: "bg-rose-50 text-rose-600" },
+  { id: "reviews", label: "Reviews", hint: "Your ratings", icon: Star, tone: "bg-amber-50 text-amber-600" },
+  { id: "preferences", label: "Preferences", hint: "Food & alerts", icon: Settings, tone: "bg-slate-100 text-slate-600" },
 ] as const;
+
+type ProfileTabId = (typeof PROFILE_TABS)[number]["id"];
+
+function isProfileTab(value: string | null): value is ProfileTabId {
+  return PROFILE_TABS.some((tab) => tab.id === value);
+}
 
 type ProfileFormState = { full_name: string; phone: string; date_of_birth: string };
 type ProfileFormErrors = Partial<Record<keyof ProfileFormState, string>>;
@@ -119,6 +132,7 @@ function validateProfileForm(form: ProfileFormState): ProfileFormErrors {
 
 const Profile = () => {
   const { isAuthenticated, isLoading: authLoading, logout, setUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -132,6 +146,14 @@ const Profile = () => {
   const [touched, setTouched] = useState<Partial<Record<keyof ProfileFormState, boolean>>>({});
   const [photoBusy, setPhotoBusy] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const activeTab: ProfileTabId = isProfileTab(searchParams.get("tab"))
+    ? (searchParams.get("tab") as ProfileTabId)
+    : "overview";
+
+  const setTab = (tab: ProfileTabId) => {
+    setSearchParams(tab === "overview" ? {} : { tab }, { replace: true });
+  };
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -158,7 +180,10 @@ const Profile = () => {
 
   useEffect(() => {
     if (window.location.hash === "#saved-addresses") {
-      document.getElementById("saved-addresses")?.scrollIntoView({ behavior: "smooth" });
+      setTab("overview");
+      window.setTimeout(() => {
+        document.getElementById("saved-addresses")?.scrollIntoView({ behavior: "smooth" });
+      }, 80);
     }
   }, [loading]);
 
@@ -285,200 +310,283 @@ const Profile = () => {
   const showError = (key: keyof ProfileFormState) =>
     touched[key] && formErrors[key] ? formErrors[key] : "";
 
-  return (
-    <AppLayout>
-      <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-orange-50/70 via-white to-slate-50">
-        <div className="container max-w-3xl px-4 py-6 pb-24 sm:py-8">
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="h-16 bg-gradient-to-r from-[#ff7a18] via-[#f05a28] to-[#e8471a] sm:h-20" />
-            <div className="px-4 pb-5 sm:px-6 sm:pb-6">
-              <div className="-mt-8 flex items-start justify-between gap-3 sm:-mt-10">
-                <div className="relative shrink-0">
-                  <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-[3px] border-white shadow-md sm:h-20 sm:w-20">
-                    {photoUrl ? (
-                      <img
-                        src={photoUrl}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#ff8a3d] to-[#e8471a] text-2xl font-bold text-white sm:text-3xl">
-                        {initial}
-                      </div>
-                    )}
-                    {photoBusy ? (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                        <Loader2 className="h-5 w-5 animate-spin text-white" />
-                      </div>
-                    ) : null}
-                  </div>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept={PROFILE_PHOTO_INPUT_ACCEPT}
-                    className="sr-only"
-                    onChange={(e) => void handlePhotoSelected(e.target.files?.[0])}
-                  />
-                  <div className="absolute -bottom-1 -right-1 flex gap-1">
-                    <button
-                      type="button"
-                      title="Change photo"
-                      disabled={photoBusy}
-                      onClick={() => photoInputRef.current?.click()}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-[#f05a28] text-white shadow-md transition hover:bg-[#d94f21] disabled:opacity-60"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                    </button>
-                    {photoUrl ? (
-                      <button
-                        type="button"
-                        title="Remove photo"
-                        disabled={photoBusy}
-                        onClick={() => void handleRemovePhoto()}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-600 shadow-md transition hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-10 h-9 rounded-lg border-slate-200 text-sm font-medium text-slate-700 hover:border-orange-200 hover:bg-orange-50 hover:text-[#f05a28] sm:mt-12"
-                  onClick={openEdit}
-                >
-                  <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                  Edit
-                </Button>
-              </div>
-
-              <div className="mt-3 space-y-1">
-                <h1 className="font-heading text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
-                  {profileUser.full_name || "Your profile"}
-                </h1>
-                <p className="break-all text-sm leading-snug text-slate-600">{profileUser.email}</p>
-                {profileUser.phone ? (
-                  <p className="text-sm text-slate-500">{profileUser.phone}</p>
+  const overviewPanel = (
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="h-16 bg-gradient-to-r from-[#ff7a18] via-[#f05a28] to-[#e8471a] sm:h-20" />
+        <div className="px-4 pb-5 sm:px-6 sm:pb-6">
+          <div className="-mt-8 flex items-start justify-between gap-3 sm:-mt-10">
+            <div className="relative shrink-0">
+              <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-[3px] border-white shadow-md sm:h-20 sm:w-20">
+                {photoUrl ? (
+                  <img src={photoUrl} alt="" className="h-full w-full object-cover" />
                 ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#ff8a3d] to-[#e8471a] text-2xl font-bold text-white sm:text-3xl">
+                    {initial}
+                  </div>
+                )}
+                {photoBusy ? (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                    <Loader2 className="h-5 w-5 animate-spin text-white" />
+                  </div>
+                ) : null}
+              </div>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept={PROFILE_PHOTO_INPUT_ACCEPT}
+                className="sr-only"
+                onChange={(e) => void handlePhotoSelected(e.target.files?.[0])}
+              />
+              <div className="absolute -bottom-1 -right-1 flex gap-1">
+                <button
+                  type="button"
+                  title="Change photo"
+                  disabled={photoBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-[#f05a28] text-white shadow-md transition hover:bg-[#d94f21] disabled:opacity-60"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                </button>
+                {photoUrl ? (
                   <button
                     type="button"
-                    onClick={openEdit}
-                    className="text-left text-sm font-medium text-[#f05a28] hover:underline cursor-pointer"
+                    title="Remove photo"
+                    disabled={photoBusy}
+                    onClick={() => void handleRemovePhoto()}
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-600 shadow-md transition hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
                   >
-                    Add a phone number for faster checkout
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
-                )}
-              </div>
-
-              <div className="mt-5 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-orange-100">
-                    <Crown className="h-5 w-5 text-amber-500" />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-bold text-slate-900">{loyalty.tier_label}</p>
-                      <Badge className="rounded-full border-0 bg-[#f05a28] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#f05a28]">
-                        <Gift className="mr-1 h-3 w-3" />
-                        Rewards
-                      </Badge>
-                    </div>
-                    <p className="text-sm text-slate-700">
-                      <span className="font-semibold text-[#f05a28]">{loyalty.points.toLocaleString()}</span>
-                      {" "}points available
-                      {loyalty.lifetime_points_earned != null ? (
-                        <span className="text-slate-500">
-                          {" "}· {loyalty.lifetime_points_earned.toLocaleString()} lifetime
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="flex items-center gap-1 text-xs text-amber-700">
-                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                      Keep ordering to level up
-                    </p>
-                  </div>
-                </div>
-                {loyalty.tier_perks && loyalty.tier_perks.length > 0 ? (
-                  <ul className="mt-3 flex flex-wrap gap-2">
-                    {loyalty.tier_perks.map((perk) => (
-                      <li
-                        key={perk}
-                        className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-orange-100"
-                      >
-                        {perk}
-                      </li>
-                    ))}
-                  </ul>
                 ) : null}
-                <div className="mt-4 border-t border-orange-100 pt-3">
-                  <LoyaltyHistory embedded />
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-10 h-9 rounded-lg border-slate-200 text-sm font-medium text-slate-700 hover:border-orange-200 hover:bg-orange-50 hover:text-[#f05a28] sm:mt-12"
+              onClick={openEdit}
+            >
+              <Pencil className="mr-1.5 h-3.5 w-3.5" />
+              Edit
+            </Button>
+          </div>
+
+          <div className="mt-3 space-y-1">
+            <h1 className="font-heading text-xl font-bold leading-tight text-slate-900 sm:text-2xl">
+              {profileUser.full_name || "Your profile"}
+            </h1>
+            <p className="break-all text-sm leading-snug text-slate-600">{profileUser.email}</p>
+            {profileUser.phone ? (
+              <p className="text-sm text-slate-500">{profileUser.phone}</p>
+            ) : (
+              <button
+                type="button"
+                onClick={openEdit}
+                className="cursor-pointer text-left text-sm font-medium text-[#f05a28] hover:underline"
+              >
+                Add a phone number for faster checkout
+              </button>
+            )}
+          </div>
+
+          <div className="mt-5 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-orange-100">
+                <Crown className="h-5 w-5 text-amber-500" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-base font-bold text-slate-900">{loyalty.tier_label}</p>
+                  <Badge className="rounded-full border-0 bg-[#f05a28] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#f05a28]">
+                    <Gift className="mr-1 h-3 w-3" />
+                    Rewards
+                  </Badge>
+                </div>
+                <p className="text-sm text-slate-700">
+                  <span className="font-semibold text-[#f05a28]">{loyalty.points.toLocaleString()}</span>
+                  {" "}points available
+                  {loyalty.lifetime_points_earned != null ? (
+                    <span className="text-slate-500">
+                      {" "}· {loyalty.lifetime_points_earned.toLocaleString()} lifetime
+                    </span>
+                  ) : null}
+                </p>
+                <p className="flex items-center gap-1 text-xs text-amber-700">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  Keep ordering to level up
+                </p>
+              </div>
+            </div>
+            {loyalty.tier_perks && loyalty.tier_perks.length > 0 ? (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {loyalty.tier_perks.map((perk) => (
+                  <li
+                    key={perk}
+                    className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-orange-100"
+                  >
+                    {perk}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="mt-4 border-t border-orange-100 pt-3">
+              <LoyaltyHistory embedded />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section
+        id="saved-addresses"
+        className="scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
+      >
+        <div className="mb-4 flex items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 text-[#f05a28]">
+            <MapPin className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="font-heading text-base font-bold text-slate-900">Saved addresses</h2>
+            <p className="text-xs text-slate-400">Used for delivery checkout</p>
+          </div>
+        </div>
+        <AddressList />
+      </section>
+
+      <section
+        id="saved-vehicles"
+        className="scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
+      >
+        <div className="mb-4 flex items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+            <Car className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="font-heading text-base font-bold text-slate-900">My vehicles</h2>
+            <p className="text-xs text-slate-400">For drive-through pickup</p>
+          </div>
+        </div>
+        <VehicleList />
+      </section>
+    </div>
+  );
+
+  const panel =
+    activeTab === "overview" ? (
+      overviewPanel
+    ) : activeTab === "orders" ? (
+      <OrderHistory embedded />
+    ) : activeTab === "support" ? (
+      <SupportTickets embedded />
+    ) : activeTab === "reservations" ? (
+      <Reservations embedded />
+    ) : activeTab === "saved" ? (
+      <SavedRestaurants embedded />
+    ) : activeTab === "reviews" ? (
+      <MyReviews embedded />
+    ) : (
+      <Onboarding embedded />
+    );
+
+  return (
+    <AppLayout>
+      <div className="min-h-[calc(100vh-4rem)] bg-[radial-gradient(ellipse_at_top,_#fff7ed_0%,_#fff_45%,_#f8fafc_100%)]">
+        <div className="mx-auto w-full max-w-[1480px] px-3 py-4 pb-24 sm:px-5 sm:py-6 lg:px-6 lg:py-7">
+          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(340px,380px)_minmax(0,1fr)] lg:items-start lg:gap-5 xl:gap-6">
+            {/* Sidebar */}
+            <aside className="lg:sticky lg:top-20 lg:self-start">
+              <div className="overflow-hidden rounded-2xl border border-orange-100/80 bg-white shadow-[0_10px_40px_-12px_rgba(240,90,40,0.18)] ring-1 ring-black/[0.03]">
+                <div className="relative overflow-hidden border-b border-orange-100/70 bg-gradient-to-br from-[#ff8a3d] via-[#f05a28] to-[#e8471a] px-4 py-5 text-white">
+                  <div
+                    className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 blur-2xl"
+                    aria-hidden
+                  />
+                  <div className="relative flex items-center gap-3.5">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/20 text-lg font-bold ring-2 ring-white/40 shadow-lg backdrop-blur-sm">
+                      {photoUrl ? (
+                        <img src={photoUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        initial
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-bold leading-tight">
+                        {profileUser.full_name || "Your profile"}
+                      </p>
+                      <p className="mt-1 inline-flex items-center gap-1 truncate rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold text-white/95">
+                        <Crown className="h-3 w-3 shrink-0 text-amber-200" />
+                        {loyalty.tier_label}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <nav
+                  className="flex gap-1.5 overflow-x-auto p-2.5 lg:flex-col lg:overflow-visible [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  aria-label="Profile sections"
+                >
+                  {PROFILE_TABS.map(({ id, label, hint, icon: Icon, tone }) => {
+                    const selected = activeTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setTab(id)}
+                        className={cn(
+                          "group relative flex min-w-[10.5rem] shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left transition-all duration-200 ease-out lg:min-w-0 lg:w-full",
+                          selected
+                            ? "bg-[#f05a28] text-white shadow-md shadow-orange-500/25"
+                            : "text-slate-700 hover:-translate-y-0.5 hover:bg-orange-50 hover:text-[#f05a28] hover:shadow-sm",
+                        )}
+                      >
+                        {selected ? (
+                          <span
+                            className="absolute left-0 top-1/2 hidden h-8 w-1 -translate-y-1/2 rounded-r-full bg-white/90 lg:block"
+                            aria-hidden
+                          />
+                        ) : null}
+                        <span
+                          className={cn(
+                            "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
+                            selected ? "bg-white/20 text-white" : tone,
+                          )}
+                        >
+                          <Icon className="h-4.5 w-4.5 h-[1.125rem] w-[1.125rem]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-tight">{label}</span>
+                          <span
+                            className={cn(
+                              "mt-0.5 block text-[11px] leading-snug",
+                              selected ? "text-white/85" : "text-slate-500 group-hover:text-[#f05a28]/80",
+                            )}
+                          >
+                            {hint}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="border-t border-slate-100 p-2.5">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-50 active:scale-[0.98]"
+                    onClick={() => void handleLogout()}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Log out
+                  </button>
                 </div>
               </div>
-            </div>
-          </section>
+            </aside>
 
-          <section className="mt-6">
-            <h2 className="mb-3 px-0.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Quick access
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {QUICK_LINKS.map(({ icon: Icon, label, hint, to, tone }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  className="group rounded-xl border border-slate-200 bg-white p-3.5 transition hover:border-orange-200 hover:shadow-sm"
-                >
-                  <div className={cn("mb-2.5 flex h-9 w-9 items-center justify-center rounded-lg", tone)}>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <p className="text-sm font-semibold leading-tight text-slate-900 group-hover:text-[#f05a28]">{label}</p>
-                  <p className="mt-1 text-xs leading-snug text-slate-500">{hint}</p>
-                </Link>
-              ))}
-            </div>
-          </section>
-
-          <section
-            id="saved-addresses"
-            className="mt-6 scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
-          >
-            <div className="mb-4 flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-50 text-[#f05a28]">
-                <MapPin className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="font-heading text-base font-bold text-slate-900">Saved addresses</h2>
-                <p className="text-xs text-slate-400">Used for delivery checkout</p>
-              </div>
-            </div>
-            <AddressList />
-          </section>
-
-          <section
-            id="saved-vehicles"
-            className="mt-6 scroll-mt-24 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6"
-          >
-            <div className="mb-4 flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                <Car className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="font-heading text-base font-bold text-slate-900">My vehicles</h2>
-                <p className="text-xs text-slate-400">For drive-through pickup</p>
-              </div>
-            </div>
-            <VehicleList />
-          </section>
-
-          <button
-            type="button"
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl border border-red-100 bg-white px-4 py-3.5 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50"
-            onClick={() => void handleLogout()}
-          >
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
+            {/* Right content */}
+            <main className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_12px_40px_-16px_rgba(15,23,42,0.18)] sm:p-6 lg:min-h-[calc(100vh-7.5rem)] lg:p-7">
+              {panel}
+            </main>
+          </div>
         </div>
       </div>
 

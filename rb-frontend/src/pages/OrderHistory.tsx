@@ -61,7 +61,12 @@ const exploreModes = [
   { label: "Drive-through", to: ORDER_MODE_HUB_PATHS.drive_through, icon: CarFront },
 ];
 
-const OrderHistory = () => {
+type OrderHistoryProps = {
+  /** Render without AppLayout for profile sidebar panel. */
+  embedded?: boolean;
+};
+
+const OrderHistory = ({ embedded = false }: OrderHistoryProps) => {
   const queryClient = useQueryClient();
   const [pollInterval, setPollInterval] = useState<number | false>(30_000);
   const [supportOrder, setSupportOrder] = useState<OrderSupportContext | null>(null);
@@ -136,10 +141,15 @@ const OrderHistory = () => {
 
   const emptyCopy = EMPTY_STATE_COPY[activeTab];
 
-  return (
-    <AppLayout>
-      <PageContainer className="bg-gradient-to-b from-orange-50/40 via-white to-white py-6 sm:py-8">
-        <div className="mx-auto w-full max-w-3xl">
+  const content = (
+    <>
+      <PageContainer
+        className={cn(
+          "bg-gradient-to-b from-orange-50/40 via-white to-white py-6 sm:py-8",
+          embedded && "bg-transparent px-0 py-0 sm:py-0",
+        )}
+      >
+        <div className={cn("mx-auto w-full max-w-3xl", embedded && "max-w-none")}>
           <header className="mb-5 sm:mb-6">
             <h1 className="font-heading text-2xl font-bold text-gray-900 sm:text-3xl">My Orders</h1>
             <p className="mt-1 text-sm text-gray-500">
@@ -263,8 +273,12 @@ const OrderHistory = () => {
           }}
         />
       ) : null}
-    </AppLayout>
+    </>
   );
+
+  if (embedded) return content;
+
+  return <AppLayout>{content}</AppLayout>;
 };
 
 export default OrderHistory;
