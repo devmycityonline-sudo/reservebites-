@@ -36,17 +36,11 @@ import RestaurantListing from "./pages/RestaurantListing";
 import RestaurantDetail from "./pages/RestaurantDetail";
 import RestaurantOffersPage from "./pages/RestaurantOffersPage";
 import MarketplaceOffersPage from "./pages/MarketplaceOffersPage";
-import Onboarding from "./pages/Onboarding";
 import Cart from "./pages/Cart";
 import OrderTracking from "./pages/OrderTracking";
-import OrderHistory from "./pages/OrderHistory";
-import SupportTickets from "./pages/SupportTickets";
 import OrderDetail from "./pages/OrderDetail";
-import Reservations from "./pages/Reservations";
 import ReservationDetail from "./pages/ReservationDetail";
 import Profile from "./pages/Profile";
-import MyReviews from "./pages/MyReviews";
-import SavedRestaurants from "./pages/SavedRestaurants";
 import Delivery from "./pages/Delivery";
 import Takeaway from "./pages/Takeaway";
 import DineIn from "./pages/DineIn";
@@ -273,15 +267,15 @@ const App = () => {
               <Route path="/restaurant/:id/drive-through" element={<RestaurantDriveThrough />} />
               <Route path="/cart" element={<Cart />} />
               <Route path="/order-tracking/:id" element={<OrderTracking />} />
-              <Route path="/orders" element={<CustomerRequireAuth><OrderHistory /></CustomerRequireAuth>} />
+              <Route path="/orders" element={<CustomerRequireAuth><Navigate to="/profile?tab=orders" replace /></CustomerRequireAuth>} />
               <Route path="/orders/:id" element={<CustomerRequireAuth><OrderDetail /></CustomerRequireAuth>} />
-              <Route path="/support-tickets" element={<CustomerRequireAuth><SupportTickets /></CustomerRequireAuth>} />
-              <Route path="/reservations" element={<CustomerRequireAuth><Reservations /></CustomerRequireAuth>} />
+              <Route path="/support-tickets" element={<CustomerRequireAuth><Navigate to="/profile?tab=support" replace /></CustomerRequireAuth>} />
+              <Route path="/reservations" element={<CustomerRequireAuth><Navigate to="/profile?tab=reservations" replace /></CustomerRequireAuth>} />
               <Route path="/reservations/:id" element={<CustomerRequireAuth><ReservationDetail /></CustomerRequireAuth>} />
               <Route path="/profile" element={<CustomerRequireAuth><Profile /></CustomerRequireAuth>} />
-              <Route path="/reviews" element={<CustomerRequireAuth><MyReviews /></CustomerRequireAuth>} />
-              <Route path="/saved" element={<CustomerRequireAuth><SavedRestaurants /></CustomerRequireAuth>} />
-              <Route path="/onboarding" element={<CustomerRequireAuth><Onboarding /></CustomerRequireAuth>} />
+              <Route path="/reviews" element={<CustomerRequireAuth><Navigate to="/profile?tab=reviews" replace /></CustomerRequireAuth>} />
+              <Route path="/saved" element={<CustomerRequireAuth><Navigate to="/profile?tab=saved" replace /></CustomerRequireAuth>} />
+              <Route path="/onboarding" element={<CustomerRequireAuth><Navigate to="/profile?tab=preferences" replace /></CustomerRequireAuth>} />
               {/* Order-mode hubs: navigating BETWEEN these with a non-empty cart must go through
                   ModeNavLink / requestNavigateToMode (useModeSwitchGuard) — raw <Link> or
                   navigate() bypasses the clear-cart confirm and will quietly regress QA. */}

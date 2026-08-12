@@ -11,7 +11,7 @@ import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import { getApiErrorMessage } from "@/lib/apiErrors";
 import { toast } from "sonner";
 
-const SavedRestaurants = () => {
+const SavedRestaurants = ({ embedded = false }: { embedded?: boolean }) => {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [saved, setSaved] = useState<RestaurantCardType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,9 +50,9 @@ const SavedRestaurants = () => {
 
   const showGuestPrompt = !authLoading && !isAuthenticated;
 
-  return (
-    <AppLayout>
-      <PageContainer className="py-4">
+  const body = (
+    <>
+      <PageContainer className={embedded ? 'px-0 py-0' : 'py-4'}>
         <h1 className="text-2xl font-heading font-bold mb-6 flex items-center gap-2">
           <Heart className="h-6 w-6 text-primary" /> Saved Restaurants
         </h1>
@@ -96,8 +96,11 @@ const SavedRestaurants = () => {
         title="Log in to save restaurants"
         description="Sign in with email OTP to save restaurants and view them here."
       />
-    </AppLayout>
+    </>
   );
+
+  if (embedded) return body;
+  return <AppLayout>{body}</AppLayout>;
 };
 
 export default SavedRestaurants;

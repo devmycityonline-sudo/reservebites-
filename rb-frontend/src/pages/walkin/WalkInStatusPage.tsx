@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Bell, CheckCircle2, Loader2, UtensilsCrossed } from "lucide-react";
+import { Bell, CheckCircle2, Loader2, Store, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
   requestWalkInNotificationPermission,
 } from "@/lib/walkinAlerts";
 import { saveGuestDiningProfile } from "@/lib/guestDiningSession";
+import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { ensureWalkInProximity } from "@/lib/walkinProximity";
 import { walkinApi } from "@/services/walkinApi";
 import type { WalkInStatusResponse } from "@/types/walkin";
@@ -206,6 +207,17 @@ const WalkInStatusPage = () => {
           guestLabel={displayName}
           flashReady={flashReady}
           onCancel={() => cancelMutation.mutate()}
+          onExploreRestaurant={() => {
+            if (!entry.restaurant_slug) {
+              toast.error("Restaurant page is not available yet.");
+              return;
+            }
+            navigate(
+              getRestaurantDetailPath(entry.restaurant_slug, entry.branch, {
+                mode: "dine-in",
+              }),
+            );
+          }}
           onConfirmSeat={() => seatMutation.mutate()}
           cancelling={cancelMutation.isPending}
           confirming={seatMutation.isPending}
@@ -227,6 +239,7 @@ type StatusCardProps = {
   guestLabel: string;
   flashReady: boolean;
   onCancel: () => void;
+  onExploreRestaurant: () => void;
   onConfirmSeat: () => void;
   cancelling: boolean;
   confirming: boolean;
@@ -240,6 +253,7 @@ const StatusCard = ({
   guestLabel,
   flashReady,
   onCancel,
+  onExploreRestaurant,
   onConfirmSeat,
   cancelling,
   confirming,
@@ -264,14 +278,26 @@ const StatusCard = ({
         <p className="mt-3 text-sm font-medium text-slate-600">
           You can safely close this page. Re-scan the restaurant QR to resume, or ask staff to look you up by name. We&apos;ll update live status whenever you return.
         </p>
-        <Button
-          variant="outline"
-          className="mt-6 w-full border-red-200 text-red-600 hover:bg-red-50"
-          disabled={cancelling}
-          onClick={onCancel}
-        >
-          {cancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel my spot"}
-        </Button>
+        <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button
+            variant="outline"
+            className="w-full border-red-200 text-red-600 hover:bg-red-50"
+            disabled={cancelling}
+            onClick={onCancel}
+          >
+            {cancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel my spot"}
+          </Button>
+          <Button
+            className="w-full gap-2 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+            onClick={onExploreRestaurant}
+          >
+            <Store className="h-4 w-4 shrink-0" />
+            Explore restaurant
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-slate-400">
+          Browse the menu while you wait — your queue spot stays active.
+        </p>
       </div>
     );
   }

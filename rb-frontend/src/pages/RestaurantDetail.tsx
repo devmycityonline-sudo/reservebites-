@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   CalendarDays,
-  Camera,
   ChevronLeft,
   Clock,
   Heart,
@@ -15,7 +14,6 @@ import {
   Share2,
   Star,
   UtensilsCrossed,
-  Users,
   Loader2,
   AlertTriangle,
 } from "lucide-react";
@@ -29,7 +27,7 @@ import { CustomerOffersSection } from "@/components/offers/CustomerOfferCard";
 import RestaurantReviewsSection from "@/components/restaurants/RestaurantReviewsSection";
 import type { PublicRestaurantDeal } from "@/types/deal";
 import { toApiServiceType, type Offer } from "@/types/offer";
-import type { APIMenuItem, AddToCartPayload, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
+import type { APIMenuItem, AddToCartPayload, CartItemAPI, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
 import { setPendingOffer, clearPendingOffer } from "@/lib/offerNavigation";
@@ -37,6 +35,7 @@ import { STALE_DEAL_MESSAGE, validateAndStageDealOffer } from "@/lib/dealOfferAp
 import { expandMenuItemIdsByQuantity, formatOfferApplyError } from "@/lib/offerEligibility";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
+import { MAX_ITEM_QUANTITY } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +51,7 @@ import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import { type DishFoodFilter, isVegFoodType } from "@/lib/searchDishFilters";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import { RestaurantMenuCategorySection } from "@/components/menu/RestaurantMenuBrowse";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { useAuth } from "@/context/AuthContext";
@@ -70,7 +70,7 @@ const RestaurantDetail = () => {
   const navigate = useNavigate();
   const routerLocation = useLocation();
   const { id: slug } = useParams();
-  const { items, addItem, updateQuantity, updateSpecialInstructions, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
+  const { items, addItem, removeItem, updateQuantity, updateSpecialInstructions, totalItems, totalPrice, restaurantId: cartRestaurantId, cart, setMode, applyOffer, appliedOffer } = useCartContext();
   const {
     ensureCartBranch,
     switchDialogOpen,
@@ -357,6 +357,7 @@ const RestaurantDetail = () => {
   const [foodFilter, setFoodFilter] = useState<DishFoodFilter>("all");
   const [menuNavigatorOpen, setMenuNavigatorOpen] = useState(false);
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
+  const [customizeCartItem, setCustomizeCartItem] = useState<CartItemAPI | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState<number | null>(null);
 
@@ -463,8 +464,6 @@ const RestaurantDetail = () => {
     [restaurantCartItems],
   );
 
-  const dineOutFoodGallery = useMemo(() => flatMenu.slice(0, 8), [flatMenu]);
-
   const activeBranches = useMemo(
     () => (restaurant?.branches ?? []).filter((branch) => isOrderEligibleBranch(branch)),
     [restaurant?.branches],
@@ -524,21 +523,6 @@ const RestaurantDetail = () => {
       return;
     }
     navigate(target.path);
-  };
-
-  const openDirectQueue = () => {
-    const token = selectedBranch?.walkin_qr_token?.trim();
-    if (!token) {
-      toast.error("Walk-in queue is not available for this branch yet. Ask staff for the entrance QR.");
-      return;
-    }
-    navigate(`/walkin/${token}`);
-  };
-
-  const openScanTableQrHint = () => {
-    toast.message("Scan the QR on your table", {
-      description: "Point your camera at the table QR to open the menu and place your order.",
-    });
   };
 
   const handleApplyOffer = async (offer: Offer) => {
@@ -658,6 +642,10 @@ const RestaurantDetail = () => {
     }
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
+    if (customizeCartItem) {
+      await removeItem(customizeCartItem.id);
+      setCustomizeCartItem(null);
+    }
     await addToCart(payload, customizeItem, customizeItem.name);
   };
 
@@ -672,7 +660,23 @@ const RestaurantDetail = () => {
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
 
+    setCustomizeCartItem(null);
     setCustomizeItem(item);
+    setCustomizeOpen(true);
+  };
+
+  const openCartLineCustomize = (cartItem: CartItemAPI) => {
+    if (orderingDisabled) {
+      toast.error(closureMessage ?? "This restaurant is temporarily closed.");
+      return;
+    }
+    const menuItem = flatMenu.find((item) => item.id === cartItem.menu_item);
+    if (!menuItem) {
+      toast.error("Menu item not found");
+      return;
+    }
+    setCustomizeCartItem(cartItem);
+    setCustomizeItem(menuItem);
     setCustomizeOpen(true);
   };
 
@@ -933,57 +937,159 @@ const RestaurantDetail = () => {
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:items-start lg:gap-8 xl:gap-10">
             <div className="min-w-0">
           {currentMode === "dine-in" ? (
-            <div className="space-y-6 pb-48 lg:pb-8">
-              <section className="rounded-2xl border bg-white p-4 shadow-sm">
-                <h2 className="mb-3 text-base font-bold text-gray-900">Quick actions</h2>
-                <div className="grid grid-cols-3 gap-2">
-                  <Button
-                    className="h-11 min-w-0 gap-1 rounded-xl bg-[#f05a28] px-2 text-xs font-medium text-white hover:bg-[#d94f21] disabled:opacity-60 sm:gap-2 sm:px-3 sm:text-sm"
-                    disabled={bookingDisabled}
-                    onClick={() => openReservationPage()}
-                  >
-                    <CalendarDays className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
-                    </span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
-                    onClick={openDirectQueue}
-                  >
-                    <Users className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Join Queue</span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="h-11 min-w-0 gap-1 rounded-xl px-2 text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm"
-                    onClick={openScanTableQrHint}
-                  >
-                    <Camera className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Scan QR</span>
-                  </Button>
-                </div>
+            <div className="space-y-6 pb-28 lg:pb-8">
+              <section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-5">
+                <h2 className="mb-1 text-base font-bold text-gray-900">Quick actions</h2>
+                <p className="mb-4 text-sm text-gray-500">Reserve your table for dine-in.</p>
+                <Button
+                  className="h-12 w-full gap-2 rounded-xl bg-[#f05a28] text-sm font-semibold text-white shadow-sm shadow-orange-500/25 hover:bg-[#d94f21] disabled:opacity-60 sm:h-11 sm:max-w-sm"
+                  disabled={bookingDisabled}
+                  onClick={() => openReservationPage()}
+                >
+                  <CalendarDays className="h-4 w-4 shrink-0" />
+                  {bookingDisabled ? bookingDisabledLabel : "Book Table"}
+                </Button>
               </section>
 
               <CustomerOffersSection {...offerSectionProps} subtitle={offersSubtitle} />
 
-              <section className="rounded-2xl border bg-white p-4 shadow-sm">
-                <h3 className="mb-3 text-sm font-bold text-gray-900">Food</h3>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {dineOutFoodGallery.map((item, index) => (
-                    <img
-                      key={item.id}
-                      src={getMenuItemImage(item.image)}
-                      alt={item.name}
-                      className="h-20 w-full rounded-lg object-cover"
-                    />
-                  ))}
+              <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+                <div className="border-b border-gray-100 px-4 py-4 sm:px-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-heading text-lg font-bold text-gray-900">Menu</h3>
+                      <p className="mt-0.5 text-sm text-gray-500">
+                        Browse only — book a table or order with staff for dine-in
+                      </p>
+                    </div>
+                    {restaurantCuisine.length > 0 ? (
+                      <p className="max-w-[14rem] text-right text-[11px] leading-snug text-gray-400">
+                        {restaurantCuisine.slice(0, 4).join(" · ")}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {!menuLoading && flatMenu.length > 0 ? (
+                    <div
+                      className="mt-4 inline-flex w-full max-w-md rounded-full bg-gray-100 p-1"
+                      role="group"
+                      aria-label="Diet filter"
+                    >
+                      {(
+                        [
+                          { id: "all" as const, label: "All", tone: null },
+                          { id: "veg" as const, label: "Veg", tone: "bg-green-600" },
+                          { id: "non_veg" as const, label: "Non-veg", tone: "bg-red-600" },
+                        ] as const
+                      ).map((option) => {
+                        const active = foodFilter === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            onClick={() => handleFoodFilterChange(option.id)}
+                            className={cn(
+                              "inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all sm:text-sm",
+                              active
+                                ? "bg-white text-gray-900 shadow-sm ring-1 ring-black/5"
+                                : "text-gray-500 hover:text-gray-800",
+                            )}
+                          >
+                            {option.tone ? (
+                              <span
+                                className={cn(
+                                  "inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border bg-white",
+                                  option.id === "veg" ? "border-green-600" : "border-red-600",
+                                )}
+                                aria-hidden
+                              >
+                                <span className={cn("h-1.5 w-1.5 rounded-full", option.tone)} />
+                              </span>
+                            ) : null}
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
-                <p className="mt-3 text-xs text-gray-500">{restaurantCuisine.join(", ")}</p>
+
+                {menuLoading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : groupedMenu.length === 0 ? (
+                  <div className="px-6 py-10 text-center">
+                    <p className="text-sm font-semibold text-gray-800">
+                      {flatMenu.length === 0
+                        ? "Menu coming soon"
+                        : `No ${foodFilter === "veg" ? "veg" : "non-veg"} items in this menu`}
+                    </p>
+                    {flatMenu.length > 0 ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-4 rounded-full"
+                        onClick={() => handleFoodFilterChange("all")}
+                      >
+                        Show all items
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <>
+                    <div className="sticky top-[7.25rem] z-10 border-b border-gray-100 bg-white/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-white/90 md:top-[4.5rem]">
+                      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 scrollbar-hide">
+                        {groupedMenu.map((group) => {
+                          const active =
+                            activeCategory === group.id ||
+                            (activeCategory === ALL_CATEGORY_ID && group.id === groupedMenu[0]?.id);
+                          return (
+                            <button
+                              key={group.id}
+                              type="button"
+                              onClick={() => scrollToCategory(group.id)}
+                              className={cn(
+                                "shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-all",
+                                active
+                                  ? "bg-[#f05a28] text-white shadow-md shadow-orange-500/25"
+                                  : "bg-gray-50 text-gray-600 ring-1 ring-gray-200 hover:bg-orange-50 hover:text-gray-900",
+                              )}
+                            >
+                              {group.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-8 px-4 py-5 sm:px-5">
+                      {groupedMenu.map((group) => (
+                        <RestaurantMenuCategorySection
+                          key={group.id}
+                          group={group}
+                          sectionRef={(el) => {
+                            categorySectionRefs.current[group.id] = el;
+                          }}
+                          quantityByItem={{}}
+                          browseOnly
+                          getDisplayPrice={getDisplayPrice}
+                          onAddItem={() => undefined}
+                          onDecreaseItem={() => undefined}
+                          onOpenDetail={(item) => {
+                            setCustomizeCartItem(null);
+                            setCustomizeItem(item);
+                            setCustomizeOpen(true);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
               </section>
 
-              <section className="rounded-2xl border bg-white p-4 shadow-sm">
+              <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
                 <h3 className="mb-2 text-sm font-bold text-gray-900">Location</h3>
                 <p className="text-sm font-medium text-gray-900">{selectedBranch?.name ?? restaurant.name}</p>
                 <p className="text-sm text-gray-600">
@@ -1364,22 +1470,14 @@ const RestaurantDetail = () => {
                   <div className={cn(rdCard, "p-5 shadow-md")}>
                     <h4 className="font-heading text-sm font-bold text-gray-900">Dine-in</h4>
                     <p className="mt-1 text-sm text-gray-500">Book a table in advance.</p>
-                    <div className="mt-4 space-y-2">
+                    <div className="mt-4">
                       <Button
-                        className="h-11 w-full gap-2 rounded-xl bg-[#f05a28] font-medium text-white shadow-sm shadow-orange-500/20 hover:bg-[#d94f21] disabled:opacity-60"
+                        className="h-11 w-full gap-2 rounded-xl bg-[#f05a28] font-semibold text-white shadow-sm shadow-orange-500/20 hover:bg-[#d94f21] disabled:opacity-60"
                         disabled={bookingDisabled}
                         onClick={() => openReservationPage()}
                       >
                         <CalendarDays className="h-4 w-4" />
-                        {bookingDisabled ? bookingDisabledLabel : 'Book Table'}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="h-11 w-full gap-2 rounded-xl font-medium"
-                        onClick={openDirectQueue}
-                      >
-                        <Users className="h-4 w-4" />
-                        Join Queue
+                        {bookingDisabled ? bookingDisabledLabel : "Book Table"}
                       </Button>
                     </div>
                   </div>
@@ -1417,27 +1515,85 @@ const RestaurantDetail = () => {
                           {restaurantCartItems.map((ci) => (
                             <li key={ci.id} className="space-y-2 text-sm">
                               <div className="flex items-center gap-3">
-                                <img
-                                  src={getMenuItemImage(ci.menu_item_image)}
-                                  alt={ci.menu_item_name}
-                                  className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
-                                  onError={(e) => {
-                                    const fallback = getMenuItemImage(null);
-                                    if (e.currentTarget.src !== fallback) {
-                                      e.currentTarget.src = fallback;
-                                    }
-                                  }}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
-                                  {ci.variant_name ? (
-                                    <p className="truncate text-[11px] text-gray-500">{ci.variant_name}</p>
-                                  ) : null}
-                                  <p className="mt-0.5 text-xs font-medium text-gray-500">Qty {ci.quantity}</p>
+                                <button
+                                  type="button"
+                                  disabled={orderingDisabled}
+                                  onClick={() => openCartLineCustomize(ci)}
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <img
+                                    src={getMenuItemImage(ci.menu_item_image)}
+                                    alt={ci.menu_item_name}
+                                    className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
+                                    onError={(e) => {
+                                      const fallback = getMenuItemImage(null);
+                                      if (e.currentTarget.src !== fallback) {
+                                        e.currentTarget.src = fallback;
+                                      }
+                                    }}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
+                                    {ci.variant_name ? (
+                                      <p className="truncate text-[11px] text-gray-500">{ci.variant_name}</p>
+                                    ) : null}
+                                    {ci.addon_labels?.length ? (
+                                      <p className="truncate text-[11px] text-gray-500">
+                                        {ci.addon_labels.join(", ")}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 flex-col items-end gap-2">
+                                  <span className="font-bold text-gray-900">
+                                    ₹{formatMoneyAmount(ci.item_total)}
+                                  </span>
+                                  <div
+                                    className={cn(
+                                      "flex items-center gap-1 rounded-full border px-1 py-0.5 shadow-sm",
+                                      orderingDisabled
+                                        ? "border-gray-300 bg-gray-100"
+                                        : "border-orange-100 bg-white",
+                                    )}
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={orderingDisabled}
+                                      className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-50"
+                                      aria-label="Decrease quantity"
+                                      onClick={() => void updateQuantity(ci.id, ci.quantity - 1)}
+                                    >
+                                      <Minus
+                                        className={cn(
+                                          "h-3.5 w-3.5",
+                                          orderingDisabled ? "text-gray-500" : "text-[#f05a28]",
+                                        )}
+                                      />
+                                    </button>
+                                    <span
+                                      className={cn(
+                                        "min-w-[1.25rem] text-center text-sm font-bold tabular-nums",
+                                        orderingDisabled ? "text-gray-600" : "text-[#f05a28]",
+                                      )}
+                                    >
+                                      {ci.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={orderingDisabled || ci.quantity >= MAX_ITEM_QUANTITY}
+                                      className="inline-flex h-8 w-8 items-center justify-center disabled:opacity-50"
+                                      aria-label="Increase quantity"
+                                      onClick={() => void updateQuantity(ci.id, ci.quantity + 1)}
+                                    >
+                                      <Plus
+                                        className={cn(
+                                          "h-3.5 w-3.5",
+                                          orderingDisabled ? "text-gray-500" : "text-[#f05a28]",
+                                        )}
+                                      />
+                                    </button>
+                                  </div>
                                 </div>
-                                <span className="shrink-0 font-bold text-gray-900">
-                                  ₹{formatMoneyAmount(ci.item_total)}
-                                </span>
                               </div>
                               <Textarea
                                 rows={2}
@@ -1492,34 +1648,16 @@ const RestaurantDetail = () => {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 120, opacity: 0 }}
               transition={{ duration: 0.25 }}
-              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-2 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
+              className="fixed bottom-16 left-4 right-4 z-50 rounded-2xl border bg-white p-3 shadow-xl lg:hidden md:bottom-6 md:left-auto md:right-6 md:w-[440px]"
             >
-              <div className="grid grid-cols-3 gap-2">
-                <Button
-                  className="h-11 gap-1 rounded-xl bg-[#f05a28] px-2 font-medium text-white hover:bg-[#d94f21] disabled:opacity-60"
-                  disabled={bookingDisabled}
-                  onClick={() => openReservationPage()}
-                >
-                  <CalendarDays className="h-4 w-4 shrink-0" />
-                  {bookingDisabled ? 'Closed' : 'Book Table'}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-11 gap-1 rounded-xl px-2 font-medium"
-                  onClick={openDirectQueue}
-                >
-                  <Users className="h-4 w-4 shrink-0" />
-                  Join Queue
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-11 gap-1 rounded-xl px-2 font-medium"
-                  onClick={openScanTableQrHint}
-                >
-                  <Camera className="h-4 w-4 shrink-0" />
-                  Scan QR
-                </Button>
-              </div>
+              <Button
+                className="h-12 w-full gap-2 rounded-xl bg-[#f05a28] font-semibold text-white hover:bg-[#d94f21] disabled:opacity-60"
+                disabled={bookingDisabled}
+                onClick={() => openReservationPage()}
+              >
+                <CalendarDays className="h-4 w-4 shrink-0" />
+                {bookingDisabled ? "Closed" : "Book Table"}
+              </Button>
             </motion.div>
           ) : restaurantItemCount > 0 ? (
             <motion.div
@@ -1553,10 +1691,14 @@ const RestaurantDetail = () => {
           ) : null}
         </AnimatePresence>
 
-        {currentMode !== "dine-in" ? (
+        {groupedMenu.length > 0 ? (
   <div className={cn(
     "fixed right-4 z-50 flex flex-col items-end lg:right-8",
-    restaurantItemCount > 0 ? "bottom-44 lg:bottom-8" : "bottom-32 lg:bottom-8",
+    currentMode === "dine-in"
+      ? "bottom-36 lg:bottom-8"
+      : restaurantItemCount > 0
+        ? "bottom-44 lg:bottom-8"
+        : "bottom-32 lg:bottom-8",
   )}>
     {menuNavigatorOpen && (
       <div className="mb-3 w-[min(100vw-1.5rem,16rem)] rounded-2xl border border-white/10 bg-[#070b12]/95 p-1 text-white shadow-2xl backdrop-blur-md sm:mb-4">
@@ -1597,9 +1739,30 @@ const RestaurantDetail = () => {
       <MenuItemCustomizeSheet
         item={customizeItem}
         open={customizeOpen}
-        onOpenChange={setCustomizeOpen}
+        onOpenChange={(open) => {
+          setCustomizeOpen(open);
+          if (!open) setCustomizeCartItem(null);
+        }}
         branchId={selectedBranchId}
         serviceType={cartServiceType}
+        browseOnly={currentMode === "dine-in"}
+        onBrowseAction={
+          currentMode === "dine-in" && !bookingDisabled
+            ? () => openReservationPage()
+            : undefined
+        }
+        browseActionLabel="Book Table"
+        initialValues={
+          customizeCartItem
+            ? {
+                variant_id: customizeCartItem.variant,
+                selected_addons: customizeCartItem.selected_addons ?? [],
+                special_instructions: customizeCartItem.special_instructions || "",
+                quantity: customizeCartItem.quantity,
+              }
+            : undefined
+        }
+        confirmLabel={customizeCartItem ? "Update item" : undefined}
         onConfirm={handleConfirmCustomize}
       />
 

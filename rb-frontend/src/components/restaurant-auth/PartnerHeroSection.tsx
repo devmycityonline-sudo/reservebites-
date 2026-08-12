@@ -11,23 +11,16 @@ import {
   ArrowRight,
   ClipboardList,
   LayoutDashboard,
-  Package,
   PlusCircle,
   Sparkles,
-  Star,
-  Store,
   User,
 } from 'lucide-react';
 
-import PartnerHeroShowcase from '@/components/restaurant-auth/PartnerHeroShowcase';
+import PartnerHeroShowcase, {
+  LivePartnerFlowPanel,
+} from '@/components/restaurant-auth/PartnerHeroShowcase';
 import { cn } from '@/lib/utils';
 import { RESTAURANT_IMAGES } from '@/constants/restaurantImages';
-
-const STATS = [
-  { Icon: Store, end: 10000, suffix: '+', label: 'Restaurants' },
-  { Icon: Package, end: 3, suffix: 'L+', label: 'Monthly Orders', decimals: 0 },
-  { Icon: Star, end: 4.5, suffix: '', label: 'Partner Rating', decimals: 1 },
-] as const;
 
 const HEADLINE_LINE_1 = ['Grow', 'your', 'restaurant'];
 const HEADLINE_LINE_2 = ['with', 'ReserveBites'];
@@ -53,59 +46,6 @@ const fadeUp: Variants = {
   hidden: { opacity: 0, y: 20 },
   visible: { opacity: 1, y: 0 },
 };
-
-function AnimatedCounter({
-  end,
-  suffix = '',
-  decimals = 0,
-  duration = 1500,
-}: {
-  end: number;
-  suffix?: string;
-  decimals?: number;
-  duration?: number;
-}) {
-  const reducedMotion = useReducedMotion();
-  const [value, setValue] = useState(reducedMotion ? end : 0);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setValue(end);
-      return;
-    }
-
-    const start = performance.now();
-    let frameId = 0;
-
-    const tick = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1);
-      const eased = 1 - (1 - progress) ** 3;
-      const next = end * eased;
-      setValue(decimals > 0 ? Math.round(next * 10) / 10 : Math.round(next));
-
-      if (progress < 1) {
-        frameId = requestAnimationFrame(tick);
-      } else {
-        setValue(end);
-      }
-    };
-
-    frameId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frameId);
-  }, [end, decimals, duration, reducedMotion]);
-
-  const display =
-    decimals > 0
-      ? value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-      : value.toLocaleString();
-
-  return (
-    <span>
-      {display}
-      {suffix}
-    </span>
-  );
-}
 
 function FloatingParticles({ enabled }: { enabled: boolean }) {
   if (!enabled) return null;
@@ -220,6 +160,7 @@ const PartnerHeroSection = ({
   return (
     <section
       ref={heroRef}
+      id="partner-with-us"
       className="relative flex min-h-screen items-center justify-center overflow-hidden"
     >
       <motion.div className="absolute inset-0" style={{ y: heroBgY }}>
@@ -253,7 +194,6 @@ const PartnerHeroSection = ({
         className="relative z-10 mx-auto grid w-full max-w-7xl items-center gap-12 px-5 py-28 text-center lg:grid-cols-[1.05fr_0.95fr] lg:px-8 lg:text-left"
       >
         <div className="relative">
-          {/* Soft ambient vignette — headline zone only, no rectangular edges */}
           <div
             className="partner-hero-vignette-layer absolute inset-x-0 top-0 z-0 h-[260px] sm:h-[290px] lg:right-8 lg:h-[280px]"
             aria-hidden
@@ -264,132 +204,110 @@ const PartnerHeroSection = ({
           </div>
 
           <div className="relative z-[1]">
-          <motion.span
-            initial={reducedMotion ? false : { opacity: 0, scale: 0.88, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22 }}
-            className="partner-hero-text-safe partner-hero-badge-shimmer relative inline-flex overflow-hidden items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-sm"
-          >
-            <Sparkles className="relative z-[1] h-4 w-4 text-orange-200" />
-            <span className="relative z-[1]">India&apos;s fastest growing food platform</span>
-          </motion.span>
+            <motion.span
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.88, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 22 }}
+              className="partner-hero-text-safe partner-hero-badge-shimmer relative inline-flex overflow-hidden items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white backdrop-blur-sm"
+            >
+              <Sparkles className="relative z-[1] h-4 w-4 text-orange-200" />
+              <span className="relative z-[1]">India&apos;s fastest growing food platform</span>
+            </motion.span>
 
-          <h1 className="partner-hero-text-safe mt-6 font-heading text-[36px] font-extrabold leading-[1.08] sm:text-[56px] lg:text-[60px]">
-            <span className="block">
-              {HEADLINE_LINE_1.map((word) => {
-                const idx = wordIndex++;
-                const isAccent = word === 'your';
-                return (
-                  <span key={word} className="mr-[0.28em] last:mr-0">
-                    <StaggeredWord
-                      word={word}
-                      index={idx}
-                      isAccent={isAccent}
-                      className="text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.65)]"
-                    />
-                  </span>
-                );
-              })}
-            </span>
-            <span className="mt-1 block">
-              {HEADLINE_LINE_2.map((word) => {
-                const idx = wordIndex++;
-                const isBrand = word === 'ReserveBites';
-                return (
-                  <span key={word} className="mr-[0.28em] last:mr-0">
-                    <StaggeredWord
-                      word={word}
-                      index={idx}
-                      isBrand={isBrand}
-                      className="text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.65)]"
-                    />
-                  </span>
-                );
-              })}
-            </span>
-          </h1>
+            <h1 className="partner-hero-text-safe mt-6 font-heading text-[36px] font-extrabold leading-[1.08] sm:text-[56px] lg:text-[60px]">
+              <span className="block">
+                {HEADLINE_LINE_1.map((word) => {
+                  const idx = wordIndex++;
+                  const isAccent = word === 'your';
+                  return (
+                    <span key={word} className="mr-[0.28em] last:mr-0">
+                      <StaggeredWord
+                        word={word}
+                        index={idx}
+                        isAccent={isAccent}
+                        className="text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.65)]"
+                      />
+                    </span>
+                  );
+                })}
+              </span>
+              <span className="mt-1 block">
+                {HEADLINE_LINE_2.map((word) => {
+                  const idx = wordIndex++;
+                  const isBrand = word === 'ReserveBites';
+                  return (
+                    <span key={word} className="mr-[0.28em] last:mr-0">
+                      <StaggeredWord
+                        word={word}
+                        index={idx}
+                        isBrand={isBrand}
+                        className="text-white drop-shadow-[0_2px_14px_rgba(0,0,0,0.65)]"
+                      />
+                    </span>
+                  );
+                })}
+              </span>
+            </h1>
 
-          <motion.p
-            initial={reducedMotion ? false : 'hidden'}
-            animate="visible"
-            variants={fadeUp}
-            transition={{ delay: 0.42, duration: 0.5 }}
-            className="partner-hero-subtext-safe mt-5 text-lg text-white sm:text-xl"
-          >
-            Join 10,000+ restaurants reaching more hungry customers every day
-          </motion.p>
+            <motion.p
+              initial={reducedMotion ? false : 'hidden'}
+              animate="visible"
+              variants={fadeUp}
+              transition={{ delay: 0.42, duration: 0.5 }}
+              className="partner-hero-subtext-safe mt-5 text-lg text-white sm:text-xl"
+            >
+              Join restaurants reaching more hungry customers every day
+            </motion.p>
 
-          <motion.div
-            initial={reducedMotion ? false : 'hidden'}
-            animate="visible"
-            variants={fadeUp}
-            transition={{ delay: 0.52, duration: 0.5 }}
-            className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start"
-          >
-            {isOwnerSession ? (
-              <>
-                {hasApprovedRestaurant && (
-                  <Link to="/restaurant-panel" className={CTA_DASHBOARD}>
-                    <LayoutDashboard className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" />
-                    Open Dashboard
+            <motion.div
+              id="partner-cta"
+              initial={reducedMotion ? false : 'hidden'}
+              animate="visible"
+              variants={fadeUp}
+              transition={{ delay: 0.52, duration: 0.5 }}
+              className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start"
+            >
+              {isOwnerSession ? (
+                <>
+                  {hasApprovedRestaurant && (
+                    <Link to="/restaurant-panel" className={CTA_DASHBOARD}>
+                      <LayoutDashboard className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" />
+                      Open Dashboard
+                    </Link>
+                  )}
+                  <Link to="/restaurant/register" className={CTA_PRIMARY}>
+                    <PlusCircle className="h-5 w-5" />
+                    Register your restaurant
                   </Link>
-                )}
-                <Link to="/restaurant/register" className={CTA_PRIMARY}>
-                  <PlusCircle className="h-5 w-5" />
-                  Register your restaurant
-                </Link>
-                <Link to="/restaurant/application" className={CTA_SECONDARY}>
-                  <ClipboardList className="h-5 w-5" />
-                  View applications
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link to="/restaurant/register" className={CTA_PRIMARY}>
-                  <PlusCircle className="h-5 w-5" />
-                  {hasDraft && !hasApplication ? 'Continue registration' : 'Register your restaurant'}
-                  <ArrowRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
-                </Link>
-                {hasApplication ? (
                   <Link to="/restaurant/application" className={CTA_SECONDARY}>
                     <ClipboardList className="h-5 w-5" />
-                    View your application
+                    View applications
                   </Link>
-                ) : null}
-                <Link to="/restaurant/login" className={CTA_OUTLINE}>
-                  <User className="h-5 w-5" />
-                  Already a partner? Login
-                </Link>
-              </>
-            )}
-          </motion.div>
+                </>
+              ) : (
+                <>
+                  <Link to="/restaurant/register" className={CTA_PRIMARY}>
+                    <PlusCircle className="h-5 w-5" />
+                    {hasDraft && !hasApplication ? 'Continue registration' : 'Register your restaurant'}
+                    <ArrowRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
+                  </Link>
+                  {hasApplication ? (
+                    <Link to="/restaurant/application" className={CTA_SECONDARY}>
+                      <ClipboardList className="h-5 w-5" />
+                      View your application
+                    </Link>
+                  ) : null}
+                  <Link to="/restaurant/login" className={CTA_OUTLINE}>
+                    <User className="h-5 w-5" />
+                    Already a partner? Login
+                  </Link>
+                </>
+              )}
+            </motion.div>
 
-          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {STATS.map((stat, i) => (
-              <motion.div
-                key={stat.label}
-                initial={reducedMotion ? false : 'hidden'}
-                animate="visible"
-                variants={fadeUp}
-                transition={{ delay: 0.62 + i * 0.12, duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                className="rounded-2xl border border-white/20 bg-white/[0.08] px-4 py-4 text-center shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] backdrop-blur-xl transition-[transform,border-color,background-color] duration-300 ease hover:border-white/30 hover:bg-white/[0.12] lg:text-left"
-              >
-                <div className="mb-2 flex items-center justify-center gap-2 lg:justify-start">
-                  <stat.Icon className="h-5 w-5 text-orange-300" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-white/60">
-                    {stat.label}
-                  </span>
-                </div>
-                <p className="partner-hero-text-safe font-heading text-2xl font-extrabold text-white sm:text-3xl">
-                  <AnimatedCounter
-                    end={stat.end}
-                    suffix={stat.suffix}
-                    decimals={stat.decimals ?? 0}
-                  />
-                </p>
-              </motion.div>
-            ))}
-          </div>
+            <div className="mt-8 w-full max-w-xl lg:max-w-none">
+              <LivePartnerFlowPanel entranceDelay={0.7} />
+            </div>
           </div>
         </div>
 

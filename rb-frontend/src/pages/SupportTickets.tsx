@@ -44,7 +44,7 @@ const appendMessage = (
   return { ...ticket, messages: [...ticket.messages, message] };
 };
 
-const SupportTickets = () => {
+const SupportTickets = ({ embedded = false }: { embedded?: boolean }) => {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reply, setReply] = useState('');
@@ -142,10 +142,10 @@ const SupportTickets = () => {
     }
   };
 
-  return (
-    <AppLayout>
-      <div className="min-h-[calc(100vh-4rem)] bg-slate-50">
-        <PageContainer className="max-w-3xl py-6 pb-24">
+  const shell = (
+    <>
+      <div className={cn(embedded ? '' : 'min-h-[calc(100vh-4rem)] bg-slate-50')}>
+        <PageContainer className={cn('max-w-3xl py-6 pb-24', embedded && 'max-w-none px-0 py-0 pb-6')}>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f05a28] text-white">
@@ -157,7 +157,7 @@ const SupportTickets = () => {
               </div>
             </div>
             <Button asChild variant="outline" className="rounded-lg border-slate-200">
-              <Link to="/orders">
+              <Link to={embedded ? '/profile?tab=orders' : '/orders'}>
                 <ReceiptText className="mr-1.5 h-4 w-4" />
                 My orders
               </Link>
@@ -176,7 +176,7 @@ const SupportTickets = () => {
                 Use “Need help with this order?” on any order to open a ticket.
               </p>
               <Button asChild className="mt-5 rounded-lg bg-[#f05a28] hover:bg-[#d94f21]">
-                <Link to="/orders">Go to my orders</Link>
+                <Link to={embedded ? '/profile?tab=orders' : '/orders'}>Go to my orders</Link>
               </Button>
             </div>
           ) : (
@@ -349,8 +349,11 @@ const SupportTickets = () => {
           )}
         </SheetContent>
       </Sheet>
-    </AppLayout>
+    </>
   );
+
+  if (embedded) return shell;
+  return <AppLayout>{shell}</AppLayout>;
 };
 
 export default SupportTickets;

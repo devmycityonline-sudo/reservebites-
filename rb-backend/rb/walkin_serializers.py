@@ -177,6 +177,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
     position_in_line = serializers.SerializerMethodField()
     branch_walkin_token = serializers.SerializerMethodField()
     restaurant_name = serializers.SerializerMethodField()
+    restaurant_slug = serializers.SerializerMethodField()
     branch_name = serializers.SerializerMethodField()
     latitude = serializers.SerializerMethodField()
     longitude = serializers.SerializerMethodField()
@@ -201,6 +202,7 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
             'branch',
             'branch_walkin_token',
             'restaurant_name',
+            'restaurant_slug',
             'branch_name',
             'latitude',
             'longitude',
@@ -227,6 +229,9 @@ class WalkInStatusSerializer(serializers.ModelSerializer):
 
     def get_restaurant_name(self, obj):
         return obj.branch.restaurant.name
+
+    def get_restaurant_slug(self, obj):
+        return obj.branch.restaurant.slug
 
     def get_branch_name(self, obj):
         return obj.branch.name

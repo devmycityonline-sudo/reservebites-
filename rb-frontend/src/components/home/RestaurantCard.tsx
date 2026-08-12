@@ -10,7 +10,8 @@ import { getTemporaryClosureShortLabel } from "@/lib/restaurantClosure";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
-/** Shared listing grid — keeps card (and image) widths consistent across home + service pages. */
+/** Shared listing grid — keeps card (and image) widths consistent across home + service pages.
+ * Column breakpoints must stay in sync with `useRestaurantGridPageSize`. */
 export const RESTAURANT_CARD_GRID_CLASS =
   "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 

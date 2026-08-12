@@ -399,32 +399,48 @@ const PanelLayout = ({
     };
   }, [profileMenuOpen]);
 
+  const sidebarExpanded = open || !collapsed;
   const sidebarWidthClass = collapsed ? "lg:pl-20" : "lg:pl-72";
   const activeLabel = useMemo(() => pageTitle ?? getActiveLabel(navItems, pathname), [navItems, pageTitle, pathname]);
   const searchablePages = useMemo(() => flattenNavPages(navItems), [navItems]);
   const notificationCount = role === "restaurant_owner" ? unreadCount : (notificationItems?.length ?? 0);
 
+  const closeMobileSidebar = () => {
+    setOpen(false);
+    if (window.innerWidth < 1400) {
+      setCollapsed(true);
+    }
+  };
+
+  const openMobileSidebar = () => {
+    setCollapsed(false);
+    setOpen(true);
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-gray-900">
       <aside
         onMouseEnter={() => {
-          if (window.innerWidth < 1400) {
+          // Desktop icon rail only — don't fight the mobile drawer.
+          if (window.innerWidth >= 1024 && window.innerWidth < 1400) {
             setCollapsed(false);
           }
         }}
         onMouseLeave={() => {
-          if (window.innerWidth < 1400) {
+          if (window.innerWidth >= 1024 && window.innerWidth < 1400 && !open) {
             setCollapsed(true);
           }
         }}
         className={cn(
           "fixed left-0 top-0 z-40 h-screen overflow-y-auto border-r bg-white shadow-[0_10px_40px_rgba(15,23,42,0.04)] transition-all duration-300 ease-in-out lg:translate-x-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
-          collapsed ? "w-20" : "w-72",
+          sidebarExpanded ? "w-72" : "w-20",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-16 items-center border-b px-5">
-          <p className="truncate text-lg font-bold text-gray-900">{brand}</p>
+        <div className={cn("flex h-16 items-center border-b", sidebarExpanded ? "px-5" : "justify-center px-2")}>
+          <p className={cn("font-bold text-gray-900", sidebarExpanded ? "truncate text-lg" : "truncate text-center text-xs")}>
+            {sidebarExpanded ? brand : brand.split(" ")[0]}
+          </p>
         </div>
         <nav className="space-y-1 p-3">
           {navItems.map((item) => {
@@ -439,42 +455,46 @@ const PanelLayout = ({
                   <button
                     type="button"
                     onClick={() => toggleMenu(item.label.toLowerCase())}
-                    className={navItemClass(parentActive, collapsed, true)}
+                    className={navItemClass(parentActive, !sidebarExpanded, true)}
                   >
-                    <span className={cn("inline-flex items-center", collapsed ? "justify-center gap-0" : "gap-3")}>
+                    <span className={cn("inline-flex items-center", sidebarExpanded ? "gap-3" : "justify-center gap-0")}>
                       <Icon className={navIconClass(parentActive)} />
-                      {!collapsed ? item.label : null}
+                      {sidebarExpanded ? item.label : null}
                     </span>
-                    {!collapsed ? <ChevronDown className={cn("h-4 w-4 transition-transform duration-300", isOpen && "rotate-180")} /> : null}
+                    {sidebarExpanded ? (
+                      <ChevronDown className={cn("h-4 w-4 transition-transform duration-300", isOpen && "rotate-180")} />
+                    ) : null}
                   </button>
                 ) : item.plainLink ? (
                   <a
                     href={item.path}
                     onClick={() => {
-                      setOpen(false);
+                      closeMobileSidebar();
                       setOpenMenu(null);
                     }}
-                    className={navItemClass(pathname === item.path, collapsed)}
+                    className={navItemClass(pathname === item.path, !sidebarExpanded)}
                   >
                     <Icon className={navIconClass(pathname === item.path)} />
-                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                    {sidebarExpanded ? <span className="truncate">{item.label}</span> : null}
                   </a>
                 ) : (
                   <NavLink
                     to={item.path}
                     end={item.end}
                     onClick={() => {
-                      setOpen(false);
+                      closeMobileSidebar();
                       setOpenMenu(null);
                     }}
-                    className={({ isActive }) => navItemClass(isNavItemActive(item, pathname, isActive), collapsed)}
+                    className={({ isActive }) =>
+                      navItemClass(isNavItemActive(item, pathname, isActive), !sidebarExpanded)
+                    }
                   >
                     {({ isActive }) => {
                       const active = isNavItemActive(item, pathname, isActive);
                       return (
                         <>
                           <Icon className={navIconClass(active)} />
-                          {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                          {sidebarExpanded ? <span className="truncate">{item.label}</span> : null}
                         </>
                       );
                     }}
@@ -482,7 +502,7 @@ const PanelLayout = ({
                 )}
 
                 <AnimatePresence initial={false} mode="wait">
-                  {isSubmenu && isOpen ? (
+                  {isSubmenu && isOpen && sidebarExpanded ? (
                     <motion.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
@@ -499,7 +519,7 @@ const PanelLayout = ({
                             to={child.path}
                             end
                             onClick={() => {
-                              setOpen(false);
+                              closeMobileSidebar();
                             }}
                             className={cn(
                               "group flex items-center rounded-lg border-l-2 px-3 py-2 text-sm transition-all duration-300 ease-in-out",
@@ -524,11 +544,18 @@ const PanelLayout = ({
         </nav>
       </aside>
 
-      {open ? <button type="button" className="fixed inset-0 z-30 bg-black/20 lg:hidden" onClick={() => setOpen(false)} /> : null}
+      {open ? (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-black/20 lg:hidden"
+          onClick={closeMobileSidebar}
+          aria-label="Close sidebar"
+        />
+      ) : null}
 
       <div className={sidebarWidthClass}>
         {role === "restaurant_staff" ? (
-          <StaffHeader onMenuClick={() => setOpen(true)} searchablePages={searchablePages} />
+          <StaffHeader onMenuClick={openMobileSidebar} searchablePages={searchablePages} />
         ) : (
         <header
           className={cn(
@@ -537,7 +564,12 @@ const PanelLayout = ({
           )}
         >
           <div className="flex h-16 items-center gap-3 overflow-visible px-4 lg:px-6">
-            <Button variant="ghost" size="icon" className="shrink-0 lg:hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]" onClick={() => setOpen(true)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="shrink-0 lg:hidden transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]"
+              onClick={openMobileSidebar}
+            >
               <Menu className="h-5 w-5" />
             </Button>
 

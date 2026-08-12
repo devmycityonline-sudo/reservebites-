@@ -75,6 +75,7 @@ export interface WalkInStatusResponse {
   branch: number;
   branch_walkin_token: string;
   restaurant_name: string;
+  restaurant_slug: string;
   branch_name: string;
   latitude?: number | null;
   longitude?: number | null;

@@ -24,8 +24,6 @@ type DeliveryDishCarouselProps = {
   onDecrease: (dish: MenuItemSearchResult) => void;
 };
 
-const ARROW_COLUMN_PX = 40;
-
 export function DeliveryDishCarousel({
   dishes,
   listKey,
@@ -159,83 +157,68 @@ export function DeliveryDishCarousel({
   }
 
   return (
-    <div
-      className="flex w-full items-center"
-      style={{ gap: `${cardGap}px` }}
-    >
+    <div className="relative w-full min-w-0">
       <div
-        className="flex shrink-0 items-center justify-center"
-        style={{ width: `${ARROW_COLUMN_PX}px` }}
+        ref={scrollRef}
+        className={cn(
+          "w-full min-w-0 max-w-full overflow-x-auto overflow-y-hidden scrollbar-hide [-webkit-overflow-scrolling:touch]",
+          !layoutReady && "opacity-0",
+        )}
       >
-        <button
-          type="button"
-          className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
-            "transition-[background-color,color,box-shadow] duration-200",
-            "hover:bg-brand-soft hover:text-brand-deep hover:shadow-lg",
-            "rb-focus-ring",
-            !canScrollLeft && "pointer-events-none invisible",
-          )}
-          onClick={() => scrollPage(-1)}
-          aria-label="Scroll dishes left"
-          tabIndex={canScrollLeft ? 0 : -1}
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-      </div>
-
-      <div className="min-w-0 flex-1 overflow-hidden">
-        <div
-          ref={scrollRef}
-          className={cn(
-            "w-full max-w-full overflow-x-auto overflow-y-hidden scrollbar-hide [-webkit-overflow-scrolling:touch]",
-            !layoutReady && "opacity-0",
-          )}
-        >
-          <div className="flex w-max pb-1" style={{ gap: `${cardGap}px` }}>
-            {dishes.map((dish) => (
-              <div
-                key={`${dish.branch_id}-${dish.id}`}
-                data-dish-card
-                className="box-border shrink-0"
-                style={dishCardWidth > 0 ? { width: `${dishCardWidth}px` } : undefined}
-              >
-                <DishSearchCard
-                  variant="carousel"
-                  dish={dish}
-                  mode="delivery"
-                  quantity={getQuantity(dish.id)}
-                  isLoading={actionLoadingId === dish.id}
-                  onAdd={() => onAdd(dish)}
-                  onIncrease={() => onIncrease(dish)}
-                  onDecrease={() => onDecrease(dish)}
-                />
-              </div>
-            ))}
-          </div>
+        <div className="flex w-max pb-1" style={{ gap: `${cardGap}px` }}>
+          {dishes.map((dish) => (
+            <div
+              key={`${dish.branch_id}-${dish.id}`}
+              data-dish-card
+              className="box-border shrink-0"
+              style={dishCardWidth > 0 ? { width: `${dishCardWidth}px` } : undefined}
+            >
+              <DishSearchCard
+                variant="carousel"
+                dish={dish}
+                mode="delivery"
+                quantity={getQuantity(dish.id)}
+                isLoading={actionLoadingId === dish.id}
+                onAdd={() => onAdd(dish)}
+                onIncrease={() => onIncrease(dish)}
+                onDecrease={() => onDecrease(dish)}
+              />
+            </div>
+          ))}
         </div>
       </div>
 
-      <div
-        className="flex shrink-0 items-center justify-center"
-        style={{ width: `${ARROW_COLUMN_PX}px` }}
-      >
+      {canScrollLeft ? (
         <button
           type="button"
           className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
+            "absolute left-1 top-[42%] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
             "transition-[background-color,color,box-shadow] duration-200",
             "hover:bg-brand-soft hover:text-brand-deep hover:shadow-lg",
             "rb-focus-ring",
-            !canScrollRight && "pointer-events-none invisible",
+          )}
+          onClick={() => scrollPage(-1)}
+          aria-label="Scroll dishes left"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+      ) : null}
+
+      {canScrollRight ? (
+        <button
+          type="button"
+          className={cn(
+            "absolute right-1 top-[42%] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-md",
+            "transition-[background-color,color,box-shadow] duration-200",
+            "hover:bg-brand-soft hover:text-brand-deep hover:shadow-lg",
+            "rb-focus-ring",
           )}
           onClick={() => scrollPage(1)}
           aria-label="Scroll dishes right"
-          tabIndex={canScrollRight ? 0 : -1}
         >
           <ChevronRight className="h-5 w-5" />
         </button>
-      </div>
+      ) : null}
     </div>
   );
 }

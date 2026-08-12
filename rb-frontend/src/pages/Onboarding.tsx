@@ -12,7 +12,7 @@ import { useLocation2 } from "@/components/location/LocationContext";
 const cities = ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Ahmedabad"];
 const preferences = ["North Indian", "South Indian", "Chinese", "Italian", "Fast Food", "Desserts", "Healthy", "Street Food", "Japanese", "Mexican", "Thai", "Korean"];
 
-const Onboarding = () => {
+const Onboarding = ({ embedded = false }: { embedded?: boolean }) => {
   const [step, setStep] = useState(0);
   const [selectedCity, setSelectedCity] = useState("");
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
@@ -35,7 +35,7 @@ const Onboarding = () => {
       });
       setManualCity(selectedCity);
       toast.success("You're all set! 🎉");
-      navigate("/");
+      navigate(embedded ? "/profile?tab=overview" : "/");
     } catch (err) {
       const message = getApiErrorMessage(err, "Failed to save your preferences. Please try again.");
       setSaveError(message);
@@ -46,7 +46,7 @@ const Onboarding = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
+    <div className={embedded ? "w-full py-2" : "min-h-screen flex items-center justify-center p-6"}>
       <div className="w-full max-w-md space-y-8">
         <div className="flex gap-2">
           {[0, 1].map((s) => (

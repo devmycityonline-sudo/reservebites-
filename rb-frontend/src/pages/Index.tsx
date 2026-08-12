@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Tag } from "lucide-react";
+import { ChevronDown, Tag } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useLocation2 } from "@/components/location/LocationContext";
@@ -9,6 +9,7 @@ import ServiceCards from "@/components/home/ServiceCards";
 import RestaurantCard, { RestaurantCardSkeleton, RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import CategoryMarquee from "@/components/home/CategoryMarquee";
 import HomeScrollRail from "@/components/home/HomeScrollRail";
+import { Button } from "@/components/ui/button";
 import { publicApi, type MarqueeCategory } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { categoryToSlug } from "@/lib/categorySlug";
@@ -17,6 +18,7 @@ import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantB
 import { RESTAURANT_IMAGE_FALLBACK } from "@/lib/restaurantImage";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
+import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import type { MarketplaceOffer } from "@/types/offer";
 
@@ -27,10 +29,12 @@ const HOME_TOP_OFFERS_PREVIEW = 8;
 const Index = () => {
   const navigate = useNavigate();
   const { location } = useLocation2();
+  const nearbyPageSize = useRestaurantGridPageSize(2);
   const [categories, setCategories] = useState<MarqueeCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [discoverRestaurants, setDiscoverRestaurants] = useState<RestaurantCardType[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(true);
+  const [nearbyVisibleCount, setNearbyVisibleCount] = useState(nearbyPageSize);
   const [cityFilterUnconfirmed, setCityFilterUnconfirmed] = useState(false);
   const [topOffers, setTopOffers] = useState<MarketplaceOffer[]>([]);
   const [topOffersLoading, setTopOffersLoading] = useState(true);
@@ -71,6 +75,7 @@ const Index = () => {
     let cancelled = false;
     setRestaurantsLoading(true);
     setCityFilterUnconfirmed(false);
+    setNearbyVisibleCount(nearbyPageSize);
 
     const loadNearbyRestaurants = async () => {
       try {
@@ -99,6 +104,10 @@ const Index = () => {
       cancelled = true;
     };
   }, [cityFilter]);
+
+  useEffect(() => {
+    setNearbyVisibleCount(nearbyPageSize);
+  }, [nearbyPageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -299,7 +308,7 @@ const Index = () => {
 
           {restaurantsLoading ? (
             <div className={cn("mt-rb-4", RESTAURANT_CARD_GRID_CLASS)}>
-              {Array.from({ length: 6 }).map((_, i) => (
+              {Array.from({ length: nearbyPageSize }).map((_, i) => (
                 <RestaurantCardSkeleton key={i} />
               ))}
             </div>
@@ -318,11 +327,30 @@ const Index = () => {
               </button>
             </div>
           ) : (
-            <div className={cn("mt-rb-4", RESTAURANT_CARD_GRID_CLASS)}>
-              {discoverRestaurants.map((restaurant) => (
-                <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
-              ))}
-            </div>
+            <>
+              <div className={cn("mt-rb-4", RESTAURANT_CARD_GRID_CLASS)}>
+                {discoverRestaurants.slice(0, nearbyVisibleCount).map((restaurant) => (
+                  <RestaurantCard key={getRestaurantCardKey(restaurant)} restaurant={restaurant} />
+                ))}
+              </div>
+              {nearbyVisibleCount < discoverRestaurants.length ? (
+                <div className="mt-rb-6 flex justify-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setNearbyVisibleCount((prev) =>
+                        Math.min(prev + nearbyPageSize, discoverRestaurants.length),
+                      )
+                    }
+                    className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
+                  >
+                    View more
+                    <ChevronDown className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
         </section>
       </div>
