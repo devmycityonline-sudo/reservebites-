@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import OwnerPanelLayout from "@/components/panel/OwnerPanelLayout";
 import UploadDropzone from "@/components/panel/UploadDropzone";
 import OwnerKioskSection from "@/components/restaurant-panel/OwnerKioskSection";
+import DayWiseSlotHoursGrid from "@/components/restaurant-register/DayWiseSlotHoursGrid";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,16 +28,15 @@ import {
   uploadRestaurantSettingsImage,
 } from "@/services/restaurantSettings";
 import { branchSettingsApi } from "@/services/branchSettingsApi";
-
-const DAYS = [
-  { key: "monday", label: "Mon" },
-  { key: "tuesday", label: "Tue" },
-  { key: "wednesday", label: "Wed" },
-  { key: "thursday", label: "Thu" },
-  { key: "friday", label: "Fri" },
-  { key: "saturday", label: "Sat" },
-  { key: "sunday", label: "Sun" },
-] as const;
+import {
+  DAYS as FLEX_DAYS,
+  dayHasOpenFlexibleSlot,
+  defaultFlexibleOperatingHours,
+  normalizeFlexibleOperatingHours,
+  toBackendFlexibleOperatingHours,
+  validateFlexibleOperatingHours,
+  type FlexibleOperatingHours,
+} from "@/types/restaurantRegister";
 
 const SERVICE_MODES = [
   { key: "delivery", label: "Delivery" },
@@ -329,9 +329,12 @@ const OwnerSettings = () => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SettingsForm>({});
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [hoursErrors, setHoursErrors] = useState<Record<string, string>>({});
+  const [operatingHours, setOperatingHours] = useState<FlexibleOperatingHours>(
+    defaultFlexibleOperatingHours(),
+  );
+  const [hoursError, setHoursError] = useState<string | undefined>();
 
-  const hasInvalidOperatingHours = Object.keys(hoursErrors).length > 0;
+  const hasInvalidOperatingHours = Boolean(hoursError);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["restaurant-settings", restaurantId],
@@ -347,11 +350,27 @@ const OwnerSettings = () => {
         ...settings,
         temporarily_closed_until_local: toDatetimeLocalValue(settings.temporarily_closed_until),
       });
+      setOperatingHours(normalizeFlexibleOperatingHours(settings.operating_hours));
+      setHoursError(undefined);
     }
   }, [settings]);
 
   const mutation = useMutation({
     mutationFn: async (payload: SettingsForm) => {
+      const scheduleError = validateFlexibleOperatingHours(operatingHours);
+      if (scheduleError) {
+        setHoursError(scheduleError);
+        throw new Error(scheduleError);
+      }
+      const hasOpenDay = FLEX_DAYS.some((day) =>
+        dayHasOpenFlexibleSlot(operatingHours[day.key]),
+      );
+      if (!hasOpenDay) {
+        const msg = "Add at least one open day with a time window.";
+        setHoursError(msg);
+        throw new Error(msg);
+      }
+
       const { temporarily_closed_until_local, payout_details, ...rest } = payload;
       const payout = payout_details;
       const payoutPayload = payout
@@ -375,7 +394,7 @@ const OwnerSettings = () => {
         cuisine_type: rest.cuisine_type,
         address: rest.address,
         image: imageUrl,
-        operating_hours: rest.operating_hours,
+        operating_hours: toBackendFlexibleOperatingHours(operatingHours),
         service_modes: rest.service_modes,
         max_party_size: rest.max_party_size,
         advance_booking_days: rest.advance_booking_days,
@@ -393,58 +412,25 @@ const OwnerSettings = () => {
     },
     onSuccess: () => {
       setLogoFile(null);
+      setHoursError(undefined);
       void queryClient.invalidateQueries({ queryKey: ["restaurant-settings", restaurantId] });
+      void queryClient.invalidateQueries({ queryKey: ["owner-branches", restaurantId] });
       toast.success("Settings saved successfully");
     },
     onError: (err: unknown) => {
-      const axiosErr = err as { response?: { data?: { error?: string; message?: string; errors?: unknown } } };
+      const axiosErr = err as {
+        message?: string;
+        response?: { data?: { error?: string; message?: string; errors?: unknown } };
+      };
       const data = axiosErr.response?.data;
       const detail =
         (typeof data?.error === "string" && data.error) ||
         (typeof data?.message === "string" && data.message) ||
+        (typeof axiosErr.message === "string" && axiosErr.message) ||
         "Failed to save settings";
       toast.error(detail);
     },
   });
-
-  const updateOperatingHours = (
-    day: string,
-    field: "open" | "close" | "is_open",
-    value: string | boolean,
-  ) => {
-    setForm((prev) => {
-      const nextDay = {
-        ...prev.operating_hours?.[day],
-        open: prev.operating_hours?.[day]?.open ?? "10:00",
-        close: prev.operating_hours?.[day]?.close ?? "23:00",
-        is_open: prev.operating_hours?.[day]?.is_open ?? true,
-        [field]: value,
-      };
-      return {
-        ...prev,
-        operating_hours: {
-          ...prev.operating_hours,
-          [day]: nextDay,
-        },
-      };
-    });
-
-    setHoursErrors((errs) => {
-      const current = form.operating_hours?.[day];
-      const nextDay = {
-        open: field === "open" ? String(value) : (current?.open ?? "10:00"),
-        close: field === "close" ? String(value) : (current?.close ?? "23:00"),
-        is_open: field === "is_open" ? Boolean(value) : (current?.is_open ?? true),
-      };
-      const nextErrs = { ...errs };
-      if (nextDay.is_open && nextDay.open && nextDay.close && nextDay.close <= nextDay.open) {
-        nextErrs[day] = "Closing time must be after opening time";
-      } else {
-        delete nextErrs[day];
-      }
-      return nextErrs;
-    });
-  };
 
   const updateServiceMode = (key: ServiceModeKey, checked: boolean) => {
     setForm((prev) => ({
@@ -599,39 +585,20 @@ const OwnerSettings = () => {
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-lg font-bold">Operating Hours</h2>
-          <div className="space-y-2">
-            {DAYS.map(({ key, label }) => {
-              const dayHours = form.operating_hours?.[key];
-              const dayError = hoursErrors[key];
-              return (
-                <div key={key} className="space-y-1">
-                  <div className="grid items-center gap-2 sm:grid-cols-[70px_1fr_1fr_120px]">
-                    <p className="text-sm font-semibold">{label}</p>
-                    <Input
-                      value={dayHours?.open ?? "10:00"}
-                      onChange={(e) => updateOperatingHours(key, "open", e.target.value)}
-                      disabled={!dayHours?.is_open}
-                    />
-                    <Input
-                      value={dayHours?.close ?? "23:00"}
-                      onChange={(e) => updateOperatingHours(key, "close", e.target.value)}
-                      disabled={!dayHours?.is_open}
-                    />
-                    <label className="inline-flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={dayHours?.is_open ?? true}
-                        onChange={(e) => updateOperatingHours(key, "is_open", e.target.checked)}
-                      />
-                      Open
-                    </label>
-                  </div>
-                  {dayError ? <p className="text-xs text-red-500 sm:pl-[70px]">{dayError}</p> : null}
-                </div>
-              );
-            })}
-          </div>
+          <h2 className="mb-1 text-lg font-bold">Operating Hours</h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Add multiple windows per day (e.g. 10:00–14:00 and 18:00–23:00). Saving updates
+            all branches so Reservations → Import from operating hours matches these hours.
+          </p>
+          <DayWiseSlotHoursGrid
+            value={operatingHours}
+            onChange={(next) => {
+              setOperatingHours(next);
+              setHoursError(validateFlexibleOperatingHours(next) ?? undefined);
+            }}
+            error={hoursError}
+            required
+          />
         </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">

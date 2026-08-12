@@ -43,6 +43,7 @@ export interface TimeSlot {
   day_name: string;
   start_time: string;
   end_time: string;
+  closes_next_day?: boolean;
   slot_duration_minutes: number;
   max_capacity: number;
   is_active: boolean;

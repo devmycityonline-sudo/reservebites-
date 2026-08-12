@@ -174,7 +174,14 @@ def get_owner_capacity_ceiling(branch: Branch, reservation_date, reservation_tim
     for row in configured:
         start = _parse_time(row.start_time)
         end = _parse_time(row.end_time)
-        if start and end and start <= reservation_time < end:
+        if not start or not end:
+            continue
+        if row.closes_next_day:
+            # Overnight window covers [start, midnight) on this day.
+            if reservation_time >= start:
+                return row.max_capacity
+            continue
+        if start <= reservation_time < end:
             return row.max_capacity
     return None
 

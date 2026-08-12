@@ -37,6 +37,7 @@ type SlotForm = {
   day_of_week: number;
   start_time: string;
   end_time: string;
+  closes_next_day: boolean;
   slot_duration_minutes: number;
   max_capacity: number;
 };
@@ -45,6 +46,7 @@ const defaultForm: SlotForm = {
   day_of_week: 0,
   start_time: '12:00',
   end_time: '15:00',
+  closes_next_day: false,
   slot_duration_minutes: 60,
   max_capacity: 20,
 };
@@ -54,9 +56,19 @@ function toForm(slot: TimeSlot): SlotForm {
     day_of_week: slot.day_of_week,
     start_time: slot.start_time.slice(0, 5),
     end_time: slot.end_time.slice(0, 5),
+    closes_next_day: Boolean(slot.closes_next_day),
     slot_duration_minutes: slot.slot_duration_minutes,
     max_capacity: slot.max_capacity,
   };
+}
+
+function formatSlotWindow(slot: TimeSlot): string {
+  const start = slot.start_time.slice(0, 5);
+  const end = slot.end_time.slice(0, 5);
+  if (slot.closes_next_day) {
+    return `${start} – ${end} (+1 day)`;
+  }
+  return `${start} – ${end}`;
 }
 
 function hasSeedableOperatingHours(hours: unknown): boolean {
@@ -294,6 +306,16 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
                 onChange={(e) => setForm((p) => ({ ...p, end_time: e.target.value }))}
               />
             </div>
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.closes_next_day}
+                  onChange={(e) => setForm((p) => ({ ...p, closes_next_day: e.target.checked }))}
+                />
+                Closes after midnight
+              </label>
+            </div>
             <div>
               <Label>Slot duration (min)</Label>
               <Input
@@ -353,9 +375,7 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
               {slots.map((slot) => (
                 <tr key={slot.id} className="border-t">
                   <td className="px-4 py-3 font-medium">{slot.day_name}</td>
-                  <td className="px-4 py-3">
-                    {slot.start_time.slice(0, 5)} – {slot.end_time.slice(0, 5)}
-                  </td>
+                  <td className="px-4 py-3">{formatSlotWindow(slot)}</td>
                   <td className="px-4 py-3">{slot.slot_duration_minutes} min</td>
                   <td className="px-4 py-3">{slot.max_capacity}</td>
                   <td className="px-4 py-3">

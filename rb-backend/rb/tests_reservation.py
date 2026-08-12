@@ -283,6 +283,7 @@ class ReservationApiTests(TestCase):
         self.assertEqual(slot.day_of_week, 0)
         self.assertEqual(slot.start_time, datetime.time(10, 0))
         self.assertEqual(slot.end_time, datetime.time(22, 0))
+        self.assertFalse(slot.closes_next_day)
         self.assertEqual(slot.slot_duration_minutes, 60)
         self.assertEqual(slot.max_capacity, 20)
 
@@ -291,6 +292,49 @@ class ReservationApiTests(TestCase):
             f'time-slots/seed-from-hours/',
         )
         self.assertEqual(blocked.status_code, 400)
+
+    def test_seed_timeslots_preserves_overnight_and_multi_windows(self):
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        self.branch.operating_hours = {
+            'monday': {
+                'is_open': True,
+                'slots': [
+                    {'open': '10:00', 'close': '00:00', 'closes_next_day': True},
+                ],
+            },
+            'tuesday': {
+                'is_open': True,
+                'slots': [
+                    {'open': '10:00', 'close': '14:00'},
+                    {'open': '18:00', 'close': '23:00'},
+                ],
+            },
+        }
+        self.branch.save(update_fields=['operating_hours'])
+
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/'
+            f'time-slots/seed-from-hours/',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['data']['created'], 3)
+
+        monday = TimeSlot.objects.get(branch=self.branch, day_of_week=0)
+        self.assertEqual(monday.start_time, datetime.time(10, 0))
+        self.assertEqual(monday.end_time, datetime.time(0, 0))
+        self.assertTrue(monday.closes_next_day)
+
+        tuesday = list(
+            TimeSlot.objects.filter(branch=self.branch, day_of_week=1).order_by('start_time')
+        )
+        self.assertEqual(len(tuesday), 2)
+        self.assertEqual(tuesday[0].start_time, datetime.time(10, 0))
+        self.assertEqual(tuesday[0].end_time, datetime.time(14, 0))
+        self.assertFalse(tuesday[0].closes_next_day)
+        self.assertEqual(tuesday[1].start_time, datetime.time(18, 0))
+        self.assertEqual(tuesday[1].end_time, datetime.time(23, 0))
+        self.assertFalse(tuesday[1].closes_next_day)
 
     def test_admin_reservations_csv_export(self):
         Reservation.objects.create(

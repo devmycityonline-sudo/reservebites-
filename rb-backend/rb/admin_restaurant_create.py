@@ -72,6 +72,35 @@ def _normalize_operating_hours(raw) -> dict:
             continue
         if not isinstance(hours, dict):
             continue
+
+        is_24 = bool(hours.get('is_24_hours'))
+        slots = hours.get('slots')
+        if isinstance(slots, list) or is_24:
+            day_payload = {
+                'is_open': bool(hours.get('is_open', True)),
+            }
+            if 'is_24_hours' in hours:
+                day_payload['is_24_hours'] = is_24
+            if isinstance(slots, list):
+                normalized_slots = []
+                for slot in slots:
+                    if not isinstance(slot, dict):
+                        continue
+                    entry = {
+                        'open': str(slot.get('open', '10:00'))[:5],
+                        'close': str(slot.get('close', '23:00'))[:5],
+                    }
+                    if slot.get('closes_next_day'):
+                        entry['closes_next_day'] = True
+                    normalized_slots.append(entry)
+                day_payload['slots'] = normalized_slots
+            if hours.get('open'):
+                day_payload['open'] = str(hours.get('open'))[:5]
+            if hours.get('close'):
+                day_payload['close'] = str(hours.get('close'))[:5]
+            normalized[day] = day_payload
+            continue
+
         normalized[day] = {
             'is_open': bool(hours.get('is_open', True)),
             'open': str(hours.get('open', '10:00'))[:5],
@@ -80,6 +109,20 @@ def _normalize_operating_hours(raw) -> dict:
 
     if not any(day_hours.get('is_open') for day_hours in normalized.values()):
         raise serializers.ValidationError({'operating_hours': 'At least one day must be open.'})
+
+    # Validate flexible payloads with the shared util (rejects invalid slots).
+    if any(
+        bool(day.get('is_24_hours')) or isinstance(day.get('slots'), list)
+        for day in normalized.values()
+    ):
+        from rb.operating_hours_utils import validate_operating_hours_payload
+
+        try:
+            return validate_operating_hours_payload(normalized)
+        except ValueError as exc:
+            detail = exc.args[0] if exc.args else 'Invalid operating hours.'
+            raise serializers.ValidationError({'operating_hours': detail}) from exc
+
     return normalized
 
 

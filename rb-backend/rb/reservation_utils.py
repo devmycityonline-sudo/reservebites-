@@ -115,11 +115,20 @@ def expand_configured_time_slots(
     for row in slot_rows:
         start = _parse_time(row.start_time)
         end = _parse_time(row.end_time)
-        if not start or not end or start >= end:
+        if not start or not end:
+            continue
+        closes_next = bool(getattr(row, 'closes_next_day', False))
+        if not closes_next and start >= end:
             continue
         interval = row.slot_duration_minutes or 30
         cursor = datetime.datetime.combine(reservation_date, start)
-        end_dt = datetime.datetime.combine(reservation_date, end)
+        if closes_next:
+            end_dt = datetime.datetime.combine(
+                reservation_date + datetime.timedelta(days=1),
+                end,
+            )
+        else:
+            end_dt = datetime.datetime.combine(reservation_date, end)
         while cursor + datetime.timedelta(minutes=interval) <= end_dt:
             slot_end = cursor + datetime.timedelta(minutes=interval)
             slots.append(
@@ -594,24 +603,41 @@ def operating_hours_have_seedable_windows(hours_map) -> bool:
 
 def iter_seedable_time_slot_windows(hours_map):
     """
-    Yield (day_of_week, start_time, end_time) from operating_hours.
+    Yield (day_of_week, start_time, end_time, closes_next_day) from operating_hours.
 
-    Creates one window per open day/slot (not hourly rows). Overnight windows where
-    close <= open are skipped; closes_next_day / 24h are truncated to same-day end
-    via operating_hours_utils._same_day_windows.
+    One window per open day/slot (not hourly rows). Overnight hours keep their
+    close time and closes_next_day=True (e.g. Mon 10:00 → Tue 00:00).
     """
-    from rb.operating_hours_utils import _same_day_windows, resolve_day_hours
+    from rb.operating_hours_utils import (
+        _day_is_24_hours,
+        _iter_flexible_slots,
+        _legacy_day_hours,
+        resolve_day_hours,
+    )
 
     if not hours_map or not isinstance(hours_map, dict):
         return
 
     for weekday in range(7):
         day_hours = resolve_day_hours(hours_map, weekday) or {}
-        # Closed days / invalid windows are filtered by _same_day_windows.
-        for open_t, close_t in _same_day_windows(day_hours):
-            if close_t <= open_t:
-                continue
-            yield weekday, open_t, close_t
+        if not day_hours.get('is_open', True):
+            continue
+        if _day_is_24_hours(day_hours):
+            yield weekday, datetime.time(0, 0), datetime.time(23, 59, 59), False
+            continue
+
+        slots = day_hours.get('slots')
+        if isinstance(slots, list) and slots:
+            for open_t, close_t, closes_next in _iter_flexible_slots(day_hours):
+                if closes_next:
+                    yield weekday, open_t, close_t, True
+                elif close_t > open_t:
+                    yield weekday, open_t, close_t, False
+            continue
+
+        legacy = _legacy_day_hours(day_hours)
+        if legacy and legacy['is_open'] and legacy['open'] < legacy['close']:
+            yield weekday, legacy['open'], legacy['close'], False
 
 
 def seed_time_slots_from_operating_hours(branch) -> list:
@@ -629,16 +655,17 @@ def seed_time_slots_from_operating_hours(branch) -> list:
 
     windows = list(iter_seedable_time_slot_windows(hours))
     if not windows:
-        raise ValueError('No importable same-day windows found in operating hours.')
+        raise ValueError('No importable windows found in operating hours.')
 
     created = []
-    for day_of_week, start_t, end_t in windows:
+    for day_of_week, start_t, end_t, closes_next in windows:
         created.append(
             TimeSlot.objects.create(
                 branch=branch,
                 day_of_week=day_of_week,
                 start_time=start_t,
                 end_time=end_t,
+                closes_next_day=closes_next,
                 slot_duration_minutes=DEFAULT_SEED_SLOT_DURATION_MINUTES,
                 max_capacity=DEFAULT_SEED_MAX_CAPACITY,
                 is_active=True,

@@ -93,7 +93,158 @@ class RestaurantSettingsTests(APITestCase):
         self.restaurant.refresh_from_db()
         self.assertFalse(self.restaurant.operating_hours['sunday']['is_open'])
 
-    def test_patch_service_modes_syncs_branch_flags(self):
+    def test_unrelated_settings_patch_preserves_multi_window_hours(self):
+        """Owner Settings must not destroy flexible multi-window hours on unrelated saves."""
+        multi_window_hours = {
+            'monday': {
+                'is_open': True,
+                'is_24_hours': False,
+                'slots': [
+                    {'open': '10:00', 'close': '14:00', 'closes_next_day': False},
+                    {'open': '18:00', 'close': '23:00', 'closes_next_day': False},
+                ],
+            },
+            'tuesday': {
+                'is_open': True,
+                'slots': [
+                    {'open': '11:00', 'close': '15:00'},
+                    {'open': '19:00', 'close': '22:00'},
+                ],
+            },
+        }
+        self.restaurant.operating_hours = multi_window_hours
+        self.restaurant.pan_number = 'ABCDE1234F'
+        self.restaurant.save(update_fields=['operating_hours', 'pan_number'])
+
+        branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='spice-multi-window',
+            name='Multi Window Branch',
+            is_active=True,
+            operating_hours={
+                'monday': {
+                    'is_open': True,
+                    'slots': [
+                        {'open': '09:00', 'close': '13:00'},
+                        {'open': '17:00', 'close': '21:00'},
+                    ],
+                },
+            },
+        )
+
+        # 1) Unrelated field only — hours must be untouched.
+        response = self.client.patch(
+            self.url,
+            {
+                'payout_details': {
+                    'pan_number': 'XYZAB5678C',
+                    'account_holder_name': 'Settings Owner',
+                    'ifsc_code': 'HDFC0001234',
+                    'bank_account_number': '123456789012',
+                    'bank_name': 'HDFC',
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        branch.refresh_from_db()
+        self.assertEqual(self.restaurant.pan_number, 'XYZAB5678C')
+        self.assertEqual(
+            self.restaurant.operating_hours['monday']['slots'],
+            multi_window_hours['monday']['slots'],
+        )
+        self.assertEqual(len(branch.operating_hours['monday']['slots']), 2)
+        self.assertEqual(branch.operating_hours['monday']['slots'][0]['open'], '09:00')
+        self.assertEqual(branch.operating_hours['monday']['slots'][1]['close'], '21:00')
+
+        # 2) GET must expose slots (not collapse to a single open/close).
+        get_response = self.client.get(self.url)
+        self.assertEqual(get_response.status_code, status.HTTP_200_OK)
+        monday = get_response.data['data']['operating_hours']['monday']
+        self.assertIn('slots', monday)
+        self.assertEqual(len(monday['slots']), 2)
+        self.assertEqual(monday['slots'][0]['close'], '14:00')
+        self.assertEqual(monday['slots'][1]['open'], '18:00')
+
+        # 3) Legacy single-range write for monday must NOT downgrade existing flexible day.
+        response = self.client.patch(
+            self.url,
+            {
+                'operating_hours': {
+                    'monday': {'open': '10:00', 'close': '23:00', 'is_open': True},
+                },
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        monday_after = self.restaurant.operating_hours['monday']
+        self.assertIn('slots', monday_after)
+        self.assertEqual(len(monday_after['slots']), 2)
+        self.assertEqual(monday_after['slots'][0]['open'], '10:00')
+        self.assertEqual(monday_after['slots'][0]['close'], '14:00')
+        self.assertEqual(monday_after['slots'][1]['open'], '18:00')
+        self.assertEqual(monday_after['slots'][1]['close'], '23:00')
+        branch.refresh_from_db()
+        self.assertEqual(len(branch.operating_hours['monday']['slots']), 2)
+
+    def test_flexible_settings_save_updates_primary_branch_hours(self):
+        """Flexible Settings writes sync to every branch so import matches Settings."""
+        primary = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='spice-primary',
+            name='Main Branch',
+            is_active=True,
+            is_primary=True,
+            operating_hours={
+                'monday': {'is_open': True, 'open': '09:00', 'close': '21:00'},
+            },
+        )
+        secondary = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code='spice-second',
+            name='My second branch',
+            is_active=True,
+            is_primary=False,
+            operating_hours={
+                'monday': {'is_open': True, 'open': '10:00', 'close': '22:00'},
+            },
+        )
+        flexible_hours = {
+            'monday': {
+                'is_open': True,
+                'slots': [
+                    {'open': '10:00', 'close': '14:00'},
+                    {'open': '18:00', 'close': '23:00'},
+                ],
+            },
+            'tuesday': {
+                'is_open': True,
+                'slots': [{'open': '10:00', 'close': '22:00'}],
+            },
+            'wednesday': {'is_open': False, 'slots': []},
+            'thursday': {'is_open': False, 'slots': []},
+            'friday': {'is_open': False, 'slots': []},
+            'saturday': {'is_open': False, 'slots': []},
+            'sunday': {'is_open': False, 'slots': []},
+        }
+        response = self.client.patch(
+            self.url,
+            {'operating_hours': flexible_hours},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.restaurant.refresh_from_db()
+        primary.refresh_from_db()
+        secondary.refresh_from_db()
+        self.assertEqual(len(self.restaurant.operating_hours['monday']['slots']), 2)
+        self.assertEqual(len(primary.operating_hours['monday']['slots']), 2)
+        self.assertEqual(len(secondary.operating_hours['monday']['slots']), 2)
+        self.assertEqual(secondary.operating_hours['monday']['slots'][0]['close'], '14:00')
+        self.assertEqual(secondary.operating_hours['monday']['slots'][1]['open'], '18:00')
+        monday = response.data['data']['operating_hours']['monday']
+        self.assertEqual(len(monday['slots']), 2)
         branch = Branch.objects.create(
             restaurant=self.restaurant,
             branch_code='spice-garden-main',

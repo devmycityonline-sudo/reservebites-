@@ -654,6 +654,8 @@ class TimeSlot(models.Model):
     day_of_week = models.IntegerField(choices=DayOfWeek.choices)
     start_time = models.TimeField()
     end_time = models.TimeField()
+    # When True, end_time is on the following calendar day (e.g. Mon 22:00 → Tue 02:00).
+    closes_next_day = models.BooleanField(default=False)
     slot_duration_minutes = models.PositiveIntegerField(default=60)
     max_capacity = models.PositiveIntegerField(default=20)
     is_active = models.BooleanField(default=True)
@@ -663,7 +665,11 @@ class TimeSlot(models.Model):
         ordering = ['day_of_week', 'start_time']
 
     def __str__(self):
-        return f'{self.branch} — {self.get_day_of_week_display()} {self.start_time}–{self.end_time}'
+        suffix = ' (+1 day)' if self.closes_next_day else ''
+        return (
+            f'{self.branch} — {self.get_day_of_week_display()} '
+            f'{self.start_time}–{self.end_time}{suffix}'
+        )
 
 
 class Reservation(models.Model):
