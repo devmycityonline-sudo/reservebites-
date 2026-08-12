@@ -23,6 +23,7 @@ import {
   type AddToCartDisplayMeta,
 } from '@/lib/guestCart';
 import { taxPreviewApi } from '@/services/taxPreviewApi';
+import { expandMenuItemIdsByQuantity } from '@/lib/offerEligibility';
 
 export type OrderMode = 'delivery' | 'dine_in' | 'takeaway' | 'drive_through' | null;
 
@@ -262,7 +263,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           branchId: currentCart.branch ?? undefined,
           orderAmount: subtotal,
           deliveryFee: parseFloat(currentCart.delivery_fee ?? '0'),
-          menuItemIds: cartItems.map((item) => item.menu_item),
+          menuItemIds: expandMenuItemIdsByQuantity(cartItems),
           categoryIds: cartItems.map((item) => item.menu_category).filter(Boolean) as number[],
           serviceType,
         });

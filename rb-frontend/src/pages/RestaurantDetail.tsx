@@ -34,7 +34,7 @@ import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
 import { setPendingOffer, clearPendingOffer } from "@/lib/offerNavigation";
 import { STALE_DEAL_MESSAGE, validateAndStageDealOffer } from "@/lib/dealOfferApply";
-import { formatOfferApplyError } from "@/lib/offerEligibility";
+import { expandMenuItemIdsByQuantity, formatOfferApplyError } from "@/lib/offerEligibility";
 import { filterMenuCategoriesWithItems } from "@/utils/publicMenu";
 import type { AddToCartDisplayMeta } from "@/lib/guestCart";
 import { Button } from "@/components/ui/button";
@@ -205,7 +205,7 @@ const RestaurantDetail = () => {
     setDealApplyLoadingCode(code);
     const cartMatchesRestaurant = cartRestaurantId === restaurant.id;
     const orderAmount = cartMatchesRestaurant ? Number(totalPrice) || 0 : 0;
-    const menuItemIds = cartMatchesRestaurant ? items.map((item) => item.menu_item) : [];
+    const menuItemIds = cartMatchesRestaurant ? expandMenuItemIdsByQuantity(items) : [];
     const categoryIds = cartMatchesRestaurant
       ? items.map((item) => item.menu_category).filter((id): id is number => typeof id === "number")
       : [];

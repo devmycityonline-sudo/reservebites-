@@ -288,6 +288,25 @@ export const deleteTimeSlot = (restaurantId: number, branchId: number, slotId: n
     )
     .then(unwrap);
 
+export type SeedTimeSlotsResult = {
+  created: number;
+  slots: TimeSlot[];
+};
+
+export const seedTimeSlotsFromHours = (restaurantId: number, branchId: number) =>
+  api
+    .post<ApiEnvelope<SeedTimeSlotsResult>>(
+      `/api/restaurants/my/${restaurantId}/branches/${branchId}/time-slots/seed-from-hours/`,
+    )
+    .then((response) => {
+      const data = unwrap(response);
+      return {
+        created: data.created,
+        slots: data.slots ?? [],
+        message: response.data.message || '',
+      };
+    });
+
 export const getAdminReservations = (
   filters: {
     status?: string;

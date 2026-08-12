@@ -943,6 +943,33 @@ class BranchTimeSlotListCreateView(APIView):
         return success_response(TimeSlotSerializer(slot).data, 'Time slot created.', status.HTTP_201_CREATED)
 
 
+class SeedTimeSlotsFromHoursView(APIView):
+    """POST /api/restaurants/my/<rid>/branches/<bid>/time-slots/seed-from-hours/"""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, restaurant_id, branch_id):
+        branch, err = _get_branch_for_time_slot_access(request, restaurant_id, branch_id)
+        if err:
+            return err
+
+        from rb.reservation_utils import seed_time_slots_from_operating_hours
+
+        try:
+            created = seed_time_slots_from_operating_hours(branch)
+        except ValueError as exc:
+            return error_response(str(exc), status.HTTP_400_BAD_REQUEST)
+
+        return success_response(
+            {
+                'created': len(created),
+                'slots': TimeSlotSerializer(created, many=True).data,
+            },
+            f'{len(created)} time slot windows created from operating hours.',
+            status.HTTP_201_CREATED,
+        )
+
+
 class BranchTimeSlotDetailView(APIView):
     """PATCH/DELETE /api/restaurants/my/<restaurant_id>/branches/<branch_id>/time-slots/<pk>/"""
 

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,10 @@ import {
   createTimeSlot,
   deleteTimeSlot,
   getBranchTimeSlotsList,
+  seedTimeSlotsFromHours,
   updateTimeSlot,
 } from '@/services/reservationService';
+import { getBranches } from '@/services/restaurantService';
 import type { TimeSlot } from '@/types/reservation';
 
 const DAYS = [
@@ -57,6 +59,34 @@ function toForm(slot: TimeSlot): SlotForm {
   };
 }
 
+function hasSeedableOperatingHours(hours: unknown): boolean {
+  if (!hours || typeof hours !== 'object') return false;
+
+  for (const day of Object.values(hours as Record<string, unknown>)) {
+    if (!day || typeof day !== 'object') continue;
+    const dayData = day as Record<string, unknown>;
+    if (dayData.is_open === false) continue;
+    if (dayData.is_24_hours === true || dayData.is_open_24_hours === true) return true;
+
+    const slots = Array.isArray(dayData.slots) ? dayData.slots : null;
+    if (slots?.length) {
+      for (const slot of slots) {
+        if (!slot || typeof slot !== 'object') continue;
+        const open = String((slot as Record<string, unknown>).open || '').slice(0, 5);
+        const close = String((slot as Record<string, unknown>).close || '').slice(0, 5);
+        const overnight = Boolean((slot as Record<string, unknown>).closes_next_day);
+        if (open && close && (overnight || close > open)) return true;
+      }
+      continue;
+    }
+
+    const open = String(dayData.open || dayData.opens_at || '').slice(0, 5);
+    const close = String(dayData.close || dayData.closes_at || '').slice(0, 5);
+    if (open && close && close > open) return true;
+  }
+  return false;
+}
+
 export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTimeSlotsPanelProps) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SlotForm>(defaultForm);
@@ -68,6 +98,17 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
     queryFn: () => getBranchTimeSlotsList(restaurantId, branchId),
     enabled: restaurantId > 0 && branchId > 0,
   });
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['owner-branches', restaurantId],
+    queryFn: () => getBranches(restaurantId),
+    enabled: restaurantId > 0,
+  });
+
+  const canImportFromHours = useMemo(() => {
+    const branch = branches.find((row) => row.id === branchId);
+    return hasSeedableOperatingHours(branch?.operating_hours);
+  }, [branches, branchId]);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ['owner-time-slots', restaurantId, branchId] });
@@ -127,6 +168,18 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
     onError: () => toast.error('Failed to delete slot'),
   });
 
+  const seedMutation = useMutation({
+    mutationFn: () => seedTimeSlotsFromHours(restaurantId, branchId),
+    onSuccess: (result) => {
+      toast.success(
+        `${result.created} time slots imported from your operating hours. Review and adjust as needed.`,
+      );
+      void invalidate();
+    },
+    onError: (error: Error) =>
+      toast.error(error.message || 'Could not import operating hours.'),
+  });
+
   const handleSave = () => {
     if (editingSlotId != null) {
       updateMutation.mutate(editingSlotId);
@@ -181,6 +234,29 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
           Add slot
         </Button>
       </div>
+
+      {!isLoading && slots.length === 0 && canImportFromHours ? (
+        <div className="mb-4 flex flex-col gap-3 rounded-lg border border-orange-200 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-medium text-orange-800">No time slots configured yet</p>
+            <p className="text-sm text-orange-600">
+              Import your operating hours as a starting point and customise from there.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="shrink-0 border-orange-400 text-orange-700 hover:bg-orange-100"
+            disabled={seedMutation.isPending}
+            onClick={() => seedMutation.mutate()}
+          >
+            {seedMutation.isPending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : null}
+            Import from operating hours
+          </Button>
+        </div>
+      ) : null}
 
       {showForm ? (
         <div className="rounded-2xl border bg-white p-4 shadow-sm">

@@ -29,7 +29,8 @@ export function OfferScopeSummary({
 }: OfferScopeSummaryProps) {
   const [chipsExpanded, setChipsExpanded] = useState(false);
   const scopeText = formatOfferScopeText(offer);
-  const names = listOfferScopeNames(offer);
+  // Same Set-based dedupe as CustomerOfferCard ItemTags (buy/get overlap).
+  const names = [...new Set(listOfferScopeNames(offer).filter(Boolean))];
   const effectiveMax = chipExpandable && chipsExpanded ? names.length : maxVisibleChips;
   const visibleNames = names.slice(0, effectiveMax);
   const hiddenChipCount = Math.max(0, names.length - maxVisibleChips);

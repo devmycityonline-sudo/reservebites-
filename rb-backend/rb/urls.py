@@ -136,6 +136,7 @@ from rb.reservation_views import (
     BranchStaffTimeSlotsView,
     BranchTimeSlotListCreateView,
     BranchTimeSlotDetailView,
+    SeedTimeSlotsFromHoursView,
     CustomerCancelReservationView,
     CustomerReservationCreateView,
     CustomerReservationDetailView,
@@ -691,6 +692,10 @@ urlpatterns = [
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/',
         BranchTimeSlotListCreateView.as_view(),
+    ),
+    path(
+        'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/seed-from-hours/',
+        SeedTimeSlotsFromHoursView.as_view(),
     ),
     path(
         'restaurants/my/<int:restaurant_id>/branches/<int:branch_id>/time-slots/<int:pk>/',

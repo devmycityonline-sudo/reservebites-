@@ -7,14 +7,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isPosTableTransferTarget } from '@/lib/posTableStatus';
 import { POS_ORANGE } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
+import type { TakeawayOrder } from '@/types/order';
 import type { Table } from '@/types/table';
 
 type PosTransferTableModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tables: Table[];
+  ordersByTable: Map<string, TakeawayOrder>;
   currentTableId: number | null;
   isSubmitting?: boolean;
   onSelectTable: (table: Table) => void;
@@ -24,12 +27,13 @@ const PosTransferTableModal = ({
   open,
   onOpenChange,
   tables,
+  ordersByTable,
   currentTableId,
   isSubmitting,
   onSelectTable,
 }: PosTransferTableModalProps) => {
-  const availableTables = tables.filter(
-    (table) => table.is_active && table.status === 'available' && table.id !== currentTableId,
+  const availableTables = tables.filter((table) =>
+    isPosTableTransferTarget(table, ordersByTable.get(table.table_number), currentTableId),
   );
 
   return (

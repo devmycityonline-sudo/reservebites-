@@ -116,14 +116,27 @@ export const posApi = {
   getStaffOrders: (
     restaurantId: number,
     branchId: number,
-    params?: { status?: string; page?: number; page_size?: number },
-  ) =>
-    api
+    params?: {
+      status?: string;
+      service_type?: string;
+      active?: boolean;
+      page?: number;
+      page_size?: number;
+    },
+  ) => {
+    const { active, ...rest } = params ?? {};
+    return api
       .get<ApiEnvelope<TakeawayOrderListResponse>>(
         `/api/restaurants/my/${restaurantId}/branches/${branchId}/staff-orders/`,
-        { params },
+        {
+          params: {
+            ...rest,
+            ...(active ? { active: '1' } : {}),
+          },
+        },
       )
-      .then(unwrap),
+      .then(unwrap);
+  },
 
   getOrder: (orderId: number) =>
     api.get<ApiEnvelope<import('@/lib/posSession').PosOrderDetail>>(`/api/orders/${orderId}/`).then(unwrap),

@@ -304,3 +304,9 @@
 - **Was:** Loyalty, delivery earnings, drive-through completed queue, admin dashboard, and admin restaurant “today” counters used `timezone.localdate()` / `created_at__date` against Django `TIME_ZONE='UTC'`, so IST evenings after 18:30 rolled to the next UTC day.
 - **Fix:** Switched those call sites to `rb.business_timezone` (`business_localdate` + half-open IST day bounds / `TruncDate(..., tzinfo=BUSINESS_TZ)`). Previously fixed: Owner Pickup, Inventory History, Admin Orders, Admin Analytics.
 - **Note:** `timezone.localdate()` alone is **not** sufficient while `TIME_ZONE` remains UTC.
+
+## Offer validate endpoint quantity fix (offer eligibility)
+- **Status:** Noted — logged 07-Aug-2026 after cart BOGO eligibility contradiction fix. **No code change needed now.**
+- **Current fix:** Frontend clients expand `menuItemIds` by quantity before calling the validate API (`expandMenuItemIdsByQuantity` — one ID per unit). Cart, RestaurantDetail, Kiosk, and POS are all updated.
+- **Risk for future clients:** Any new client (e.g. mobile app, external API integration) that sends **one ID per cart line** instead of **one ID per unit** will silently undercount quantities again, causing the same “red banner contradicts green checkmark” bug to reappear.
+- **Longer-term (not urgent):** Make the backend validate endpoint properly read actual quantities (either from a dedicated `quantities` param or by loading real cart state) instead of relying on every client correctly expanding IDs. More robust, but requires reworking the validate contract.

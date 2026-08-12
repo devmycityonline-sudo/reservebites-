@@ -13,6 +13,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 
+import { getPosTableDisplayStatus, type PosTableDisplayStatus } from '@/lib/posTableStatus';
 import { POS_ORANGE } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
 import type { TakeawayOrder } from '@/types/order';
@@ -25,19 +26,7 @@ type PosTableFloorProps = {
   isLoading?: boolean;
 };
 
-type DisplayStatus = 'available' | 'occupied' | 'billing' | 'reserved' | 'cleaning' | 'inactive';
-
-function tableDisplayStatus(table: Table, order?: TakeawayOrder): DisplayStatus {
-  if (table.status === 'inactive') return 'inactive';
-  if (table.status === 'cleaning') return 'cleaning';
-  if (order && order.payment_status !== 'paid') {
-    if (order.status === 'ready' || order.status === 'ready_for_pickup') return 'billing';
-    if (['pending', 'accepted', 'confirmed', 'preparing'].includes(order.status)) return 'occupied';
-  }
-  if (table.status === 'occupied') return 'occupied';
-  if (table.status === 'reserved') return 'reserved';
-  return 'available';
-}
+type DisplayStatus = PosTableDisplayStatus;
 
 const STATUS_CONFIG: Record<
   DisplayStatus,
@@ -130,9 +119,9 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
       reserved: 0,
       total: tables.length,
     };
-    tables.forEach((table) => {
-      const order = ordersByTable.get(table.table_number);
-      const status = tableDisplayStatus(table, order);
+    tables.forEach((row) => {
+      const order = ordersByTable.get(row.table_number);
+      const status = getPosTableDisplayStatus(row, order);
       if (status === 'available') counts.available += 1;
       else if (status === 'occupied') counts.occupied += 1;
       else if (status === 'billing') counts.billing += 1;
@@ -241,7 +230,7 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
         <div className="mx-auto grid max-w-6xl grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {tables.map((table) => {
             const order = ordersByTable.get(table.table_number);
-            const status = tableDisplayStatus(table, order);
+            const status = getPosTableDisplayStatus(table, order);
             const config = STATUS_CONFIG[status];
             const disabled = status === 'inactive' || status === 'cleaning';
             const isAvailable = status === 'available';

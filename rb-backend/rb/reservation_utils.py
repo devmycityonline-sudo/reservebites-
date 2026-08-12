@@ -571,3 +571,77 @@ def get_branch_floors_for_booking(branch, tables):
     if any(table.floor_id is None for table in tables):
         floors.append({'id': None, 'name': 'General'})
     return floors
+
+
+DEFAULT_SEED_SLOT_DURATION_MINUTES = 60
+DEFAULT_SEED_MAX_CAPACITY = 20
+
+
+def resolve_branch_operating_hours(branch) -> dict:
+    """Branch hours first; fall back to restaurant hours when branch map is empty."""
+    hours = branch.operating_hours or {}
+    if hours:
+        return hours if isinstance(hours, dict) else {}
+    restaurant = getattr(branch, 'restaurant', None)
+    restaurant_hours = getattr(restaurant, 'operating_hours', None) or {}
+    return restaurant_hours if isinstance(restaurant_hours, dict) else {}
+
+
+def operating_hours_have_seedable_windows(hours_map) -> bool:
+    """True when at least one same-day open window can become a TimeSlot row."""
+    return bool(iter_seedable_time_slot_windows(hours_map))
+
+
+def iter_seedable_time_slot_windows(hours_map):
+    """
+    Yield (day_of_week, start_time, end_time) from operating_hours.
+
+    Creates one window per open day/slot (not hourly rows). Overnight windows where
+    close <= open are skipped; closes_next_day / 24h are truncated to same-day end
+    via operating_hours_utils._same_day_windows.
+    """
+    from rb.operating_hours_utils import _same_day_windows, resolve_day_hours
+
+    if not hours_map or not isinstance(hours_map, dict):
+        return
+
+    for weekday in range(7):
+        day_hours = resolve_day_hours(hours_map, weekday) or {}
+        # Closed days / invalid windows are filtered by _same_day_windows.
+        for open_t, close_t in _same_day_windows(day_hours):
+            if close_t <= open_t:
+                continue
+            yield weekday, open_t, close_t
+
+
+def seed_time_slots_from_operating_hours(branch) -> list:
+    """
+    Create TimeSlot windows from branch operating hours.
+
+    Raises ValueError with a user-facing message when seeding is not allowed.
+    """
+    if TimeSlot.objects.filter(branch=branch).exists():
+        raise ValueError('Time slots already configured. Clear existing slots before seeding.')
+
+    hours = resolve_branch_operating_hours(branch)
+    if not hours:
+        raise ValueError('No operating hours found for this branch.')
+
+    windows = list(iter_seedable_time_slot_windows(hours))
+    if not windows:
+        raise ValueError('No importable same-day windows found in operating hours.')
+
+    created = []
+    for day_of_week, start_t, end_t in windows:
+        created.append(
+            TimeSlot.objects.create(
+                branch=branch,
+                day_of_week=day_of_week,
+                start_time=start_t,
+                end_time=end_t,
+                slot_duration_minutes=DEFAULT_SEED_SLOT_DURATION_MINUTES,
+                max_capacity=DEFAULT_SEED_MAX_CAPACITY,
+                is_active=True,
+            )
+        )
+    return created

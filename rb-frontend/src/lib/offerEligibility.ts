@@ -40,6 +40,27 @@ export function buildCartEligibilityContext(
   };
 }
 
+/**
+ * Expand cart lines into the validate API's legacy repeated-per-unit menuItemIds list.
+ * One cart line with quantity 2 must become [id, id] so BOGO buy thresholds match
+ * client-side checkOfferEligibility (which uses real quantities).
+ */
+export function expandMenuItemIdsByQuantity(
+  items: ReadonlyArray<{ menu_item?: number; menu_item_id?: number; menuItemId?: number; quantity?: number; qty?: number }>,
+): number[] {
+  const ids: number[] = [];
+  for (const item of items) {
+    const menuItemId = item.menu_item ?? item.menu_item_id ?? item.menuItemId;
+    if (menuItemId == null || !Number.isFinite(menuItemId)) continue;
+    const rawQty = item.quantity ?? item.qty ?? 1;
+    const qty = Math.max(1, Math.floor(Number(rawQty)) || 1);
+    for (let i = 0; i < qty; i += 1) {
+      ids.push(menuItemId);
+    }
+  }
+  return ids;
+}
+
 function resolveBogoBuyRefs(offer: Offer): OfferNamedItem[] {
   if (offer.bogoBuyItems?.length) return offer.bogoBuyItems;
   const ids = offer.rules?.buy_item_ids?.length
@@ -375,9 +396,15 @@ export function formatAppliedOfferSummary(
 
 export function listOfferScopeNames(offer: Offer): string[] {
   if (offer.type === 'BOGO') {
+    // Buy + get sets often overlap; keep first-seen order and drop duplicates
+    // (same Set pattern as CustomerOfferCard ItemTags).
     return [
-      ...resolveBogoBuyRefs(offer).map((row) => row.name),
-      ...resolveBogoGetRefs(offer).map((row) => row.name),
+      ...new Set(
+        [
+          ...resolveBogoBuyRefs(offer).map((row) => row.name),
+          ...resolveBogoGetRefs(offer).map((row) => row.name),
+        ].filter(Boolean),
+      ),
     ];
   }
   if (offer.type === 'CATEGORY') {

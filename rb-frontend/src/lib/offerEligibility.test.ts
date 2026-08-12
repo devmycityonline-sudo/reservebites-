@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCartEligibilityContext,
   checkOfferEligibility,
+  expandMenuItemIdsByQuantity,
   formatAppliedOfferSummary,
   formatOfferApplyError,
   formatOfferMechanicHeadline,
   formatOfferSavingsBadge,
   formatOfferScopeFallbackText,
   formatOfferScopeText,
+  listOfferScopeNames,
   offerShowsScopeSummary,
   shouldShowOfferApplyBanner,
 } from '@/lib/offerEligibility';
@@ -216,6 +218,31 @@ describe('offerEligibility', () => {
     const cart = buildCartEligibilityContext([cartLine({ quantity: 2 })], 180);
     const result = checkOfferEligibility(baseOffer(), cart);
     expect(result.eligible).toBe(true);
+  });
+
+  it('expands multi-qty cart lines for validate menuItemIds (legacy repeated-per-unit)', () => {
+    expect(
+      expandMenuItemIdsByQuantity([
+        { menu_item: 10, quantity: 2 },
+        { menu_item: 11, quantity: 1 },
+      ]),
+    ).toEqual([10, 10, 11]);
+  });
+
+  it('dedupes BOGO buy/get scope names when sets overlap', () => {
+    const offer = baseOffer({
+      bogoBuyItems: [
+        { id: 10, name: 'frankie' },
+        { id: 11, name: 'Masala Dosa' },
+        { id: 12, name: 'Meduvada' },
+      ],
+      bogoGetItems: [
+        { id: 10, name: 'frankie' },
+        { id: 11, name: 'Masala Dosa' },
+        { id: 12, name: 'Meduvada' },
+      ],
+    });
+    expect(listOfferScopeNames(offer)).toEqual(['frankie', 'Masala Dosa', 'Meduvada']);
   });
 
   it('does not count combo shell toward BOGO buy-item eligibility', () => {

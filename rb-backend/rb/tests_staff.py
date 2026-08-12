@@ -685,6 +685,80 @@ class StaffManagementTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('results', response.data['data'])
 
+    def test_staff_orders_service_type_and_active_filters(self):
+        from decimal import Decimal
+        from unittest.mock import patch
+
+        from rb.order_models import Order
+
+        customer = UserModel.objects.create_user(
+            username='orders_filter_customer',
+            password='password123',
+            role=User.Role.CUSTOMER,
+            full_name='Filter Customer',
+        )
+        dine_in = Order.objects.create(
+            order_number='SF-DINE-1',
+            user=customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.DINE_IN,
+            status=Order.Status.PREPARING,
+            payment_status=Order.PaymentStatus.PENDING,
+            order_source=Order.OrderSource.POS,
+            subtotal=Decimal('100.00'),
+            total_amount=Decimal('100.00'),
+            table_number='T1',
+            idempotency_key='sf-dine-1',
+        )
+        takeaway = Order.objects.create(
+            order_number='SF-TAKE-1',
+            user=customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.TAKEAWAY,
+            status=Order.Status.PREPARING,
+            payment_status=Order.PaymentStatus.PENDING,
+            order_source=Order.OrderSource.POS,
+            subtotal=Decimal('80.00'),
+            total_amount=Decimal('80.00'),
+            idempotency_key='sf-take-1',
+        )
+        completed = Order.objects.create(
+            order_number='SF-DONE-1',
+            user=customer,
+            restaurant=self.restaurant,
+            branch=self.branch,
+            service_type=Order.ServiceType.DINE_IN,
+            status=Order.Status.COMPLETED,
+            payment_status=Order.PaymentStatus.PAID,
+            order_source=Order.OrderSource.POS,
+            subtotal=Decimal('90.00'),
+            total_amount=Decimal('90.00'),
+            table_number='T2',
+            idempotency_key='sf-done-1',
+        )
+
+        url = f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/staff-orders/'
+
+        with patch(
+            'rb.restaurant_permissions._live_ops_allowed_for_restaurant_id',
+            return_value=True,
+        ):
+            dine_only = self.client.get(url, {'service_type': 'dine_in'})
+            self.assertEqual(dine_only.status_code, status.HTTP_200_OK)
+            dine_ids = {row['id'] for row in dine_only.data['data']['results']}
+            self.assertIn(dine_in.id, dine_ids)
+            self.assertIn(completed.id, dine_ids)
+            self.assertNotIn(takeaway.id, dine_ids)
+
+            active = self.client.get(url, {'service_type': 'dine_in', 'active': '1'})
+            self.assertEqual(active.status_code, status.HTTP_200_OK)
+            active_ids = {row['id'] for row in active.data['data']['results']}
+            self.assertIn(dine_in.id, active_ids)
+            self.assertNotIn(completed.id, active_ids)
+            self.assertNotIn(takeaway.id, active_ids)
+
     def test_staff_without_orders_permission_denied_branch_orders(self):
         staff_user = UserModel.objects.create_user(
             username='no_orders_staff',

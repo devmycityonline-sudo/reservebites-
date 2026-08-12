@@ -33,6 +33,7 @@ import {
 import { clearKioskSession, getKioskName, isKioskAuthenticated } from "@/lib/kioskAuth";
 import kioskApi, { type KioskOrderResponse, type KioskPaymentSession } from "@/services/kioskApi";
 import { offerApi, getOfferValidateErrorMessage } from "@/services/offerService";
+import { expandMenuItemIdsByQuantity } from "@/lib/offerEligibility";
 import { taxPreviewApi } from "@/services/taxPreviewApi";
 import { randomUUID } from "@/lib/uuid";
 import {
@@ -467,7 +468,9 @@ export default function KioskApp() {
         restaurantId: kioskRestaurantId,
         branchId: kioskBranchId ?? undefined,
         orderAmount: subtotal,
-        menuItemIds: cartItems.map((item) => item.menuItemId),
+        menuItemIds: expandMenuItemIdsByQuantity(
+          cartItems.map((item) => ({ menuItemId: item.menuItemId, qty: item.qty })),
+        ),
         serviceType,
         customerPhone: customerPhone.trim() || undefined,
       });

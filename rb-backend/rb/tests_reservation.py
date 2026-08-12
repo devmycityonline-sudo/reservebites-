@@ -262,6 +262,36 @@ class ReservationApiTests(TestCase):
         )
         self.assertEqual(delete.status_code, 200)
 
+    def test_seed_timeslots_from_operating_hours(self):
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        self.branch.operating_hours = {
+            'monday': {'is_open': True, 'open': '10:00', 'close': '22:00'},
+            'tuesday': {'is_open': False, 'open': '10:00', 'close': '22:00'},
+        }
+        self.branch.save(update_fields=['operating_hours'])
+
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/'
+            f'time-slots/seed-from-hours/',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['success'])
+        self.assertEqual(response.data['data']['created'], 1)
+
+        slot = TimeSlot.objects.get(branch=self.branch)
+        self.assertEqual(slot.day_of_week, 0)
+        self.assertEqual(slot.start_time, datetime.time(10, 0))
+        self.assertEqual(slot.end_time, datetime.time(22, 0))
+        self.assertEqual(slot.slot_duration_minutes, 60)
+        self.assertEqual(slot.max_capacity, 20)
+
+        blocked = self.client.post(
+            f'/api/restaurants/my/{self.restaurant.id}/branches/{self.branch.id}/'
+            f'time-slots/seed-from-hours/',
+        )
+        self.assertEqual(blocked.status_code, 400)
+
     def test_admin_reservations_csv_export(self):
         Reservation.objects.create(
             branch=self.branch,

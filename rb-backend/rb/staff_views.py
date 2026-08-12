@@ -277,6 +277,23 @@ class BranchStaffOrdersListView(APIView):
         if status_filter := request.query_params.get('status'):
             qs = qs.filter(status=status_filter)
 
+        if service_type := (request.query_params.get('service_type') or '').strip():
+            qs = qs.filter(service_type=service_type)
+
+        active_raw = (request.query_params.get('active') or '').strip().lower()
+        if active_raw in {'1', 'true', 'yes'}:
+            qs = (
+                qs.exclude(
+                    status__in={
+                        Order.Status.CANCELLED,
+                        Order.Status.COMPLETED,
+                        Order.Status.REJECTED,
+                    }
+                )
+                .exclude(payment_status=Order.PaymentStatus.PAID)
+                .filter(is_held=False)
+            )
+
         if search := request.query_params.get('search', '').strip():
             qs = qs.filter(
                 Q(order_number__icontains=search)

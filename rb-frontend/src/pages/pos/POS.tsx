@@ -41,6 +41,12 @@ import {
 import { isOrderAmendable, type AmendKotItems, type StagedAmendRemove } from '@/lib/posAmend';
 import { randomUUID } from '@/lib/uuid';
 import { resolvePosResumePhase } from '@/lib/posSession';
+import {
+  buildOrdersByTableMap,
+  canResumePosTableOrder,
+  canStartPosTableOrder,
+  getPosTableDisplayStatus,
+} from '@/lib/posTableStatus';
 import { computePosDraftTotals, computePosServiceCharge } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
 import { printKot } from '@/lib/printKot';
@@ -58,6 +64,7 @@ import { getMenuCategories, getMenuItems } from '@/services/menuService';
 import { branchSettingsApi } from '@/services/branchSettingsApi';
 import { posApi } from '@/services/posApi';
 import { offerApi, getOfferValidateErrorMessage } from '@/services/offerService';
+import { expandMenuItemIdsByQuantity } from '@/lib/offerEligibility';
 import { listTables } from '@/services/tablesService';
 import type { AddToCartPayload } from '@/types/customer';
 import type { MenuItem } from '@/types/menu';
@@ -91,16 +98,7 @@ function usePosIds() {
   };
 }
 
-const ACTIVE_ORDER_STATUSES = new Set([
-  'pending',
-  'accepted',
-  'confirmed',
-  'preparing',
-  'ready',
-  'ready_for_pickup',
-]);
-
-function PosWorkspace() {
+const PosWorkspace = () => {
   const queryClient = useQueryClient();
   const { restaurantId, branchId, branchName, staffName, needsBranchSelection } = usePosIds();
   const session = usePosSession();
@@ -187,8 +185,13 @@ function PosWorkspace() {
   });
 
   const ordersQuery = useQuery({
-    queryKey: ['pos-staff-orders', restaurantId, branchId],
-    queryFn: () => posApi.getStaffOrders(restaurantId!, branchId!, { page_size: 100 }),
+    queryKey: ['pos-staff-orders', restaurantId, branchId, 'dine_in', 'active'],
+    queryFn: () =>
+      posApi.getStaffOrders(restaurantId!, branchId!, {
+        page_size: 100,
+        service_type: 'dine_in',
+        active: true,
+      }),
     enabled: Boolean(restaurantId && branchId),
     refetchInterval: 10_000,
     placeholderData: keepPreviousData,
@@ -280,19 +283,10 @@ function PosWorkspace() {
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [highlightedMenuItemId]);
 
-  const ordersByTable = useMemo(() => {
-    const map = new Map<string, TakeawayOrder>();
-    (ordersQuery.data?.results ?? []).forEach((order) => {
-      if (!order.table_number || !ACTIVE_ORDER_STATUSES.has(order.status)) return;
-      if (order.service_type !== 'dine_in') return;
-      if (order.is_held) return;
-      const existing = map.get(order.table_number);
-      if (!existing || new Date(order.created_at) > new Date(existing.created_at)) {
-        map.set(order.table_number, order);
-      }
-    });
-    return map;
-  }, [ordersQuery.data]);
+  const ordersByTable = useMemo(
+    () => buildOrdersByTableMap(ordersQuery.data?.results ?? []),
+    [ordersQuery.data],
+  );
 
   const qtyByKey = useMemo(() => {
     const map: Record<string, number> = {};
@@ -680,7 +674,9 @@ function PosWorkspace() {
       return { ok: false as const, error: 'Add items before applying a promo code' };
     }
     const menuById = new Map((allMenuItemsQuery.data ?? []).map((item) => [item.id, item]));
-    const menuItemIds = session.cart.map((line) => line.menu_item_id);
+    const menuItemIds = expandMenuItemIdsByQuantity(
+      session.cart.map((line) => ({ menu_item_id: line.menu_item_id, quantity: line.quantity })),
+    );
     const categoryIds = [
       ...new Set(
         session.cart
@@ -862,7 +858,7 @@ function PosWorkspace() {
       }
 
       const tablesKey = ['pos-tables', restaurantId, branchId] as const;
-      const ordersKey = ['pos-staff-orders', restaurantId, branchId] as const;
+      const ordersKey = ['pos-staff-orders', restaurantId, branchId, 'dine_in', 'active'] as const;
       await queryClient.cancelQueries({ queryKey: tablesKey });
       await queryClient.cancelQueries({ queryKey: ordersKey });
 
@@ -928,7 +924,7 @@ function PosWorkspace() {
         queryClient.setQueryData(['pos-tables', restaurantId, branchId], context.previousTables);
       }
       if (context?.previousOrders && restaurantId && branchId) {
-        queryClient.setQueryData(['pos-staff-orders', restaurantId, branchId], context.previousOrders);
+        queryClient.setQueryData(['pos-staff-orders', restaurantId, branchId, 'dine_in', 'active'], context.previousOrders);
       }
       toast.error(err instanceof Error ? err.message : 'Failed to transfer table');
     },
@@ -1085,9 +1081,9 @@ function PosWorkspace() {
 
   const handleTableSelect = async (table: Table) => {
     const existing = ordersByTable.get(table.table_number);
-    if (existing && table.status === 'occupied') {
+    if (canResumePosTableOrder(table, existing)) {
       try {
-        const detail = await posApi.getOrder(existing.id);
+        const detail = await posApi.getOrder(existing!.id);
         const bill = detail.active_bill ?? null;
         const phase = resolvePosResumePhase(detail, bill);
         session.resumeTableOrder(table, detail, bill, phase);
@@ -1100,13 +1096,14 @@ function PosWorkspace() {
       }
       return;
     }
-    if (table.status === 'available' || table.status === 'reserved') {
+    if (canStartPosTableOrder(table, existing)) {
       setPendingTable(table);
       setGuestDialogMode('open');
       setGuestDialogOpen(true);
       return;
     }
-    toast.error(`Table ${table.table_number} is ${table.status}`);
+    const status = getPosTableDisplayStatus(table, existing);
+    toast.error(`Table ${table.table_number} is ${status}`);
   };
 
   const handleConfirmGuestCount = (count: number) => {
@@ -1580,6 +1577,7 @@ function PosWorkspace() {
         open={transferDialogOpen}
         onOpenChange={setTransferDialogOpen}
         tables={tablesQuery.data ?? []}
+        ordersByTable={ordersByTable}
         currentTableId={session.selectedTable?.id ?? null}
         isSubmitting={transferTableMutation.isPending}
         onSelectTable={(table) => transferTableMutation.mutate(table.id)}

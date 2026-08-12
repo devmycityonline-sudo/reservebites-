@@ -267,6 +267,29 @@ class BogoDiscountTests(OfferPricingMixin, TestCase):
         )
         self.assertFalse(result['valid'])
 
+    def test_legacy_menu_item_ids_count_repeated_ids_as_quantity(self):
+        """Validate callers must repeat menu item ids once per unit (qty 2 → id,id)."""
+        offer = self._bogo_offer()
+        under = validate_offer_for_checkout(
+            offer,
+            user=self.customer,
+            subtotal=Decimal('200'),
+            cart_menu_item_ids=[self.burger.id],
+            service_type='delivery',
+        )
+        self.assertFalse(under['valid'])
+        self.assertTrue(any('more' in err.lower() for err in under['errors']))
+
+        ok = validate_offer_for_checkout(
+            offer,
+            user=self.customer,
+            subtotal=Decimal('200'),
+            cart_menu_item_ids=[self.burger.id, self.burger.id],
+            service_type='delivery',
+        )
+        self.assertTrue(ok['valid'])
+        self.assertEqual(str(ok['discount_amount']), '100.00')
+
     def test_get_item_not_in_cart_yields_no_discount(self):
         offer = self._bogo_offer(
             rules={
@@ -588,3 +611,50 @@ class OfferValidateStackingApiTests(OfferPricingMixin, APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertFalse(response.data['valid'])
         self.assertIn(OFFER_STACKING_MESSAGE, response.data['errors'])
+
+
+class OfferValidateBogoQuantityApiTests(OfferPricingMixin, APITestCase):
+    def setUp(self):
+        self.setUpOfferFixtures()
+        self.offer = self._create_offer(
+            code='BOGOQTY',
+            type=Offer.OfferType.BOGO,
+            discount_type=Offer.DiscountType.PERCENTAGE,
+            discount_value=Decimal('0'),
+            applicable_to=[self.burger.id],
+            buy_quantity=2,
+            get_quantity=1,
+            rules={
+                'buy_item_ids': [self.burger.id],
+                'get_item_ids': [self.burger.id],
+                'buy_quantity': 2,
+                'get_quantity': 1,
+                'get_discount_percent': 100,
+            },
+        )
+
+    def test_validate_api_counts_repeated_menu_item_ids_as_units(self):
+        under = self.client.get(
+            f'/api/offers/{self.offer.code}/validate/',
+            {
+                'restaurantId': self.restaurant.id,
+                'orderAmount': '200',
+                'menuItemIds': str(self.burger.id),
+                'serviceType': 'delivery',
+            },
+        )
+        self.assertEqual(under.status_code, status.HTTP_200_OK)
+        self.assertFalse(under.data['valid'])
+
+        ok = self.client.get(
+            f'/api/offers/{self.offer.code}/validate/',
+            {
+                'restaurantId': self.restaurant.id,
+                'orderAmount': '200',
+                'menuItemIds': f'{self.burger.id},{self.burger.id}',
+                'serviceType': 'delivery',
+            },
+        )
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        self.assertTrue(ok.data['valid'])
+        self.assertEqual(str(ok.data['discount_amount']), '100.00')
