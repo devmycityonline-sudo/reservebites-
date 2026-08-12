@@ -27,23 +27,30 @@ export function getRestaurantLogoUrl(logo?: string | null): string | null {
   return resolveMediaUrl(logo);
 }
 
-/** Distinct per-category avatar when CMS image is missing (no shared placeholder photo). */
+/** Curated food photos keyed by category keywords (stable Unsplash IDs, not random). */
+const CATEGORY_FALLBACK_PHOTOS: Array<{ match: RegExp; url: string }> = [
+  { match: /pizza|pizaa/i, url: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=280&h=280&fit=crop&q=80' },
+  { match: /burger|slider/i, url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=280&h=280&fit=crop&q=80' },
+  { match: /thali|indian|curry|biryani/i, url: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=280&h=280&fit=crop&q=80' },
+  { match: /dosa|idli|south/i, url: 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=280&h=280&fit=crop&q=80' },
+  { match: /sushi|japanese|ramen/i, url: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=280&h=280&fit=crop&q=80' },
+  { match: /pasta|italian|noodle/i, url: 'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=280&h=280&fit=crop&q=80' },
+  { match: /dessert|sweet|cake|ice.?cream/i, url: 'https://images.unsplash.com/photo-1551024601-bec78aea704b?w=280&h=280&fit=crop&q=80' },
+  { match: /drink|beverage|juice|coffee|shake/i, url: 'https://images.unsplash.com/photo-1544145945-f90425340c7e?w=280&h=280&fit=crop&q=80' },
+  { match: /chinese|momos?|manchurian/i, url: 'https://images.unsplash.com/photo-1525755662778-989d0524087e?w=280&h=280&fit=crop&q=80' },
+  { match: /roll|wrap|shawarma/i, url: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=280&h=280&fit=crop&q=80' },
+  { match: /salad|healthy|bowl/i, url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=280&h=280&fit=crop&q=80' },
+];
+
+const GENERIC_CATEGORY_PHOTO =
+  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=280&h=280&fit=crop&q=80';
+
+/** Food photo when CMS / menu images are missing — keyword match, then generic dish photo. */
 export function getCategoryFallbackImage(name: string): string {
-  const label = (name || '?').trim();
-  const initial = (label.charAt(0) || '?').toUpperCase();
-  let hash = 0;
-  for (let i = 0; i < label.length; i += 1) {
-    hash = (hash * 31 + label.charCodeAt(i)) >>> 0;
+  const label = (name || '').trim();
+  if (!label) return GENERIC_CATEGORY_PHOTO;
+  for (const entry of CATEGORY_FALLBACK_PHOTOS) {
+    if (entry.match.test(label)) return entry.url;
   }
-  const hue = hash % 360;
-  const c1 = `hsl(${hue} 72% 48%)`;
-  const c2 = `hsl(${(hue + 28) % 360} 85% 42%)`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 140 140">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/>
-  </linearGradient></defs>
-  <rect width="140" height="140" rx="70" fill="url(#g)"/>
-  <text x="70" y="78" text-anchor="middle" font-family="system-ui,sans-serif" font-size="56" font-weight="700" fill="white">${initial}</text>
-</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return GENERIC_CATEGORY_PHOTO;
 }

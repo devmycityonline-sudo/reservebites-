@@ -130,6 +130,9 @@ def get_public_branch_menu(branch):
 
 
 def get_public_marquee_categories(*, city=None, limit=20):
+    from django.db.models import OuterRef, Subquery
+
+    from menu.models import MenuItem
     from rb.models import FoodCategory
 
     active_branch_filter = Q(
@@ -146,14 +149,30 @@ def get_public_marquee_categories(*, city=None, limit=20):
             | Q(branch_menu_categories__branch__restaurant__locality__icontains=city)
         )
 
+    # When CMS category image is blank, use a representative dish photo from that category.
+    fallback_image = (
+        MenuItem.objects.filter(
+            category__food_category_id=OuterRef('pk'),
+            category__is_active=True,
+            category__is_disabled_by_admin=False,
+            is_active=True,
+            is_available=True,
+        )
+        .exclude(image='')
+        .order_by('-is_featured', 'sort_order', 'id')
+        .values('image')[:1]
+    )
+
     cleaned_limit = max(1, min(int(limit or 20), 50))
     return (
-        FoodCategory.objects.annotate(
+        FoodCategory.objects.filter(is_disabled=False)
+        .annotate(
             restaurant_count=Count(
                 'branch_menu_categories__branch__restaurant_id',
                 filter=active_branch_filter,
                 distinct=True,
             ),
+            fallback_image=Subquery(fallback_image),
         )
         .filter(restaurant_count__gt=0)
         .order_by('-restaurant_count', 'name')[:cleaned_limit]

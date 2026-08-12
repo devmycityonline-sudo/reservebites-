@@ -120,6 +120,10 @@ export default function AdminCategories() {
       toast.error("A category with this name already exists");
       return;
     }
+    if (!editing && !imageFile) {
+      toast.error("Category image is required");
+      return;
+    }
     setNameError("");
     setSaving(true);
     try {

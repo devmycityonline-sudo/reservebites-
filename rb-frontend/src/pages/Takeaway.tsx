@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, Clock, Flame, Leaf, Loader2, Star, Tag, Zap } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ChevronDown, Clock, Flame, Leaf, Loader2, Star, Tag, Zap } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
@@ -7,6 +7,7 @@ import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/Re
 import { Button } from "@/components/ui/button";
 import { useLocation2 } from "@/components/location/LocationContext";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import {
   buildBranchOfferCodeMap,
@@ -38,6 +39,8 @@ const Takeaway = () => {
   const { restaurants, loading, cityFilterUnconfirmed } = useServiceRestaurants("takeaway", city);
   const { offers: marketplaceOffers, loading: offersLoading } = useMarketplaceOffers("takeaway", city);
   const [activeFilter, setActiveFilter] = useState<BasicFilterId>("all");
+  const restaurantGridPageSize = useRestaurantGridPageSize(2);
+  const [restaurantVisibleCount, setRestaurantVisibleCount] = useState(restaurantGridPageSize);
 
   const offers = useMemo(() => {
     const restaurantIds = new Set(restaurants.map((r) => r.id));
@@ -50,6 +53,13 @@ const Takeaway = () => {
     () => applyBasicRestaurantFilter(restaurants, activeFilter),
     [activeFilter, restaurants],
   );
+
+  useEffect(() => {
+    setRestaurantVisibleCount(restaurantGridPageSize);
+  }, [activeFilter, restaurants, restaurantGridPageSize]);
+
+  const visibleRestaurants = filteredRestaurants.slice(0, restaurantVisibleCount);
+  const hasMoreRestaurants = restaurantVisibleCount < filteredRestaurants.length;
 
   const openRestaurant = (restaurant: RestaurantCardType) => {
     const offerCode = offerCodeMap.get(restaurant.branch_id);
@@ -182,24 +192,43 @@ const Takeaway = () => {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : filteredRestaurants.length > 0 ? (
-            <div className={cn("mt-5 md:mt-6", RESTAURANT_CARD_GRID_CLASS)}>
-              {filteredRestaurants.map((restaurant) => (
-                <button
-                  key={getRestaurantCardKey(restaurant)}
-                  type="button"
-                  onClick={() => openRestaurant(restaurant)}
-                  className={cn(
-                    "text-left transition-[transform,box-shadow] duration-200 ease-out",
-                    "hover:-translate-y-1",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
-                    "focus-visible:-translate-y-1",
-                    "[&_a]:pointer-events-none [&_button]:pointer-events-auto",
-                  )}
-                >
-                  <RestaurantCard restaurant={restaurant} />
-                </button>
-              ))}
-            </div>
+            <>
+              <div className={cn("mt-5 md:mt-6", RESTAURANT_CARD_GRID_CLASS)}>
+                {visibleRestaurants.map((restaurant) => (
+                  <button
+                    key={getRestaurantCardKey(restaurant)}
+                    type="button"
+                    onClick={() => openRestaurant(restaurant)}
+                    className={cn(
+                      "text-left transition-[transform,box-shadow] duration-200 ease-out",
+                      "hover:-translate-y-1",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                      "focus-visible:-translate-y-1",
+                      "[&_a]:pointer-events-none [&_button]:pointer-events-auto",
+                    )}
+                  >
+                    <RestaurantCard restaurant={restaurant} />
+                  </button>
+                ))}
+              </div>
+              {hasMoreRestaurants ? (
+                <div className="mt-8 flex justify-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setRestaurantVisibleCount((prev) =>
+                        Math.min(prev + restaurantGridPageSize, filteredRestaurants.length),
+                      )
+                    }
+                    className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
+                  >
+                    View more
+                    <ChevronDown className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              ) : null}
+            </>
           ) : (
             <div className="mt-8 rounded-2xl border bg-white p-10 text-center shadow-sm">
               <p className="text-muted-foreground">

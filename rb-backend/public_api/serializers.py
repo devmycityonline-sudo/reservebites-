@@ -261,4 +261,11 @@ class PublicMarqueeCategorySerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'image', 'restaurant_count']
 
     def get_image(self, obj):
-        return _absolute_image_url(self.context.get('request'), obj.image)
+        request = self.context.get('request')
+        primary = _absolute_image_url(request, obj.image)
+        if primary:
+            return primary
+        fallback = (getattr(obj, 'fallback_image', None) or '').strip()
+        if not fallback:
+            return None
+        return build_media_absolute_url(request, fallback) or fallback

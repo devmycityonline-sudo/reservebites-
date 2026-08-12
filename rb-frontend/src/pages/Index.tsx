@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, Tag } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import AppLayout from "@/components/layout/AppLayout";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useLocation2 } from "@/components/location/LocationContext";
@@ -170,35 +170,26 @@ const Index = () => {
         <PlatformHeroCarousel />
         <ServiceCards />
 
-        <section className="mt-rb-6 px-rb-4 md:px-6 lg:px-8 xl:px-10" aria-labelledby="top-offers-heading">
-          <div className="flex items-end justify-between gap-rb-3">
-            <div>
-              <h2 id="top-offers-heading" className="text-xl font-bold text-gray-900">
-                Top Offers Near You
-              </h2>
-              <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals near you</p>
+        {!topOffersLoading && topOffers.length > 0 ? (
+          <section className="mt-rb-6 px-rb-4 md:px-6 lg:px-8 xl:px-10" aria-labelledby="top-offers-heading">
+            <div className="flex items-end justify-between gap-rb-3">
+              <div>
+                <h2 id="top-offers-heading" className="text-xl font-bold text-gray-900">
+                  Top Offers Near You
+                </h2>
+                <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals near you</p>
+              </div>
+              {showSeeAllOffers ? (
+                <button
+                  type="button"
+                  onClick={() => navigate("/offers")}
+                  className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-colors hover:bg-brand-soft hover:underline"
+                >
+                  See all offers
+                </button>
+              ) : null}
             </div>
-            {showSeeAllOffers ? (
-              <button
-                type="button"
-                onClick={() => navigate("/offers")}
-                className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-colors hover:bg-brand-soft hover:underline"
-              >
-                See all offers
-              </button>
-            ) : null}
-          </div>
-          {topOffersLoading ? (
-            <div className="mt-rb-4 flex gap-rb-3 overflow-hidden">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-36 w-40 shrink-0 animate-pulse rounded-lg bg-muted" />
-              ))}
-            </div>
-          ) : topOffers.length > 0 ? (
-            <HomeScrollRail
-              className="mt-rb-4"
-              aria-label="Top offers"
-            >
+            <HomeScrollRail className="mt-rb-4" aria-label="Top offers">
               {topOffers.map((deal) => (
                 <button
                   key={deal.id}
@@ -229,25 +220,8 @@ const Index = () => {
                 </button>
               ))}
             </HomeScrollRail>
-          ) : (
-            <div className="mt-rb-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-white px-rb-4 py-rb-8 text-center">
-              <div className="mb-rb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-brand-deep">
-                <Tag className="h-6 w-6" aria-hidden />
-              </div>
-              <p className="text-sm font-medium text-gray-800">No active offers in your area</p>
-              <p className="mt-rb-1 max-w-sm text-xs text-muted-foreground">
-                Explore nearby restaurants — new deals appear as partners go live.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate("/restaurants")}
-                className="rb-focus-ring mt-rb-4 rounded-full border border-brand-orange/40 px-rb-4 py-rb-2 text-sm font-semibold text-brand-deep hover:bg-brand-soft"
-              >
-                See restaurants
-              </button>
-            </div>
-          )}
-        </section>
+          </section>
+        ) : null}
 
         <section className="mt-rb-6 bg-brand-cream px-0 py-rb-6" aria-labelledby="categories-heading">
           <div className="px-rb-4 md:px-6 lg:px-8 xl:px-10">

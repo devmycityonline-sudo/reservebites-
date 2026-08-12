@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { ArrowLeft } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
@@ -9,6 +9,7 @@ import RestaurantCard, {
 } from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import { filterRestaurantsForDineCollection } from "@/lib/dineInCollectionFilters";
 import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { cn } from "@/lib/utils";
@@ -63,6 +64,8 @@ const DineCollection = () => {
   const reduceMotion = useReducedMotion();
   const { collectionId = "" } = useParams();
   const { restaurants, loading } = useServiceRestaurants("dine_in");
+  const restaurantGridPageSize = useRestaurantGridPageSize(2);
+  const [restaurantVisibleCount, setRestaurantVisibleCount] = useState(restaurantGridPageSize);
 
   const meta = collectionMeta[collectionId] ?? {
     title: "Dine Out Collection",
@@ -74,6 +77,13 @@ const DineCollection = () => {
     () => filterRestaurantsForDineCollection(restaurants, collectionId),
     [restaurants, collectionId],
   );
+
+  useEffect(() => {
+    setRestaurantVisibleCount(restaurantGridPageSize);
+  }, [collectionId, restaurants, restaurantGridPageSize]);
+
+  const visibleRestaurants = filteredRestaurants.slice(0, restaurantVisibleCount);
+  const hasMoreRestaurants = restaurantVisibleCount < filteredRestaurants.length;
 
   return (
     <AppLayout>
@@ -143,7 +153,7 @@ const DineCollection = () => {
         <section className="container mx-auto mt-4 max-w-7xl px-4 md:mt-5">
           {loading ? (
             <div className={RESTAURANT_CARD_GRID_CLASS}>
-              {Array.from({ length: 4 }).map((_, index) => (
+              {Array.from({ length: restaurantGridPageSize }).map((_, index) => (
                 <RestaurantCardSkeleton key={index} />
               ))}
             </div>
@@ -167,7 +177,7 @@ const DineCollection = () => {
                 {filteredRestaurants.length} Restaurants
               </h3>
               <div className={RESTAURANT_CARD_GRID_CLASS}>
-                {filteredRestaurants.map((restaurant) => (
+                {visibleRestaurants.map((restaurant) => (
                   <button
                     key={`${restaurant.id}-${restaurant.branch_id}`}
                     type="button"
@@ -190,6 +200,23 @@ const DineCollection = () => {
                   </button>
                 ))}
               </div>
+              {hasMoreRestaurants ? (
+                <div className="mt-8 flex justify-center pb-6">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setRestaurantVisibleCount((prev) =>
+                        Math.min(prev + restaurantGridPageSize, filteredRestaurants.length),
+                      )
+                    }
+                    className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
+                  >
+                    View more
+                    <ChevronDown className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              ) : null}
             </>
           )}
         </section>

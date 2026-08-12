@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   BriefcaseBusiness,
+  ChevronDown,
   Clock3,
   CalendarDays,
   Crown,
@@ -31,6 +32,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
+import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import {
   buildBranchOfferCodeMap,
   useMarketplaceOffers,
@@ -121,6 +123,9 @@ const DineIn = () => {
   const [activeFilterSection, setActiveFilterSection] = useState<FilterSection>("sort");
   const [appliedFilters, setAppliedFilters] = useState<DineFilters>(defaultFilters);
   const [draftFilters, setDraftFilters] = useState<DineFilters>(defaultFilters);
+  const [showAllCollections, setShowAllCollections] = useState(false);
+  const restaurantGridPageSize = useRestaurantGridPageSize(2);
+  const [restaurantVisibleCount, setRestaurantVisibleCount] = useState(restaurantGridPageSize);
 
   const dineInRestaurantsList = dineInRestaurants;
 
@@ -286,6 +291,13 @@ const DineIn = () => {
     });
   }, [activeVibe, appliedFilters, dineInRestaurantsList]);
 
+  useEffect(() => {
+    setRestaurantVisibleCount(restaurantGridPageSize);
+  }, [activeVibe, appliedFilters, dineInRestaurantsList, restaurantGridPageSize]);
+
+  const visibleRestaurants = filteredRestaurants.slice(0, restaurantVisibleCount);
+  const hasMoreRestaurants = restaurantVisibleCount < filteredRestaurants.length;
+
   const dineCollections = useMemo(() => {
     const premiumCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) >= 900).length;
     const familyCount = dineInRestaurantsList.filter((restaurant) =>
@@ -333,14 +345,24 @@ const DineIn = () => {
         subtitle: `${openNowCount} spots currently serving`,
         image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
       },
+      {
+        id: "best-deals",
+        title: "Best Dining Deals",
+        subtitle: `${dineInRestaurantsList.filter((r) => Boolean(r.offer_badge)).length} spots with offers`,
+        image: dineInRestaurantsList.length ? coverFor(3) : dineOutImage,
+      },
     ];
   }, [dineInRestaurantsList]);
 
+  const visibleCollections = showAllCollections
+    ? dineCollections
+    : dineCollections.slice(0, 5);
+
   return (
     <AppLayout>
-      <div className="min-h-screen w-full bg-[#f8f8f8] pb-10">
+      <div className="min-h-screen bg-[#f8f8f8]">
         <div className="sticky top-16 z-40 border-b bg-white/95 shadow-sm backdrop-blur">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-6 lg:px-8 xl:px-10">
+          <div className="container flex max-w-7xl items-center justify-between gap-3 px-4 py-3 md:px-6">
             <div className="flex items-center gap-3">
               <Button type="button" variant="ghost" size="icon" onClick={() => navigate(-1)}>
                 <ArrowLeft className="h-5 w-5" />
@@ -363,332 +385,376 @@ const DineIn = () => {
           </div>
         </div>
 
-        <section className="relative mx-4 mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mx-6 md:mt-4 md:h-[260px] md:rounded-3xl lg:mx-8 lg:h-[280px] xl:mx-10">
-          <img
-            src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop"
-            alt="Top dining restaurants"
-            className="absolute inset-0 h-full w-full object-cover object-center"
-          />
-          <div className="absolute inset-0" style={{ background: heroOverlay }} />
-          <div className="relative z-10 flex h-full flex-col justify-center px-5 py-5 sm:px-6 md:px-10 md:py-6">
-            {reduceMotion ? (
-              <div>
-                <p className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-white/75">
-                  ReserveBites Dine In
-                </p>
-                <h2 className="max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl lg:text-4xl">
-                  Explore top dining restaurants near you
-                </h2>
-                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm md:text-base">
-                  Book a table, scan your QR, or find the right vibe for tonight.
-                </p>
-              </div>
-            ) : (
-              <motion.div
-                initial="hidden"
-                animate="show"
-                variants={{
-                  hidden: {},
-                  show: { transition: { staggerChildren: 0.1 } },
-                }}
-              >
-                <motion.p
-                  variants={textItem}
-                  className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-white/75"
+        <div className="container max-w-7xl px-4 pb-12 md:px-6">
+          <section className="relative mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mt-4 md:h-[260px] md:rounded-3xl lg:h-[280px]">
+            <img
+              src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop"
+              alt="Top dining restaurants"
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
+            <div className="absolute inset-0" style={{ background: heroOverlay }} />
+            <div className="relative z-10 flex h-full flex-col justify-center px-5 py-5 sm:px-6 md:px-10 md:py-6">
+              {reduceMotion ? (
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-white/75">
+                    ReserveBites Dine In
+                  </p>
+                  <h2 className="max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl lg:text-4xl">
+                    Explore top dining restaurants near you
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm md:text-base">
+                    Book a table, scan your QR, or find the right vibe for tonight.
+                  </p>
+                </div>
+              ) : (
+                <motion.div
+                  initial="hidden"
+                  animate="show"
+                  variants={{
+                    hidden: {},
+                    show: { transition: { staggerChildren: 0.1 } },
+                  }}
                 >
-                  ReserveBites Dine In
-                </motion.p>
-                <motion.h2
-                  variants={textItem}
-                  className="max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl lg:text-4xl"
-                >
-                  Explore top dining restaurants near you
-                </motion.h2>
-                <motion.p
-                  variants={textItem}
-                  className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm md:text-base"
-                >
-                  Book a table, scan your QR, or find the right vibe for tonight.
-                </motion.p>
-              </motion.div>
-            )}
-          </div>
-        </section>
-      
-        {/* Advance Booking restaurant selector dialog */}
-        <Dialog open={isAdvanceDialogOpen} onOpenChange={setIsAdvanceDialogOpen}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Select a restaurant for Advance Booking</DialogTitle>
-            </DialogHeader>
-            <div className="px-4 pb-4">
-              <Input
-                placeholder="Search restaurants by name, cuisine or area"
-                value={advanceQuery}
-                onChange={(e) => setAdvanceQuery(e.target.value)}
-                className="w-full"
-              />
-              <p className="mt-2 text-xs text-muted-foreground">{advanceFiltered.length} results</p>
-              <div className="mt-3 max-h-[60vh] grid gap-2 overflow-y-auto">
-                {advanceFiltered.map((restaurant, idx) => (
-                  <button
-                    key={getRestaurantCardKey(restaurant)}
-                    type="button"
-                    onClick={() => handleSelectForReserve(restaurant)}
-                    className="flex w-full items-center gap-3 rounded-xl border border-transparent p-3 text-left transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-orange-100 hover:bg-orange-50/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
+                  <motion.p
+                    variants={textItem}
+                    className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-white/75"
                   >
-                    <img
-                      src={getRestaurantCoverImage(restaurant) ?? getDishImage(undefined, idx)}
-                      alt={restaurant.name}
-                      className="h-12 w-12 rounded-lg object-cover"
-                      onError={(e) => {
-                        if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
-                          e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
-                        }
-                      }}
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{restaurant.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{getRestaurantBranchLabel(restaurant)}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two
-                        {formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).hasReviews
-                          ? ` • ${formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).avgText}★`
-                          : ""}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+                    ReserveBites Dine In
+                  </motion.p>
+                  <motion.h2
+                    variants={textItem}
+                    className="max-w-lg font-heading text-xl font-bold leading-tight text-white sm:text-2xl md:text-3xl lg:text-4xl"
+                  >
+                    Explore top dining restaurants near you
+                  </motion.h2>
+                  <motion.p
+                    variants={textItem}
+                    className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85 sm:text-sm md:text-base"
+                  >
+                    Book a table, scan your QR, or find the right vibe for tonight.
+                  </motion.p>
+                </motion.div>
+              )}
             </div>
-          </DialogContent>
-        </Dialog>
+          </section>
 
-
-        <section className="mt-3 w-full px-4 md:mt-4 md:px-6 lg:px-8 xl:px-10">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            {[
-              {
-                title: "Advance Booking",
-                description: "Reserve your table ahead of time",
-                icon: CalendarDays,
-                onClick: handleAdvanceBooking,
-                accent: "from-[#f05a28] to-[#ff8a5b]",
-              },
-              {
-                title: "Book Now",
-                description: "Browse restaurants and book immediately",
-                icon: Sparkles,
-                onClick: handleBookNow,
-                accent: "from-[#f05a28] to-[#e8612c]",
-              },
-              {
-                title: "Scan QR for Menu",
-                description: "Open the restaurant menu with a quick scan",
-                icon: ScanLine,
-                onClick: handleScanQrMenu,
-                accent: "from-[#e8612c] to-[#f05a28]",
-              },
-            ].map((action) => {
-              const Icon = action.icon;
-              return (
-                <button
-                  key={action.title}
-                  type="button"
-                  onClick={action.onClick}
-                  className={cn(
-                    "group overflow-hidden rounded-2xl border border-white/60 bg-white p-4 text-left shadow-md",
-                    "transition-[transform,box-shadow] duration-200 ease-out",
-                    "hover:-translate-y-1 hover:shadow-lg",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
-                    "focus-visible:-translate-y-1 focus-visible:shadow-lg",
-                  )}
-                >
-                  <div className="mb-3 flex items-start justify-between gap-3">
-                    <div
-                      className={cn(
-                        "inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white transition-colors duration-200",
-                        action.accent,
-                      )}
+          {/* Advance Booking restaurant selector dialog */}
+          <Dialog open={isAdvanceDialogOpen} onOpenChange={setIsAdvanceDialogOpen}>
+            <DialogContent className="max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Select a restaurant for Advance Booking</DialogTitle>
+              </DialogHeader>
+              <div className="px-4 pb-4">
+                <Input
+                  placeholder="Search restaurants by name, cuisine or area"
+                  value={advanceQuery}
+                  onChange={(e) => setAdvanceQuery(e.target.value)}
+                  className="w-full"
+                />
+                <p className="mt-2 text-xs text-muted-foreground">{advanceFiltered.length} results</p>
+                <div className="mt-3 max-h-[60vh] grid gap-2 overflow-y-auto">
+                  {advanceFiltered.map((restaurant, idx) => (
+                    <button
+                      key={getRestaurantCardKey(restaurant)}
+                      type="button"
+                      onClick={() => handleSelectForReserve(restaurant)}
+                      className="flex w-full items-center gap-3 rounded-xl border border-transparent p-3 text-left transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-orange-100 hover:bg-orange-50/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
                     >
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f05a28] text-white transition-[background-color,transform] duration-200 group-hover:bg-[#e04f20] group-focus-visible:bg-[#e04f20]">
-                      <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
-                    </span>
-                  </div>
-                  <p className="text-sm font-bold text-gray-900">{action.title}</p>
-                  <p className="mt-1 text-xs text-gray-500">{action.description}</p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="mt-5 w-full px-4 md:px-6 lg:px-8 xl:px-10">
-          <div className="rounded-2xl border bg-white p-4 shadow-sm sm:p-5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-gray-900">Top Dine-Out Collections</p>
-                <p className="text-xs text-gray-500">Tap a collection to open a dedicated restaurant list</p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto scrollbar-hide">
-              <div className="flex w-max gap-3 pb-1">
-                {dineCollections.map((collection, index) => (
-                  <motion.button
-                    key={collection.id}
-                    type="button"
-                    onClick={() => navigate(`/dine-in/collections/${collection.id}`)}
-                    initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-                    whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ delay: index * 0.05, duration: 0.35 }}
-                    className={cn(
-                      "group relative w-52 shrink-0 overflow-hidden rounded-2xl border bg-white text-left shadow-sm sm:w-56",
-                      "transition-[transform,box-shadow] duration-200 ease-out",
-                      "hover:-translate-y-1 hover:shadow-md",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
-                      "focus-visible:-translate-y-1 focus-visible:shadow-md",
-                    )}
-                  >
-                    <div className={RESTAURANT_CARD_MEDIA_CLASS}>
                       <img
-                        src={getDishImage(collection.image, index)}
-                        alt={collection.title}
-                        className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                        src={getRestaurantCoverImage(restaurant) ?? getDishImage(undefined, idx)}
+                        alt={restaurant.name}
+                        className="h-12 w-12 rounded-lg object-cover"
                         onError={(e) => {
                           if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
                             e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
                           }
                         }}
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 p-3 text-white">
-                        <p className="line-clamp-1 text-sm font-semibold">{collection.title}</p>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-white/90">{collection.subtitle}</p>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{restaurant.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{getRestaurantBranchLabel(restaurant)}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {restaurant.cuisine_types.join(", ")} • ₹{restaurant.avg_cost_for_two ?? "—"} for two
+                          {formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).hasReviews
+                            ? ` • ${formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count).avgText}★`
+                            : ""}
+                        </p>
                       </div>
-                    </div>
-                  </motion.button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </div>
+            </DialogContent>
+          </Dialog>
+
+          <section className="mt-3 md:mt-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {[
+                {
+                  title: "Advance Booking",
+                  description: "Reserve your table ahead of time",
+                  icon: CalendarDays,
+                  onClick: handleAdvanceBooking,
+                  accent: "from-[#f05a28] to-[#ff8a5b]",
+                },
+                {
+                  title: "Book Now",
+                  description: "Browse restaurants and book immediately",
+                  icon: Sparkles,
+                  onClick: handleBookNow,
+                  accent: "from-[#f05a28] to-[#e8612c]",
+                },
+                {
+                  title: "Scan QR for Menu",
+                  description: "Open the restaurant menu with a quick scan",
+                  icon: ScanLine,
+                  onClick: handleScanQrMenu,
+                  accent: "from-[#e8612c] to-[#f05a28]",
+                },
+              ].map((action) => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.title}
+                    type="button"
+                    onClick={action.onClick}
+                    className={cn(
+                      "group overflow-hidden rounded-2xl border border-white/60 bg-white p-4 text-left shadow-md",
+                      "transition-[transform,box-shadow] duration-200 ease-out",
+                      "hover:-translate-y-1 hover:shadow-lg",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                      "focus-visible:-translate-y-1 focus-visible:shadow-lg",
+                    )}
+                  >
+                    <div className="mb-3 flex items-start justify-between gap-3">
+                      <div
+                        className={cn(
+                          "inline-flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white transition-colors duration-200",
+                          action.accent,
+                        )}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f05a28] text-white transition-[background-color,transform] duration-200 group-hover:bg-[#e04f20] group-focus-visible:bg-[#e04f20]">
+                        <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-gray-900">{action.title}</p>
+                    <p className="mt-1 text-xs text-gray-500">{action.description}</p>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section className="mt-5 w-full px-4 md:px-6 lg:px-8 xl:px-10">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveVibe("all")}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                activeVibe === "all"
-                  ? "border-[#f05a28] bg-[#f05a28] text-white shadow-sm"
-                  : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
-              )}
-            >
-              All vibes
-            </button>
-            {vibePills.map((vibe) => {
-              const Icon = vibe.icon;
-              const selected = activeVibe === vibe.id;
-              return (
-                <button
-                  key={vibe.id}
-                  type="button"
-                  onClick={() => setActiveVibe(selected ? "all" : vibe.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                    selected
-                      ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28] shadow-sm"
-                      : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {vibe.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h3 className="text-base font-semibold text-gray-900">
-              {filteredRestaurants.length} Dine Out Restaurants
-            </h3>
-            {appliedFilterCount > 0 ? (
+          <section className="mt-5">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-gray-900">Top Dine-Out Collections</p>
+                <p className="text-xs text-gray-500">Tap a collection to open a dedicated restaurant list</p>
+              </div>
               <button
                 type="button"
-                className="text-xs font-semibold text-[#f05a28] hover:underline"
-                onClick={clearAllFilters}
-              >
-                Clear filters
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-md text-xs font-semibold text-[#f05a28] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
-                onClick={openSortFilters}
+                onClick={openFilters}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#f05a28]/20 bg-[#fff4ee] px-3 py-1.5 text-xs font-semibold text-[#f05a28] transition hover:bg-[#ffe8dc]"
               >
                 <ListFilter className="h-3.5 w-3.5" />
-                Refine
+                Filters
+                {appliedFilterCount > 0 ? (
+                  <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f05a28] px-1.5 text-[10px] font-bold text-white">
+                    {appliedFilterCount}
+                  </span>
+                ) : null}
               </button>
-            )}
-          </div>
+            </div>
 
-          {loading ? (
-            <div className={RESTAURANT_CARD_GRID_CLASS}>
-              {Array.from({ length: 4 }).map((_, index) => (
-                <RestaurantCardSkeleton key={index} />
-              ))}
-            </div>
-          ) : filteredRestaurants.length === 0 ? (
-            <div className="rounded-2xl border bg-white px-6 py-14 text-center shadow-sm">
-              <p className="font-heading text-base font-semibold text-gray-900">No restaurants match</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Try another vibe or clear your filters to see more places.
-              </p>
-              <Button
-                type="button"
-                className="mt-4 bg-[#f05a28] text-white hover:bg-[#d94f21]"
-                onClick={clearAllFilters}
-              >
-                Clear filters
-              </Button>
-            </div>
-          ) : (
-            <motion.div
-              className={RESTAURANT_CARD_GRID_CLASS}
-              initial="hidden"
-              animate="show"
-              variants={{
-                hidden: { opacity: 0 },
-                show: { opacity: 1, transition: { staggerChildren: 0.06 } },
-              }}
-            >
-              {filteredRestaurants.map((restaurant) => (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+              {visibleCollections.map((collection, index) => (
                 <motion.button
-                  key={getRestaurantCardKey(restaurant)}
+                  key={collection.id}
                   type="button"
-                  onClick={() => {
-                    const offerCode = offerCodeMap.get(restaurant.branch_id);
-                    navigate(
-                      getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
-                        mode: "dine-in",
-                        offer: offerCode,
-                      }),
-                    );
-                  }}
-                  className="h-full text-left transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 [&_a]:pointer-events-none [&_button]:pointer-events-auto"
-                  variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
+                  onClick={() => navigate(`/dine-in/collections/${collection.id}`)}
+                  initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+                  whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: index * 0.05, duration: 0.35 }}
+                  className={cn(
+                    "group relative min-w-0 overflow-hidden rounded-2xl border bg-white text-left shadow-sm",
+                    "transition-[transform,box-shadow] duration-200 ease-out",
+                    "hover:-translate-y-1 hover:shadow-md",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2",
+                    "focus-visible:-translate-y-1 focus-visible:shadow-md",
+                  )}
                 >
-                  <RestaurantCard restaurant={restaurant} />
+                  <div className={RESTAURANT_CARD_MEDIA_CLASS}>
+                    <img
+                      src={getDishImage(collection.image, index)}
+                      alt={collection.title}
+                      className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                      onError={(e) => {
+                        if (e.currentTarget.src !== RESTAURANT_IMAGE_FALLBACK) {
+                          e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
+                        }
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 p-3 text-white">
+                      <p className="line-clamp-1 text-sm font-semibold">{collection.title}</p>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-white/90">{collection.subtitle}</p>
+                    </div>
+                  </div>
                 </motion.button>
               ))}
-            </motion.div>
-          )}
-        </section>
+            </div>
+
+            {!showAllCollections && dineCollections.length > 5 ? (
+              <div className="mt-6 flex justify-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowAllCollections(true)}
+                  className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
+                >
+                  View more
+                  <ChevronDown className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="mt-5">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveVibe("all")}
+                className={cn(
+                  "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                  activeVibe === "all"
+                    ? "border-[#f05a28] bg-[#f05a28] text-white shadow-sm"
+                    : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
+                )}
+              >
+                All vibes
+              </button>
+              {vibePills.map((vibe) => {
+                const Icon = vibe.icon;
+                const selected = activeVibe === vibe.id;
+                return (
+                  <button
+                    key={vibe.id}
+                    type="button"
+                    onClick={() => setActiveVibe(selected ? "all" : vibe.id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                      selected
+                        ? "border-[#f05a28] bg-[#fff2ec] text-[#f05a28] shadow-sm"
+                        : "border-gray-200 bg-white text-gray-700 hover:border-[#f05a28]/40 hover:text-[#f05a28]",
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {vibe.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-gray-900">
+                {filteredRestaurants.length} Dine Out Restaurants
+              </h3>
+              {appliedFilterCount > 0 ? (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[#f05a28] hover:underline"
+                  onClick={clearAllFilters}
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded-md text-xs font-semibold text-[#f05a28] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2"
+                  onClick={openSortFilters}
+                >
+                  <ListFilter className="h-3.5 w-3.5" />
+                  Refine
+                </button>
+              )}
+            </div>
+
+            {loading ? (
+              <div className={RESTAURANT_CARD_GRID_CLASS}>
+                {Array.from({ length: restaurantGridPageSize }).map((_, index) => (
+                  <RestaurantCardSkeleton key={index} />
+                ))}
+              </div>
+            ) : filteredRestaurants.length === 0 ? (
+              <div className="rounded-2xl border bg-white px-6 py-14 text-center shadow-sm">
+                <p className="font-heading text-base font-semibold text-gray-900">No restaurants match</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Try another vibe or clear your filters to see more places.
+                </p>
+                <Button
+                  type="button"
+                  className="mt-4 bg-[#f05a28] text-white hover:bg-[#d94f21]"
+                  onClick={clearAllFilters}
+                >
+                  Clear filters
+                </Button>
+              </div>
+            ) : (
+              <>
+                <motion.div
+                  className={RESTAURANT_CARD_GRID_CLASS}
+                  initial="hidden"
+                  animate="show"
+                  variants={{
+                    hidden: { opacity: 0 },
+                    show: { opacity: 1, transition: { staggerChildren: 0.06 } },
+                  }}
+                >
+                  {visibleRestaurants.map((restaurant) => (
+                    <motion.button
+                      key={getRestaurantCardKey(restaurant)}
+                      type="button"
+                      onClick={() => {
+                        const offerCode = offerCodeMap.get(restaurant.branch_id);
+                        navigate(
+                          getRestaurantDetailPath(restaurant.slug, restaurant.branch_id, {
+                            mode: "dine-in",
+                            offer: offerCode,
+                          }),
+                        );
+                      }}
+                      className="h-full text-left transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28]/70 focus-visible:ring-offset-2 focus-visible:-translate-y-1 [&_a]:pointer-events-none [&_button]:pointer-events-auto"
+                      variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
+                    >
+                      <RestaurantCard restaurant={restaurant} />
+                    </motion.button>
+                  ))}
+                </motion.div>
+
+                {hasMoreRestaurants ? (
+                  <div className="mt-8 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setRestaurantVisibleCount((prev) =>
+                          Math.min(prev + restaurantGridPageSize, filteredRestaurants.length),
+                        )
+                      }
+                      className="rounded-full border-brand-orange/40 px-6 text-brand-deep hover:bg-brand-soft"
+                    >
+                      View more
+                      <ChevronDown className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </section>
+        </div>
       </div>
 
       <Dialog
