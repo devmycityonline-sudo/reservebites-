@@ -1239,6 +1239,188 @@ body {
   animation: walkin-ready-pulse 0.7s ease-in-out 4;
 }
 
+/* BiteBot avatar — idle personality */
+@keyframes bitebot-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes bitebot-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes bitebot-shine {
+  0% {
+    transform: translateX(-120%) rotate(12deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  40% {
+    transform: translateX(120%) rotate(12deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(120%) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes bitebot-blink {
+  0%,
+  42%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes bitebot-face-tilt {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-2.5deg);
+  }
+  70% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes bitebot-smile {
+  0%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes bitebot-blush {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes bitebot-ears {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(0.6px);
+  }
+}
+
+@keyframes bitebot-mic {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(1px);
+  }
+}
+
+@keyframes bitebot-mic-ping {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bitebot-avatar--live {
+    animation: bitebot-float 2.8s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__glow {
+    animation: bitebot-glow 2.4s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__shine {
+    background: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.45) 50%,
+      transparent 65%
+    );
+    animation: bitebot-shine 4.5s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__face {
+    transform-origin: 32px 36px;
+    animation: bitebot-face-tilt 5s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bitebot-blink 3.2s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__eye:last-of-type {
+    animation-delay: 0.05s;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__blush {
+    animation: bitebot-blush 2.6s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__smile {
+    animation: bitebot-smile 2.8s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__ears {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bitebot-ears 2.8s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__mic {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bitebot-mic 2.2s ease-in-out infinite;
+  }
+
+  .bitebot-avatar--live .bitebot-avatar__mic-ping {
+    transform-origin: 32px 49px;
+    animation: bitebot-mic-ping 2.2s ease-out infinite;
+  }
+}
+
 @media print {
   body * {
     visibility: hidden !important;

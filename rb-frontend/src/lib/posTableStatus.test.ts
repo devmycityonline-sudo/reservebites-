@@ -6,6 +6,7 @@ import {
   canStartPosTableOrder,
   getPosTableDisplayStatus,
   isPosTableTransferTarget,
+  resolvePosTableOrder,
 } from '@/lib/posTableStatus';
 import type { TakeawayOrder } from '@/types/order';
 import type { Table } from '@/types/table';
@@ -40,23 +41,55 @@ const order = (overrides: Partial<TakeawayOrder> = {}): TakeawayOrder =>
   }) as TakeawayOrder;
 
 describe('posTableStatus', () => {
-  it('shows billing when unpaid order is ready even if API says occupied', () => {
+  it('prefers server display_status so API and UI stay identical', () => {
+    expect(
+      getPosTableDisplayStatus(
+        table({ status: 'available', display_status: 'occupied' }),
+        null,
+      ),
+    ).toBe('occupied');
+    expect(
+      getPosTableDisplayStatus(
+        table({ status: 'occupied', display_status: 'billing' }),
+        order({ status: 'ready' }),
+      ),
+    ).toBe('billing');
+  });
+
+  it('shows billing when unpaid order is ready on occupied table without display_status', () => {
     expect(
       getPosTableDisplayStatus(table({ status: 'occupied' }), order({ status: 'ready' })),
     ).toBe('billing');
   });
 
-  it('shows occupied from live order even when API still says available', () => {
+  it('trusts API available even if a stale order map entry exists', () => {
     expect(
       getPosTableDisplayStatus(table({ status: 'available' }), order({ status: 'preparing' })),
-    ).toBe('occupied');
+    ).toBe('available');
   });
 
-  it('resumes when order exists regardless of stale available API status', () => {
-    const t = table({ status: 'available' });
-    const o = order({ status: 'preparing' });
-    expect(canResumePosTableOrder(t, o)).toBe(true);
-    expect(canStartPosTableOrder(t, o)).toBe(false);
+  it('resolvePosTableOrder prefers embedded active_order from tables API', () => {
+    const embedded = {
+      id: 99,
+      order_number: 'POS-99',
+      status: 'preparing',
+      payment_status: 'pending',
+      total_amount: '157.50',
+      created_at: '2026-08-12T10:00:00Z',
+      number_of_guests: 2,
+      table_number: 'T1',
+      service_type: 'dine_in',
+      is_held: false,
+    };
+    const map = new Map([['T1', order({ id: 10 })]]);
+    expect(resolvePosTableOrder(table({ active_order: embedded }), map)?.id).toBe(99);
+  });
+
+  it('resumes only when table is occupied/billing and order exists', () => {
+    const occupied = table({ status: 'occupied', display_status: 'occupied' });
+    expect(canResumePosTableOrder(occupied, order({ status: 'preparing' }))).toBe(true);
+    expect(canResumePosTableOrder(table({ status: 'available' }), order())).toBe(false);
+    expect(canStartPosTableOrder(table({ status: 'available' }), order())).toBe(true);
   });
 
   it('starts new order only when truly free', () => {
@@ -65,10 +98,12 @@ describe('posTableStatus', () => {
     expect(canStartPosTableOrder(table({ status: 'occupied' }), null)).toBe(false);
   });
 
-  it('blocks transfer onto tables with active orders even if API says available', () => {
+  it('blocks transfer onto occupied tables from API status', () => {
     const t = table({ id: 2, status: 'available' });
-    expect(isPosTableTransferTarget(t, order(), 1)).toBe(false);
-    expect(isPosTableTransferTarget(t, null, 1)).toBe(true);
+    expect(isPosTableTransferTarget(t, order(), 1)).toBe(true);
+    expect(isPosTableTransferTarget(table({ id: 2, status: 'occupied' }), order(), 1)).toBe(
+      false,
+    );
     expect(isPosTableTransferTarget(t, null, 2)).toBe(false);
   });
 

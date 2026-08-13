@@ -1,5 +1,8 @@
 export type TableStatus = 'available' | 'reserved' | 'occupied' | 'cleaning' | 'inactive';
 
+/** POS floor label from tables API (includes billing when order is ready). */
+export type TableDisplayStatus = TableStatus | 'billing';
+
 export type TableShape = 'square' | 'round' | 'rectangle';
 
 export type MergeGroup = {
@@ -17,6 +20,20 @@ export type BranchStaffMember = {
   role: string;
 };
 
+/** Live unpaid dine-in order attached by the tables API from the database. */
+export type TableActiveOrder = {
+  id: number;
+  order_number: string;
+  status: string;
+  payment_status: string;
+  total_amount: string;
+  created_at: string;
+  number_of_guests: number | null;
+  table_number: string;
+  service_type: string;
+  is_held: boolean;
+};
+
 export type Table = {
   id: number;
   branch: number;
@@ -30,6 +47,8 @@ export type Table = {
   position_x: number | null;
   position_y: number | null;
   status: TableStatus;
+  /** Server-computed floor label from real table + order rows. */
+  display_status?: TableDisplayStatus;
   guest_count: number;
   waiter_id: number | null;
   waiter_name: string | null;
@@ -44,6 +63,7 @@ export type Table = {
   merged_group_capacity: number | null;
   merged_group_min_capacity: number | null;
   merge_group: MergeGroup | null;
+  active_order?: TableActiveOrder | null;
   is_active: boolean;
   version: number;
   created_at: string;

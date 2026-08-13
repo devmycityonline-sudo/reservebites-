@@ -244,6 +244,12 @@ class TableListCreateView(APIView):
 
     def get(self, request, restaurant_id, branch_id):
         branch = get_branch_for_user(request.user, restaurant_id, branch_id)
+        # Keep persisted status aligned with active dine-in POS orders so API == DB == POS UI.
+        from rb.pos_services import sync_branch_table_statuses_from_pos_orders
+
+        sync_branch_table_statuses_from_pos_orders(branch)
+        from rb.pos_services import active_pos_orders_by_table_number
+
         tables_qs = _table_queryset(branch)
         tables_qs = _apply_table_list_filters(tables_qs, request, branch=branch).order_by(
             'table_number'
@@ -255,6 +261,7 @@ class TableListCreateView(APIView):
             context={
                 'request': request,
                 'merge_group_stats': _build_merge_group_stats(table_list),
+                'active_orders_by_table': active_pos_orders_by_table_number(branch),
             },
         )
         return success_list_response(serializer.data)
@@ -393,6 +400,31 @@ class TableStatusUpdateView(APIView):
                 f'Cannot move table from \'{table.status}\' to \'{new_status}\'.',
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if new_status in {Table.Status.AVAILABLE, Table.Status.CLEANING}:
+            from rb.pos_services import _table_has_active_pos_order
+
+            numbers = {table.table_number}
+            if table.merge_group_id:
+                numbers.update(
+                    Table.objects.filter(
+                        merge_group_id=table.merge_group_id,
+                        branch=branch,
+                        is_active=True,
+                    ).values_list('table_number', flat=True)
+                )
+            blocked = [
+                number
+                for number in sorted(numbers)
+                if _table_has_active_pos_order(branch.id, number)
+            ]
+            if blocked:
+                joined = ', '.join(blocked)
+                return error_response(
+                    f'Cannot free table(s) {joined} while an unpaid dine-in order is still open. '
+                    'Complete, cancel, or hold the order first.',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # Apply status to the whole merge group so staff can manage merged tables as one unit.
         targets = [table]
