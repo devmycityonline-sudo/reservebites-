@@ -7,24 +7,21 @@ import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { adminRestaurantApi } from "@/services/adminRestaurantService";
 import UploadDropzone from "@/components/panel/UploadDropzone";
+import DayWiseSlotHoursGrid from "@/components/restaurant-register/DayWiseSlotHoursGrid";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import {
+  DAYS as FLEX_DAYS,
+  dayHasOpenFlexibleSlot,
+  defaultFlexibleOperatingHours,
+  toBackendFlexibleOperatingHours,
+  validateFlexibleOperatingHours,
+  type FlexibleOperatingHours,
+} from "@/types/restaurantRegister";
 
 type Step = 1 | 2 | 3 | 4 | 5;
-
-const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-
-const WEEKDAY_TO_BACKEND: Record<(typeof weekdays)[number], string> = {
-  Mon: "monday",
-  Tue: "tuesday",
-  Wed: "wednesday",
-  Thu: "thursday",
-  Fri: "friday",
-  Sat: "saturday",
-  Sun: "sunday",
-};
 
 const ORDER_TYPE_TO_BACKEND: Record<string, string> = {
   delivery: "delivery",
@@ -65,15 +62,10 @@ const AdminAddRestaurant = () => {
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
 
-  const [hoursEnabled, setHoursEnabled] = useState<Record<string, boolean>>(
-    Object.fromEntries(weekdays.map((day) => [day, true])),
+  const [operatingHours, setOperatingHours] = useState<FlexibleOperatingHours>(
+    defaultFlexibleOperatingHours(),
   );
-  const [openTime, setOpenTime] = useState<Record<string, string>>(
-    Object.fromEntries(weekdays.map((day) => [day, "10:00"])),
-  );
-  const [closeTime, setCloseTime] = useState<Record<string, string>>(
-    Object.fromEntries(weekdays.map((day) => [day, "23:00"])),
-  );
+  const [hoursError, setHoursError] = useState<string | undefined>();
 
   const [orderTypes, setOrderTypes] = useState({
     delivery: true,
@@ -104,6 +96,15 @@ const AdminAddRestaurant = () => {
       if (!/^\d{10}$/.test(phone)) next.phone = "Phone must be 10 digits";
     }
 
+    if (step === 3) {
+      const scheduleError = validateFlexibleOperatingHours(operatingHours);
+      if (scheduleError) next.hours = scheduleError;
+      else if (!FLEX_DAYS.some((day) => dayHasOpenFlexibleSlot(operatingHours[day.key]))) {
+        next.hours = "Add at least one open day with a time window.";
+      }
+      setHoursError(next.hours);
+    }
+
     if (step === 5) {
       if (!ownerName.trim()) next.ownerName = "Owner name is required";
       if (!/^\S+@\S+\.\S+$/.test(ownerEmail)) next.ownerEmail = "Valid owner email required";
@@ -129,17 +130,6 @@ const AdminAddRestaurant = () => {
       return;
     }
 
-    const operatingHours = Object.fromEntries(
-      weekdays.map((day) => [
-        WEEKDAY_TO_BACKEND[day],
-        {
-          is_open: hoursEnabled[day],
-          open: openTime[day],
-          close: closeTime[day],
-        },
-      ]),
-    );
-
     const serviceTypes = Object.entries(orderTypes)
       .filter(([, enabled]) => enabled)
       .map(([key]) => ORDER_TYPE_TO_BACKEND[key]);
@@ -158,7 +148,10 @@ const AdminAddRestaurant = () => {
     formData.append("phone", phone);
     formData.append("owner_name", ownerName.trim());
     formData.append("owner_email", ownerEmail.trim());
-    formData.append("operating_hours", JSON.stringify(operatingHours));
+    formData.append(
+      "operating_hours",
+      JSON.stringify(toBackendFlexibleOperatingHours(operatingHours)),
+    );
     formData.append("service_types", JSON.stringify(serviceTypes));
     formData.append("commission_rates", JSON.stringify(commissionRates));
     if (logo) formData.append("logo", logo);
@@ -237,14 +230,18 @@ const AdminAddRestaurant = () => {
 
                 {step === 3 ? (
                   <div className="space-y-2">
-                    {weekdays.map((day) => (
-                      <div key={day} className="grid items-center gap-2 sm:grid-cols-[60px_80px_1fr_1fr]">
-                        <p className="text-sm font-semibold">{day}</p>
-                        <Switch checked={hoursEnabled[day]} onCheckedChange={(checked) => setHoursEnabled((prev) => ({ ...prev, [day]: checked }))} />
-                        <Input type="time" value={openTime[day]} onChange={(e) => setOpenTime((prev) => ({ ...prev, [day]: e.target.value }))} disabled={!hoursEnabled[day]} />
-                        <Input type="time" value={closeTime[day]} onChange={(e) => setCloseTime((prev) => ({ ...prev, [day]: e.target.value }))} disabled={!hoursEnabled[day]} />
-                      </div>
-                    ))}
+                    <p className="text-sm text-muted-foreground">
+                      Add multiple windows per day when the restaurant closes for a break.
+                    </p>
+                    <DayWiseSlotHoursGrid
+                      value={operatingHours}
+                      onChange={(next) => {
+                        setOperatingHours(next);
+                        setHoursError(validateFlexibleOperatingHours(next) ?? undefined);
+                      }}
+                      error={hoursError || errors.hours}
+                      required
+                    />
                   </div>
                 ) : null}
 

@@ -445,13 +445,128 @@ def _assert_order_holdable(order: Order):
 
 
 def _release_dine_in_table(order: Order):
+    """Free the table only when no other active unpaid dine-in POS order remains."""
     if order.service_type != Order.ServiceType.DINE_IN or not order.table_number:
+        return
+    if _table_has_active_pos_order(
+        order.branch_id,
+        order.table_number,
+        exclude_order_id=order.pk,
+    ):
         return
     Table.objects.filter(
         branch_id=order.branch_id,
         table_number=order.table_number,
         is_active=True,
-    ).update(status=Table.Status.AVAILABLE, guest_count=0)
+    ).exclude(status__in={Table.Status.INACTIVE, Table.Status.CLEANING}).update(
+        status=Table.Status.AVAILABLE,
+        guest_count=0,
+    )
+
+
+def sync_branch_table_statuses_from_pos_orders(branch: Branch) -> int:
+    """
+    Heal Table.status drift vs active unpaid dine-in POS orders.
+
+    Source of truth for floor occupancy is those orders; persisted table.status
+    must match so the tables API and POS UI stay consistent.
+    """
+    active_table_numbers = set(
+        Order.objects.filter(
+            branch_id=branch.id,
+            service_type=Order.ServiceType.DINE_IN,
+            order_source=Order.OrderSource.POS,
+            is_held=False,
+        )
+        .exclude(status__in={Order.Status.CANCELLED, Order.Status.COMPLETED})
+        .exclude(payment_status=Order.PaymentStatus.PAID)
+        .exclude(table_number='')
+        .exclude(table_number__isnull=True)
+        .values_list('table_number', flat=True)
+        .distinct()
+    )
+
+    updated = 0
+    tables = list(
+        Table.objects.filter(branch_id=branch.id, is_active=True).exclude(
+            status=Table.Status.INACTIVE,
+        )
+    )
+    for table in tables:
+        has_active = table.table_number in active_table_numbers
+        if has_active:
+            if table.status in {
+                Table.Status.AVAILABLE,
+                Table.Status.RESERVED,
+                Table.Status.CLEANING,
+            }:
+                table.status = Table.Status.OCCUPIED
+                table.version += 1
+                table.save(update_fields=['status', 'version', 'updated_at'])
+                updated += 1
+            continue
+        if table.status == Table.Status.OCCUPIED:
+            table.status = Table.Status.AVAILABLE
+            table.guest_count = 0
+            table.version += 1
+            table.save(update_fields=['status', 'guest_count', 'version', 'updated_at'])
+            updated += 1
+    return updated
+
+
+def active_pos_orders_by_table_number(branch: Branch) -> dict[str, Order]:
+    """Latest unpaid active dine-in POS order per table_number (real DB rows)."""
+    orders = (
+        Order.objects.filter(
+            branch_id=branch.id,
+            service_type=Order.ServiceType.DINE_IN,
+            order_source=Order.OrderSource.POS,
+            is_held=False,
+        )
+        .exclude(status__in={Order.Status.CANCELLED, Order.Status.COMPLETED})
+        .exclude(payment_status=Order.PaymentStatus.PAID)
+        .exclude(table_number='')
+        .exclude(table_number__isnull=True)
+        .order_by('table_number', '-created_at', '-id')
+    )
+    by_table: dict[str, Order] = {}
+    for order in orders:
+        if order.table_number not in by_table:
+            by_table[order.table_number] = order
+    return by_table
+
+
+def table_display_status_from_db(table: Table, active_order: Order | None) -> str:
+    """POS floor label derived only from persisted table + order rows."""
+    if not table.is_active or table.status == Table.Status.INACTIVE:
+        return 'inactive'
+    if table.status == Table.Status.CLEANING:
+        return 'cleaning'
+    if table.status == Table.Status.OCCUPIED and active_order is not None:
+        if active_order.status in {Order.Status.READY, Order.Status.READY_FOR_PICKUP}:
+            return 'billing'
+        return 'occupied'
+    if table.status == Table.Status.OCCUPIED:
+        return 'occupied'
+    if table.status == Table.Status.RESERVED:
+        return 'reserved'
+    return 'available'
+
+
+def serialize_table_active_order(order: Order) -> dict:
+    created = order.created_at.isoformat() if order.created_at else None
+    return {
+        'id': order.id,
+        'order_number': order.order_number,
+        'status': order.status,
+        'payment_status': order.payment_status,
+        'total_amount': str(order.total_amount),
+        'created_at': created,
+        'number_of_guests': order.number_of_guests,
+        'table_number': order.table_number,
+        'service_type': order.service_type,
+        'is_held': bool(order.is_held),
+    }
 
 
 def _occupy_dine_in_table(order: Order):
@@ -730,11 +845,7 @@ def cancel_pos_order(*, order: Order, user, reason: str = ''):
             bill.save(update_fields=['status', 'updated_at'])
 
         if order.table_number and order.service_type == Order.ServiceType.DINE_IN:
-            Table.objects.filter(
-                branch_id=order.branch_id,
-                table_number=order.table_number,
-                is_active=True,
-            ).update(status=Table.Status.AVAILABLE, guest_count=0)
+            _release_dine_in_table(order)
 
         if order.service_type == Order.ServiceType.DRIVE_THROUGH:
             order = Order.objects.select_related('queue_entry').get(pk=order.pk)

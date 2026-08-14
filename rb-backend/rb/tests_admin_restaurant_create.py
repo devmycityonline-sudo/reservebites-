@@ -67,6 +67,51 @@ class AdminRestaurantCreateTests(APITestCase):
         self.assertTrue(branch.is_active)
         self.assertTrue(branch.is_primary)
 
+    def test_admin_create_preserves_multi_window_operating_hours(self):
+        multi_window = {
+            "monday": {
+                "is_open": True,
+                "slots": [
+                    {"open": "10:00", "close": "14:00"},
+                    {"open": "18:00", "close": "23:00"},
+                ],
+            },
+            "tuesday": {
+                "is_open": True,
+                "slots": [
+                    {"open": "11:00", "close": "22:00"},
+                ],
+            },
+        }
+        response = self.client.post(
+            CREATE_URL,
+            self._payload(
+                owner_email="multi-window-owner@example.com",
+                operating_hours=json.dumps(multi_window),
+            ),
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        restaurant = Restaurant.objects.get(pk=response.data["restaurant_id"])
+        branch = Branch.objects.get(pk=response.data["branch_id"])
+
+        monday = restaurant.operating_hours["monday"]
+        self.assertIn("slots", monday)
+        self.assertEqual(len(monday["slots"]), 2)
+        self.assertEqual(monday["slots"][0]["open"], "10:00")
+        self.assertEqual(monday["slots"][0]["close"], "14:00")
+        self.assertEqual(monday["slots"][1]["open"], "18:00")
+        self.assertEqual(monday["slots"][1]["close"], "23:00")
+        # Must not collapse to a single false-continuous window.
+        self.assertNotEqual(
+            (monday.get("open"), monday.get("close")),
+            ("10:00", "23:00"),
+        )
+
+        branch_monday = branch.operating_hours["monday"]
+        self.assertEqual(len(branch_monday["slots"]), 2)
+        self.assertEqual(branch_monday["slots"][1]["close"], "23:00")
+
     def test_customer_email_blocked(self):
         response = self.client.post(
             CREATE_URL,

@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { isPosTableTransferTarget } from '@/lib/posTableStatus';
+import { isPosTableTransferTarget, resolvePosTableOrder } from '@/lib/posTableStatus';
 import { POS_ORANGE } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
 import type { TakeawayOrder } from '@/types/order';
@@ -33,7 +33,7 @@ const PosTransferTableModal = ({
   onSelectTable,
 }: PosTransferTableModalProps) => {
   const availableTables = tables.filter((table) =>
-    isPosTableTransferTarget(table, ordersByTable.get(table.table_number), currentTableId),
+    isPosTableTransferTarget(table, resolvePosTableOrder(table, ordersByTable), currentTableId),
   );
 
   return (

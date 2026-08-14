@@ -78,6 +78,8 @@ class TableSerializer(serializers.ModelSerializer):
     waiter_id = serializers.IntegerField(source='assigned_waiter_id', read_only=True, allow_null=True)
     waiter_name = serializers.SerializerMethodField()
     merge_group = serializers.SerializerMethodField()
+    active_order = serializers.SerializerMethodField()
+    display_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Table
@@ -94,6 +96,7 @@ class TableSerializer(serializers.ModelSerializer):
             'position_x',
             'position_y',
             'status',
+            'display_status',
             'guest_count',
             'waiter_id',
             'waiter_name',
@@ -108,6 +111,7 @@ class TableSerializer(serializers.ModelSerializer):
             'merged_group_capacity',
             'merged_group_min_capacity',
             'merge_group',
+            'active_order',
             'is_active',
             'version',
             'created_at',
@@ -117,6 +121,7 @@ class TableSerializer(serializers.ModelSerializer):
             'id',
             'branch',
             'status',
+            'display_status',
             'guest_count',
             'waiter_id',
             'waiter_name',
@@ -130,6 +135,7 @@ class TableSerializer(serializers.ModelSerializer):
             'merged_group_capacity',
             'merged_group_min_capacity',
             'merge_group',
+            'active_order',
             'is_active',
             'version',
             'created_at',
@@ -208,6 +214,30 @@ class TableSerializer(serializers.ModelSerializer):
             .exclude(pk=obj.pk)
             .values_list('id', flat=True)
         )
+
+    def _active_order_for(self, obj):
+        orders_map = self.context.get('active_orders_by_table')
+        if orders_map is not None:
+            return orders_map.get(obj.table_number)
+        from rb.pos_services import active_pos_orders_by_table_number
+
+        branch = getattr(obj, 'branch', None)
+        if branch is None:
+            return None
+        return active_pos_orders_by_table_number(branch).get(obj.table_number)
+
+    def get_active_order(self, obj):
+        order = self._active_order_for(obj)
+        if order is None:
+            return None
+        from rb.pos_services import serialize_table_active_order
+
+        return serialize_table_active_order(order)
+
+    def get_display_status(self, obj):
+        from rb.pos_services import table_display_status_from_db
+
+        return table_display_status_from_db(obj, self._active_order_for(obj))
 
 
 class TableWriteSerializer(serializers.ModelSerializer):

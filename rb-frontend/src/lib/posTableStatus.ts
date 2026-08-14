@@ -1,14 +1,8 @@
 import type { TakeawayOrder } from '@/types/order';
-import type { Table } from '@/types/table';
+import type { Table, TableActiveOrder, TableDisplayStatus } from '@/types/table';
 
-/** POS floor operational status (includes UI-only `billing`). */
-export type PosTableDisplayStatus =
-  | 'available'
-  | 'occupied'
-  | 'billing'
-  | 'reserved'
-  | 'cleaning'
-  | 'inactive';
+/** POS floor operational status (includes UI-only `billing` when API omits display_status). */
+export type PosTableDisplayStatus = TableDisplayStatus;
 
 export const POS_FLOOR_ACTIVE_ORDER_STATUSES = new Set([
   'pending',
@@ -19,28 +13,46 @@ export const POS_FLOOR_ACTIVE_ORDER_STATUSES = new Set([
   'ready_for_pickup',
 ]);
 
+const DISPLAY_STATUSES = new Set<PosTableDisplayStatus>([
+  'available',
+  'occupied',
+  'billing',
+  'reserved',
+  'cleaning',
+  'inactive',
+]);
+
+/** Prefer the live order embedded on the tables API; fall back to staff-orders map. */
+export function resolvePosTableOrder(
+  table: Table,
+  ordersByTable?: Map<string, TakeawayOrder>,
+): TakeawayOrder | TableActiveOrder | null {
+  if (table.active_order) return table.active_order;
+  return ordersByTable?.get(table.table_number) ?? null;
+}
+
 /**
  * Effective status for POS floor / select / transfer.
- * Prefers an unpaid active dine-in order over raw API table.status so the badge,
- * tap handler, and transfer picker stay consistent.
+ * Prefers server `display_status` (computed from DB table + order) so Network and UI match.
  */
 export function getPosTableDisplayStatus(
   table: Table,
-  order?: TakeawayOrder | null,
+  order?: TakeawayOrder | TableActiveOrder | null,
 ): PosTableDisplayStatus {
+  if (table.display_status && DISPLAY_STATUSES.has(table.display_status)) {
+    return table.display_status;
+  }
+
   if (!table.is_active || table.status === 'inactive') return 'inactive';
   if (table.status === 'cleaning') return 'cleaning';
 
-  if (order && order.payment_status !== 'paid') {
-    if (order.status === 'ready' || order.status === 'ready_for_pickup') return 'billing';
-    if (
-      order.status === 'pending' ||
-      order.status === 'accepted' ||
-      order.status === 'confirmed' ||
-      order.status === 'preparing'
-    ) {
-      return 'occupied';
-    }
+  if (
+    table.status === 'occupied' &&
+    order &&
+    order.payment_status !== 'paid' &&
+    (order.status === 'ready' || order.status === 'ready_for_pickup')
+  ) {
+    return 'billing';
   }
 
   if (table.status === 'occupied') return 'occupied';
@@ -51,7 +63,7 @@ export function getPosTableDisplayStatus(
 /** Resume an existing POS order on this table (occupied or billing). */
 export function canResumePosTableOrder(
   table: Table,
-  order?: TakeawayOrder | null,
+  order?: TakeawayOrder | TableActiveOrder | null,
 ): boolean {
   if (!order || order.payment_status === 'paid') return false;
   const status = getPosTableDisplayStatus(table, order);
@@ -61,7 +73,7 @@ export function canResumePosTableOrder(
 /** Start a new dine-in draft on this table. */
 export function canStartPosTableOrder(
   table: Table,
-  order?: TakeawayOrder | null,
+  order?: TakeawayOrder | TableActiveOrder | null,
 ): boolean {
   if (canResumePosTableOrder(table, order)) return false;
   const status = getPosTableDisplayStatus(table, order);
@@ -71,7 +83,7 @@ export function canStartPosTableOrder(
 /** Valid transfer destination: free for seating, not the current table. */
 export function isPosTableTransferTarget(
   table: Table,
-  order: TakeawayOrder | null | undefined,
+  order: TakeawayOrder | TableActiveOrder | null | undefined,
   currentTableId: number | null,
 ): boolean {
   if (!table.is_active) return false;

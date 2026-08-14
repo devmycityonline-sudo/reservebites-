@@ -46,6 +46,7 @@ import {
   canResumePosTableOrder,
   canStartPosTableOrder,
   getPosTableDisplayStatus,
+  resolvePosTableOrder,
 } from '@/lib/posTableStatus';
 import { computePosDraftTotals, computePosServiceCharge } from '@/lib/posTotals';
 import { printAmendKot } from '@/lib/printAmendKot';
@@ -1080,7 +1081,7 @@ const PosWorkspace = () => {
   });
 
   const handleTableSelect = async (table: Table) => {
-    const existing = ordersByTable.get(table.table_number);
+    const existing = resolvePosTableOrder(table, ordersByTable);
     if (canResumePosTableOrder(table, existing)) {
       try {
         const detail = await posApi.getOrder(existing!.id);

@@ -92,19 +92,106 @@ def _default_operating_hours():
     }
 
 
+def _is_flexible_operating_day(day_hours):
+    """True when a day uses multi-slot / 24h shape (must never be collapsed to legacy)."""
+    if not isinstance(day_hours, dict):
+        return False
+    if bool(day_hours.get('is_24_hours')):
+        return True
+    return isinstance(day_hours.get('slots'), list)
+
+
+def _normalize_flexible_operating_day(day_hours):
+    """Preserve flexible day payload; never drop slots / is_24_hours / closes_next_day."""
+    normalized = {
+        'is_open': bool(day_hours.get('is_open', True)),
+    }
+    if 'is_24_hours' in day_hours:
+        normalized['is_24_hours'] = bool(day_hours.get('is_24_hours'))
+
+    slots = day_hours.get('slots')
+    if isinstance(slots, list):
+        normalized_slots = []
+        for slot in slots:
+            if not isinstance(slot, dict):
+                continue
+            entry = {
+                'open': str(slot.get('open') or '')[:5],
+                'close': str(slot.get('close') or '')[:5],
+            }
+            if slot.get('closes_next_day'):
+                entry['closes_next_day'] = True
+            normalized_slots.append(entry)
+        normalized['slots'] = normalized_slots
+
+    # Optional legacy display hints if present — do not invent them.
+    if day_hours.get('open'):
+        normalized['open'] = str(day_hours.get('open'))[:5]
+    if day_hours.get('close'):
+        normalized['close'] = str(day_hours.get('close'))[:5]
+    return normalized
+
+
 def _normalize_operating_hours(hours):
+    """
+    Normalize restaurant settings hours for read/write.
+
+    Legacy single-range days stay legacy. Flexible multi-window days keep their
+    slots array — never downgrade flexible → single open/close.
+    """
     defaults = _default_operating_hours()
     if not hours:
+        return defaults
+    if not isinstance(hours, dict):
         return defaults
     normalized = {}
     for day in WEEKDAY_KEYS:
         day_hours = hours.get(day) or {}
-        normalized[day] = {
-            'open': day_hours.get('open') or defaults[day]['open'],
-            'close': day_hours.get('close') or defaults[day]['close'],
-            'is_open': bool(day_hours.get('is_open', defaults[day]['is_open'])),
-        }
+        if not isinstance(day_hours, dict):
+            day_hours = {}
+        if _is_flexible_operating_day(day_hours):
+            normalized[day] = _normalize_flexible_operating_day(day_hours)
+        else:
+            normalized[day] = {
+                'open': day_hours.get('open') or defaults[day]['open'],
+                'close': day_hours.get('close') or defaults[day]['close'],
+                'is_open': bool(day_hours.get('is_open', defaults[day]['is_open'])),
+            }
     return normalized
+
+
+def _merge_operating_hours(current, incoming):
+    """
+    Merge a settings PATCH into existing hours without downgrading flexible days.
+
+    If the DB already has multi-window slots for a day and the incoming payload is
+    legacy-only (typical of the current Settings UI), keep the existing flexible day.
+    """
+    merged = _normalize_operating_hours(current)
+    if not isinstance(incoming, dict):
+        return merged
+
+    defaults = _default_operating_hours()
+    for day, day_hours in incoming.items():
+        if day not in WEEKDAY_KEYS or not isinstance(day_hours, dict):
+            continue
+        existing = merged.get(day) or {}
+        incoming_flexible = _is_flexible_operating_day(day_hours)
+        existing_flexible = _is_flexible_operating_day(existing)
+
+        if existing_flexible and not incoming_flexible:
+            # Never destroy multi-window data via a legacy single-range write.
+            continue
+
+        if incoming_flexible:
+            merged[day] = _normalize_flexible_operating_day(day_hours)
+        else:
+            merged[day] = {
+                'open': day_hours.get('open') or existing.get('open') or defaults[day]['open'],
+                'close': day_hours.get('close') or existing.get('close') or defaults[day]['close'],
+                'is_open': bool(day_hours.get('is_open', existing.get('is_open', True))),
+            }
+    return merged
 
 
 class RestaurantSettingsSerializer(serializers.Serializer):
@@ -192,6 +279,17 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             return value
         if not isinstance(value, dict):
             raise serializers.ValidationError('Operating hours must be an object.')
+
+        # Flexible multi-window / overnight / 24h payloads use the shared validator.
+        if any(_is_flexible_operating_day(day) for day in value.values()):
+            from rb.operating_hours_utils import validate_operating_hours_payload
+
+            try:
+                return validate_operating_hours_payload(value)
+            except ValueError as exc:
+                detail = exc.args[0] if exc.args else 'Invalid operating hours.'
+                raise serializers.ValidationError(detail) from exc
+
         errors = {}
         for day, day_hours in value.items():
             if day not in WEEKDAY_KEYS:
@@ -298,6 +396,7 @@ class RestaurantSettingsSerializer(serializers.Serializer):
     def update(self, instance, validated_data):
         sync_service_flags = False
         sync_delivery_radius = False
+        sync_primary_branch_hours = False
 
         if 'name' in validated_data:
             instance.name = validated_data['name']
@@ -323,9 +422,18 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.logo = normalize_media_storage_path(image_value) if image_value else None
 
         if 'operating_hours' in validated_data:
-            current = _normalize_operating_hours(instance.operating_hours)
-            current.update(validated_data['operating_hours'])
-            instance.operating_hours = current
+            incoming_hours = validated_data['operating_hours']
+            instance.operating_hours = _merge_operating_hours(
+                instance.operating_hours,
+                incoming_hours,
+            )
+            # Sync primary only for flexible writes (new Settings UI). Never push a
+            # legacy single-range attempt that was blocked by the no-downgrade merge.
+            sync_primary_branch_hours = isinstance(incoming_hours, dict) and any(
+                _is_flexible_operating_day(day)
+                for day in incoming_hours.values()
+                if isinstance(day, dict)
+            )
 
         if 'service_modes' in validated_data:
             current_modes = _service_types_to_modes(instance.service_types)
@@ -378,6 +486,13 @@ class RestaurantSettingsSerializer(serializers.Serializer):
             instance.owner_notification_preferences = current
 
         instance.save()
+
+        if sync_primary_branch_hours:
+            # Settings hours are restaurant-wide defaults: push to every branch so
+            # "Import from operating hours" on any branch matches what the owner set.
+            instance.branches.filter(is_warehouse=False).update(
+                operating_hours=instance.operating_hours,
+            )
 
         if sync_service_flags:
             from rb.restaurant_service_sync import sync_branch_service_flags

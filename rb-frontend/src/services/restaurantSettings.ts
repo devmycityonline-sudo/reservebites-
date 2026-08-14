@@ -1,9 +1,17 @@
 import axios from '@/lib/axios';
 
-export interface OperatingHoursDay {
+export interface OperatingHoursSlot {
   open: string;
   close: string;
+  closes_next_day?: boolean;
+}
+
+export interface OperatingHoursDay {
+  open?: string;
+  close?: string;
   is_open: boolean;
+  is_24_hours?: boolean;
+  slots?: OperatingHoursSlot[];
 }
 
 export interface OperatingHours {

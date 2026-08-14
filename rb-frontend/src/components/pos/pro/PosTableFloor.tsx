@@ -13,7 +13,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 
-import { getPosTableDisplayStatus, type PosTableDisplayStatus } from '@/lib/posTableStatus';
+import { getPosTableDisplayStatus, resolvePosTableOrder, type PosTableDisplayStatus } from '@/lib/posTableStatus';
 import { POS_ORANGE } from '@/lib/posTheme';
 import { cn } from '@/lib/utils';
 import type { TakeawayOrder } from '@/types/order';
@@ -120,7 +120,7 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
       total: tables.length,
     };
     tables.forEach((row) => {
-      const order = ordersByTable.get(row.table_number);
+      const order = resolvePosTableOrder(row, ordersByTable);
       const status = getPosTableDisplayStatus(row, order);
       if (status === 'available') counts.available += 1;
       else if (status === 'occupied') counts.occupied += 1;
@@ -229,11 +229,15 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
       <div className="min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto grid max-w-6xl grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {tables.map((table) => {
-            const order = ordersByTable.get(table.table_number);
+            const order = resolvePosTableOrder(table, ordersByTable);
             const status = getPosTableDisplayStatus(table, order);
             const config = STATUS_CONFIG[status];
             const disabled = status === 'inactive' || status === 'cleaning';
             const isAvailable = status === 'available';
+            const seatCount =
+              status === 'occupied' || status === 'billing'
+                ? table.guest_count || order?.number_of_guests || table.capacity
+                : table.capacity;
 
             return (
               <button
@@ -289,12 +293,12 @@ const PosTableFloor = ({ tables, ordersByTable, onSelectTable, isLoading }: PosT
                 <div className="mt-3 flex items-center gap-3 text-xs text-slate-600">
                   <span className="flex items-center gap-1 rounded-lg bg-white/80 px-2 py-1 shadow-sm">
                     <Users className="h-3.5 w-3.5 text-[#FF5722]" />
-                    <span className="font-semibold">{table.guest_count || table.capacity}</span>
+                    <span className="font-semibold">{seatCount}</span>
                     <span className="text-slate-400">seats</span>
                   </span>
                 </div>
 
-                {order ? (
+                {order && (status === 'occupied' || status === 'billing') ? (
                   <div className="mt-auto space-y-0.5 pt-2">
                     <p className="text-sm font-bold" style={{ color: POS_ORANGE }}>
                       ₹{Number(order.total_amount).toLocaleString('en-IN')}

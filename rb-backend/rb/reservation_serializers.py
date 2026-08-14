@@ -81,6 +81,7 @@ class TimeSlotSerializer(serializers.ModelSerializer):
             'day_name',
             'start_time',
             'end_time',
+            'closes_next_day',
             'slot_duration_minutes',
             'max_capacity',
             'is_active',
@@ -88,6 +89,24 @@ class TimeSlotSerializer(serializers.ModelSerializer):
 
     def get_day_name(self, obj):
         return obj.get_day_of_week_display()
+
+    def validate(self, attrs):
+        start = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        closes_next = attrs.get(
+            'closes_next_day',
+            getattr(self.instance, 'closes_next_day', False),
+        )
+        if start and end and not closes_next and start >= end:
+            raise serializers.ValidationError(
+                {
+                    'end_time': (
+                        'End time must be after start time on the same day, '
+                        'or enable closes_next_day for overnight windows.'
+                    )
+                }
+            )
+        return attrs
 
 
 class ReservationSerializer(serializers.ModelSerializer):
