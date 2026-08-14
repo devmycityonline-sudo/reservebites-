@@ -26,7 +26,7 @@ const AppLayout = ({ children }: { children: React.ReactNode }) => {
       <main
         className={cn(
           'flex-1 md:pb-0',
-          showLiveBar ? 'pb-32' : 'pb-20',
+          showLiveBar ? 'pb-32' : 'pb-24',
         )}
       >
         {children}

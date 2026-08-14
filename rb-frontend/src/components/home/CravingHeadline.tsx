@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const CRAVING_WORDS = [
-  "delicious",
-  "amazing",
   "spicy",
+  "delicious",
+  "cheesy",
   "tasty",
   "fresh",
   "savory",

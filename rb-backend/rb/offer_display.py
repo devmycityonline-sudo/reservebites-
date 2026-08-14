@@ -48,21 +48,32 @@ def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
             row['id']: {
                 'name': row['name'],
                 'base_price': row['base_price'],
+                'image': row['image'] or '',
             }
-            for row in MenuItem.objects.filter(id__in=item_ids).values('id', 'name', 'base_price')
+            for row in MenuItem.objects.filter(id__in=item_ids).values('id', 'name', 'base_price', 'image')
         }
 
+    category_images_by_id: dict[int, str] = {}
     if category_ids:
-        from menu.models import MenuCategory
+        from menu.models import MenuCategory, MenuItem as CategoryMenuItem
 
         category_names_by_id = {
             row['id']: row['name']
             for row in MenuCategory.objects.filter(id__in=category_ids).values('id', 'name')
         }
+        for row in (
+            CategoryMenuItem.objects.filter(category_id__in=category_ids, is_active=True)
+            .exclude(image='')
+            .order_by('-is_featured', 'sort_order', 'id')
+            .values('category_id', 'image')
+        ):
+            if row['category_id'] not in category_images_by_id and row['image']:
+                category_images_by_id[row['category_id']] = row['image']
 
     return {
         'items_by_id': items_by_id,
         'category_names_by_id': category_names_by_id,
+        'category_images_by_id': category_images_by_id,
     }
 
 
@@ -121,3 +132,31 @@ def resolve_bogo_item_refs(offer: Offer, items_by_id: dict[int, dict], *, side: 
     config = _resolve_bogo_rules(offer)
     ids = config['buy_item_ids'] if side == 'buy' else config['get_item_ids']
     return [_item_ref(item_id, items_by_id) for item_id in ids]
+
+
+def resolve_offer_food_image(offer: Offer, maps: dict | None = None) -> str | None:
+    """First real dish photo for a marketplace banner: item, then category dish."""
+    maps = maps or {}
+    items_by_id = maps.get('items_by_id') or {}
+    category_images = maps.get('category_images_by_id') or {}
+
+    item_ids: list[int] = []
+    if offer.type in (Offer.OfferType.ITEM, Offer.OfferType.COMBO):
+        item_ids = _normalize_id_list(offer.applicable_to)
+    elif offer.type == Offer.OfferType.BOGO:
+        rules = offer.rules if isinstance(offer.rules, dict) else {}
+        item_ids = _normalize_id_list(rules.get('buy_item_ids')) + _normalize_id_list(rules.get('get_item_ids'))
+        if not item_ids:
+            item_ids = _normalize_id_list(offer.applicable_to)
+    elif offer.type == Offer.OfferType.CATEGORY:
+        for cat_id in _normalize_id_list(offer.applicable_to):
+            image = (category_images.get(cat_id) or '').strip()
+            if image:
+                return image
+        return None
+
+    for item_id in item_ids:
+        image = str((items_by_id.get(item_id) or {}).get('image') or '').strip()
+        if image:
+            return image
+    return None
