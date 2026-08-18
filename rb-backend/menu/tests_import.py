@@ -9,6 +9,7 @@ from rest_framework.test import APITestCase
 from menu.models import MenuCategory, MenuItem
 from rb.models import Branch, FoodCategory, Restaurant
 from rb.tax_models import TaxCategory, TaxCategoryVersion
+from rb.tax_resolution import get_platform_default_tax_category
 
 User = get_user_model()
 
@@ -84,12 +85,23 @@ class MenuItemImportTests(APITestCase):
             igst='18.00',
             hsn='2202',
         )
+        from rb.tax_models import PlatformTaxSetting
+
+        PlatformTaxSetting.objects.update_or_create(
+            pk=1,
+            defaults={'default_tax_category': self.food_tax},
+        )
         self.import_url = f'/api/menu/branches/{self.branch.id}/items/import/'
         self.client.force_authenticate(user=self.owner)
 
     def _post_csv(self, content: bytes, filename='menu.csv'):
         uploaded = SimpleUploadedFile(filename, content, content_type='text/csv')
         return self.client.post(self.import_url, {'file': uploaded}, format='multipart')
+
+    def _platform_default_tax_id(self) -> int:
+        platform_tax = get_platform_default_tax_category()
+        self.assertIsNotNone(platform_tax, 'PlatformTaxSetting seed required for import tests')
+        return platform_tax.id
 
     def test_happy_path_creates_categories_and_items(self):
         csv_bytes = make_csv(
@@ -112,7 +124,7 @@ class MenuItemImportTests(APITestCase):
         self.assertEqual(paneer.tags, ['spicy'])
         self.assertEqual(paneer.prep_time_minutes, 20)
         self.assertEqual(paneer.calories, 320)
-        self.assertEqual(paneer.tax_category_id, self.food_tax.id)
+        self.assertEqual(paneer.tax_category_id, self._platform_default_tax_id())
         self.assertTrue(paneer.tax_category_locked)
 
     def test_import_inherits_food_category_default_tax(self):
@@ -130,7 +142,7 @@ class MenuItemImportTests(APITestCase):
         self.assertTrue(item.tax_category_locked)
 
     def test_import_fails_row_when_no_tax_category_resolvable(self):
-        TaxCategory.objects.filter(applies_to=TaxCategory.AppliesTo.FOOD).update(is_active=False)
+        TaxCategory.objects.filter(pk=self.food_tax.id).update(is_active=False)
         csv_bytes = make_csv('Starters,Orphan Item,99,,veg,,yes,0,no,,,')
         response = self._post_csv(csv_bytes)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -202,7 +214,7 @@ class MenuItemImportTests(APITestCase):
 
         item = MenuItem.objects.get(branch=self.branch, name='Soup')
         self.assertEqual(item.category_id, category.id)
-        self.assertEqual(item.tax_category_id, self.food_tax.id)
+        self.assertEqual(item.tax_category_id, self._platform_default_tax_id())
 
     def test_non_owner_is_forbidden(self):
         self.client.force_authenticate(user=self.other_owner)

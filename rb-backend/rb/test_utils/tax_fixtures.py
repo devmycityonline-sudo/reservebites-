@@ -17,7 +17,7 @@ from datetime import timedelta
 from decimal import Decimal
 from time import sleep
 
-from django.db import IntegrityError, OperationalError
+from django.db import IntegrityError, OperationalError, connection
 from django.utils import timezone
 
 from menu.models import MenuItem
@@ -53,6 +53,17 @@ _SYSTEM_FEE_SPECS = (
 )
 
 
+def _require_test_database() -> None:
+    """Refuse to seed fixture rows into a non-test database."""
+    db_name = connection.settings_dict.get('NAME') or ''
+    if not str(db_name).startswith('test_'):
+        raise RuntimeError(
+            'rb.test_utils.tax_fixtures must run against a test database '
+            f'(connection NAME should start with "test_"); got {db_name!r}. '
+            'Use `python manage.py test`, not manage.py shell or the dev server.'
+        )
+
+
 def _ensure_category_with_open_version(
     *,
     name: str,
@@ -64,6 +75,7 @@ def _ensure_category_with_open_version(
     is_system: bool = False,
 ) -> TaxCategory:
     """Idempotent category+version seed; retries MySQL deadlock / unique races."""
+    _require_test_database()
     last_exc: Exception | None = None
     for attempt in range(6):
         try:
@@ -123,6 +135,7 @@ def _ensure_category_with_open_version(
 
 def ensure_system_fee_tax_categories() -> dict[str, TaxCategory]:
     """Ensure active delivery/packaging/platform categories with open rate versions."""
+    _require_test_database()
     out: dict[str, TaxCategory] = {}
     for name, hsn, applies, cgst, sgst, igst in _SYSTEM_FEE_SPECS:
         existing = (
@@ -181,6 +194,7 @@ def create_menu_item_with_tax(**kwargs) -> MenuItem:
     ``tax_category`` is required for checkout. Pass ``tax_category=None`` only
     for intentional fail-closed cases.
     """
+    _require_test_database()
     kwargs = dict(kwargs)
 
     if 'tax_category' not in kwargs and 'tax_category_id' not in kwargs:

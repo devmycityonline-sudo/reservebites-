@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import timedelta
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -188,7 +189,38 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '').replace(' ', '')
 EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'noreply@reservebites.com'
 
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:8080')
+def _resolve_frontend_url() -> str:
+    raw = (
+        os.getenv('FRONTEND_URL')
+        or os.getenv('APP_URL')
+        or os.getenv('SITE_URL')
+        or ''
+    ).strip()
+    if not raw:
+        if DEBUG:
+            return 'http://localhost:8080'
+        raise ValueError(
+            'FRONTEND_URL is required when DEBUG is False. '
+            'Set FRONTEND_URL to your public frontend origin.'
+        )
+
+    parsed = urlparse(raw)
+    if parsed.scheme not in {'http', 'https'} or not parsed.netloc:
+        raise ValueError(
+            f'Invalid FRONTEND_URL: {raw!r}. Use a full origin like https://reservebites.com'
+        )
+
+    host = (parsed.hostname or '').strip().lower()
+    if not DEBUG and host in {'localhost', '127.0.0.1', '0.0.0.0'}:
+        raise ValueError(
+            f'Invalid FRONTEND_URL for production: {raw!r}. '
+            'Use your public domain, not localhost.'
+        )
+
+    return raw.rstrip('/')
+
+
+FRONTEND_URL = _resolve_frontend_url()
 ADMIN_NOTIFY_EMAIL = os.getenv('ADMIN_NOTIFY_EMAIL', '').strip() or DEFAULT_FROM_EMAIL
 
 if os.getenv('EMAIL_BACKEND'):

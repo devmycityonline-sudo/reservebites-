@@ -14,8 +14,10 @@ from rb.catalog_serializers import (
     FoodItemWriteSerializer,
     list_public_food_items,
 )
+from rb.catalog_services import get_food_category_usage
 from rb.models import CatalogRestaurant, FoodCategory, FoodItem, User
 from rb.permissions import IsSuperAdmin
+from rb.utils import conflict_response
 
 
 def _food_categories_for_request(request):
@@ -78,8 +80,29 @@ class FoodCategoryDetailView(APIView):
 
     def delete(self, request, pk):
         category = self.get_object(pk)
+        usage = get_food_category_usage(category)
+        if not usage['can_delete']:
+            return conflict_response(
+                'Category in use',
+                blockers={
+                    'menu_categories': usage['menu_categories'],
+                    'active_menu_items': usage['active_menu_items'],
+                    'branches': usage['branches'],
+                    'order_items': usage['order_items'],
+                },
+            )
         category.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class FoodCategoryUsageView(APIView):
+    """Reference counts before delete/disable (super-admin only)."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request, pk):
+        category = get_object_or_404(FoodCategory, pk=pk)
+        return Response(get_food_category_usage(category))
 
 
 class CatalogRestaurantListCreateView(APIView):

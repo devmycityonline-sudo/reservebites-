@@ -8,6 +8,16 @@ from menu.banned_words import contains_banned_word
 from menu.models import MenuItem
 from rb.media_url_utils import build_media_absolute_url_from_field
 from rb.models import CatalogRestaurant, FoodCategory, FoodItem
+from rb.tax_models import TaxCategory, is_menu_assignable_tax_category
+
+
+class NullablePrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
+    """Treat empty multipart values as null for optional FK overrides."""
+
+    def to_internal_value(self, data):
+        if data in ('', None, 'null', 'None'):
+            return None
+        return super().to_internal_value(data)
 
 
 def _absolute_image_url(request, image_field):
@@ -19,16 +29,22 @@ class FoodCategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FoodCategory
-        fields = ['id', 'name', 'image', 'is_disabled']
+        fields = ['id', 'name', 'image', 'is_disabled', 'default_tax_category_id']
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image)
 
 
 class FoodCategoryWriteSerializer(serializers.ModelSerializer):
+    default_tax_category = NullablePrimaryKeyRelatedField(
+        queryset=TaxCategory.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+
     class Meta:
         model = FoodCategory
-        fields = ['id', 'name', 'image', 'is_disabled']
+        fields = ['id', 'name', 'image', 'is_disabled', 'default_tax_category']
         read_only_fields = ['id']
         extra_kwargs = {
             'name': {'validators': []},
@@ -46,6 +62,13 @@ class FoodCategoryWriteSerializer(serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError('A category with this name already exists.')
         return cleaned
+
+    def validate_default_tax_category(self, value):
+        if value is not None and not is_menu_assignable_tax_category(value):
+            raise serializers.ValidationError(
+                'Only food or beverage tax categories can be assigned here.'
+            )
+        return value
 
 
 class CatalogRestaurantSerializer(serializers.ModelSerializer):
@@ -113,7 +136,16 @@ class FoodItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FoodItem
-        fields = ['id', 'name', 'price', 'image', 'restaurantId', 'restaurantName', 'category']
+        fields = [
+            'id',
+            'name',
+            'price',
+            'image',
+            'restaurantId',
+            'restaurantName',
+            'category',
+            'tax_category_id',
+        ]
 
     def get_image(self, obj):
         return _absolute_image_url(self.context.get('request'), obj.image)
@@ -124,10 +156,15 @@ class FoodItemWriteSerializer(serializers.ModelSerializer):
         source='restaurant',
         queryset=CatalogRestaurant.objects.all(),
     )
+    tax_category = NullablePrimaryKeyRelatedField(
+        queryset=TaxCategory.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
 
     class Meta:
         model = FoodItem
-        fields = ['id', 'name', 'price', 'image', 'restaurantId', 'category', 'is_active']
+        fields = ['id', 'name', 'price', 'image', 'restaurantId', 'category', 'tax_category', 'is_active']
         read_only_fields = ['id']
 
     def validate_name(self, value):
@@ -145,6 +182,13 @@ class FoodItemWriteSerializer(serializers.ModelSerializer):
     def validate_price(self, value):
         if value is None or value < 0:
             raise serializers.ValidationError('Price must be zero or greater.')
+        return value
+
+    def validate_tax_category(self, value):
+        if value is not None and not is_menu_assignable_tax_category(value):
+            raise serializers.ValidationError(
+                'Only food or beverage tax categories can be assigned here.'
+            )
         return value
 
 

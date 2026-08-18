@@ -52,6 +52,26 @@ class TaxCategory(models.Model):
         return self.name
 
 
+# Food/catalog tax overrides — not delivery, packaging, or platform fee rates.
+MENU_ASSIGNABLE_APPLIES_TO = (
+    TaxCategory.AppliesTo.FOOD,
+    TaxCategory.AppliesTo.BEVERAGE,
+)
+
+
+def menu_assignable_tax_category_queryset():
+    return TaxCategory.objects.filter(
+        is_active=True,
+        applies_to__in=MENU_ASSIGNABLE_APPLIES_TO,
+    )
+
+
+def is_menu_assignable_tax_category(category: TaxCategory | None) -> bool:
+    if category is None:
+        return True
+    return category.applies_to in MENU_ASSIGNABLE_APPLIES_TO
+
+
 class TaxCategoryVersion(models.Model):
     tax_category = models.ForeignKey(
         TaxCategory,
@@ -249,3 +269,26 @@ class OrderFeeTaxLine(models.Model):
     class Meta:
         db_table = 'order_fee_tax_lines'
         unique_together = ('order', 'line_key')
+
+
+class PlatformTaxSetting(models.Model):
+    """Singleton platform default GST tax category (pk=1)."""
+
+    default_tax_category = models.ForeignKey(
+        TaxCategory,
+        on_delete=models.PROTECT,
+        related_name='platform_tax_settings',
+        help_text='Fallback tax category when item and food-category overrides are unset.',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'platform_tax_settings'
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self):
+        return f'Platform default tax: {self.default_tax_category_id}'

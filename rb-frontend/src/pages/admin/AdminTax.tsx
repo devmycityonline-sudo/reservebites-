@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
 import { useEffect, useState } from "react";
-import { Loader2, ReceiptIndianRupee } from "lucide-react";
+import { Loader2, ReceiptIndianRupee, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -15,6 +17,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { getApiErrorMessage } from "@/lib/apiErrors";
 import api from "@/lib/axios";
 
 type TaxCategory = {
@@ -36,11 +45,20 @@ type TaxCategory = {
   } | null;
 };
 
-type FoodMapping = {
-  id: number;
-  name: string;
-  default_tax_category_id: number | null;
-  default_tax_category_name: string | null;
+const exportTaxReportCsv = async () => {
+  try {
+    const res = await api.get("/api/admin/tax-report/?format=csv", {
+      responseType: "blob",
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tax_collected_report.csv";
+    a.click();
+    window.URL.revokeObjectURL(url);
+  } catch {
+    toast.error("Failed to export tax report");
+  }
 };
 
 const AdminTax = () => {
@@ -58,11 +76,23 @@ const AdminTax = () => {
   const [preview, setPreview] = useState<string | null>(null);
   const [platformGstin, setPlatformGstin] = useState("");
   const [platformState, setPlatformState] = useState("");
+  const [platformDefaultTaxId, setPlatformDefaultTaxId] = useState<string>("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const categoriesQuery = useQuery({
     queryKey: ["admin-tax-categories"],
     queryFn: async () => {
       const res = await api.get("/api/admin/tax-categories/");
+      return (res.data?.data ?? []) as TaxCategory[];
+    },
+  });
+
+  const assignableCategoriesQuery = useQuery({
+    queryKey: ["admin-tax-categories", "assignable-menu"],
+    queryFn: async () => {
+      const res = await api.get("/api/admin/tax-categories/", {
+        params: { assignable: "menu" },
+      });
       return (res.data?.data ?? []) as TaxCategory[];
     },
   });
@@ -76,6 +106,18 @@ const AdminTax = () => {
         platform_state?: string;
         configured?: boolean;
         warning?: string | null;
+      };
+    },
+  });
+
+  const platformTaxDefaultQuery = useQuery({
+    queryKey: ["admin-platform-tax-default"],
+    queryFn: async () => {
+      const res = await api.get("/api/admin/platform-tax-default/");
+      return (res.data?.data ?? {}) as {
+        default_tax_category_id?: number | null;
+        default_tax_category_name?: string | null;
+        active_version?: TaxCategory["active_version"];
       };
     },
   });
@@ -94,19 +136,31 @@ const AdminTax = () => {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const savePlatformTaxDefault = useMutation({
+    mutationFn: async () => {
+      if (!platformDefaultTaxId) throw new Error("Select a default tax category");
+      await api.patch("/api/admin/platform-tax-default/", {
+        default_tax_category_id: Number(platformDefaultTaxId),
+      });
+    },
+    onSuccess: () => {
+      toast.success("Platform default tax rate saved");
+      void qc.invalidateQueries({ queryKey: ["admin-platform-tax-default"] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   useEffect(() => {
     if (!platformGstinQuery.data) return;
     setPlatformGstin(platformGstinQuery.data.platform_gstin ?? "");
     setPlatformState(platformGstinQuery.data.platform_state ?? "");
   }, [platformGstinQuery.data]);
 
-  const mappingsQuery = useQuery({
-    queryKey: ["admin-food-tax-mappings"],
-    queryFn: async () => {
-      const res = await api.get("/api/admin/food-category-tax-mappings/");
-      return (res.data?.data ?? []) as FoodMapping[];
-    },
-  });
+  useEffect(() => {
+    if (!platformTaxDefaultQuery.data) return;
+    const id = platformTaxDefaultQuery.data.default_tax_category_id;
+    setPlatformDefaultTaxId(id ? String(id) : "");
+  }, [platformTaxDefaultQuery.data]);
 
   const createCategory = useMutation({
     mutationFn: async () => {
@@ -147,37 +201,61 @@ const AdminTax = () => {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  const updateMapping = useMutation({
-    mutationFn: async ({ id, taxId }: { id: number; taxId: number }) => {
-      await api.patch(`/api/admin/food-category-tax-mappings/${id}/`, {
-        default_tax_category_id: taxId,
-        propagate_to_menu_items: true,
-      });
-    },
-    onSuccess: () => {
-      toast.success("Mapping updated");
-      void qc.invalidateQueries({ queryKey: ["admin-food-tax-mappings"] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   const categories = categoriesQuery.data ?? [];
+  const assignableCategories = assignableCategoriesQuery.data ?? [];
   const selected = categories.find((c) => c.id === selectedId) ?? null;
+
+  const handleDeleteCategory = async (cat: TaxCategory) => {
+    const ok = await confirmAction({
+      title: `Delete '${cat.name}'?`,
+      description: "This cannot be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
+
+    setDeletingId(cat.id);
+    try {
+      await api.delete(`/api/admin/tax-categories/${cat.id}/`);
+      toast.success(`Deleted "${cat.name}"`);
+      if (selectedId === cat.id) {
+        setSelectedId(null);
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin-tax-categories"] }),
+        qc.invalidateQueries({ queryKey: ["admin-tax-categories", "assignable-menu"] }),
+        qc.invalidateQueries({ queryKey: ["admin-platform-tax-default"] }),
+      ]);
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        const blockers = getApiErrorMessage(error, "This category is referenced elsewhere.");
+        toast.error(`Can't delete: ${blockers}`, { duration: 8000 });
+        return;
+      }
+      toast.error(getApiErrorMessage(error, "Failed to delete tax category"));
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#f05a28]">
-            <ReceiptIndianRupee className="h-5 w-5" />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#f05a28]">
+              <ReceiptIndianRupee className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">GST Tax Categories</h1>
+              <p className="text-sm text-slate-500">
+                Platform-managed rates. Restaurant owners cannot edit these. Past invoices keep
+                snapshotted rates.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">GST Tax Categories</h1>
-            <p className="text-sm text-slate-500">
-              Platform-managed rates. Restaurant owners cannot edit these. Past invoices keep
-              snapshotted rates.
-            </p>
-          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => void exportTaxReportCsv()}>
+            Export tax report CSV
+          </Button>
         </div>
 
         <section className="rounded-2xl border bg-white p-4 shadow-sm">
@@ -226,38 +304,122 @@ const AdminTax = () => {
           </div>
         </section>
 
+        <section className="rounded-2xl border bg-white p-4 shadow-sm">
+          <h2 className="mb-1 text-sm font-semibold text-slate-800">
+            Platform default GST rate
+          </h2>
+          <p className="mb-3 text-xs text-slate-500">
+            Applied to menu items when neither item nor food-category overrides are set.
+            Changes affect new orders only — past invoices keep snapshotted rates.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[240px] flex-1 space-y-1">
+              <Label>Default tax category</Label>
+              <Select
+                value={platformDefaultTaxId}
+                onValueChange={setPlatformDefaultTaxId}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select default rate" />
+                </SelectTrigger>
+                <SelectContent>
+                  {assignableCategories
+                    .filter((cat) => cat.is_active)
+                    .map((cat) => (
+                      <SelectItem key={cat.id} value={String(cat.id)}>
+                        {cat.name}
+                        {cat.active_version
+                          ? ` (CGST ${cat.active_version.cgst_percent}% + SGST ${cat.active_version.sgst_percent}%)`
+                          : ""}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              onClick={() => savePlatformTaxDefault.mutate()}
+              disabled={savePlatformTaxDefault.isPending || !platformDefaultTaxId}
+            >
+              Save default
+            </Button>
+          </div>
+        </section>
+
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="rounded-2xl border bg-white p-4 shadow-sm">
             <h2 className="mb-3 text-sm font-semibold text-slate-800">Categories</h2>
             {categoriesQuery.isLoading ? (
               <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
             ) : (
-              <ul className="max-h-80 space-y-2 overflow-y-auto">
-                {categories.map((cat) => (
-                  <li key={cat.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(cat.id)}
-                      className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
+              <TooltipProvider delayDuration={200}>
+                <ul className="max-h-80 space-y-2 overflow-y-auto">
+                  {categories.map((cat) => (
+                    <li
+                      key={cat.id}
+                      className={`rounded-xl border ${
                         selectedId === cat.id
                           ? "border-orange-300 bg-orange-50"
                           : "border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">{cat.name}</span>
-                        <Switch checked={cat.is_active} disabled />
+                      <div className="flex items-start gap-2 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(cat.id)}
+                          className="min-w-0 flex-1 text-left text-sm"
+                        >
+                          <span className="font-semibold text-slate-900">{cat.name}</span>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            HSN/SAC {cat.hsn_sac_code || "—"} · {cat.applies_to}
+                            {cat.active_version
+                              ? ` · CGST ${cat.active_version.cgst_percent}% / SGST ${cat.active_version.sgst_percent}%`
+                              : " · no active rate"}
+                          </p>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                          <Switch checked={cat.is_active} disabled />
+                          {cat.is_system ? (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="inline-flex">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-slate-300"
+                                    disabled
+                                    aria-label="System categories can't be deleted"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>System categories can&apos;t be deleted.</TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-slate-500 hover:text-red-600"
+                              disabled={deletingId === cat.id}
+                              aria-label={`Delete ${cat.name}`}
+                              onClick={() => void handleDeleteCategory(cat)}
+                            >
+                              {deletingId === cat.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-4 w-4" />
+                              )}
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        HSN/SAC {cat.hsn_sac_code || "—"} · {cat.applies_to}
-                        {cat.active_version
-                          ? ` · CGST ${cat.active_version.cgst_percent}% / SGST ${cat.active_version.sgst_percent}%`
-                          : " · no active rate"}
-                      </p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    </li>
+                  ))}
+                </ul>
+              </TooltipProvider>
             )}
 
             <div className="mt-4 space-y-2 border-t pt-3">
@@ -342,62 +504,6 @@ const AdminTax = () => {
             )}
           </section>
         </div>
-
-        <section className="rounded-2xl border bg-white p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-800">
-              Platform food category → default tax
-            </h2>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                try {
-                  const res = await api.get("/api/admin/tax-report/?format=csv", {
-                    responseType: "blob",
-                  });
-                  const url = window.URL.createObjectURL(new Blob([res.data]));
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = "tax_collected_report.csv";
-                  a.click();
-                  window.URL.revokeObjectURL(url);
-                } catch {
-                  toast.error("Failed to export tax report");
-                }
-              }}
-            >
-              Export tax report CSV
-            </Button>
-          </div>
-          <div className="space-y-2">
-            {(mappingsQuery.data ?? []).map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2"
-              >
-                <span className="text-sm font-medium text-slate-800">{row.name}</span>
-                <Select
-                  value={row.default_tax_category_id ? String(row.default_tax_category_id) : undefined}
-                  onValueChange={(v) =>
-                    updateMapping.mutate({ id: row.id, taxId: Number(v) })
-                  }
-                >
-                  <SelectTrigger className="w-[240px]">
-                    <SelectValue placeholder="Select tax category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ))}
-          </div>
-        </section>
       </div>
     </AdminPanelLayout>
   );

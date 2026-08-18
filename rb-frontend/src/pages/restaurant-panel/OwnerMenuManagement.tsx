@@ -98,7 +98,7 @@ import {
   uploadMenuItemImage,
   importMenuFromBranch,
 } from "@/services/menuService";
-import { categoryApi, type FoodCategory } from "@/services/catalogService";
+import { categoryApi, categoryRequestApi, type CategoryRequestOwnerRow, type FoodCategory } from "@/services/catalogService";
 import type {
   AddOnGroup,
   MenuCategory,
@@ -425,6 +425,8 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [editingCustomCategory, setEditingCustomCategory] = useState<MenuCategory | null>(null);
   const [categoryNameInput, setCategoryNameInput] = useState("");
+  const [categoryHsnInput, setCategoryHsnInput] = useState("");
+  const [categoryRequests, setCategoryRequests] = useState<CategoryRequestOwnerRow[]>([]);
   const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
   const [categorySaving, setCategorySaving] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
@@ -495,6 +497,19 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
     () => categories.filter((c) => c.food_category_id == null),
     [categories],
   );
+
+  const pendingOrRejectedRequests = useMemo(
+    () => categoryRequests.filter((request) => request.status === "pending" || request.status === "rejected"),
+    [categoryRequests],
+  );
+
+  const isCategoryRequestMode = useMemo(() => {
+    if (editingCustomCategory) return false;
+    const trimmed = categoryNameInput.trim();
+    if (!trimmed) return false;
+    const normalized = trimmed.toLowerCase();
+    return !globalCategories.some((category) => category.name.trim().toLowerCase() === normalized);
+  }, [categoryNameInput, editingCustomCategory, globalCategories]);
 
   const selectableCategories = useMemo(
     () => categories.filter((c) => c.is_active),
@@ -581,12 +596,14 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
     if (!branchId) return;
     setLoadingCategories(true);
     try {
-      const [globalRes, branchData] = await Promise.all([
+      const [globalRes, branchData, requestsRes] = await Promise.all([
         categoryApi.list(),
         getMenuCategories(branchId),
+        categoryRequestApi.listForBranch(branchId),
       ]);
       setGlobalCategories(globalRes.data);
       setCategories(branchData);
+      setCategoryRequests(requestsRes.data);
       setActiveCategoryId((prev) => {
         if (prev === ALL_MENU_ITEMS_CATEGORY_ID) return prev;
         if (prev && branchData.some((c) => c.id === prev && c.is_active)) return prev;
@@ -762,12 +779,14 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
   const openAddCustomCategory = () => {
     setEditingCustomCategory(null);
     setCategoryNameInput("");
+    setCategoryHsnInput("");
     setCategoryDialogOpen(true);
   };
 
   const openEditCustomCategory = (category: MenuCategory) => {
     setEditingCustomCategory(category);
     setCategoryNameInput(category.name);
+    setCategoryHsnInput("");
     setCategoryDialogOpen(true);
   };
 
@@ -797,6 +816,13 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       if (editingCustomCategory) {
         await updateMenuCategory(branchId, editingCustomCategory.id, { name: trimmed });
         toast.success("Category updated");
+      } else if (isCategoryRequestMode) {
+        await categoryRequestApi.create({
+          requested_name: trimmed,
+          requested_hsn: categoryHsnInput.trim(),
+          branch_id: branchId,
+        });
+        toast.success("Category request submitted for admin review");
       } else {
         const created = await createMenuCategory(branchId, { name: trimmed, is_active: true });
         toast.success("Category created");
@@ -2059,7 +2085,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               <div className="flex justify-center py-10">
                 <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
               </div>
-            ) : displayCategories.length === 0 && customCategories.length === 0 ? (
+            ) : displayCategories.length === 0 && customCategories.length === 0 && pendingOrRejectedRequests.length === 0 ? (
               <p className="py-6 text-center text-sm text-slate-500">No categories yet.</p>
             ) : (
               <>
@@ -2112,6 +2138,25 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
                     </button>
                   </div>
                 ))}
+                {pendingOrRejectedRequests.map((request) => (
+                  <div
+                    key={`request-${request.id}`}
+                    className="flex items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2.5"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-medium capitalize text-slate-800">
+                      {request.requested_name}
+                    </span>
+                    {request.status === "pending" ? (
+                      <Badge variant="secondary" className="shrink-0 bg-amber-50 text-amber-800 hover:bg-amber-50">
+                        Pending review
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="shrink-0 bg-red-50 text-red-700 hover:bg-red-50">
+                        Rejected{request.admin_note ? ` — ${request.admin_note}` : ""}
+                      </Badge>
+                    )}
+                  </div>
+                ))}
               </>
             )}
           </div>
@@ -2121,7 +2166,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingCustomCategory ? "Edit category" : "Add category"}</DialogTitle>
+            <DialogTitle>{editingCustomCategory ? "Edit category" : isCategoryRequestMode ? "Request category" : "Add category"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <Label htmlFor="category-name">Category name</Label>
@@ -2135,6 +2180,20 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               }}
               autoFocus
             />
+            {isCategoryRequestMode && !editingCustomCategory ? (
+              <>
+                <Label htmlFor="category-hsn">HSN code (optional)</Label>
+                <Input
+                  id="category-hsn"
+                  value={categoryHsnInput}
+                  onChange={(e) => setCategoryHsnInput(e.target.value)}
+                  placeholder="e.g. 996331"
+                />
+                <p className="text-xs text-slate-500">
+                  This name is not on the platform catalog yet. Submit a request for admin approval.
+                </p>
+              </>
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCategoryDialogOpen(false)} disabled={categorySaving}>
@@ -2146,7 +2205,7 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
               onClick={() => void submitCustomCategory()}
             >
               {categorySaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {editingCustomCategory ? "Save" : "Add"}
+              {editingCustomCategory ? "Save" : isCategoryRequestMode ? "Request category" : "Add"}
             </Button>
           </DialogFooter>
         </DialogContent>

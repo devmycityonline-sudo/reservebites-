@@ -1093,6 +1093,9 @@ class Notification(models.Model):
         WAITER_CALLED = 'waiter_called', 'Waiter Called'
         ORDER_CANCELLED = 'order_cancelled', 'Order Cancelled'
         ORDER_REJECTED = 'order_rejected', 'Order Rejected'
+        NEW_CATEGORY_REQUEST = 'new_category_request', 'New Category Request'
+        CATEGORY_REQUEST_APPROVED = 'category_request_approved', 'Category Request Approved'
+        CATEGORY_REQUEST_REJECTED = 'category_request_rejected', 'Category Request Rejected'
 
     user = models.ForeignKey(
         User,
@@ -1137,6 +1140,61 @@ class FoodCategory(models.Model):
         return self.name
 
 
+class CategoryRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    requested_name = models.CharField(max_length=100)
+    requested_hsn = models.CharField(max_length=20, blank=True, default='')
+    restaurant = models.ForeignKey(
+        'rb.Restaurant',
+        on_delete=models.CASCADE,
+        related_name='category_requests',
+    )
+    branch = models.ForeignKey(
+        'rb.Branch',
+        on_delete=models.CASCADE,
+        related_name='category_requests',
+    )
+    requested_by = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='category_requests_submitted',
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    admin_note = models.TextField(blank=True, default='')
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='category_requests_reviewed',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    resulting_food_category = models.ForeignKey(
+        FoodCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='source_requests',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'category_requests'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.requested_name} ({self.status}) — {self.branch_id}'
+
+
 class CatalogRestaurant(models.Model):
     name = models.CharField(max_length=200)
     location = models.CharField(max_length=255)
@@ -1165,6 +1223,14 @@ class FoodItem(models.Model):
     price = models.DecimalField(max_digits=10, decimal_places=2)
     image = models.ImageField(upload_to='food_items/', blank=True, null=True)
     category = models.CharField(max_length=100)
+    tax_category = models.ForeignKey(
+        'rb.TaxCategory',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='food_items',
+        help_text='Optional item-level tax override; null uses category then platform default.',
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -45,6 +45,18 @@ def error_response(message='Request failed', status=400):
     )
 
 
+def conflict_response(message='Conflict', blockers=None, status=409):
+    message = _flatten_error_message(message)
+    payload = {
+        'success': False,
+        'error': message,
+        'message': message,
+    }
+    if blockers is not None:
+        payload['blockers'] = blockers
+    return Response(payload, status=status)
+
+
 def validation_error_response(errors, message='Validation failed', status=400):
     return Response(
         {

@@ -3,6 +3,7 @@ from django.urls import path
 from rb.tax_admin_views import (
     FoodCategoryTaxMappingView,
     PlatformGstinConfigView,
+    PlatformTaxSettingView,
     TaxCategoryDetailView,
     TaxCategoryListCreateView,
     TaxCategoryVersionDetailView,
@@ -395,9 +396,16 @@ from rb.catalog_views import (
     CatalogRestaurantListCreateView,
     FoodCategoryDetailView,
     FoodCategoryListCreateView,
+    FoodCategoryUsageView,
     FoodItemAdminListView,
     FoodItemDetailView,
     FoodItemListCreateView,
+)
+from rb.category_request_views import (
+    AdminCategoryRequestApproveView,
+    AdminCategoryRequestListView,
+    AdminCategoryRequestRejectView,
+    OwnerCategoryRequestListCreateView,
 )
 from rb.offer_views import (
     OfferDetailView,
@@ -728,6 +736,7 @@ urlpatterns = [
     path('restaurant/applications/', OwnerApplicationsListView.as_view(), name='owner-applications-list'),
     path('restaurant/applications/<int:pk>/detail/', OwnerRegistrationDetailView.as_view()),
     path('restaurant/owner/restaurants/', OwnerApprovedRestaurantsView.as_view()),
+    path('restaurant/category-requests/', OwnerCategoryRequestListCreateView.as_view()),
 
     path('restaurants/my/', OwnerRestaurantListView.as_view()),
     path('restaurants/my/<int:pk>/', OwnerRestaurantDetailView.as_view()),
@@ -1011,7 +1020,12 @@ urlpatterns = [
 
     # Catalog: platform categories, food items, curated restaurants
     path('categories/', FoodCategoryListCreateView.as_view()),
+    path('categories/<int:pk>/usage/', FoodCategoryUsageView.as_view()),  # pre-delete usage check
     path('categories/<int:pk>/', FoodCategoryDetailView.as_view()),
+
+    path('admin/category-requests/', AdminCategoryRequestListView.as_view()),
+    path('admin/category-requests/<int:pk>/approve/', AdminCategoryRequestApproveView.as_view()),
+    path('admin/category-requests/<int:pk>/reject/', AdminCategoryRequestRejectView.as_view()),
 
     # Platform GST tax engine (admin)
     path('admin/tax-categories/', TaxCategoryListCreateView.as_view()),
@@ -1022,6 +1036,7 @@ urlpatterns = [
     path('admin/food-category-tax-mappings/<int:pk>/', FoodCategoryTaxMappingView.as_view()),
     path('admin/tax-report/', TaxCollectedReportView.as_view()),
     path('admin/platform-gstin/', PlatformGstinConfigView.as_view()),
+    path('admin/platform-tax-default/', PlatformTaxSettingView.as_view()),
     path('admin/orders/<int:order_id>/tax-refund/', AdminOrderTaxRefundView.as_view()),
 
     path('food-items/manage/', FoodItemAdminListView.as_view()),

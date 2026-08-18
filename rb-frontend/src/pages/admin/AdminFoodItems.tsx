@@ -29,6 +29,15 @@ import {
   type FoodCategory,
   type FoodItem,
 } from "@/services/catalogService";
+import api from "@/lib/axios";
+
+const TAX_OVERRIDE_NONE = "__category_default__";
+
+type TaxCategoryOption = {
+  id: number;
+  name: string;
+  is_active: boolean;
+};
 
 const PLACEHOLDER_IMG =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80&auto=format&fit=crop";
@@ -47,7 +56,21 @@ export default function AdminFoodItems() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [taxCategories, setTaxCategories] = useState<TaxCategoryOption[]>([]);
+  const [taxOverrideId, setTaxOverrideId] = useState<string>(TAX_OVERRIDE_NONE);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const loadTaxCategories = async () => {
+    try {
+      const res = await api.get("/api/admin/tax-categories/", {
+        params: { assignable: "menu" },
+      });
+      const rows = (res.data?.data ?? []) as TaxCategoryOption[];
+      setTaxCategories(rows.filter((row) => row.is_active));
+    } catch {
+      /* optional */
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -69,6 +92,7 @@ export default function AdminFoodItems() {
 
   useEffect(() => {
     void loadData();
+    void loadTaxCategories();
   }, []);
 
   const resetForm = () => {
@@ -79,6 +103,7 @@ export default function AdminFoodItems() {
     setCategory("");
     setImageFile(null);
     setPreview(null);
+    setTaxOverrideId(TAX_OVERRIDE_NONE);
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -95,6 +120,9 @@ export default function AdminFoodItems() {
     setCategory(item.category);
     setImageFile(null);
     setPreview(item.image);
+    setTaxOverrideId(
+      item.tax_category_id ? String(item.tax_category_id) : TAX_OVERRIDE_NONE,
+    );
     setDialogOpen(true);
   };
 
@@ -115,6 +143,11 @@ export default function AdminFoodItems() {
       formData.append("price", price.trim());
       formData.append("restaurantId", restaurantId);
       formData.append("category", category);
+      if (taxOverrideId === TAX_OVERRIDE_NONE) {
+        formData.append("tax_category", "");
+      } else {
+        formData.append("tax_category", taxOverrideId);
+      }
       if (imageFile) formData.append("image", imageFile);
 
       if (editing) {
@@ -270,6 +303,25 @@ export default function AdminFoodItems() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Tax Override (optional)</Label>
+              <Select value={taxOverrideId} onValueChange={setTaxOverrideId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Use category default" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={TAX_OVERRIDE_NONE}>Use category default</SelectItem>
+                  {taxCategories.map((tax) => (
+                    <SelectItem key={tax.id} value={String(tax.id)}>
+                      {tax.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Leave blank to inherit tax from the food category or platform default.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="food-image">Image</Label>

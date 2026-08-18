@@ -193,10 +193,11 @@ def get_active_tax_version(
 
 
 def resolve_item_tax_category_id(*, menu_item, variant=None) -> int | None:
-    """Variant override if set, else item tax category."""
-    if variant is not None and getattr(variant, 'tax_category_id', None):
-        return variant.tax_category_id
-    return getattr(menu_item, 'tax_category_id', None)
+    """Resolve tax for checkout: item → category override (no platform default)."""
+    from rb.tax_resolution import get_effective_tax
+
+    tax_category = get_effective_tax(menu_item, variant=variant, include_platform_default=False)
+    return tax_category.id if tax_category else None
 
 
 def _system_category_id(applies_to: str) -> int | None:
@@ -396,6 +397,16 @@ def compute_order_tax(
                 'Checkout cannot proceed.'
             )
 
+        from rb.tax_resolution import split_tax
+
+        supplier_state = plat_state if line.liable_entity == 'platform' else branch_state
+        rate_split = split_tax(
+            version.tax_category,
+            supplier_state,
+            customer_state,
+            as_of=as_of,
+        )
+
         rest_disc = restaurant_shares.get(line.key, ZERO) if not line.is_fee else ZERO
         plat_disc = platform_shares.get(line.key, ZERO) if not line.is_fee else ZERO
         # Cap platform share so combined discounts never exceed line amount for payment math
@@ -409,16 +420,12 @@ def compute_order_tax(
         if taxable < ZERO:
             taxable = ZERO
 
-        cgst_p = q2(version.cgst_percent)
-        sgst_p = q2(version.sgst_percent)
-        igst_p = q2(version.igst_percent)
-        cess_p = q2(version.cess_percent)
+        cgst_p = rate_split.cgst_percent
+        sgst_p = rate_split.sgst_percent
+        igst_p = rate_split.igst_percent
+        cess_p = rate_split.cess_percent
+        inter = rate_split.is_inter_state
 
-        inter = (
-            is_platform_interstate
-            if line.liable_entity == 'platform'
-            else is_restaurant_interstate
-        )
         if inter:
             cgst_amt = ZERO
             sgst_amt = ZERO
@@ -440,7 +447,7 @@ def compute_order_tax(
                 tax_category_id=cat.id,
                 tax_category_name=cat.name,
                 hsn_sac_code=cat.hsn_sac_code or '',
-                tax_version_id=version.id,
+                tax_version_id=rate_split.tax_version.id,
                 quantity=line.quantity,
                 gross_amount=line.amount,
                 undiscounted_taxable_value=undiscounted,

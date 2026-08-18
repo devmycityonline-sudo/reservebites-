@@ -10,11 +10,18 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.views import APIView
 
-from menu.models import MenuItem
+from menu.models import MenuItem, MenuItemVariant
 from rb.admin_permissions import user_has_admin_permission
-from rb.models import FoodCategory, User
+from rb.models import FoodCategory, FoodItem, User
 from rb.tax_engine import get_active_tax_version
-from rb.tax_models import TaxCategory, TaxCategoryAuditLog, TaxCategoryVersion
+from rb.tax_models import (
+    MENU_ASSIGNABLE_APPLIES_TO,
+    PlatformTaxSetting,
+    TaxCategory,
+    TaxCategoryAuditLog,
+    TaxCategoryVersion,
+    is_menu_assignable_tax_category,
+)
 from rb.tax_services import write_tax_audit
 from rb.utils import error_response, success_response, validation_error_response
 
@@ -65,11 +72,42 @@ def _serialize_version(v: TaxCategoryVersion | None):
     }
 
 
+def _tax_category_delete_blockers(cat: TaxCategory) -> list[str]:
+    """Return human-readable blockers for deleting a tax category."""
+    blockers: list[str] = []
+    if cat.is_system:
+        blockers.append('System tax categories cannot be deleted.')
+
+    food_category_count = FoodCategory.objects.filter(default_tax_category_id=cat.id).count()
+    if food_category_count:
+        blockers.append(f'{food_category_count} platform food categor(ies) use this as default tax.')
+
+    food_item_count = FoodItem.objects.filter(tax_category_id=cat.id).count()
+    if food_item_count:
+        blockers.append(f'{food_item_count} catalog food item(s) use this as tax override.')
+
+    menu_item_count = MenuItem.objects.filter(tax_category_id=cat.id).count()
+    if menu_item_count:
+        blockers.append(f'{menu_item_count} menu item(s) use this as tax category.')
+
+    variant_count = MenuItemVariant.objects.filter(tax_category_id=cat.id).count()
+    if variant_count:
+        blockers.append(f'{variant_count} menu item variant(s) use this as tax override.')
+
+    if PlatformTaxSetting.objects.filter(default_tax_category_id=cat.id).exists():
+        blockers.append('Platform default GST setting references this category.')
+
+    return blockers
+
+
 class TaxCategoryListCreateView(APIView):
     permission_classes = [IsAuthenticated, TaxAdminPermission]
 
     def get(self, request):
         qs = TaxCategory.objects.annotate(menu_item_count=Count('menu_items')).order_by('name')
+        assignable = (request.query_params.get('assignable') or '').strip().lower()
+        if assignable in ('menu', 'food'):
+            qs = qs.filter(applies_to__in=MENU_ASSIGNABLE_APPLIES_TO)
         return success_response([_serialize_category(c) for c in qs])
 
     def post(self, request):
@@ -130,6 +168,27 @@ class TaxCategoryDetailView(APIView):
                 )
                 new_payload['menu_items_in_use'] = in_use
         return success_response(new_payload)
+
+    def delete(self, request, pk):
+        cat = TaxCategory.objects.filter(pk=pk).first()
+        if not cat:
+            return error_response('Not found', 404)
+
+        blockers = _tax_category_delete_blockers(cat)
+        if blockers:
+            message = ' '.join(blockers)
+            return error_response(message, 409)
+
+        old = _serialize_category(cat)
+        cat.delete()
+        write_tax_audit(
+            tax_category=None,
+            action=TaxCategoryAuditLog.Action.UPDATE,
+            old_value=old,
+            new_value=None,
+            admin=request.user,
+        )
+        return success_response({'deleted': True, 'id': pk})
 
 
 class TaxCategoryVersionListCreateView(APIView):
@@ -272,9 +331,17 @@ class FoodCategoryTaxMappingView(APIView):
         if tax_id is None:
             fc.default_tax_category = None
         else:
-            cat = TaxCategory.objects.filter(pk=tax_id).first()
+            cat = TaxCategory.objects.filter(pk=tax_id, is_active=True).first()
             if not cat:
                 return validation_error_response({'default_tax_category_id': 'Invalid'})
+            if not is_menu_assignable_tax_category(cat):
+                return validation_error_response(
+                    {
+                        'default_tax_category_id': (
+                            'Only food or beverage tax categories can be assigned here.'
+                        )
+                    }
+                )
             fc.default_tax_category = cat
         fc.save(update_fields=['default_tax_category'])
         write_tax_audit(
@@ -582,3 +649,63 @@ class PlatformGstinConfigView(APIView):
                 admin=request.user,
             )
         return success_response(new)
+
+
+class PlatformTaxSettingView(APIView):
+    """Singleton platform default GST tax category."""
+
+    permission_classes = [IsAuthenticated, TaxAdminPermission]
+
+    def get(self, request):
+        setting = PlatformTaxSetting.objects.select_related('default_tax_category').filter(pk=1).first()
+        if not setting:
+            setting = PlatformTaxSetting.get_solo()
+            setting = PlatformTaxSetting.objects.select_related('default_tax_category').get(pk=setting.pk)
+        cat = setting.default_tax_category
+        version = get_active_tax_version(cat.id) if cat else None
+        return success_response(
+            {
+                'default_tax_category_id': cat.id if cat else None,
+                'default_tax_category_name': cat.name if cat else None,
+                'active_version': _serialize_version(version) if version else None,
+            }
+        )
+
+    def patch(self, request):
+        tax_id = request.data.get('default_tax_category_id')
+        if tax_id in ('', None):
+            return validation_error_response(
+                {'default_tax_category_id': 'Platform default tax category is required.'}
+            )
+        cat = TaxCategory.objects.filter(pk=tax_id, is_active=True).first()
+        if not cat:
+            return error_response('Tax category not found or inactive.', 404)
+        if not is_menu_assignable_tax_category(cat):
+            return validation_error_response(
+                {
+                    'default_tax_category_id': (
+                        'Platform default must be a food or beverage tax category.'
+                    )
+                }
+            )
+
+        setting = PlatformTaxSetting.get_solo()
+        old_id = setting.default_tax_category_id
+        if old_id != cat.id:
+            setting.default_tax_category = cat
+            setting.save(update_fields=['default_tax_category', 'updated_at'])
+            write_tax_audit(
+                tax_category=cat,
+                action=TaxCategoryAuditLog.Action.UPDATE,
+                old_value={'default_tax_category_id': old_id},
+                new_value={'default_tax_category_id': cat.id},
+                admin=request.user,
+            )
+        version = get_active_tax_version(cat.id)
+        return success_response(
+            {
+                'default_tax_category_id': cat.id,
+                'default_tax_category_name': cat.name,
+                'active_version': _serialize_version(version) if version else None,
+            }
+        )

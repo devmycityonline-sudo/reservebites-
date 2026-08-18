@@ -12,7 +12,6 @@ BRAND_NAME = 'ReserveBites'
 BRAND_TAGLINE = 'Order food, book tables, and discover the best restaurants around you.'
 BRAND_COLOR = '#FF4500'
 BRAND_COLOR_DARK = '#E63E00'
-BRAND_WEB_URL = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080')
 
 
 def brand_context(extra=None):
@@ -21,7 +20,7 @@ def brand_context(extra=None):
         'brand_tagline': BRAND_TAGLINE,
         'brand_color': BRAND_COLOR,
         'brand_color_dark': BRAND_COLOR_DARK,
-        'brand_web_url': BRAND_WEB_URL,
+        'brand_web_url': settings.FRONTEND_URL,
         'support_email': settings.DEFAULT_FROM_EMAIL,
         'year': timezone.now().year,
     }

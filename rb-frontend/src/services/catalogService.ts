@@ -5,6 +5,15 @@ export interface FoodCategory {
   name: string;
   image: string | null;
   is_disabled?: boolean;
+  default_tax_category_id?: number | null;
+}
+
+export interface FoodCategoryUsage {
+  menu_categories: number;
+  active_menu_items: number;
+  branches: string[];
+  order_items: number;
+  can_delete: boolean;
 }
 
 export interface CatalogRestaurant {
@@ -29,7 +38,54 @@ export const categoryApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
 
+  usage: (id: number) => api.get<FoodCategoryUsage>(`/api/categories/${id}/usage/`),
+
   delete: (id: number) => api.delete(`/api/categories/${id}/`),
+};
+
+export type CategoryRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CategoryRequestOwnerRow {
+  id: number;
+  requested_name: string;
+  requested_hsn: string;
+  status: CategoryRequestStatus;
+  admin_note: string;
+  resulting_food_category_id: number | null;
+  created_at: string;
+  updated_at: string;
+  reviewed_at: string | null;
+}
+
+export interface CategoryRequestAdminRow extends CategoryRequestOwnerRow {
+  restaurant_id: number;
+  restaurant_name: string;
+  branch_id: number;
+  branch_name: string;
+  requested_by_id: number;
+  requested_by_name: string;
+  reviewed_by_name: string | null;
+}
+
+export const categoryRequestApi = {
+  listForBranch: (branchId: number) =>
+    api.get<CategoryRequestOwnerRow[]>('/api/restaurant/category-requests/', {
+      params: { branch_id: branchId },
+    }),
+
+  create: (body: { requested_name: string; requested_hsn?: string; branch_id: number }) =>
+    api.post<CategoryRequestOwnerRow>('/api/restaurant/category-requests/', body),
+
+  listAdmin: (status?: CategoryRequestStatus) =>
+    api.get<CategoryRequestAdminRow[]>('/api/admin/category-requests/', {
+      params: status ? { status } : undefined,
+    }),
+
+  approve: (id: number, body?: { tax_category_id?: number | null }) =>
+    api.post<CategoryRequestAdminRow>(`/api/admin/category-requests/${id}/approve/`, body ?? {}),
+
+  reject: (id: number, admin_note: string) =>
+    api.post<CategoryRequestAdminRow>(`/api/admin/category-requests/${id}/reject/`, { admin_note }),
 };
 
 export const catalogRestaurantApi = {
@@ -59,6 +115,7 @@ export interface FoodItem {
   restaurantId: number;
   restaurantName: string;
   category: string;
+  tax_category_id?: number | null;
   source?: 'catalog' | 'menu';
   branchId?: number;
   restaurantSlug?: string;
