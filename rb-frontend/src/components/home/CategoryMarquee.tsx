@@ -28,7 +28,7 @@ function CategoryChip({ category, onCategoryClick }: Omit<ChipProps, "chipKey">)
       role="listitem"
       onClick={() => onCategoryClick(category.name)}
       className={cn(
-        "group/chip flex w-[5.5rem] shrink-0 flex-col items-center gap-rb-2",
+        "group/chip flex w-[3.5rem] shrink-0 flex-col items-center gap-1 sm:w-[5.25rem] sm:gap-rb-2 md:w-[6.25rem]",
         "rb-focus-ring rounded-2xl",
         "home-ease transition-[color] duration-200",
         "motion-safe:active:opacity-90",
@@ -36,8 +36,9 @@ function CategoryChip({ category, onCategoryClick }: Omit<ChipProps, "chipKey">)
     >
       <div
         className={cn(
-          "home-chip-bounce h-[72px] w-[72px] overflow-hidden rounded-full bg-brand-soft",
-          "shadow-md ring-1 ring-black/5",
+          "home-chip-bounce h-11 w-11 overflow-hidden rounded-full bg-white sm:h-[68px] sm:w-[68px] md:h-[76px] md:w-[76px]",
+          "shadow-[0_10px_24px_rgba(255,109,0,0.12)] ring-2 ring-white",
+          "transition-transform duration-300 motion-safe:group-hover/chip:scale-110 motion-safe:group-hover/chip:shadow-[0_14px_28px_rgba(255,109,0,0.22)]",
         )}
       >
         <img
@@ -46,7 +47,7 @@ function CategoryChip({ category, onCategoryClick }: Omit<ChipProps, "chipKey">)
           loading="lazy"
           decoding="async"
           draggable={false}
-          className="h-full w-full rounded-full object-cover"
+          className="h-full w-full rounded-full object-cover transition-transform duration-500 motion-safe:group-hover/chip:scale-110"
           onError={(e) => {
             const el = e.currentTarget;
             const fallback = getCategoryFallbackImage(category.name);
@@ -54,7 +55,7 @@ function CategoryChip({ category, onCategoryClick }: Omit<ChipProps, "chipKey">)
           }}
         />
       </div>
-      <span className="line-clamp-2 text-center text-[11px] font-medium leading-tight text-gray-700 transition-colors duration-200 group-hover/chip:text-brand-deep">
+      <span className="line-clamp-2 text-center text-[10px] font-semibold leading-tight text-gray-800 transition-colors duration-200 group-hover/chip:text-brand-orange sm:text-xs">
         {category.name}
       </span>
     </button>
@@ -91,13 +92,13 @@ const CategoryMarquee = ({ categories, onCategoryClick }: CategoryMarqueeProps) 
     >
       <div
         className={cn(
-          "flex w-max gap-rb-4",
-          "motion-safe:home-category-marquee",
+          "flex w-max gap-2.5 sm:gap-rb-4",
+          "home-category-marquee",
           "motion-reduce:animate-none",
         )}
       >
         {tracks.map((copy) => (
-          <div key={copy} className="flex shrink-0 gap-rb-4 pr-rb-4" aria-hidden={copy === 1}>
+          <div key={copy} className="flex shrink-0 gap-2.5 pr-2.5 sm:gap-rb-4 sm:pr-rb-4" aria-hidden={copy === 1}>
             {loopTrack.map((category, index) => (
               <CategoryChip
                 key={`${copy}-${category.id}-${index}`}

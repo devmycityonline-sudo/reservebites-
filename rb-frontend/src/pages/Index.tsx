@@ -1,33 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useLocation2 } from "@/components/location/LocationContext";
 import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
+import HomeOffersAutoGrid from "@/components/home/HomeOffersAutoGrid";
 import RestaurantCard, { RestaurantCardSkeleton, RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import CategoryMarquee from "@/components/home/CategoryMarquee";
-import HomeScrollRail from "@/components/home/HomeScrollRail";
 import { Button } from "@/components/ui/button";
 import { publicApi, type MarqueeCategory } from "@/services/customerApi";
 import { offerApi } from "@/services/offerService";
 import { categoryToSlug } from "@/lib/categorySlug";
 import { type CanonicalOrderMode } from "@/lib/orderMode";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
-import { RESTAURANT_IMAGE_FALLBACK } from "@/lib/restaurantImage";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
 import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
 import type { MarketplaceOffer } from "@/types/offer";
 
 const PLACEHOLDER_CITIES = new Set(["your city", "your area"]);
-/** Home strip preview; full list is on /offers. */
+/** Two offers show in a scrolling 2-col grid; full list is on /offers. */
 const HOME_TOP_OFFERS_PREVIEW = 8;
 
 const Index = () => {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const { location } = useLocation2();
   const nearbyPageSize = useRestaurantGridPageSize(2);
   const [categories, setCategories] = useState<MarqueeCategory[]>([]);
@@ -123,7 +123,8 @@ const Index = () => {
           const list = Array.isArray(data) ? data : [];
           setTopOffersTotal(list.length);
           setTopOffers(list.slice(0, HOME_TOP_OFFERS_PREVIEW));
-        }      } catch {
+        }
+      } catch {
         if (!cancelled) {
           setTopOffers([]);
           setTopOffersTotal(0);
@@ -166,80 +167,33 @@ const Index = () => {
 
   return (
     <AppLayout>
-      <div className="w-full pb-rb-8">
+      <div className="w-full bg-white pb-rb-8">
         <PlatformHeroCarousel />
-        <ServiceCards />
 
-        {!topOffersLoading && topOffers.length > 0 ? (
-          <section className="mt-rb-6 px-rb-4 md:px-6 lg:px-8 xl:px-10" aria-labelledby="top-offers-heading">
-            <div className="flex items-end justify-between gap-rb-3">
-              <div>
-                <h2 id="top-offers-heading" className="text-xl font-bold text-gray-900">
-                  Top Offers Near You
-                </h2>
-                <p className="mt-rb-1 text-xs text-muted-foreground">Restaurant deals near you</p>
-              </div>
-              {showSeeAllOffers ? (
-                <button
-                  type="button"
-                  onClick={() => navigate("/offers")}
-                  className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-colors hover:bg-brand-soft hover:underline"
-                >
-                  See all offers
-                </button>
-              ) : null}
-            </div>
-            <HomeScrollRail className="mt-rb-4" aria-label="Top offers">
-              {topOffers.map((deal) => (
-                <button
-                  key={deal.id}
-                  type="button"
-                  onClick={() => handleTopOfferClick(deal)}
-                  className={cn(
-                    "group w-40 shrink-0 snap-center overflow-hidden rounded-lg border border-gray-200 bg-white text-left shadow-sm",
-                    "home-card-lift hover:shadow-md hover:shadow-brand-orange/15",
-                    "rb-focus-ring",
-                  )}
-                  data-magnetic
-                >
-                  <div className="h-24 overflow-hidden">
-                    <img
-                      src={deal.imageUrl ? resolveMediaUrl(deal.imageUrl) : RESTAURANT_IMAGE_FALLBACK}
-                      alt=""
-                      className="home-img-zoom h-full w-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.src = RESTAURANT_IMAGE_FALLBACK;
-                      }}
-                    />
-                  </div>
-                  <div className="p-rb-2">
-                    <p className="truncate text-xs font-semibold text-gray-900">{deal.restaurantName}</p>
-                    <p className="truncate text-[11px] text-gray-500">{deal.title}</p>
-                    <p className="home-offer-discount text-sm font-bold text-brand-deep">{deal.discountLabel}</p>
-                  </div>
-                </button>
-              ))}
-            </HomeScrollRail>
-          </section>
-        ) : null}
-
-        <section className="mt-rb-6 bg-brand-cream px-0 py-rb-6" aria-labelledby="categories-heading">
+        <motion.section
+          className="mt-rb-5 bg-white px-0"
+          aria-labelledby="categories-heading"
+          initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        >
           <div className="px-rb-4 md:px-6 lg:px-8 xl:px-10">
-            <div className="mb-rb-4 flex items-center justify-between gap-rb-3">
+            <div className="mb-rb-3 flex items-center justify-between gap-rb-3">
               <div>
-                <h2 id="categories-heading" className="text-xl font-bold text-gray-900">
+                <h2 id="categories-heading" className="font-heading text-xl font-bold text-gray-900 md:text-2xl">
                   What&apos;s on your mind?
                 </h2>
-                <p className="mt-rb-1 text-xs text-muted-foreground">Tap a category to explore dishes</p>
+                <p className="mt-rb-1 text-xs text-muted-foreground">Scrolls automatically — hover to pause</p>
               </div>
             </div>
 
             {categoriesLoading ? (
               <div className="flex gap-rb-4 overflow-hidden py-rb-2">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="flex w-[5.5rem] shrink-0 flex-col items-center gap-rb-2">
-                    <div className="h-[72px] w-[72px] animate-pulse rounded-full bg-muted" />
-                    <div className="h-3 w-14 animate-pulse rounded bg-muted" />
+                  <div key={i} className="flex w-[3.5rem] shrink-0 flex-col items-center gap-1 sm:w-[5.25rem] sm:gap-rb-2">
+                    <div className="h-11 w-11 animate-pulse rounded-full bg-muted sm:h-[68px] sm:w-[68px]" />
+                    <div className="h-3 w-10 animate-pulse rounded bg-muted" />
                   </div>
                 ))}
               </div>
@@ -261,21 +215,65 @@ const Index = () => {
               <CategoryMarquee categories={categories} onCategoryClick={handleCategoryClick} />
             )}
           </div>
-        </section>
+        </motion.section>
+
+        <ServiceCards />
+
+        {!topOffersLoading && topOffers.length > 0 ? (
+          <motion.section
+            className="mt-rb-6 px-rb-4 md:px-6 lg:px-8 xl:px-10"
+            aria-labelledby="top-offers-heading"
+            initial={reduceMotion ? false : { opacity: 0, y: 22 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="flex items-end justify-between gap-rb-3">
+              <div>
+                <h2 id="top-offers-heading" className="font-heading text-xl font-bold text-gray-900 md:text-2xl">
+                  Top offers near you
+                </h2>
+                <p className="mt-rb-1 text-xs text-muted-foreground">Swipe or auto-scrolls</p>
+              </div>
+              {showSeeAllOffers ? (
+                <button
+                  type="button"
+                  onClick={() => navigate("/offers")}
+                  className="rb-focus-ring shrink-0 rounded-full border border-brand-orange/30 bg-white px-3 py-1.5 text-sm font-semibold text-brand-deep shadow-sm transition-all duration-200 hover:bg-brand-soft hover:shadow-md"
+                >
+                  See all
+                </button>
+              ) : null}
+            </div>
+            <div className="mt-rb-4">
+              <HomeOffersAutoGrid offers={topOffers} onOfferClick={handleTopOfferClick} />
+            </div>
+          </motion.section>
+        ) : null}
 
         <div className="mt-rb-5 border-t border-gray-100 px-rb-4 md:px-6 lg:px-8 xl:px-10" />
 
-        <section className="mt-rb-5 px-rb-4 md:px-6 lg:px-8 xl:px-10" aria-labelledby="nearby-heading">
+        <motion.section
+          className="mt-rb-5 px-rb-4 md:px-6 lg:px-8 xl:px-10"
+          aria-labelledby="nearby-heading"
+          initial={reduceMotion ? false : { opacity: 0, y: 22 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        >
           <div className="flex items-center justify-between gap-rb-3">
-            <h2 id="nearby-heading" className="text-xl font-bold text-gray-900">
-              Nearby Restaurants
-            </h2>
+            <div>
+              <h2 id="nearby-heading" className="font-heading text-xl font-bold text-gray-900">
+                Popular near you
+              </h2>
+              <p className="mt-rb-1 text-xs text-muted-foreground">Top restaurants in your area</p>
+            </div>
             <button
               type="button"
               onClick={() => navigate("/restaurants")}
               className="rb-focus-ring text-sm font-medium text-primary hover:underline"
             >
-              See all
+              View all
             </button>
           </div>
           <CityFilterHint show={cityFilterUnconfirmed} className="mt-rb-3" />
@@ -326,7 +324,7 @@ const Index = () => {
               ) : null}
             </>
           )}
-        </section>
+        </motion.section>
       </div>
     </AppLayout>
   );

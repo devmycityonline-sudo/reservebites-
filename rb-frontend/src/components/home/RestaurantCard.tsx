@@ -17,7 +17,7 @@ export const RESTAURANT_CARD_GRID_CLASS =
 
 /** Shorter shared media frame used on every restaurant card image. */
 export const RESTAURANT_CARD_MEDIA_CLASS =
-  "relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-muted";
+  "relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-muted";
 
 const RESTAURANT_CARD_IMG_CLASS =
   "home-img-zoom absolute inset-0 h-full w-full object-cover object-center";
@@ -53,7 +53,7 @@ function resolveEtaMinutes(restaurant: CustomerRestaurantCard): number | null {
 
 export function RestaurantCardSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cn("h-full overflow-hidden rounded-xl border bg-card", className)}>
+    <div className={cn("h-full overflow-hidden rounded-2xl border bg-card", className)}>
       <div className={cn(RESTAURANT_CARD_MEDIA_CLASS, "animate-pulse")} />
       <div className="space-y-2 p-3">
         <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
@@ -89,9 +89,9 @@ const RestaurantCard = ({
         <RestaurantFavoriteButton restaurantId={restaurant.id} className="z-20" />
         <Link
           to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}
-          className="block h-full rb-focus-ring rounded-xl"
+          className="block h-full rb-focus-ring rounded-2xl"
         >
-          <div className="home-card-lift relative flex h-full flex-col overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
+          <div className="home-card-lift home-shine relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card hover:shadow-xl hover:shadow-brand-orange/15">
             <div className={RESTAURANT_CARD_MEDIA_CLASS}>
               <img
                 src={image}
@@ -164,8 +164,8 @@ const RestaurantCard = ({
   const { id, name, cuisine, rating, priceRange, deliveryTime, distance, image, offer } = restaurant;
 
   return (
-    <Link to={`/restaurant/${id}`} className="group block h-full rb-focus-ring rounded-xl">
-      <div className="home-card-lift relative flex h-full flex-col overflow-hidden rounded-xl border bg-card hover:shadow-lg hover:shadow-brand-orange/10">
+    <Link to={`/restaurant/${id}`} className="group block h-full rb-focus-ring rounded-2xl">
+      <div className="home-card-lift home-shine relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card hover:shadow-xl hover:shadow-brand-orange/15">
         <div className={RESTAURANT_CARD_MEDIA_CLASS}>
           <img
             src={image}

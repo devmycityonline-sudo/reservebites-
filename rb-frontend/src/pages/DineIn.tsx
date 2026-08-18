@@ -3,17 +3,17 @@ import {
   ArrowLeft,
   ArrowRight,
   BriefcaseBusiness,
+  CalendarDays,
   ChevronDown,
   Clock3,
-  CalendarDays,
   Crown,
   Gift,
   Heart,
   ListFilter,
   PawPrint,
   Percent,
-  Sparkles,
   ScanLine,
+  Sparkles,
   Trees,
   Users,
 } from "lucide-react";
@@ -386,7 +386,7 @@ const DineIn = () => {
         </div>
 
         <div className="container max-w-7xl px-4 pb-12 md:px-6">
-          <section className="relative mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mt-4 md:h-[260px] md:rounded-3xl lg:h-[280px]">
+          <section className="relative mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mt-4 md:h-[240px] md:rounded-3xl lg:h-[250px]">
             <img
               src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop"
               alt="Top dining restaurants"

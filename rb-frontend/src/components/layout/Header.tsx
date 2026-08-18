@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Search, MapPin, ShoppingCart, Loader2, Navigation, ChevronDown, UserCircle, X } from "lucide-react";
+import { Search, MapPin, ShoppingCart, Loader2, Navigation, ChevronDown, UserCircle, X, SlidersHorizontal } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -188,6 +188,7 @@ const Header = () => {
 
   const locationLabel =
     status === "loading" ? "Detecting..." : location ? location.area : "Set Location";
+  const locationCity = location?.city && location.city !== location.area ? location.city : null;
 
   const handleProfileLogout = () => {
     if (activeRole && activeRole !== "customer") {
@@ -293,7 +294,7 @@ const Header = () => {
 
           {/* <div ref={dropdownRef} className="relative w-full md:w-auto md:max-w-[200px] md:shrink-0">*/}
           <div className="flex items-center gap-2 md:contents md:ml-0">
-            <div ref={dropdownRef} className="relative w-auto md:w-auto md:max-w-[200px] md:shrink-0 shrink-0">
+            <div ref={dropdownRef} className="relative w-auto md:w-auto md:max-w-[280px] md:shrink-0 shrink-0">
               {locationOpen ? (
                 <div className="flex items-center gap-1.5">
                   <MapPin className="h-4 w-4 text-primary shrink-0" />
@@ -320,9 +321,23 @@ const Header = () => {
                   {status === "loading" ? (
                     <Loader2 className="h-4 w-4 text-primary animate-spin shrink-0" />
                   ) : (
-                    <MapPin className="h-4 w-4 text-primary shrink-0" />
+                    <MapPin className="h-4 w-4 text-brand-orange shrink-0" />
                   )}
-                  <span className="font-semibold text-foreground truncate text-sm">{locationLabel}</span>
+                  <span className="min-w-0 text-left">
+                    {location && status !== "loading" ? (
+                      <>
+                        <span className="block text-[10px] font-medium leading-none text-muted-foreground">
+                          Deliver to
+                        </span>
+                        <span className="mt-0.5 block truncate text-sm font-semibold text-foreground">
+                          {locationLabel}
+                          {locationCity ? `, ${locationCity}` : ""}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="font-semibold text-foreground truncate text-sm">{locationLabel}</span>
+                    )}
+                  </span>
                   <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 </button>
               )}
@@ -404,16 +419,25 @@ const Header = () => {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search restaurants, dishes..."
-                  className="home-search-input w-full rounded-full border border-gray-200 bg-gray-50 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm transition-all duration-200 focus:border-green-500 focus:ring-2 focus:ring-green-100 md:bg-white/60 md:backdrop-blur-sm"
+                  placeholder="Search for 'Biryani' or 'Pizza'..."
+                  className="home-search-input w-full rounded-full border border-gray-200 bg-white px-4 py-2.5 pl-10 pr-11 text-sm font-medium shadow-sm transition-all duration-200 focus:border-brand-orange focus:ring-2 focus:ring-brand-orange/15"
                 />
-                {searchTerm.trim().length > 0 && (
+                {searchTerm.trim().length > 0 ? (
                   <button
                     type="button"
                     onClick={clearHeaderSearch}
                     className="absolute right-3 top-1/2 -translate-y-1/2 shrink-0 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Search filters"
+                    onClick={() => navigate("/search")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 shrink-0 text-brand-orange"
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
                   </button>
                 )}
               </div>
@@ -423,22 +447,31 @@ const Header = () => {
 
           {/* Search — desktop only, right side before auth */}
           <form onSubmit={handleSearchSubmit} className="ml-auto hidden md:block">
-            <div className="group/search relative w-56 lg:w-72">
+            <div className="group/search relative w-56 lg:w-80">
               <Search className="home-search-icon pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search restaurants..."
-                className="home-search-input w-full rounded-full border border-gray-200 bg-gray-50 px-4 py-2 pl-10 pr-10 text-sm font-medium shadow-sm outline-none transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/10"
+                placeholder="Search for 'Biryani' or 'Pizza'..."
+                className="home-search-input w-full rounded-full border border-gray-200 bg-white px-4 py-2.5 pl-10 pr-11 text-sm font-medium shadow-sm outline-none transition-all duration-200 focus:border-brand-orange focus:ring-2 focus:ring-brand-orange/15"
               />
-              {searchTerm.trim().length > 0 && (
+              {searchTerm.trim().length > 0 ? (
                 <button
                   type="button"
                   onClick={clearHeaderSearch}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Search filters"
+                  onClick={() => navigate("/search")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-orange"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
                 </button>
               )}
             </div>
@@ -483,7 +516,7 @@ const Header = () => {
       </header>
 
       {/* Reserve space for the fixed header (taller on mobile: logo row + location/search row) */}
-      <div aria-hidden className="h-[7.25rem] md:h-[4.5rem] shrink-0" />
+      <div aria-hidden className="h-[7.75rem] md:h-[4.75rem] shrink-0" />
 
     </>
   );

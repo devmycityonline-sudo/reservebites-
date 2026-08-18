@@ -284,10 +284,23 @@ class PublicMarketplaceOfferSerializer(OfferPublicSerializer):
         return branch.id if branch else None
 
     def get_imageUrl(self, obj):
-        from rb.customer_serializers import _restaurant_cover_image
+        from rb.customer_serializers import _absolute_media_url, _restaurant_cover_image
+        from rb.offer_display import resolve_offer_food_image
 
         request = self.context.get('request')
-        return _restaurant_cover_image(obj.restaurant, request)
+        food_path = resolve_offer_food_image(obj, self._display_maps())
+        if food_path:
+            url = _absolute_media_url(request, food_path)
+            if url:
+                return url
+
+        restaurant = obj.restaurant
+        for gallery in (getattr(restaurant, 'food_gallery', None), getattr(restaurant, 'restaurant_gallery', None)):
+            if gallery:
+                url = _absolute_media_url(request, gallery[0])
+                if url:
+                    return url
+        return _restaurant_cover_image(restaurant, request)
 
 
 class OfferValidateSerializer(serializers.Serializer):
