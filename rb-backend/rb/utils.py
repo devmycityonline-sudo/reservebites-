@@ -22,27 +22,48 @@ def success_list_response(data, status=200, message=''):
     return success_response(data, message=message, status=status, count=len(data))
 
 
+def _collect_validation_messages(errors, prefix=''):
+    """Recursively flatten DRF/serializer error dicts into human-readable lines."""
+    if errors is None:
+        return []
+    if isinstance(errors, str):
+        text = errors.strip()
+        return [f'{prefix}{text}' if prefix and text else text]
+    if isinstance(errors, list):
+        messages = []
+        for item in errors:
+            messages.extend(_collect_validation_messages(item, prefix))
+        return messages
+    if isinstance(errors, dict):
+        messages = []
+        for field, field_errors in errors.items():
+            if field == 'non_field_errors':
+                messages.extend(_collect_validation_messages(field_errors, prefix))
+                continue
+            field_prefix = f'{prefix}{field}: ' if prefix else f'{field}: '
+            messages.extend(_collect_validation_messages(field_errors, field_prefix))
+        return messages
+    text = str(errors).strip()
+    return [f'{prefix}{text}' if prefix and text else text]
+
+
 def _flatten_error_message(message):
     if isinstance(message, str):
         return message
     if isinstance(message, dict):
-        parts = []
-        for errors in message.values():
-            if isinstance(errors, list):
-                parts.extend(str(item) for item in errors)
-            else:
-                parts.append(str(errors))
+        parts = _collect_validation_messages(message)
         if parts:
-            return ' '.join(parts)
+            return parts[0] if len(parts) == 1 else ' '.join(parts)
     return str(message)
 
 
 def error_response(message='Request failed', status=400):
+    errors = message if isinstance(message, dict) else None
     message = _flatten_error_message(message)
-    return Response(
-        {'success': False, 'error': message, 'message': message},
-        status=status,
-    )
+    payload = {'success': False, 'error': message, 'message': message}
+    if errors is not None:
+        payload['errors'] = errors
+    return Response(payload, status=status)
 
 
 def conflict_response(message='Conflict', blockers=None, status=409):
@@ -57,12 +78,13 @@ def conflict_response(message='Conflict', blockers=None, status=409):
     return Response(payload, status=status)
 
 
-def validation_error_response(errors, message='Validation failed', status=400):
+def validation_error_response(errors, message='', status=400):
+    flat = _flatten_error_message(errors)
     return Response(
         {
             'success': False,
-            'error': message,
-            'message': message,
+            'error': flat or message or 'Validation failed',
+            'message': flat or message or 'Validation failed',
             'errors': errors,
         },
         status=status,
@@ -70,20 +92,7 @@ def validation_error_response(errors, message='Validation failed', status=400):
 
 
 def _flatten_drf_errors(body):
-    if not isinstance(body, dict):
-        return str(body)
-    if 'detail' in body:
-        detail = body['detail']
-        return detail if isinstance(detail, str) else str(detail)
-    messages = []
-    for field, errors in body.items():
-        if isinstance(errors, list):
-            for item in errors:
-                text = str(item)
-                messages.append(f'{field}: {text}' if field != 'non_field_errors' else text)
-        else:
-            messages.append(f'{field}: {errors}')
-    return messages[0] if len(messages) == 1 else ' '.join(messages)
+    return _flatten_error_message(body)
 
 
 def custom_exception_handler(exc, context):
@@ -92,11 +101,14 @@ def custom_exception_handler(exc, context):
         return response
 
     body = response.data
-    error_text = _flatten_drf_errors(body)
+    error_text = _flatten_error_message(body)
 
-    response.data = {
+    payload = {
         'success': False,
         'error': error_text,
         'message': error_text,
     }
+    if isinstance(body, dict):
+        payload['errors'] = body
+    response.data = payload
     return response

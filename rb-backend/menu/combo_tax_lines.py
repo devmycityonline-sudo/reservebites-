@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from menu.combo_services import component_line_total, compute_combo_base_price, is_combo_item
+from menu.combo_services import (
+    component_line_total,
+    compute_combo_base_price,
+    is_combo_item,
+    resolve_combo_line_quantity,
+)
 from menu.models import MenuComboComponent
 from rb.tax_engine import TaxableLineInput, TaxLineResult, q2
 from rb.tax_resolution import get_effective_tax
@@ -58,7 +63,7 @@ def build_combo_taxable_lines(
         raise ValueError('Expected a combo menu item.')
 
     combo_name = item_dict.get('menu_item_name') or menu_item.name
-    quantity = int(item_dict.get('quantity') or 1)
+    quantity = resolve_combo_line_quantity(item_dict, context=combo_name)
     item_total = q2(Decimal(str(item_dict['item_total'])))
 
     lines: list[TaxableLineInput] = []

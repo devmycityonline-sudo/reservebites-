@@ -947,9 +947,15 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       toast.error("Name and category are required");
       return;
     }
-    if (itemType === "standard" && !itemForm.base_price) {
-      toast.error("Base price is required");
-      return;
+    if (itemType === "standard") {
+      const hasSizeVariants = editingItem ? variants.length > 0 : pendingVariants.length > 0;
+      if (!hasSizeVariants) {
+        const baseNum = parseFloat(itemForm.base_price.trim());
+        if (!itemForm.base_price.trim() || !Number.isFinite(baseNum) || baseNum <= 0) {
+          toast.error("Base price is required.");
+          return;
+        }
+      }
     }
     if (itemType === "combo" && comboRows.length === 0) {
       toast.error("Add at least one combo component");

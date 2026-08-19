@@ -122,6 +122,15 @@ class ComboTaxLineTests(ComboMenuTestMixin, TestCase):
         self.assertEqual(tax_result.lines[0].tax_amount, Decimal('6.00'))
         self.assertEqual(tax_result.lines[1].tax_amount, Decimal('10.80'))
 
+    def test_build_combo_taxable_lines_rejects_explicit_zero_quantity(self):
+        with self.assertRaises(ValueError) as ctx:
+            build_combo_taxable_lines(
+                line_index=0,
+                item_dict=self._combo_line_dict(quantity=0),
+            )
+        self.assertIn('must be at least 1', str(ctx.exception))
+        self.assertIn('0', str(ctx.exception))
+
     def test_single_rate_combo_matches_previous_flat_total(self):
         fries = create_menu_item_with_tax(
             category=self.category,

@@ -135,6 +135,17 @@ class ComboCreationValidationTests(ComboMenuTestMixin, APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_validate_combo_component_rejects_explicit_zero_quantity(self):
+        from menu.combo_services import validate_combo_component_rows
+
+        with self.assertRaises(ValueError) as ctx:
+            validate_combo_component_rows(
+                branch_id=self.branch.id,
+                components_data=[{'component_item': self.burger.id, 'quantity': 0}],
+            )
+        self.assertIn('must be at least 1', str(ctx.exception))
+        self.assertIn('0', str(ctx.exception))
+
 
 class ComboCartAndOrderTests(ComboMenuTestMixin, APITestCase):
     def setUp(self):

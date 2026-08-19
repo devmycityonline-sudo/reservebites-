@@ -221,8 +221,8 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
         else:
             if components:
                 raise serializers.ValidationError({'components': 'Only combo items can include components.'})
-            if not attrs.get('base_price') and not (self.instance and self.instance.base_price):
-                raise serializers.ValidationError({'base_price': 'This field is required.'})
+            if 'base_price' not in attrs and not (self.instance and self.instance.base_price is not None):
+                raise serializers.ValidationError({'base_price': 'Base price is required.'})
 
         attrs['item_type'] = item_type
         return attrs

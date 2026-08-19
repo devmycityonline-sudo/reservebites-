@@ -120,6 +120,29 @@ type DisplayAddonGroup = {
   options: { key: string; name: string; price: string }[];
 };
 
+function parsePriceValue(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = parseFloat(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isBasePriceEmptyOrZero(value: string): boolean {
+  const parsed = parsePriceValue(value);
+  return parsed === null || parsed === 0;
+}
+
+function cheapestVariantPrice(variants: DisplayVariant[]): number | null {
+  if (variants.length === 0) return null;
+  let min: number | null = null;
+  for (const variant of variants) {
+    const parsed = parseFloat(variant.price);
+    if (!Number.isFinite(parsed)) continue;
+    if (min === null || parsed < min) min = parsed;
+  }
+  return min;
+}
+
 type FormTab = "details" | "variants" | "addons";
 
 type OwnerMenuItemDialogProps = {
@@ -264,6 +287,7 @@ const OwnerMenuItemDialog = ({
     optionKey: string;
   } | null>(null);
   const [editOptionDraft, setEditOptionDraft] = useState({ name: "", price: "" });
+  const [startingPriceSuggestionDismissed, setStartingPriceSuggestionDismissed] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -272,6 +296,7 @@ const OwnerMenuItemDialog = ({
       setComboSearch("");
       setVariantsExpanded(false);
       setExtrasExpanded(false);
+      setStartingPriceSuggestionDismissed(false);
     }
   }, [open]);
 
@@ -323,6 +348,46 @@ const OwnerMenuItemDialog = ({
   const customAddonGroups = displayAddonGroups.filter((g) => !isExtrasGroupName(g.name));
   const totalAddonCount = displayAddonGroups.reduce((n, g) => n + g.options.length, 0);
   const hasVariantsOrAddons = displayVariants.length > 0 || totalAddonCount > 0;
+  const hasSizeVariants = displayVariants.length > 0;
+  const cheapestVariant = useMemo(
+    () => cheapestVariantPrice(displayVariants),
+    [displayVariants],
+  );
+
+  useEffect(() => {
+    const parsed = parsePriceValue(itemForm.base_price);
+    if (parsed !== null && parsed > 0) {
+      setStartingPriceSuggestionDismissed(true);
+    }
+  }, [itemForm.base_price]);
+
+  const showStartingPriceSuggestion =
+    itemType === "standard" &&
+    hasSizeVariants &&
+    isBasePriceEmptyOrZero(itemForm.base_price) &&
+    !startingPriceSuggestionDismissed &&
+    cheapestVariant !== null;
+
+  const previewPriceLabel = useMemo(() => {
+    if (itemType === "combo") {
+      return effectiveBase > 0 ? `₹${finalPrice.toFixed(0)}` : "₹—";
+    }
+    const baseNum = parsePriceValue(itemForm.base_price);
+    if (hasSizeVariants && (baseNum === null || baseNum === 0) && cheapestVariant !== null) {
+      return `From ₹${cheapestVariant.toFixed(0)}`;
+    }
+    if (effectiveBase > 0) {
+      return `₹${finalPrice.toFixed(0)}`;
+    }
+    return "₹—";
+  }, [
+    itemType,
+    effectiveBase,
+    finalPrice,
+    itemForm.base_price,
+    hasSizeVariants,
+    cheapestVariant,
+  ]);
 
   useEffect(() => {
     if (open && hasVariantsOrAddons) {
@@ -813,7 +878,15 @@ const OwnerMenuItemDialog = ({
                     description="Base price and optional discount"
                   >
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Base price" required>
+                      <Field
+                        label={hasSizeVariants ? "Starting price (optional)" : "Base price"}
+                        hint={
+                          hasSizeVariants
+                            ? "You've added sizes below — customers pick an exact size and price at checkout. This is just shown as the 'starting from' price on your menu card."
+                            : undefined
+                        }
+                        required={!hasSizeVariants}
+                      >
                         <div className="relative">
                           <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                           <Input
@@ -822,10 +895,38 @@ const OwnerMenuItemDialog = ({
                             step="0.01"
                             value={itemForm.base_price}
                             onChange={(e) => setItemForm((f) => ({ ...f, base_price: e.target.value }))}
-                            placeholder="0"
+                            placeholder={hasSizeVariants ? "Optional" : "0"}
                             className="h-11 rounded-xl pl-9"
                           />
                         </div>
+                        {showStartingPriceSuggestion ? (
+                          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                            <span>Use ₹{cheapestVariant!.toFixed(0)} as starting price?</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 rounded-lg px-2.5 text-[11px]"
+                              onClick={() =>
+                                setItemForm((f) => ({
+                                  ...f,
+                                  base_price: String(cheapestVariant),
+                                }))
+                              }
+                            >
+                              Use this
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 rounded-lg px-2.5 text-[11px] text-slate-500"
+                              onClick={() => setStartingPriceSuggestionDismissed(true)}
+                            >
+                              Dismiss
+                            </Button>
+                          </div>
+                        ) : null}
                       </Field>
                       <Field label="Discount %" hint="Leave 0 for no discount">
                         <Input
@@ -1712,7 +1813,7 @@ const OwnerMenuItemDialog = ({
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">{categoryName}</p>
                 <p className="mt-2 font-heading text-lg font-bold text-orange-600">
-                  {effectiveBase > 0 ? `₹${finalPrice.toFixed(0)}` : "₹—"}
+                  {previewPriceLabel}
                   {Number(itemForm.discount_percent) > 0 && effectiveBase > 0 ? (
                     <span className="ml-1.5 text-sm font-normal text-slate-400 line-through">
                       ₹{effectiveBase.toFixed(0)}

@@ -14,6 +14,27 @@ def money(value: Decimal | int | float | str) -> Decimal:
     return Decimal(str(value)).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
+def resolve_combo_line_quantity(payload: dict, *, context: str = '') -> int:
+    """Parse quantity from a combo/component payload.
+
+    Omitted or empty quantity defaults to 1. Explicit 0 or negative values raise ValueError.
+    """
+    if 'quantity' not in payload:
+        return 1
+    value = payload.get('quantity')
+    if value is None or value == '':
+        return 1
+    try:
+        quantity = int(value)
+    except (TypeError, ValueError) as exc:
+        label = f' for {context}' if context else ''
+        raise ValueError(f'Invalid quantity{label}: {value!r}.') from exc
+    if quantity < 1:
+        label = f' for {context}' if context else ''
+        raise ValueError(f'Quantity{label} must be at least 1 (got {quantity}).')
+    return quantity
+
+
 def is_combo_item(menu_item: MenuItem | None) -> bool:
     return bool(menu_item and menu_item.item_type == MenuItem.ItemType.COMBO)
 
@@ -157,9 +178,7 @@ def validate_combo_component_rows(
         if combo_item and component_item.pk == combo_item.pk:
             raise ValueError('A combo cannot include itself as a component.')
 
-        quantity = int(raw.get('quantity') or 1)
-        if quantity < 1:
-            raise ValueError(f'Quantity for {component_item.name} must be at least 1.')
+        quantity = resolve_combo_line_quantity(raw, context=component_item.name)
 
         if component_item.pk in seen_component_ids:
             raise ValueError(f'{component_item.name} is listed more than once.')
