@@ -65,19 +65,10 @@ def filter_branches_by_service_type(qs, service_type: str):
 
 
 def filter_branches_by_menu_category(qs, category: str):
-    """Branches that have an enabled menu category matching the global category name."""
-    cleaned = (category or '').strip()
-    if not cleaned:
-        return qs
-    return qs.filter(
-        Q(menu_categories__food_category__name__iexact=cleaned)
-        | Q(menu_categories__name__iexact=cleaned),
-        menu_categories__is_active=True,
-        menu_categories__is_disabled_by_admin=False,
-    ).filter(
-        Q(menu_categories__food_category__isnull=True)
-        | Q(menu_categories__food_category__is_disabled=False)
-    )
+    """Branches with an enabled menu category matching the name and at least one sellable item."""
+    from menu.public_category_filters import filter_branches_by_menu_category as _filter
+
+    return _filter(qs, category)
 
 
 def get_public_menu_categories_for_branch(branch):

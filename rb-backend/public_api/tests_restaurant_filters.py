@@ -571,3 +571,233 @@ class PublicRestaurantDiscoveryFilterExtendedTests(TestCase):
             'has_free_delivery': 'true',
         })
         self.assertEqual(slugs, {'pizza-veg-express'})
+
+
+class CategoryBrowseListingTests(TestCase):
+    """Category browse page must not list branches with an enabled but empty category."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username='category-browse-owner',
+            email='category-browse@test.com',
+            password='pass12345',
+            role='restaurant_owner',
+        )
+        hours = {
+            day: {'is_open': True, 'open': '00:00', 'close': '23:59'}
+            for day in ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        }
+
+        from rb.models import FoodCategory
+
+        self.combo_food_category = FoodCategory.objects.create(name='Combo')
+
+        self.empty_branch_restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Bitess Third Branch',
+            slug='bitess-third-branch',
+            is_active=True,
+            approval_status='approved',
+            service_types=['delivery'],
+            city='Mumbai',
+            operating_hours=hours,
+        )
+        self.empty_branch = Branch.objects.create(
+            restaurant=self.empty_branch_restaurant,
+            name='My Third Branch',
+            branch_code='bitess-third',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours=hours,
+        )
+        MenuCategory.objects.create(
+            branch=self.empty_branch,
+            food_category=self.combo_food_category,
+            name='Combo',
+            slug='bitess-third-combo',
+            is_active=True,
+        )
+
+        self.stocked_branch_restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Combo Kitchen',
+            slug='combo-kitchen',
+            is_active=True,
+            approval_status='approved',
+            service_types=['delivery'],
+            city='Mumbai',
+            operating_hours=hours,
+        )
+        self.stocked_branch = Branch.objects.create(
+            restaurant=self.stocked_branch_restaurant,
+            name='Main',
+            branch_code='combo-kitchen-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours=hours,
+        )
+        stocked_combo_category = MenuCategory.objects.create(
+            branch=self.stocked_branch,
+            food_category=self.combo_food_category,
+            name='Combo',
+            slug='combo-kitchen-combo',
+            is_active=True,
+        )
+        create_menu_item_with_tax(
+            category=stocked_combo_category,
+            branch=self.stocked_branch,
+            name='Value Meal',
+            slug='value-meal',
+            base_price='299.00',
+            food_type=MenuItem.FoodType.VEG,
+            is_active=True,
+            is_available=True,
+        )
+
+        self.out_of_stock_only_restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Sold Out Combos',
+            slug='sold-out-combos',
+            is_active=True,
+            approval_status='approved',
+            service_types=['delivery'],
+            city='Mumbai',
+            operating_hours=hours,
+        )
+        self.out_of_stock_branch = Branch.objects.create(
+            restaurant=self.out_of_stock_only_restaurant,
+            name='Main',
+            branch_code='sold-out-combos-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours=hours,
+        )
+        oos_combo_category = MenuCategory.objects.create(
+            branch=self.out_of_stock_branch,
+            food_category=self.combo_food_category,
+            name='Combo',
+            slug='sold-out-combo',
+            is_active=True,
+        )
+        create_menu_item_with_tax(
+            category=oos_combo_category,
+            branch=self.out_of_stock_branch,
+            name='Old Combo',
+            slug='old-combo',
+            base_price='199.00',
+            food_type=MenuItem.FoodType.VEG,
+            is_active=True,
+            is_available=False,
+        )
+
+    def _category_listing_slugs(self):
+        response = self.client.get('/api/public/restaurants/', {'category': 'Combo', 'page_size': 100})
+        self.assertEqual(response.status_code, 200)
+        return {row['slug'] for row in response.data['results']}
+
+    def test_empty_enabled_category_branch_excluded_from_category_listing(self):
+        slugs = self._category_listing_slugs()
+        self.assertNotIn('bitess-third-branch', slugs)
+
+    def test_branch_with_sellable_items_included_in_category_listing(self):
+        slugs = self._category_listing_slugs()
+        self.assertIn('combo-kitchen', slugs)
+
+    def test_out_of_stock_only_branch_excluded_from_category_listing(self):
+        slugs = self._category_listing_slugs()
+        self.assertNotIn('sold-out-combos', slugs)
+
+    def test_marquee_includes_category_when_any_branch_has_sellable_items(self):
+        from public_api.services import get_public_marquee_categories
+
+        names = {row.name for row in get_public_marquee_categories(limit=50)}
+        self.assertIn('Combo', names)
+
+
+class MarqueeCategoryListingTests(TestCase):
+    """Home marquee must hide platform categories with zero sellable inventory everywhere."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username='marquee-owner',
+            email='marquee-owner@test.com',
+            password='pass12345',
+            role='restaurant_owner',
+        )
+        hours = {
+            day: {'is_open': True, 'open': '00:00', 'close': '23:59'}
+            for day in ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        }
+
+        from rb.models import FoodCategory
+
+        self.combo_food_category = FoodCategory.objects.create(name='Combo')
+        self.burger_food_category = FoodCategory.objects.create(name='Burger')
+
+        restaurant = Restaurant.objects.create(
+            owner=self.owner,
+            name='Empty Only',
+            slug='empty-only',
+            is_active=True,
+            approval_status='approved',
+            service_types=['delivery'],
+            city='Mumbai',
+            operating_hours=hours,
+        )
+        branch = Branch.objects.create(
+            restaurant=restaurant,
+            name='Main',
+            branch_code='empty-only-main',
+            city='Mumbai',
+            is_active=True,
+            is_primary=True,
+            operating_hours=hours,
+        )
+        MenuCategory.objects.create(
+            branch=branch,
+            food_category=self.combo_food_category,
+            name='Combo',
+            slug='empty-only-combo',
+            is_active=True,
+        )
+        burger_category = MenuCategory.objects.create(
+            branch=branch,
+            food_category=self.burger_food_category,
+            name='Burger',
+            slug='empty-only-burger',
+            is_active=True,
+        )
+        create_menu_item_with_tax(
+            category=burger_category,
+            branch=branch,
+            name='Classic Burger',
+            slug='classic-burger',
+            base_price='149.00',
+            food_type=MenuItem.FoodType.VEG,
+            is_active=True,
+            is_available=True,
+        )
+
+    def test_marquee_excludes_category_with_no_sellable_items_anywhere(self):
+        from public_api.services import get_public_marquee_categories
+
+        names = {row.name for row in get_public_marquee_categories(limit=50)}
+        self.assertNotIn('Combo', names)
+
+    def test_marquee_includes_category_with_sellable_items(self):
+        from public_api.services import get_public_marquee_categories
+
+        names = {row.name for row in get_public_marquee_categories(limit=50)}
+        self.assertIn('Burger', names)
+
+    def test_marquee_api_endpoint_reflects_sellable_inventory(self):
+        response = self.client.get('/api/public/home/marquee-categories/', {'limit': 50})
+        self.assertEqual(response.status_code, 200)
+        names = {row['name'] for row in response.data['results']}
+        self.assertNotIn('Combo', names)
+        self.assertIn('Burger', names)
