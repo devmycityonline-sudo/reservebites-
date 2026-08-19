@@ -5,6 +5,7 @@ from __future__ import annotations
 from django.db.models import Exists, OuterRef, Q
 
 from menu.models import MenuCategory, MenuItem
+from menu.sellability import menu_item_orderable_pricing_q
 
 
 def active_public_menu_category_q(*, prefix: str = '') -> Q:
@@ -28,9 +29,10 @@ def public_orderable_branch_q(*, prefix: str = 'branch') -> Q:
 
 
 def sellable_menu_item_q(*, prefix: str = '') -> Q:
-    """Menu item is active and available to order."""
+    """Menu item is active, available, and has a valid price for its item type."""
     field = f'{prefix}__' if prefix else ''
-    return Q(**{f'{field}is_active': True, f'{field}is_available': True})
+    availability = Q(**{f'{field}is_active': True, f'{field}is_available': True})
+    return availability & menu_item_orderable_pricing_q(prefix=prefix)
 
 
 def sellable_items_exist_for_menu_category() -> Exists:
@@ -39,9 +41,7 @@ def sellable_items_exist_for_menu_category() -> Exists:
         MenuItem.objects.filter(
             category_id=OuterRef('pk'),
             branch_id=OuterRef('branch_id'),
-            is_active=True,
-            is_available=True,
-        )
+        ).filter(sellable_menu_item_q())
     )
 
 

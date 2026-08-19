@@ -75,6 +75,8 @@ def get_public_menu_categories_for_branch(branch):
     """Active categories with at least one available menu item (customer/kiosk menus)."""
     from django.db.models import Count
 
+    from menu.public_category_filters import sellable_menu_item_q
+
     return (
         MenuCategory.objects.filter(
             branch=branch,
@@ -85,11 +87,7 @@ def get_public_menu_categories_for_branch(branch):
         .annotate(
             available_item_count=Count(
                 'items',
-                filter=Q(
-                    items__is_active=True,
-                    items__is_available=True,
-                    items__branch=branch,
-                ),
+                filter=sellable_menu_item_q(prefix='items') & Q(items__branch=branch),
                 distinct=True,
             ),
         )
@@ -488,9 +486,10 @@ class PublicMenuCategorySerializer(serializers.ModelSerializer):
         return _absolute_media_url(self.context.get('request'), obj.image) or ''
 
     def get_items(self, obj):
+        from menu.public_category_filters import sellable_menu_item_q
+
         items = obj.items.filter(
-            is_active=True,
-            is_available=True,
+            sellable_menu_item_q(),
             branch_id=obj.branch_id,
         ).prefetch_related(
             'variants', 'addon_groups__options',
@@ -776,11 +775,17 @@ class AddToCartSerializer(serializers.Serializer):
         try:
             item = MenuItem.objects.prefetch_related(
                 'combo_components__component_item',
+                'variants',
             ).get(
                 id=attrs['menu_item_id'], branch=branch, is_active=True, is_available=True
             )
         except MenuItem.DoesNotExist:
             raise serializers.ValidationError({'menu_item_id': 'Item not available at this branch.'})
+
+        from menu.sellability import UNPRICED_STANDARD_ITEM_MESSAGE, standard_item_is_orderable
+
+        if not is_combo_item(item) and not standard_item_is_orderable(item):
+            raise serializers.ValidationError({'menu_item_id': UNPRICED_STANDARD_ITEM_MESSAGE})
 
         variant = None
         if is_combo_item(item):

@@ -618,14 +618,18 @@ def find_existing_idempotent_order(user, idempotency_key):
 
 
 def validate_menu_item_for_branch(branch_id, menu_item_id):
+    from menu.sellability import UNPRICED_STANDARD_ITEM_MESSAGE, standard_item_is_orderable
+
     try:
-        item = MenuItem.objects.select_related('branch').get(pk=menu_item_id)
+        item = MenuItem.objects.select_related('branch').prefetch_related('variants').get(pk=menu_item_id)
     except MenuItem.DoesNotExist:
         return None, 'Menu item not found.'
     if item.branch_id != branch_id:
         return None, f'Menu item {item.name} does not belong to this branch.'
     if not item.is_available or not item.is_active:
         return item, f'Menu item {item.name} is currently unavailable.'
+    if not standard_item_is_orderable(item):
+        return item, UNPRICED_STANDARD_ITEM_MESSAGE
     return item, None
 
 

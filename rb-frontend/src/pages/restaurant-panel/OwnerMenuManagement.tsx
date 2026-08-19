@@ -71,6 +71,7 @@ import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { filterCategoriesByMenuSearch, filterMenuItemsBySearch } from "@/lib/menuItemSearch";
+import { buildMenuItemBasePricePayload } from "@/lib/menuItemPayload";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { useOwnerPanelContext } from "@/context/OwnerPanelContext";
 import {
@@ -947,8 +948,8 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
       toast.error("Name and category are required");
       return;
     }
+    const hasSizeVariants = editingItem ? variants.length > 0 : pendingVariants.length > 0;
     if (itemType === "standard") {
-      const hasSizeVariants = editingItem ? variants.length > 0 : pendingVariants.length > 0;
       if (!hasSizeVariants) {
         const baseNum = parseFloat(itemForm.base_price.trim());
         if (!itemForm.base_price.trim() || !Number.isFinite(baseNum) || baseNum <= 0) {
@@ -977,7 +978,12 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
         image: imageUrl,
         food_type: itemForm.food_type,
         item_type: itemType,
-        base_price: itemType === "combo" ? String(comboPreviewBase) : itemForm.base_price,
+        ...buildMenuItemBasePricePayload({
+          itemType,
+          basePriceInput: itemForm.base_price,
+          hasSizeVariants: itemType === "standard" ? hasSizeVariants : false,
+          comboPreviewBase,
+        }),
         discount_percent: itemForm.discount_percent || "0",
         is_available: itemForm.is_available,
         is_featured: itemForm.is_featured,

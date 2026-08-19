@@ -77,7 +77,17 @@ class MenuItemCreateValidationTests(APITestCase):
             MenuItemVariant.objects.filter(item=item, name='Regular', price=Decimal('199.00')).exists()
         )
 
-    def test_create_without_base_price_returns_field_specific_error(self):
+    def test_create_with_empty_base_price_string_returns_field_specific_error(self):
+        response = self.client.post(
+            f'/api/menu/branches/{self.branch.id}/items/',
+            self._create_payload(base_price=''),
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data['success'])
+        self.assertIn('base_price', response.data['error'])
+
+    def test_create_without_base_price_key_defaults_to_zero(self):
         payload = self._create_payload()
         del payload['base_price']
         response = self.client.post(
@@ -85,7 +95,31 @@ class MenuItemCreateValidationTests(APITestCase):
             payload,
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertFalse(response.data['success'])
-        self.assertIn('base_price', response.data['error'])
-        self.assertIn('base_price', response.data['errors'])
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        item = MenuItem.objects.get(pk=response.data['data']['id'])
+        self.assertEqual(item.base_price, Decimal('0'))
+
+    def test_update_accepts_relative_media_path_for_image(self):
+        item = MenuItem.objects.create(
+            branch=self.branch,
+            category=self.category,
+            name='Margherita',
+            slug='margherita',
+            base_price=Decimal('199.00'),
+            image='/media/menu/branches/1/items/margherita.jpg',
+        )
+        response = self.client.patch(
+            f'/api/menu/branches/{self.branch.id}/items/{item.id}/',
+            {
+                'name': 'Margherita',
+                'category': self.category.id,
+                'image': '/media/menu/branches/1/items/margherita.jpg',
+                'food_type': 'veg',
+                'item_type': 'standard',
+                'base_price': '199.00',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        item.refresh_from_db()
+        self.assertEqual(item.image, '/media/menu/branches/1/items/margherita.jpg')

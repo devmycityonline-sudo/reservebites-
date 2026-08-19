@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from menu.banned_words import contains_banned_word
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+from menu.sellability import reconcile_standard_item_sellability
 from menu.platform_category_utils import get_or_create_platform_menu_category
 from menu.permissions import (
     IsRestaurantOwner,
@@ -690,7 +691,11 @@ class MenuItemDetailView(APIView):
         if disabled_error:
             return disabled_error
 
+        previous_base_price = item.base_price
         item = serializer.save()
+        if 'base_price' in serializer.validated_data and item.base_price != previous_base_price:
+            reconcile_standard_item_sellability(item)
+            item.refresh_from_db()
         return success_response(MenuItemSerializer(item).data, message='Updated successfully')
 
     def patch(self, request, branch_id, pk):
@@ -712,7 +717,11 @@ class MenuItemDetailView(APIView):
         if disabled_error:
             return disabled_error
 
+        previous_base_price = item.base_price
         item = serializer.save()
+        if 'base_price' in serializer.validated_data and item.base_price != previous_base_price:
+            reconcile_standard_item_sellability(item)
+            item.refresh_from_db()
         return success_response(MenuItemSerializer(item).data, message='Updated successfully')
 
     def delete(self, request, branch_id, pk):
@@ -753,6 +762,7 @@ class MenuItemVariantListCreateView(APIView):
         if not serializer.is_valid():
             return error_response(serializer.errors, status.HTTP_400_BAD_REQUEST)
         variant = serializer.save(item=item)
+        reconcile_standard_item_sellability(item)
         return success_response(
             MenuItemVariantSerializer(variant).data,
             message='Created successfully',
@@ -794,6 +804,7 @@ class MenuItemVariantDetailView(APIView):
         item = get_owner_item_by_id(request.user, item_id)
         variant = get_object_or_404(MenuItemVariant, pk=pk, item=item)
         variant.delete()
+        reconcile_standard_item_sellability(item)
         return success_response(None, message='Deleted successfully')
 
 

@@ -170,6 +170,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
 class MenuItemWriteSerializer(serializers.ModelSerializer):
     components = MenuComboComponentWriteSerializer(many=True, required=False)
     base_price = serializers.DecimalField(max_digits=8, decimal_places=2, required=False)
+    # Accept /media/... storage paths from the read API, not only absolute http(s) URLs.
+    image = serializers.CharField(required=False, allow_blank=True, max_length=500)
 
     class Meta:
         model = MenuItem
@@ -221,8 +223,9 @@ class MenuItemWriteSerializer(serializers.ModelSerializer):
         else:
             if components:
                 raise serializers.ValidationError({'components': 'Only combo items can include components.'})
-            if 'base_price' not in attrs and not (self.instance and self.instance.base_price is not None):
-                raise serializers.ValidationError({'base_price': 'Base price is required.'})
+            if 'base_price' not in attrs:
+                if self.instance is None:
+                    attrs['base_price'] = Decimal('0')
 
         attrs['item_type'] = item_type
         return attrs
@@ -356,6 +359,8 @@ class AdminMenuCategoryModerationSerializer(serializers.ModelSerializer):
 
 class MenuCategoryWriteSerializer(serializers.ModelSerializer):
     """Owner updates for custom branch categories (not platform-linked)."""
+    image = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
     class Meta:
         model = MenuCategory
         fields = ('name', 'description', 'image', 'sort_order', 'is_active')

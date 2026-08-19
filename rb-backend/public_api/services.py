@@ -82,6 +82,7 @@ def get_public_branch_menu(branch):
     """
     from django.db.models import Prefetch
     from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
+    from menu.public_category_filters import sellable_menu_item_q
 
     active_options = AddOnOption.objects.filter(is_active=True).order_by('sort_order', 'id')
     active_addon_groups = (
@@ -92,11 +93,8 @@ def get_public_branch_menu(branch):
     active_variants = MenuItemVariant.objects.filter(is_active=True).order_by('sort_order', 'id')
     # Prefetch only sellable items so category.items.all() does not re-query / leak unavailable rows.
     available_items = (
-        MenuItem.objects.filter(
-            branch=branch,
-            is_active=True,
-            is_available=True,
-        )
+        MenuItem.objects.filter(branch=branch)
+        .filter(sellable_menu_item_q())
         .select_related('category')
         .prefetch_related(
             Prefetch('variants', queryset=active_variants),
@@ -115,11 +113,7 @@ def get_public_branch_menu(branch):
         .annotate(
             available_item_count=Count(
                 'items',
-                filter=Q(
-                    items__is_active=True,
-                    items__is_available=True,
-                    items__branch=branch,
-                ),
+                filter=sellable_menu_item_q(prefix='items') & Q(items__branch=branch),
                 distinct=True,
             ),
         )
