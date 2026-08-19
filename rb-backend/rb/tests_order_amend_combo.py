@@ -131,7 +131,11 @@ class ComboOrderAmendTests(ComboMenuTestMixin, TestCase):
         line.refresh_from_db()
         self.assertEqual(line.quantity, 2)
         self.assertEqual(line.item_status, OrderItem.ItemStatus.ACTIVE)
-        self.assertEqual(line.components_snapshot, original_snapshot)
+        for original, updated in zip(original_snapshot, line.components_snapshot):
+            self.assertEqual(original['name'], updated['name'])
+            self.assertEqual(original['unit_price'], updated['unit_price'])
+            self.assertEqual(original['quantity'], updated['quantity'])
+        self.assertIn('tax_amount', line.components_snapshot[0])
 
     def test_format_kot_line_includes_combo_sub_lines(self):
         order = self._create_confirmed_pos_order()

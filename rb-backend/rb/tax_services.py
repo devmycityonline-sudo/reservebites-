@@ -30,9 +30,28 @@ def write_tax_audit(*, tax_category=None, action, old_value=None, new_value=None
 
 
 def build_tax_lines_from_cart_items(cart_items) -> list[TaxableLineInput]:
+    from menu.combo_services import get_combo_unit_price, is_combo_item, money
+    from menu.combo_tax_lines import build_combo_taxable_lines
+
     lines: list[TaxableLineInput] = []
     for index, ci in enumerate(cart_items):
         menu_item = ci.menu_item
+        if is_combo_item(menu_item):
+            unit_price = get_combo_unit_price(menu_item)
+            item_total = money(unit_price * ci.quantity)
+            lines.extend(
+                build_combo_taxable_lines(
+                    line_index=index,
+                    item_dict={
+                        'menu_item': menu_item,
+                        'menu_item_name': menu_item.name,
+                        'item_total': item_total,
+                        'quantity': ci.quantity,
+                    },
+                )
+            )
+            continue
+
         variant = getattr(ci, 'variant', None)
         tax_cat_id = resolve_item_tax_category_id(menu_item=menu_item, variant=variant)
         name = menu_item.name
@@ -60,9 +79,16 @@ def _cart_line_total(ci) -> Decimal:
 
 def build_tax_lines_from_order_item_dicts(line_dicts) -> list[TaxableLineInput]:
     """line_dicts: list with menu_item, variant?, item_total, quantity, menu_item_name."""
+    from menu.combo_services import is_combo_item
+    from menu.combo_tax_lines import build_combo_taxable_lines
+
     lines: list[TaxableLineInput] = []
     for index, item in enumerate(line_dicts):
         menu_item = item.get('menu_item')
+        if menu_item is not None and is_combo_item(menu_item):
+            lines.extend(build_combo_taxable_lines(line_index=index, item_dict=item))
+            continue
+
         variant = item.get('variant')
         tax_cat_id = None
         if menu_item is not None:

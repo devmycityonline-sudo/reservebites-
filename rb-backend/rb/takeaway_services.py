@@ -304,12 +304,24 @@ def discount_pools_from_offer(offer, discount_amount: Decimal) -> tuple[Decimal,
 
 def apply_line_tax_snapshots(order_items_qs_or_list, tax_result):
     """Match tax_result.lines (non-fee) onto created OrderItems by index order."""
+    from menu.combo_tax_lines import (
+        component_tax_lines_for_order_index,
+        enrich_components_snapshot_with_tax,
+        group_item_tax_lines,
+    )
     from rb.tax_engine import mark_tax_versions_used
     from rb.tax_services import apply_tax_line_to_order_item
 
     item_lines = [line for line in tax_result.lines if not line.is_fee]
+    grouped_lines = group_item_tax_lines(item_lines)
     items = list(order_items_qs_or_list)
-    for order_item, line in zip(items, item_lines):
+    for order_index, (order_item, line) in enumerate(zip(items, grouped_lines)):
+        comp_lines = component_tax_lines_for_order_index(item_lines, order_index)
+        if comp_lines and order_item.components_snapshot:
+            order_item.components_snapshot = enrich_components_snapshot_with_tax(
+                order_item.components_snapshot,
+                comp_lines,
+            )
         apply_tax_line_to_order_item(order_item, line)
         order_item.save()
     mark_tax_versions_used([line.tax_version_id for line in tax_result.lines], when=tax_result.as_of)

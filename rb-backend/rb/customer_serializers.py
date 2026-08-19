@@ -1490,8 +1490,22 @@ class PlaceOrderSerializer(serializers.Serializer):
             order.save()
 
             created_items = []
+            from menu.combo_tax_lines import (
+                component_tax_lines_for_order_index,
+                enrich_components_snapshot_with_tax,
+                group_item_tax_lines,
+            )
+
             item_tax_lines = [line for line in tax_result.lines if not line.is_fee]
-            for item_data, tax_line in zip(order_items_data, item_tax_lines):
+            grouped_tax_lines = group_item_tax_lines(item_tax_lines)
+            for order_index, (item_data, tax_line) in enumerate(zip(order_items_data, grouped_tax_lines)):
+                components_snapshot = item_data.get('components_snapshot')
+                comp_lines = component_tax_lines_for_order_index(item_tax_lines, order_index)
+                if comp_lines and components_snapshot:
+                    components_snapshot = enrich_components_snapshot_with_tax(
+                        components_snapshot,
+                        comp_lines,
+                    )
                 oi = OrderItem.objects.create(
                     order=order,
                     menu_item=item_data['menu_item'],
@@ -1502,7 +1516,7 @@ class PlaceOrderSerializer(serializers.Serializer):
                     unit_price=item_data['unit_price'],
                     addons_snapshot=item_data.get('addons_snapshot', []),
                     addons_total=item_data.get('addons_total', 0),
-                    components_snapshot=item_data.get('components_snapshot'),
+                    components_snapshot=components_snapshot,
                     item_total=item_data['item_total'],
                     special_instructions=item_data.get('special_instructions', ''),
                 )

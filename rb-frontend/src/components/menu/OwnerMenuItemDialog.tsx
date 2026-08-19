@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   IndianRupee,
   Layers,
   Loader2,
+  Minus,
   Package,
   Pencil,
   Plus,
+  Search,
   Sparkles,
   Star,
   Trash2,
@@ -91,6 +94,21 @@ export const itemToForm = (item: MenuItem): ItemFormState => ({
 export const DEFAULT_EXTRAS_GROUP_NAME = "Extras";
 
 const isExtrasGroupName = (name: string) => name.trim().toLowerCase() === "extras";
+
+type TaxDisplay = {
+  tax_category_name?: string | null;
+  rate_label?: string | null;
+  warning?: string | null;
+};
+
+function formatTaxBadgeLabel(taxDisplay?: TaxDisplay | null): string | null {
+  if (!taxDisplay?.tax_category_name) return null;
+  const nameMatch = taxDisplay.tax_category_name.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (nameMatch) return `Tax: ${nameMatch[1]}% GST (set automatically)`;
+  const igstMatch = taxDisplay.rate_label?.match(/IGST ([\d.]+)%/);
+  if (igstMatch) return `Tax: ${igstMatch[1]}% GST (set automatically)`;
+  return `Tax: ${taxDisplay.tax_category_name} (set automatically)`;
+}
 
 import { FoodTypeIcon, FOOD_TYPE_OPTIONS } from "@/components/menu/FoodTypeIcon";
 
@@ -231,6 +249,10 @@ const OwnerMenuItemDialog = ({
 }: OwnerMenuItemDialogProps) => {
   const [formTab, setFormTab] = useState<FormTab>("details");
   const [showAdvancedAddons, setShowAdvancedAddons] = useState(false);
+  const [variantsExpanded, setVariantsExpanded] = useState(false);
+  const [extrasExpanded, setExtrasExpanded] = useState(false);
+  const [comboSearch, setComboSearch] = useState("");
+  const [bundlePriceDraft, setBundlePriceDraft] = useState("");
   const [editingVariantKey, setEditingVariantKey] = useState<string | null>(null);
   const [editVariantDraft, setEditVariantDraft] = useState({
     name: "",
@@ -242,14 +264,14 @@ const OwnerMenuItemDialog = ({
     optionKey: string;
   } | null>(null);
   const [editOptionDraft, setEditOptionDraft] = useState({ name: "", price: "" });
-  const [pickerItemId, setPickerItemId] = useState("");
-  const [pickerQty, setPickerQty] = useState("1");
-  const [pickerVariant, setPickerVariant] = useState("");
 
   useEffect(() => {
     if (!open) {
       setEditingVariantKey(null);
       setEditingOptionRef(null);
+      setComboSearch("");
+      setVariantsExpanded(false);
+      setExtrasExpanded(false);
     }
   }, [open]);
 
@@ -278,52 +300,121 @@ const OwnerMenuItemDialog = ({
     return Math.max(0, effectiveBase * (1 - disc / 100));
   }, [effectiveBase, itemForm.discount_percent]);
 
+  useEffect(() => {
+    if (itemType === "combo" && comboBasePrice > 0) {
+      const disc = parseFloat(itemForm.discount_percent) || 0;
+      setBundlePriceDraft(String(Math.round(comboBasePrice * (1 - disc / 100))));
+    } else if (itemType === "combo") {
+      setBundlePriceDraft("");
+    }
+  }, [itemType, comboBasePrice]);
+
   const categoryName =
     selectableCategories.find((c) => String(c.id) === itemForm.category)?.name ?? "—";
+
+  const isComboNamedCategory = useMemo(() => {
+    const selected = selectableCategories.find((c) => String(c.id) === itemForm.category);
+    return selected?.name.trim().toLowerCase() === "combo";
+  }, [selectableCategories, itemForm.category]);
+
+  const showComboCategoryHint = itemType === "standard" && isComboNamedCategory;
 
   const extrasGroup = displayAddonGroups.find((g) => isExtrasGroupName(g.name));
   const customAddonGroups = displayAddonGroups.filter((g) => !isExtrasGroupName(g.name));
   const totalAddonCount = displayAddonGroups.reduce((n, g) => n + g.options.length, 0);
+  const hasVariantsOrAddons = displayVariants.length > 0 || totalAddonCount > 0;
+
+  useEffect(() => {
+    if (open && hasVariantsOrAddons) {
+      setVariantsExpanded(displayVariants.length > 0);
+      setExtrasExpanded(totalAddonCount > 0);
+    }
+  }, [open, hasVariantsOrAddons, displayVariants.length, totalAddonCount]);
+
+  const taxBadgeLabel = useMemo(() => {
+    if (editingItem?.tax_display?.tax_category_name) {
+      return formatTaxBadgeLabel(editingItem.tax_display as TaxDisplay);
+    }
+    if (itemForm.category) {
+      return "Tax: set automatically from category";
+    }
+    return null;
+  }, [editingItem, itemForm.category]);
+
+  const comboSavings = comboBasePrice - finalPrice;
+  const comboSavingsPercent =
+    comboBasePrice > 0 ? Math.round((comboSavings / comboBasePrice) * 100) : 0;
+
+  const filteredComboItems = useMemo(() => {
+    const query = comboSearch.trim().toLowerCase();
+    return standardMenuItems
+      .filter((entry) => entry.id !== editingItem?.id)
+      .filter((entry) => {
+        if (!query) return true;
+        const categoryLabel = (categoryNameById[entry.category] ?? "").toLowerCase();
+        return entry.name.toLowerCase().includes(query) || categoryLabel.includes(query);
+      });
+  }, [categoryNameById, comboSearch, editingItem?.id, standardMenuItems]);
 
   const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] =
     itemType === "combo"
-      ? [{ id: "details", label: "Combo details", icon: <UtensilsCrossed className="h-4 w-4" /> }]
-      : [
-          { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
-          {
-            id: "variants",
-            label: "Variants",
-            icon: <Layers className="h-4 w-4" />,
-            count: displayVariants.length,
-          },
-          {
-            id: "addons",
-            label: "Add-ons",
-            icon: <Package className="h-4 w-4" />,
-            count: totalAddonCount,
-          },
-        ];
+      ? [{ id: "details", label: "Meal bundle", icon: <UtensilsCrossed className="h-4 w-4" /> }]
+      : hasVariantsOrAddons
+        ? [
+            { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
+            {
+              id: "variants",
+              label: "Size options",
+              icon: <Layers className="h-4 w-4" />,
+              count: displayVariants.length,
+            },
+            {
+              id: "addons",
+              label: "Extras",
+              icon: <Package className="h-4 w-4" />,
+              count: totalAddonCount,
+            },
+          ]
+        : [{ id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> }];
 
-  const pickerItem = pickerItemId
-    ? standardMenuItems.find((entry) => entry.id === Number(pickerItemId))
-    : undefined;
+  const addComboComponent = (menuItem: MenuItem, variantId: number | null = null) => {
+    setComboRows((prev) => {
+      const existing = prev.find(
+        (row) => row.component_item === menuItem.id && row.variant === variantId,
+      );
+      if (existing) {
+        return prev.map((row) =>
+          row.tempId === existing.tempId ? { ...row, quantity: row.quantity + 1 } : row,
+        );
+      }
+      return [
+        ...prev,
+        {
+          tempId: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          component_item: menuItem.id,
+          quantity: 1,
+          variant: variantId,
+        },
+      ];
+    });
+  };
 
-  const addComboRow = () => {
-    if (!pickerItem) return;
-    const qty = Math.max(1, parseInt(pickerQty, 10) || 1);
-    const variantId = pickerVariant ? Number(pickerVariant) : null;
-    setComboRows((prev) => [
-      ...prev,
-      {
-        tempId: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        component_item: pickerItem.id,
-        quantity: qty,
-        variant: variantId,
-      },
-    ]);
-    setPickerItemId("");
-    setPickerQty("1");
-    setPickerVariant("");
+  const updateComboRowQuantity = (tempId: string, delta: number) => {
+    setComboRows((prev) =>
+      prev
+        .map((row) =>
+          row.tempId === tempId ? { ...row, quantity: Math.max(1, row.quantity + delta) } : row,
+        )
+        .filter((row) => row.quantity > 0),
+    );
+  };
+
+  const handleBundlePriceChange = (raw: string) => {
+    setBundlePriceDraft(raw);
+    const price = parseFloat(raw);
+    if (!Number.isFinite(price) || comboBasePrice <= 0) return;
+    const discount = Math.max(0, Math.min(100, (1 - price / comboBasePrice) * 100));
+    setItemForm((form) => ({ ...form, discount_percent: discount.toFixed(2) }));
   };
 
   return (
@@ -347,8 +438,8 @@ const OwnerMenuItemDialog = ({
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {itemType === "combo"
-                ? "Bundle standard items into a fixed combo with auto-calculated pricing."
-                : "Set pricing, food type, variants and add-ons — like a POS menu builder."}
+                ? "Combine dishes your customers already order into one meal bundle."
+                : "Set pricing, food type, and optional sizes or extras."}
             </p>
             {!editingItem ? (
               <p className="mt-2 text-xs font-medium text-orange-700/90">
@@ -405,7 +496,11 @@ const OwnerMenuItemDialog = ({
                     </Field>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Category" required>
+                      <Field
+                        label="Category"
+                        required
+                        hint="This decides where customers find your item"
+                      >
                         <Select
                           value={itemForm.category}
                           onValueChange={(v) => setItemForm((f) => ({ ...f, category: v }))}
@@ -413,7 +508,7 @@ const OwnerMenuItemDialog = ({
                           <SelectTrigger className="h-11 rounded-xl">
                             <SelectValue placeholder="Select category" />
                           </SelectTrigger>
-                          <SelectContent>
+                          <SelectContent className="max-h-72">
                             {selectableCategories.map((c) => (
                               <SelectItem key={c.id} value={String(c.id)}>
                                 {c.name}
@@ -421,29 +516,17 @@ const OwnerMenuItemDialog = ({
                             ))}
                           </SelectContent>
                         </Select>
-                      </Field>
-                      <Field
-                        label="Tax category"
-                        hint="Platform-managed GST. Owners cannot change this rate."
-                      >
-                        <Input
-                          readOnly
-                          className="h-11 rounded-xl bg-slate-50"
-                          value={
-                            editingItem?.tax_display?.tax_category_name
-                              ? `${editingItem.tax_display.tax_category_name}${
-                                  editingItem.tax_display.rate_label
-                                    ? ` · ${editingItem.tax_display.rate_label}`
-                                    : ""
-                                }`
-                              : "Assigned from platform category on save"
-                          }
-                          title="Tax rates are controlled by the platform admin"
-                        />
-                        {editingItem?.tax_display?.warning ? (
-                          <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                            {editingItem.tax_display.warning}
-                          </p>
+                        {taxBadgeLabel ? (
+                          <div className="pt-1">
+                            <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                              {taxBadgeLabel}
+                            </span>
+                            {editingItem?.tax_display?.warning ? (
+                              <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                                {editingItem.tax_display.warning}
+                              </p>
+                            ) : null}
+                          </div>
                         ) : null}
                       </Field>
                     </div>
@@ -469,8 +552,8 @@ const OwnerMenuItemDialog = ({
                       </div>
                     </Field>
 
-                    <Field label="Item type">
-                      <div className="grid grid-cols-2 gap-2">
+                    <Field label="What kind of item is this?">
+                      <div className="grid grid-cols-2 gap-3">
                         <button
                           type="button"
                           disabled={Boolean(editingItem)}
@@ -479,14 +562,22 @@ const OwnerMenuItemDialog = ({
                             setFormTab("details");
                           }}
                           className={cn(
-                            "rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all",
+                            "rounded-xl border-2 px-3 py-3 text-left transition-all",
                             itemType === "standard"
-                              ? "border-orange-500 bg-orange-50 text-orange-800"
-                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300",
+                              ? "border-orange-500 bg-orange-50"
+                              : "border-slate-200 bg-slate-50 hover:border-slate-300",
                             editingItem && "cursor-not-allowed opacity-60",
                           )}
                         >
-                          Standard item
+                          <p
+                            className={cn(
+                              "text-sm font-semibold",
+                              itemType === "standard" ? "text-orange-800" : "text-slate-700",
+                            )}
+                          >
+                            Single dish
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">One item, sold on its own.</p>
                         </button>
                         <button
                           type="button"
@@ -496,122 +587,232 @@ const OwnerMenuItemDialog = ({
                             setFormTab("details");
                           }}
                           className={cn(
-                            "rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all",
+                            "rounded-xl border-2 px-3 py-3 text-left transition-all",
                             itemType === "combo"
-                              ? "border-orange-500 bg-orange-50 text-orange-800"
-                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300",
+                              ? "border-orange-500 bg-orange-50"
+                              : "border-slate-200 bg-slate-50 hover:border-slate-300",
                             editingItem && "cursor-not-allowed opacity-60",
                           )}
                         >
-                          Combo
+                          <p
+                            className={cn(
+                              "text-sm font-semibold",
+                              itemType === "combo" ? "text-orange-800" : "text-slate-700",
+                            )}
+                          >
+                            Meal bundle
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Multiple items sold together at one price.
+                          </p>
                         </button>
                       </div>
+                      {showComboCategoryHint ? (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          Heads up — 'Combo' is usually for meal bundles. Switch to 'Meal bundle'
+                          below if this item is a bundle of multiple dishes.
+                        </p>
+                      ) : null}
                     </Field>
                   </div>
                 </SectionCard>
 
                 {itemType === "combo" ? (
                   <SectionCard
-                    title="Combo components"
-                    description="Pick standard menu items — price is summed automatically"
+                    title="Build your meal bundle"
+                    description="Tap items from your menu to include — we'll total them up for you"
                   >
                     <div className="space-y-4">
-                      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
-                        <Select value={pickerItemId} onValueChange={setPickerItemId}>
-                          <SelectTrigger className="h-11 rounded-xl">
-                            <SelectValue placeholder="Select menu item" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {standardMenuItems
-                              .filter((entry) => entry.id !== editingItem?.id)
-                              .map((entry) => (
-                                <SelectItem key={entry.id} value={String(entry.id)}>
-                                  {(categoryNameById[entry.category] ?? "Uncategorized") + ": " + entry.name}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <Input
-                          type="number"
-                          min="1"
-                          value={pickerQty}
-                          onChange={(e) => setPickerQty(e.target.value)}
-                          className="h-11 w-20 rounded-xl"
-                          aria-label="Component quantity"
+                          value={comboSearch}
+                          onChange={(e) => setComboSearch(e.target.value)}
+                          placeholder="Search your dishes…"
+                          className="h-11 rounded-xl pl-9"
                         />
-                        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={addComboRow}>
-                          <Plus className="mr-1 h-4 w-4" />
-                          Add
-                        </Button>
                       </div>
-                      {pickerItem && pickerItem.variants.length > 0 ? (
-                        <Field label="Fixed variant" hint="Optional — lock size for this component">
-                          <Select value={pickerVariant} onValueChange={setPickerVariant}>
-                            <SelectTrigger className="h-11 rounded-xl">
-                              <SelectValue placeholder="Base / default price" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="">Base price</SelectItem>
-                              {pickerItem.variants.map((variant) => (
-                                <SelectItem key={variant.id} value={String(variant.id)}>
-                                  {variant.name} — ₹{parseFloat(variant.price).toFixed(0)}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </Field>
-                      ) : null}
+
                       {comboRows.length > 0 ? (
-                        <ul className="divide-y rounded-xl border border-slate-200">
-                          {comboRows.map((row) => {
-                            const component = standardMenuItems.find((entry) => entry.id === row.component_item);
-                            const variant = row.variant
-                              ? component?.variants.find((entry) => entry.id === row.variant)
-                              : null;
+                        <div className="rounded-xl border border-orange-100 bg-orange-50/50 px-4 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
+                              In this bundle
+                            </p>
+                            <p className="text-sm font-bold text-orange-900">
+                              Standalone total: ₹{comboBasePrice.toFixed(0)}
+                            </p>
+                          </div>
+                          <ul className="mt-2 space-y-2">
+                            {comboRows.map((row) => {
+                              const component = standardMenuItems.find(
+                                (entry) => entry.id === row.component_item,
+                              );
+                              const variant = row.variant
+                                ? component?.variants.find((entry) => entry.id === row.variant)
+                                : null;
+                              const unit = variant
+                                ? parseFloat(variant.price)
+                                : parseFloat(
+                                    component?.discounted_price || component?.base_price || "0",
+                                  );
+                              return (
+                                <li
+                                  key={row.tempId}
+                                  className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-sm font-medium text-slate-800">
+                                      {component?.name ?? "Item"}
+                                      {variant ? ` (${variant.name})` : ""}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      ₹{Number.isFinite(unit) ? unit.toFixed(0) : "0"} each
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-8 w-8 rounded-lg"
+                                      onClick={() => updateComboRowQuantity(row.tempId, -1)}
+                                      aria-label="Decrease quantity"
+                                    >
+                                      <Minus className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <span className="w-8 text-center text-sm font-semibold text-slate-800">
+                                      {row.quantity}
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-8 w-8 rounded-lg"
+                                      onClick={() => updateComboRowQuantity(row.tempId, 1)}
+                                      aria-label="Increase quantity"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-red-500 hover:bg-red-50"
+                                      onClick={() =>
+                                        setComboRows((prev) =>
+                                          prev.filter((entry) => entry.tempId !== row.tempId),
+                                        )
+                                      }
+                                      aria-label="Remove from bundle"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                        {filteredComboItems.length > 0 ? (
+                          filteredComboItems.map((entry) => {
+                            const price = parseFloat(entry.discounted_price || entry.base_price);
+                            const inBundle = comboRows.some(
+                              (row) => row.component_item === entry.id && row.variant === null,
+                            );
                             return (
-                              <li
-                                key={row.tempId}
-                                className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                              <button
+                                key={entry.id}
+                                type="button"
+                                onClick={() => addComboComponent(entry)}
+                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-orange-50/60"
                               >
-                                <div>
-                                  <p className="font-medium text-slate-800">
-                                    {row.quantity > 1 ? `${row.quantity}× ` : ""}
-                                    {component?.name ?? "Item"}
-                                    {variant ? ` (${variant.name})` : ""}
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium text-slate-800">
+                                    {entry.name}
+                                  </p>
+                                  <p className="text-xs text-slate-500">
+                                    {categoryNameById[entry.category] ?? "Uncategorized"}
+                                    {entry.variants.length > 0
+                                      ? ` · ${entry.variants.length} size option${
+                                          entry.variants.length > 1 ? "s" : ""
+                                        }`
+                                      : ""}
                                   </p>
                                 </div>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-red-500"
-                                  onClick={() =>
-                                    setComboRows((prev) => prev.filter((entry) => entry.tempId !== row.tempId))
-                                  }
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </li>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className="text-sm font-semibold text-slate-700">
+                                    ₹{Number.isFinite(price) ? price.toFixed(0) : "0"}
+                                  </span>
+                                  {inBundle ? (
+                                    <Badge className="rounded-full bg-orange-100 text-[10px] text-orange-700 hover:bg-orange-100">
+                                      Added
+                                    </Badge>
+                                  ) : (
+                                    <Plus className="h-4 w-4 text-orange-500" />
+                                  )}
+                                </div>
+                              </button>
                             );
-                          })}
-                        </ul>
+                          })
+                        ) : (
+                          <p className="px-4 py-8 text-center text-sm text-slate-500">
+                            {comboSearch.trim()
+                              ? "No dishes match your search."
+                              : "Add single dishes to your menu first, then bundle them here."}
+                          </p>
+                        )}
+                      </div>
+
+                      {comboRows.length > 0 ? (
+                        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                          <Field
+                            label="Bundle price"
+                            hint="What customers pay for the whole meal"
+                          >
+                            <div className="relative">
+                              <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                              <Input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={bundlePriceDraft}
+                                onChange={(e) => handleBundlePriceChange(e.target.value)}
+                                className="h-11 rounded-xl bg-white pl-9"
+                              />
+                            </div>
+                          </Field>
+                          {comboBasePrice > 0 && finalPrice < comboBasePrice ? (
+                            <p className="text-sm font-medium text-emerald-700">
+                              You're offering ₹{comboSavings.toFixed(0)} off
+                              {comboSavingsPercent > 0 ? ` · Save ${comboSavingsPercent}%` : ""}
+                            </p>
+                          ) : null}
+                          {comboBasePrice > 0 && finalPrice >= comboBasePrice ? (
+                            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                              Bundle price is the same as buying items separately — customers may
+                              not see a deal. Consider lowering the price.
+                            </p>
+                          ) : null}
+                        </div>
                       ) : (
-                        <p className="text-sm text-slate-500">Add at least one component to build this combo.</p>
+                        <p className="text-sm text-slate-500">
+                          Tap dishes above to start building your bundle.
+                        </p>
                       )}
                     </div>
                   </SectionCard>
                 ) : null}
 
-                <SectionCard
-                  title={itemType === "combo" ? "Combo pricing" : "Pricing"}
-                  description={
-                    itemType === "combo"
-                      ? "Sum of component prices with optional combo discount"
-                      : "Base price and optional discount"
-                  }
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {itemType === "standard" ? (
+                {itemType === "standard" ? (
+                  <SectionCard
+                    title="Pricing"
+                    description="Base price and optional discount"
+                  >
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Base price" required>
                         <div className="relative">
                           <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -626,40 +827,36 @@ const OwnerMenuItemDialog = ({
                           />
                         </div>
                       </Field>
-                    ) : (
-                      <Field label="Computed base" hint="Auto-sum of components">
-                        <div className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700">
-                          ₹{comboBasePrice.toFixed(0)}
-                        </div>
+                      <Field label="Discount %" hint="Leave 0 for no discount">
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={itemForm.discount_percent}
+                          onChange={(e) =>
+                            setItemForm((f) => ({ ...f, discount_percent: e.target.value }))
+                          }
+                          className="h-11 rounded-xl"
+                        />
                       </Field>
-                    )}
-                    <Field label="Discount %" hint="Leave 0 for no discount">
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={itemForm.discount_percent}
-                        onChange={(e) => setItemForm((f) => ({ ...f, discount_percent: e.target.value }))}
-                        className="h-11 rounded-xl"
-                      />
-                    </Field>
-                  </div>
-                  {effectiveBase > 0 ? (
-                    <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
-                      <span className="text-sm font-medium text-emerald-800">Customer pays</span>
-                      <div className="text-right">
-                        <p className="font-heading text-xl font-bold text-emerald-700">
-                          ₹{finalPrice.toFixed(0)}
-                        </p>
-                        {Number(itemForm.discount_percent) > 0 ? (
-                          <p className="text-xs text-emerald-600/80 line-through">
-                            ₹{effectiveBase.toFixed(0)}
-                          </p>
-                        ) : null}
-                      </div>
                     </div>
-                  ) : null}
-                </SectionCard>
+                    {effectiveBase > 0 ? (
+                      <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3">
+                        <span className="text-sm font-medium text-emerald-800">Customer pays</span>
+                        <div className="text-right">
+                          <p className="font-heading text-xl font-bold text-emerald-700">
+                            ₹{finalPrice.toFixed(0)}
+                          </p>
+                          {Number(itemForm.discount_percent) > 0 ? (
+                            <p className="text-xs text-emerald-600/80 line-through">
+                              ₹{effectiveBase.toFixed(0)}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </SectionCard>
+                ) : null}
 
                 <SectionCard title="Photo" description="High-quality images increase orders">
                   <UploadDropzone
@@ -742,6 +939,119 @@ const OwnerMenuItemDialog = ({
                     </label>
                   </div>
                 </SectionCard>
+
+                {itemType === "standard" && !hasVariantsOrAddons ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setVariantsExpanded((v) => !v)}
+                      className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:border-orange-300 hover:bg-orange-50/40 hover:text-orange-800"
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "h-4 w-4 shrink-0 text-slate-400 transition-transform",
+                          variantsExpanded && "rotate-90",
+                        )}
+                      />
+                      + Add size options (e.g. Small/Medium/Large)
+                    </button>
+                    {variantsExpanded ? (
+                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                        <p className="mb-3 text-xs text-slate-500">
+                          Optional — only if this dish comes in different sizes or portions.
+                        </p>
+                        <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+                          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                            <Input
+                              placeholder="e.g. Regular, Large"
+                              value={variantForm.name}
+                              onChange={(e) => setVariantForm((f) => ({ ...f, name: e.target.value }))}
+                              className="h-10 rounded-xl bg-white"
+                            />
+                            <div className="relative">
+                              <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <Input
+                                placeholder="Price"
+                                type="number"
+                                value={variantForm.price}
+                                onChange={(e) =>
+                                  setVariantForm((f) => ({ ...f, price: e.target.value }))
+                                }
+                                className="h-10 rounded-xl bg-white pl-8"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
+                              onClick={onAddVariant}
+                            >
+                              <Plus className="mr-1 h-4 w-4" />
+                              Add
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => setExtrasExpanded((v) => !v)}
+                      className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:border-orange-300 hover:bg-orange-50/40 hover:text-orange-800"
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "h-4 w-4 shrink-0 text-slate-400 transition-transform",
+                          extrasExpanded && "rotate-90",
+                        )}
+                      />
+                      + Add extras (e.g. Extra cheese)
+                    </button>
+                    {extrasExpanded ? (
+                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                        <p className="mb-3 text-xs text-slate-500">
+                          Optional — paid add-ons customers can tick when ordering.
+                        </p>
+                        <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
+                          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                            <Input
+                              placeholder="e.g. Extra cheese, Dip"
+                              value={extraForm.name}
+                              onChange={(e) => setExtraForm((f) => ({ ...f, name: e.target.value }))}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") onAddExtra();
+                              }}
+                              className="h-10 rounded-xl bg-white"
+                            />
+                            <div className="relative">
+                              <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <Input
+                                placeholder="Extra price"
+                                type="number"
+                                min="0"
+                                value={extraForm.price}
+                                onChange={(e) =>
+                                  setExtraForm((f) => ({ ...f, price: e.target.value }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") onAddExtra();
+                                }}
+                                className="h-10 rounded-xl bg-white pl-8"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
+                              onClick={onAddExtra}
+                            >
+                              <Plus className="mr-1 h-4 w-4" />
+                              Add
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
