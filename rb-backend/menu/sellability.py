@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from django.db.models import Exists, OuterRef, Q
+from decimal import Decimal
+
+from django.db.models import Exists, Min, OuterRef, Q
 
 from menu.models import MenuItem, MenuItemVariant
 
@@ -63,3 +65,32 @@ def reconcile_standard_item_sellability(item: MenuItem) -> bool:
     item.is_available = False
     item.save(update_fields=['is_available', 'updated_at'])
     return True
+
+
+def cheapest_active_variant_price(menu_item: MenuItem) -> Decimal | None:
+    """Lowest price among active variants, or None when none exist."""
+    return menu_item.variants.filter(is_active=True).aggregate(
+        min_price=Min('price'),
+    )['min_price']
+
+
+def get_menu_item_customer_display_price(menu_item: MenuItem) -> tuple[Decimal, bool]:
+    """
+    Customer-facing list/search card price.
+
+    Returns (amount, is_from_price). Combos and fixed base prices use is_from_price=False.
+    Standard items with base_price=0 use the cheapest active variant and is_from_price=True.
+    """
+    from menu.combo_services import get_combo_unit_price, is_combo_item
+
+    if is_combo_item(menu_item):
+        return get_combo_unit_price(menu_item), False
+
+    if menu_item.base_price > 0:
+        return menu_item.discounted_price, False
+
+    cheapest = cheapest_active_variant_price(menu_item)
+    if cheapest is not None:
+        return cheapest, True
+
+    return menu_item.discounted_price, False

@@ -19,6 +19,11 @@ function formatDishPrice(price: string): string {
   return `₹${amount.toLocaleString("en-IN")}`;
 }
 
+function formatSearchDishPrice(dish: MenuItemSearchResult): string {
+  const formatted = formatDishPrice(dish.price);
+  return dish.price_from ? `From ${formatted}` : formatted;
+}
+
 function FoodTypeBadge({ foodType }: { foodType: FoodType }) {
   const veg = isVegFoodType(foodType);
   const egg = foodType === "egg";
@@ -264,7 +269,7 @@ const DishSearchCard = ({
           </Link>
 
           <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="text-sm font-extrabold text-slate-900">{formatDishPrice(dish.price)}</span>
+            <span className="text-sm font-extrabold text-slate-900">{formatSearchDishPrice(dish)}</span>
             {showDiscount ? (
               <span className="text-[11px] text-slate-400 line-through">
                 {formatDishPrice(dish.base_price)}
@@ -361,7 +366,7 @@ const DishSearchCard = ({
 
         <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
           <span className="whitespace-nowrap text-lg font-bold text-foreground">
-            {formatDishPrice(dish.price)}
+            {formatSearchDishPrice(dish)}
           </span>
           {showDiscount ? (
             <span className="whitespace-nowrap text-xs text-muted-foreground line-through">

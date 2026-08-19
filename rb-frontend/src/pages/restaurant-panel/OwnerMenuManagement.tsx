@@ -70,6 +70,7 @@ import { useBranchContext } from "@/hooks/useBranchContext";
 import { useStaffBranchIds } from "@/hooks/useStaffBranchContext";
 import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { getMenuItemImage } from "@/lib/menuItemImage";
+import { getMenuItemPriceDisplay } from "@/lib/menuItemDisplayPrice";
 import { filterCategoriesByMenuSearch, filterMenuItemsBySearch } from "@/lib/menuItemSearch";
 import { buildMenuItemBasePricePayload } from "@/lib/menuItemPayload";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -259,6 +260,13 @@ function SortableMenuItemCard({
 
   const foodTypeLabel = FOOD_TYPE_LABELS[item.food_type];
   const comboMetrics = getComboMetrics(item);
+  const priceDisplay = getMenuItemPriceDisplay({
+    item_type: item.item_type,
+    base_price: item.base_price,
+    discounted_price: item.discounted_price,
+    discount_percent: item.discount_percent,
+    variants: item.variants,
+  });
   const canReorder = !reorderDisabled;
 
   return (
@@ -310,9 +318,9 @@ function SortableMenuItemCard({
                 </p>
               ) : null}
               <p className="mt-0.5 text-xs font-medium text-slate-600">
-                ₹{item.discounted_price ?? item.base_price}
-                {Number(item.discount_percent) > 0 ? (
-                  <span className="ml-1 font-normal line-through text-slate-400">₹{item.base_price}</span>
+                {priceDisplay.primary}
+                {priceDisplay.strikethrough ? (
+                  <span className="ml-1 font-normal line-through text-slate-400">{priceDisplay.strikethrough}</span>
                 ) : null}
                 <span className="ml-1.5 font-normal text-slate-400">
                   · {item.variants?.length ?? 0} var
@@ -1807,14 +1815,25 @@ const OwnerMenuManagement = ({ embeddedInStaffPanel = false }: OwnerMenuManageme
                         {detailItem.is_active ? "Active" : "Inactive"}
                       </Badge>
                     </div>
-                    <p className="text-lg font-semibold text-slate-800">
-                      {formatCurrency(parsePrice(detailItem.discounted_price || detailItem.base_price))}
-                      {Number(detailItem.discount_percent) > 0 ? (
-                        <span className="ml-2 text-sm font-normal text-slate-400 line-through">
-                          {formatCurrency(parsePrice(detailItem.base_price))}
-                        </span>
-                      ) : null}
-                    </p>
+                    {(() => {
+                      const detailPrice = getMenuItemPriceDisplay({
+                        item_type: detailItem.item_type,
+                        base_price: detailItem.base_price,
+                        discounted_price: detailItem.discounted_price,
+                        discount_percent: detailItem.discount_percent,
+                        variants: detailItem.variants,
+                      });
+                      return (
+                        <p className="text-lg font-semibold text-slate-800">
+                          {detailPrice.primary}
+                          {detailPrice.strikethrough ? (
+                            <span className="ml-2 text-sm font-normal text-slate-400 line-through">
+                              {detailPrice.strikethrough}
+                            </span>
+                          ) : null}
+                        </p>
+                      );
+                    })()}
                     {detailItem.description ? (
                       <p className="text-sm text-slate-600">{detailItem.description}</p>
                     ) : (

@@ -391,6 +391,7 @@ export interface MenuItemSearchResult {
   discount_percent: string;
   discounted_price: string;
   price: string;
+  price_from: boolean;
   prep_time_minutes: number | null;
   needs_customization: boolean;
   restaurant_id: number;

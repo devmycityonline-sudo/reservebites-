@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -36,6 +36,18 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { getMenuItemImage } from "@/lib/menuItemImage";
+import {
+  cheapestActiveVariantPrice,
+  formatMenuItemPriceLabel,
+  isMenuBasePriceEmptyOrZero,
+  parseMenuPriceValue,
+} from "@/lib/menuItemDisplayPrice";
+import {
+  buildOwnerMenuItemDialogTabs,
+  coerceOwnerMenuItemFormTab,
+  ownerMenuItemDialogSessionKey,
+  type OwnerMenuItemFormTab,
+} from "@/lib/ownerMenuItemDialogTabs";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import type { FoodType, MenuCategory, MenuItem, MenuItemType } from "@/types/menu";
 
@@ -120,30 +132,7 @@ type DisplayAddonGroup = {
   options: { key: string; name: string; price: string }[];
 };
 
-function parsePriceValue(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = parseFloat(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function isBasePriceEmptyOrZero(value: string): boolean {
-  const parsed = parsePriceValue(value);
-  return parsed === null || parsed === 0;
-}
-
-function cheapestVariantPrice(variants: DisplayVariant[]): number | null {
-  if (variants.length === 0) return null;
-  let min: number | null = null;
-  for (const variant of variants) {
-    const parsed = parseFloat(variant.price);
-    if (!Number.isFinite(parsed)) continue;
-    if (min === null || parsed < min) min = parsed;
-  }
-  return min;
-}
-
-type FormTab = "details" | "variants" | "addons";
+type FormTab = OwnerMenuItemFormTab;
 
 type OwnerMenuItemDialogProps = {
   open: boolean;
@@ -272,8 +261,6 @@ const OwnerMenuItemDialog = ({
 }: OwnerMenuItemDialogProps) => {
   const [formTab, setFormTab] = useState<FormTab>("details");
   const [showAdvancedAddons, setShowAdvancedAddons] = useState(false);
-  const [variantsExpanded, setVariantsExpanded] = useState(false);
-  const [extrasExpanded, setExtrasExpanded] = useState(false);
   const [comboSearch, setComboSearch] = useState("");
   const [bundlePriceDraft, setBundlePriceDraft] = useState("");
   const [editingVariantKey, setEditingVariantKey] = useState<string | null>(null);
@@ -289,16 +276,8 @@ const OwnerMenuItemDialog = ({
   const [editOptionDraft, setEditOptionDraft] = useState({ name: "", price: "" });
   const [startingPriceSuggestionDismissed, setStartingPriceSuggestionDismissed] = useState(false);
 
-  useEffect(() => {
-    if (!open) {
-      setEditingVariantKey(null);
-      setEditingOptionRef(null);
-      setComboSearch("");
-      setVariantsExpanded(false);
-      setExtrasExpanded(false);
-      setStartingPriceSuggestionDismissed(false);
-    }
-  }, [open]);
+  const dialogSessionKey = ownerMenuItemDialogSessionKey(editingItem?.id);
+  const previousDialogSessionRef = useRef<string | null>(null);
 
   const previewImage = useMemo(() => {
     if (imageFile) return URL.createObjectURL(imageFile);
@@ -347,15 +326,14 @@ const OwnerMenuItemDialog = ({
   const extrasGroup = displayAddonGroups.find((g) => isExtrasGroupName(g.name));
   const customAddonGroups = displayAddonGroups.filter((g) => !isExtrasGroupName(g.name));
   const totalAddonCount = displayAddonGroups.reduce((n, g) => n + g.options.length, 0);
-  const hasVariantsOrAddons = displayVariants.length > 0 || totalAddonCount > 0;
   const hasSizeVariants = displayVariants.length > 0;
   const cheapestVariant = useMemo(
-    () => cheapestVariantPrice(displayVariants),
+    () => cheapestActiveVariantPrice(displayVariants),
     [displayVariants],
   );
 
   useEffect(() => {
-    const parsed = parsePriceValue(itemForm.base_price);
+    const parsed = parseMenuPriceValue(itemForm.base_price);
     if (parsed !== null && parsed > 0) {
       setStartingPriceSuggestionDismissed(true);
     }
@@ -364,37 +342,31 @@ const OwnerMenuItemDialog = ({
   const showStartingPriceSuggestion =
     itemType === "standard" &&
     hasSizeVariants &&
-    isBasePriceEmptyOrZero(itemForm.base_price) &&
+    isMenuBasePriceEmptyOrZero(itemForm.base_price) &&
     !startingPriceSuggestionDismissed &&
     cheapestVariant !== null;
 
   const previewPriceLabel = useMemo(() => {
-    if (itemType === "combo") {
-      return effectiveBase > 0 ? `₹${finalPrice.toFixed(0)}` : "₹—";
-    }
-    const baseNum = parsePriceValue(itemForm.base_price);
-    if (hasSizeVariants && (baseNum === null || baseNum === 0) && cheapestVariant !== null) {
-      return `From ₹${cheapestVariant.toFixed(0)}`;
-    }
-    if (effectiveBase > 0) {
-      return `₹${finalPrice.toFixed(0)}`;
-    }
-    return "₹—";
+    const baseNum = parseMenuPriceValue(itemForm.base_price);
+    const useFinalPrice =
+      itemType === "combo" || (baseNum !== null && baseNum > 0);
+    return formatMenuItemPriceLabel(
+      {
+        item_type: itemType,
+        base_price: itemForm.base_price,
+        discount_percent: itemForm.discount_percent,
+        variants: displayVariants,
+        sellingPriceOverride: useFinalPrice ? finalPrice : undefined,
+      },
+      { unpricedLabel: "₹—" },
+    );
   }, [
     itemType,
-    effectiveBase,
     finalPrice,
     itemForm.base_price,
-    hasSizeVariants,
-    cheapestVariant,
+    itemForm.discount_percent,
+    displayVariants,
   ]);
-
-  useEffect(() => {
-    if (open && hasVariantsOrAddons) {
-      setVariantsExpanded(displayVariants.length > 0);
-      setExtrasExpanded(totalAddonCount > 0);
-    }
-  }, [open, hasVariantsOrAddons, displayVariants.length, totalAddonCount]);
 
   const taxBadgeLabel = useMemo(() => {
     if (editingItem?.tax_display?.tax_category_name) {
@@ -421,26 +393,40 @@ const OwnerMenuItemDialog = ({
       });
   }, [categoryNameById, comboSearch, editingItem?.id, standardMenuItems]);
 
-  const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] =
-    itemType === "combo"
-      ? [{ id: "details", label: "Meal bundle", icon: <UtensilsCrossed className="h-4 w-4" /> }]
-      : hasVariantsOrAddons
-        ? [
-            { id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> },
-            {
-              id: "variants",
-              label: "Size options",
-              icon: <Layers className="h-4 w-4" />,
-              count: displayVariants.length,
-            },
-            {
-              id: "addons",
-              label: "Extras",
-              icon: <Package className="h-4 w-4" />,
-              count: totalAddonCount,
-            },
-          ]
-        : [{ id: "details", label: "Item details", icon: <UtensilsCrossed className="h-4 w-4" /> }];
+  const tabs: { id: FormTab; label: string; icon: React.ReactNode; count?: number }[] = useMemo(() => {
+    const built = buildOwnerMenuItemDialogTabs({
+      itemType,
+      variantCount: displayVariants.length,
+      addonCount: totalAddonCount,
+    });
+    const icons: Record<FormTab, React.ReactNode> = {
+      details: <UtensilsCrossed className="h-4 w-4" />,
+      variants: <Layers className="h-4 w-4" />,
+      addons: <Package className="h-4 w-4" />,
+    };
+    return built.map((tab) => ({ ...tab, icon: icons[tab.id] }));
+  }, [itemType, displayVariants.length, totalAddonCount]);
+
+  useEffect(() => {
+    if (!open) {
+      previousDialogSessionRef.current = null;
+      return;
+    }
+
+    const sessionChanged = previousDialogSessionRef.current !== dialogSessionKey;
+    previousDialogSessionRef.current = dialogSessionKey;
+
+    if (sessionChanged) {
+      setFormTab("details");
+      setEditingVariantKey(null);
+      setEditingOptionRef(null);
+      setComboSearch("");
+      setStartingPriceSuggestionDismissed(false);
+      return;
+    }
+
+    setFormTab((current) => coerceOwnerMenuItemFormTab(current, tabs));
+  }, [open, dialogSessionKey, tabs]);
 
   const addComboComponent = (menuItem: MenuItem, variantId: number | null = null) => {
     setComboRows((prev) => {
@@ -483,13 +469,7 @@ const OwnerMenuItemDialog = ({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) setFormTab("details");
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden rounded-2xl border-slate-200 p-0">
         {/* Header — pr-12 keeps content clear of the dialog close (X) button */}
         <div className="border-b border-slate-100 bg-gradient-to-r from-orange-50 via-white to-white px-6 py-5 pr-12">
@@ -1040,119 +1020,6 @@ const OwnerMenuItemDialog = ({
                     </label>
                   </div>
                 </SectionCard>
-
-                {itemType === "standard" && !hasVariantsOrAddons ? (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setVariantsExpanded((v) => !v)}
-                      className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:border-orange-300 hover:bg-orange-50/40 hover:text-orange-800"
-                    >
-                      <ChevronRight
-                        className={cn(
-                          "h-4 w-4 shrink-0 text-slate-400 transition-transform",
-                          variantsExpanded && "rotate-90",
-                        )}
-                      />
-                      + Add size options (e.g. Small/Medium/Large)
-                    </button>
-                    {variantsExpanded ? (
-                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                        <p className="mb-3 text-xs text-slate-500">
-                          Optional — only if this dish comes in different sizes or portions.
-                        </p>
-                        <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
-                          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-                            <Input
-                              placeholder="e.g. Regular, Large"
-                              value={variantForm.name}
-                              onChange={(e) => setVariantForm((f) => ({ ...f, name: e.target.value }))}
-                              className="h-10 rounded-xl bg-white"
-                            />
-                            <div className="relative">
-                              <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <Input
-                                placeholder="Price"
-                                type="number"
-                                value={variantForm.price}
-                                onChange={(e) =>
-                                  setVariantForm((f) => ({ ...f, price: e.target.value }))
-                                }
-                                className="h-10 rounded-xl bg-white pl-8"
-                              />
-                            </div>
-                            <Button
-                              type="button"
-                              className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
-                              onClick={onAddVariant}
-                            >
-                              <Plus className="mr-1 h-4 w-4" />
-                              Add
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => setExtrasExpanded((v) => !v)}
-                      className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 transition-colors hover:border-orange-300 hover:bg-orange-50/40 hover:text-orange-800"
-                    >
-                      <ChevronRight
-                        className={cn(
-                          "h-4 w-4 shrink-0 text-slate-400 transition-transform",
-                          extrasExpanded && "rotate-90",
-                        )}
-                      />
-                      + Add extras (e.g. Extra cheese)
-                    </button>
-                    {extrasExpanded ? (
-                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                        <p className="mb-3 text-xs text-slate-500">
-                          Optional — paid add-ons customers can tick when ordering.
-                        </p>
-                        <div className="rounded-xl border border-orange-100 bg-orange-50/40 p-4">
-                          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-                            <Input
-                              placeholder="e.g. Extra cheese, Dip"
-                              value={extraForm.name}
-                              onChange={(e) => setExtraForm((f) => ({ ...f, name: e.target.value }))}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") onAddExtra();
-                              }}
-                              className="h-10 rounded-xl bg-white"
-                            />
-                            <div className="relative">
-                              <IndianRupee className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <Input
-                                placeholder="Extra price"
-                                type="number"
-                                min="0"
-                                value={extraForm.price}
-                                onChange={(e) =>
-                                  setExtraForm((f) => ({ ...f, price: e.target.value }))
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") onAddExtra();
-                                }}
-                                className="h-10 rounded-xl bg-white pl-8"
-                              />
-                            </div>
-                            <Button
-                              type="button"
-                              className="h-10 rounded-xl bg-orange-500 hover:bg-orange-600"
-                              onClick={onAddExtra}
-                            >
-                              <Plus className="mr-1 h-4 w-4" />
-                              Add
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
               </div>
             ) : null}
 

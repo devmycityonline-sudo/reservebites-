@@ -16,6 +16,7 @@ import { useStaffPanelProps } from "@/hooks/useStaffPanelProps";
 import { useRegisterPanelPageSearch } from "@/context/PanelPageSearchContext";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getMenuItemImage } from "@/lib/menuItemImage";
+import { getMenuItemPriceDisplay } from "@/lib/menuItemDisplayPrice";
 import { invalidateBranchMenuQueries, MENU_AVAILABILITY_WS_EVENTS } from "@/lib/menuAvailabilitySync";
 import { cn } from "@/lib/utils";
 import OwnerMenuManagement from "@/pages/restaurant-panel/OwnerMenuManagement";
@@ -215,7 +216,15 @@ const StaffMenuAvailabilityPanel = () => {
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <p className="text-sm font-semibold text-slate-900">{item.name}</p>
-                              <p className="text-xs text-slate-500">Rs {item.discounted_price || item.base_price}</p>
+                              <p className="text-xs text-slate-500">
+                                {getMenuItemPriceDisplay({
+                                  item_type: item.item_type,
+                                  base_price: item.base_price,
+                                  discounted_price: item.discounted_price,
+                                  discount_percent: item.discount_percent,
+                                  variants: item.variants,
+                                }).primary}
+                              </p>
                             </div>
                             <Badge
                               className={cn(

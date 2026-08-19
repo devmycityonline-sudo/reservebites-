@@ -14,6 +14,7 @@ const baseDish = (overrides: Partial<MenuItemSearchResult>): MenuItemSearchResul
   discount_percent: '0',
   discounted_price: '100',
   price: '100',
+  price_from: false,
   prep_time_minutes: null,
   needs_customization: false,
   restaurant_id: 1,

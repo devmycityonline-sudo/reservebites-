@@ -195,6 +195,45 @@ class PublicSearchTests(TestCase):
         self.assertEqual(response.status_code, 200)
         row = next(item for item in response.data['results'] if item['name'] == 'Margherita Pizza')
         self.assertTrue(row['needs_customization'])
+        self.assertEqual(row['price'], '299.00')
+        self.assertFalse(row['price_from'])
+
+    def test_menu_item_search_uses_cheapest_variant_when_base_price_zero(self):
+        from menu.models import MenuItemVariant
+
+        variant_item = create_menu_item_with_tax(
+            category=self.category,
+            branch=self.italian_branch,
+            name='Variant Margherita',
+            slug='variant-margherita',
+            description='Cheese pizza with size options',
+            base_price='0',
+            is_active=True,
+            is_available=True,
+        )
+        MenuItemVariant.objects.create(
+            item=variant_item,
+            name='Regular',
+            price='199.00',
+            is_default=True,
+            is_active=True,
+        )
+        MenuItemVariant.objects.create(
+            item=variant_item,
+            name='Large',
+            price='249.00',
+            is_default=False,
+            is_active=True,
+        )
+
+        response = self.client.get('/api/public/menu-items/search/', {'q': 'variant margherita'})
+        self.assertEqual(response.status_code, 200)
+        row = next(
+            item for item in response.data['results'] if item['name'] == 'Variant Margherita'
+        )
+        self.assertEqual(row['price'], '199.00')
+        self.assertTrue(row['price_from'])
+        self.assertTrue(row['needs_customization'])
 
     def test_menu_item_search_excludes_unavailable_items(self):
         self.margherita.is_available = False

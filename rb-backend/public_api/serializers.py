@@ -174,6 +174,7 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
 
     discounted_price = serializers.ReadOnlyField()
     price = serializers.SerializerMethodField()
+    price_from = serializers.SerializerMethodField()
     needs_customization = serializers.SerializerMethodField()
     restaurant_id = serializers.IntegerField(source='branch.restaurant_id', read_only=True)
     restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
@@ -199,6 +200,7 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
             'discount_percent',
             'discounted_price',
             'price',
+            'price_from',
             'prep_time_minutes',
             'needs_customization',
             'restaurant_id',
@@ -214,7 +216,16 @@ class PublicMenuItemSearchResultSerializer(serializers.ModelSerializer):
         ]
 
     def get_price(self, obj):
-        return str(obj.discounted_price)
+        from menu.sellability import get_menu_item_customer_display_price
+
+        amount, _ = get_menu_item_customer_display_price(obj)
+        return str(amount.quantize(Decimal('0.01')))
+
+    def get_price_from(self, obj):
+        from menu.sellability import get_menu_item_customer_display_price
+
+        _, is_from_price = get_menu_item_customer_display_price(obj)
+        return is_from_price
 
     def get_is_available(self, obj):
         return bool(obj.is_available)
