@@ -59,6 +59,12 @@ function formatBranchList(branches: string[]): string {
   return `${branches.slice(0, -1).join(", ")}, and ${branches[branches.length - 1]}`;
 }
 
+function formatDeleteBlockedInventoryNote(usage: FoodCategoryUsage): string {
+  if (usage.active_menu_items <= 0) return " (currently with no items)";
+  const count = usage.active_menu_items;
+  return ` (with ${count} active menu item${count === 1 ? "" : "s"})`;
+}
+
 function categoryHasLiveUsage(usage: FoodCategoryUsage): boolean {
   return usage.menu_categories > 0 || usage.active_menu_items > 0;
 }
@@ -831,14 +837,11 @@ export default function AdminCategories() {
                 <DialogDescription asChild>
                   <div className="space-y-2 pt-1 text-sm text-muted-foreground">
                     <p>
-                      <strong className="text-foreground">{guardDialog.category.name}</strong> has{" "}
-                      {guardDialog.usage.active_menu_items} active menu item
-                      {guardDialog.usage.active_menu_items === 1 ? "" : "s"} across{" "}
-                      {formatBranchList(guardDialog.usage.branches)}.
-                    </p>
-                    <p>
-                      Deleting this category is blocked while branch menus reference it. Reassign or
-                      remove those items first.
+                      <strong className="text-foreground">{guardDialog.category.name}</strong> is still
+                      linked in the menu setup for {formatBranchList(guardDialog.usage.branches)}
+                      {formatDeleteBlockedInventoryNote(guardDialog.usage)}. Deleting this category
+                      would break those branches&apos; menu configuration. Remove or reassign those
+                      category links first.
                     </p>
                     {guardDialog.usage.order_items > 0 ? (
                       <p className="text-xs">
