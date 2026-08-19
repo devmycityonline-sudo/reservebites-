@@ -82,3 +82,33 @@ class FoodCategoryDeleteGuardTests(APITestCase):
         response = self.client.delete(f'/api/categories/{food_category.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(FoodCategory.objects.filter(pk=food_category.id).exists())
+
+    def test_usage_includes_blocking_links_and_can_delete_after_unlink(self):
+        food_category = FoodCategory.objects.create(name='Unlinkable Cat')
+        empty_link = MenuCategory.objects.create(
+            branch=self.branch,
+            food_category=food_category,
+            name='Unlinkable Cat',
+            slug='unlinkable-cat',
+        )
+
+        usage = self.client.get(f'/api/categories/{food_category.id}/usage/')
+        self.assertEqual(usage.status_code, status.HTTP_200_OK)
+        self.assertFalse(usage.data['can_delete'])
+        self.assertEqual(len(usage.data['blocking_links']), 1)
+        link = usage.data['blocking_links'][0]
+        self.assertEqual(link['menu_category_id'], empty_link.id)
+        self.assertTrue(link['can_unlink'])
+
+        unlink = self.client.delete(
+            f'/api/menu/branches/{self.branch.id}/categories/{empty_link.id}/unlink/',
+        )
+        self.assertEqual(unlink.status_code, status.HTTP_200_OK)
+
+        usage_after = self.client.get(f'/api/categories/{food_category.id}/usage/')
+        self.assertTrue(usage_after.data['can_delete'])
+        self.assertEqual(usage_after.data['menu_categories'], 0)
+
+        delete = self.client.delete(f'/api/categories/{food_category.id}/')
+        self.assertEqual(delete.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(FoodCategory.objects.filter(pk=food_category.id).exists())

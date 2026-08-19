@@ -321,6 +321,7 @@ class MenuCategorySerializer(serializers.ModelSerializer):
 
 class AdminMenuCategoryModerationSerializer(serializers.ModelSerializer):
     item_count = serializers.SerializerMethodField()
+    active_item_count = serializers.SerializerMethodField()
     branch_name = serializers.CharField(source='branch.name', read_only=True)
     restaurant_name = serializers.CharField(source='branch.restaurant.name', read_only=True)
     is_platform = serializers.SerializerMethodField()
@@ -339,11 +340,15 @@ class AdminMenuCategoryModerationSerializer(serializers.ModelSerializer):
             'food_category_id',
             'is_platform',
             'item_count',
+            'active_item_count',
             'created_at',
         )
 
     def get_item_count(self, obj):
         return obj.items.count()
+
+    def get_active_item_count(self, obj):
+        return obj.items.filter(is_active=True).count()
 
     def get_is_platform(self, obj):
         return obj.food_category_id is not None

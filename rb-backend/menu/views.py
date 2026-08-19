@@ -292,6 +292,35 @@ class MenuCategoryEnableView(APIView):
         return success_response(None, message=f"Category '{category.name}' enabled")
 
 
+class MenuCategoryAdminUnlinkView(APIView):
+    """Super-admin: remove a branch MenuCategory row (unblocks platform FoodCategory delete)."""
+
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def delete(self, request, branch_id, pk):
+        category = get_category_by_id(pk)
+        if category.branch_id != branch_id:
+            return error_response('Category not found for this branch.', status.HTTP_404_NOT_FOUND)
+
+        active_item_count = MenuItem.objects.filter(category=category, is_active=True).count()
+        if active_item_count > 0:
+            return error_response(
+                (
+                    f'This branch category still has {active_item_count} active menu item'
+                    f'{"s" if active_item_count != 1 else ""}. '
+                    'Move or delete those items in the owner menu before unlinking.'
+                ),
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        category_name = category.name
+        category.delete()
+        return success_response(
+            None,
+            message=f"Unlinked '{category_name}' from branch menu.",
+        )
+
+
 class MenuCategoryAllListView(APIView):
     permission_classes = [IsAuthenticated, IsSuperAdmin]
 

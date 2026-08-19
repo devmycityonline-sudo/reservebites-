@@ -5,6 +5,7 @@ from menu.views import (
     AddOnGroupListCreateView,
     AddOnOptionDetailView,
     AddOnOptionListCreateView,
+    MenuCategoryAdminUnlinkView,
     MenuCategoryAllListView,
     MenuCategoryDetailView,
     MenuCategoryDisableView,
@@ -33,6 +34,10 @@ urlpatterns = [
     path('branches/<int:branch_id>/import-menu/', MenuBranchImportView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/disable/', MenuCategoryDisableView.as_view()),
     path('branches/<int:branch_id>/categories/<int:pk>/enable/', MenuCategoryEnableView.as_view()),
+    path(
+        'branches/<int:branch_id>/categories/<int:pk>/unlink/',
+        MenuCategoryAdminUnlinkView.as_view(),
+    ),
     path('branches/<int:branch_id>/categories/<int:pk>/', MenuCategoryDetailView.as_view()),
     path('branches/<int:branch_id>/items/upload-image/', MenuItemImageUploadView.as_view()),
     path('branches/<int:branch_id>/items/import/', MenuItemImportView.as_view()),

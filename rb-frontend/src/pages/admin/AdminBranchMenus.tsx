@@ -18,6 +18,7 @@ import {
   disableBranchMenuCategory,
   enableBranchMenuCategory,
   listAllBranchMenuCategories,
+  unlinkBranchMenuCategory,
 } from "@/services/menuService";
 import type { MenuCategory } from "@/types/menu";
 
@@ -29,6 +30,7 @@ export default function AdminBranchMenus() {
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [disableTarget, setDisableTarget] = useState<MenuCategory | null>(null);
   const [disableReason, setDisableReason] = useState("");
+  const [unlinkTarget, setUnlinkTarget] = useState<MenuCategory | null>(null);
 
   const loadCategories = useCallback(async () => {
     setLoading(true);
@@ -96,14 +98,34 @@ export default function AdminBranchMenus() {
     }
   };
 
+  const confirmUnlink = async () => {
+    if (!unlinkTarget) return;
+    setTogglingId(unlinkTarget.id);
+    try {
+      await unlinkBranchMenuCategory(unlinkTarget.branch, unlinkTarget.id);
+      setCategories((prev) => prev.filter((row) => row.id !== unlinkTarget.id));
+      toast.success(`"${unlinkTarget.name}" unlinked from branch menu`);
+      setUnlinkTarget(null);
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Failed to unlink category";
+      toast.error(message);
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   return (
     <AdminPanelLayout>
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold">Branch Menu Moderation</h1>
           <p className="text-sm text-muted-foreground">
-            Disable or enable branch menu categories across the platform. Platform food categories
-            (MENU-07) are managed separately under Categories.
+            Disable or enable branch menu categories across the platform. Use Unlink to permanently
+            remove a branch category link (required before deleting a platform food category).
+            Platform food categories (MENU-07) are managed separately under Categories.
           </p>
         </div>
 
@@ -165,7 +187,13 @@ export default function AdminBranchMenus() {
                         <p>{category.restaurant_name || "—"}</p>
                         <p className="text-xs text-muted-foreground">{category.branch_name || `Branch #${category.branch}`}</p>
                       </td>
-                      <td className="px-4 py-3">{category.item_count ?? 0}</td>
+                      <td className="px-4 py-3">
+                        {(category.active_item_count ?? category.item_count ?? 0) > 0 ? (
+                          <span>{category.active_item_count ?? category.item_count ?? 0} active</span>
+                        ) : (
+                          <span className="text-muted-foreground">0</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         {category.is_disabled_by_admin ? (
                           <div>
@@ -183,28 +211,46 @@ export default function AdminBranchMenus() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {category.is_disabled_by_admin ? (
+                        <div className="flex flex-wrap gap-2">
+                          {category.is_disabled_by_admin ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={togglingId === category.id}
+                              onClick={() => void handleEnable(category)}
+                            >
+                              Enable
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={togglingId === category.id}
+                              onClick={() => {
+                                setDisableTarget(category);
+                                setDisableReason("");
+                              }}
+                            >
+                              Disable
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={togglingId === category.id}
-                            onClick={() => void handleEnable(category)}
+                            disabled={
+                              togglingId === category.id ||
+                              (category.active_item_count ?? category.item_count ?? 0) > 0
+                            }
+                            title={
+                              (category.active_item_count ?? category.item_count ?? 0) > 0
+                                ? "Move or delete active menu items before unlinking"
+                                : "Permanently remove this branch category link"
+                            }
+                            onClick={() => setUnlinkTarget(category)}
                           >
-                            Enable
+                            Unlink
                           </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={togglingId === category.id}
-                            onClick={() => {
-                              setDisableTarget(category);
-                              setDisableReason("");
-                            }}
-                          >
-                            Disable
-                          </Button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -238,6 +284,27 @@ export default function AdminBranchMenus() {
             </Button>
             <Button variant="destructive" onClick={() => void confirmDisable()}>
               Disable category
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(unlinkTarget)} onOpenChange={(open) => !open && setUnlinkTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unlink category from branch</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Permanently remove <strong>{unlinkTarget?.name}</strong> from{" "}
+            {unlinkTarget?.restaurant_name || "this restaurant"} — {unlinkTarget?.branch_name || "branch"}.
+            This deletes the branch MenuCategory row and is required before deleting the linked
+            platform food category.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUnlinkTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={() => void confirmUnlink()}>
+              Unlink category
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -98,6 +98,7 @@ export type MenuCategory = {
   updated_at: string;
   items?: MenuItem[];
   item_count?: number;
+  active_item_count?: number;
 };
 
 export type MenuCategoryWrite = {

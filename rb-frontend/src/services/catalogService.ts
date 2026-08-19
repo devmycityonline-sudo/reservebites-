@@ -8,10 +8,20 @@ export interface FoodCategory {
   default_tax_category_id?: number | null;
 }
 
+export interface FoodCategoryBlockingLink {
+  menu_category_id: number;
+  branch_id: number;
+  branch_name: string;
+  restaurant_name: string;
+  active_menu_items: number;
+  can_unlink: boolean;
+}
+
 export interface FoodCategoryUsage {
   menu_categories: number;
   active_menu_items: number;
   branches: string[];
+  blocking_links?: FoodCategoryBlockingLink[];
   order_items: number;
   can_delete: boolean;
 }

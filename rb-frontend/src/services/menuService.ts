@@ -239,3 +239,8 @@ export const enableBranchMenuCategory = (branchId: number, categoryId: number) =
   api
     .post<ApiEnvelope<null>>(`/api/menu/branches/${branchId}/categories/${categoryId}/enable/`)
     .then(unwrap);
+
+export const unlinkBranchMenuCategory = (branchId: number, categoryId: number) =>
+  api
+    .delete<ApiEnvelope<null>>(`/api/menu/branches/${branchId}/categories/${categoryId}/unlink/`)
+    .then(unwrap);

@@ -88,6 +88,7 @@ class FoodCategoryDetailView(APIView):
                     'menu_categories': usage['menu_categories'],
                     'active_menu_items': usage['active_menu_items'],
                     'branches': usage['branches'],
+                    'blocking_links': usage['blocking_links'],
                     'order_items': usage['order_items'],
                 },
             )

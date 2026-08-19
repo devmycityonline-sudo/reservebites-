@@ -75,3 +75,69 @@ class BranchMenuModerationTests(APITestCase):
         self.assertEqual(enable.status_code, status.HTTP_200_OK)
         self.category.refresh_from_db()
         self.assertFalse(self.category.is_disabled_by_admin)
+
+
+class MenuCategoryAdminUnlinkTests(APITestCase):
+    def setUp(self):
+        self.owner = UserModel.objects.create_user(
+            username="unlink-owner",
+            email="unlink-owner@example.com",
+            password="pass12345",
+            role=User.Role.RESTAURANT_OWNER,
+        )
+        self.super_admin = UserModel.objects.create_user(
+            username="unlink-admin",
+            email="unlink-admin@example.com",
+            password="pass12345",
+            role=User.Role.SUPER_ADMIN,
+        )
+        self.restaurant = Restaurant.objects.create(
+            name="Unlink Bistro",
+            slug="unlink-bistro",
+            owner=self.owner,
+            approval_status=Restaurant.ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.branch = Branch.objects.create(
+            restaurant=self.restaurant,
+            branch_code="unlink-main",
+            name="Unlink Branch",
+            city="Bengaluru",
+            is_active=True,
+        )
+        self.category = MenuCategory.objects.create(
+            branch=self.branch,
+            name="Empty Link",
+            slug="empty-link",
+            is_active=True,
+        )
+        token = RefreshToken.for_user(self.super_admin)
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.access_token}")
+
+    def test_unlink_succeeds_when_no_active_items(self):
+        response = self.client.delete(
+            f"/api/menu/branches/{self.branch.id}/categories/{self.category.id}/unlink/",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertFalse(MenuCategory.objects.filter(pk=self.category.id).exists())
+
+    def test_unlink_blocked_when_active_items_exist(self):
+        from menu.models import MenuItem
+
+        MenuItem.objects.create(
+            category=self.category,
+            branch=self.branch,
+            name="Active Dish",
+            slug="active-dish",
+            base_price="100.00",
+            is_active=True,
+        )
+        response = self.client.delete(
+            f"/api/menu/branches/{self.branch.id}/categories/{self.category.id}/unlink/",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["success"])
+        self.assertIn("active menu item", response.data["error"].lower())
+        self.assertTrue(MenuCategory.objects.filter(pk=self.category.id).exists())

@@ -34,6 +34,7 @@ import {
   type FoodCategory,
   type FoodCategoryUsage,
 } from "@/services/catalogService";
+import { unlinkBranchMenuCategory } from "@/services/menuService";
 import api from "@/lib/axios";
 
 const TAX_OVERRIDE_NONE = "__platform_default__";
@@ -126,6 +127,7 @@ export default function AdminCategories() {
   const [guardDialog, setGuardDialog] = useState<GuardDialogState | null>(null);
   const [guardLoadingId, setGuardLoadingId] = useState<number | null>(null);
   const [guardSubmitting, setGuardSubmitting] = useState(false);
+  const [unlinkingLinkId, setUnlinkingLinkId] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const fetchCategoryUsage = async (categoryId: number) => {
@@ -303,6 +305,7 @@ export default function AdminCategories() {
               menu_categories: data.blockers.menu_categories ?? 0,
               active_menu_items: data.blockers.active_menu_items ?? 0,
               branches: data.blockers.branches ?? [],
+              blocking_links: data.blockers.blocking_links ?? [],
               order_items: data.blockers.order_items ?? 0,
               can_delete: false,
             },
@@ -313,6 +316,27 @@ export default function AdminCategories() {
       toast.error(categoryApiErrorMessage(error, "Failed to delete category"));
     } finally {
       setGuardSubmitting(false);
+    }
+  };
+
+  const handleUnlinkBlockingLink = async (
+    category: FoodCategory,
+    link: NonNullable<FoodCategoryUsage["blocking_links"]>[number],
+  ) => {
+    setUnlinkingLinkId(link.menu_category_id);
+    try {
+      await unlinkBranchMenuCategory(link.branch_id, link.menu_category_id);
+      toast.success(`Unlinked from ${link.restaurant_name} — ${link.branch_name}`);
+      const usage = await fetchCategoryUsage(category.id);
+      if (usage.can_delete) {
+        setGuardDialog({ kind: "delete-simple", category });
+      } else {
+        setGuardDialog({ kind: "delete-blocked", category, usage });
+      }
+    } catch (error) {
+      toast.error(categoryApiErrorMessage(error, "Failed to unlink branch category"));
+    } finally {
+      setUnlinkingLinkId(null);
     }
   };
 
@@ -835,14 +859,55 @@ export default function AdminCategories() {
               <DialogHeader>
                 <DialogTitle>Can&apos;t delete &apos;{guardDialog.category.name}&apos;</DialogTitle>
                 <DialogDescription asChild>
-                  <div className="space-y-2 pt-1 text-sm text-muted-foreground">
+                  <div className="space-y-3 pt-1 text-sm text-muted-foreground">
                     <p>
                       <strong className="text-foreground">{guardDialog.category.name}</strong> is still
-                      linked in the menu setup for {formatBranchList(guardDialog.usage.branches)}
-                      {formatDeleteBlockedInventoryNote(guardDialog.usage)}. Deleting this category
-                      would break those branches&apos; menu configuration. Remove or reassign those
-                      category links first.
+                      linked in branch menus{formatDeleteBlockedInventoryNote(guardDialog.usage)}.
+                      Unlink each branch below (or use Branch Menu Moderation) to remove the
+                      MenuCategory row. Disable alone does not unblock delete.
                     </p>
+                    {(guardDialog.usage.blocking_links?.length ?? 0) > 0 ? (
+                      <ul className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                        {guardDialog.usage.blocking_links?.map((link) => (
+                          <li
+                            key={link.menu_category_id}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div>
+                              <p className="font-medium text-foreground">
+                                {link.restaurant_name} — {link.branch_name}
+                              </p>
+                              {link.active_menu_items > 0 ? (
+                                <p className="text-xs">
+                                  {link.active_menu_items} active menu item
+                                  {link.active_menu_items === 1 ? "" : "s"} — move or delete in owner
+                                  menu before unlinking
+                                </p>
+                              ) : (
+                                <p className="text-xs">No active items — safe to unlink</p>
+                              )}
+                            </div>
+                            {link.can_unlink ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={unlinkingLinkId === link.menu_category_id}
+                                onClick={() =>
+                                  void handleUnlinkBlockingLink(guardDialog.category, link)
+                                }
+                              >
+                                {unlinkingLinkId === link.menu_category_id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  "Unlink"
+                                )}
+                              </Button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     {guardDialog.usage.order_items > 0 ? (
                       <p className="text-xs">
                         {guardDialog.usage.order_items} past order line
@@ -857,10 +922,8 @@ export default function AdminCategories() {
                 <Button type="button" variant="outline" onClick={() => setGuardDialog(null)}>
                   Cancel
                 </Button>
-                <Button type="button" asChild className="bg-[#E8471A] hover:bg-[#d03d16] text-white">
-                  <Link to="/admin/branch-menus" onClick={() => setGuardDialog(null)}>
-                    Go to branch menus
-                  </Link>
+                <Button type="button" asChild variant="outline">
+                  <Link to="/admin/branch-menus">Branch menu moderation</Link>
                 </Button>
               </DialogFooter>
             </>
