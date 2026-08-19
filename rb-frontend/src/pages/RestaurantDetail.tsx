@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 import { resolveRestaurantReserveNavigation } from "@/lib/qrBookingRedirect";
 import { getRestaurantOffersPath } from "@/lib/restaurantBranch";
 import { useCartContext } from "@/components/cart/CartContext";
+import { CartItemThumbnail } from "@/components/cart/CartItemThumbnail";
 import CartSwitchRestaurantDialog from "@/components/cart/CartSwitchRestaurantDialog";
 import { useCartRestaurantGuard } from "@/hooks/useCartRestaurantGuard";
 import { toast } from "sonner";
@@ -51,6 +52,7 @@ import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatInrPrice, formatMoneyAmount } from "@/lib/formatMoney";
 import { type DishFoodFilter, isVegFoodType } from "@/lib/searchDishFilters";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
+import RepeatCustomizationSheet from "@/components/menu/RepeatCustomizationSheet";
 import { RestaurantMenuCategorySection } from "@/components/menu/RestaurantMenuBrowse";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
@@ -58,6 +60,13 @@ import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiErrors";
 import { getMenuItemImage } from "@/lib/menuItemImage";
 import { getTemporaryClosureMessage } from "@/lib/restaurantClosure";
+import {
+  resolveLastItemCustomization,
+  type ResolvedLastCustomization,
+} from "@/lib/lastItemCustomization";
+import { saveCustomization } from "@/lib/itemCustomizationMemory";
+import { ordersApi } from "@/services/ordersApi";
+import type { TakeawayOrder } from "@/types/order";
 const ALL_CATEGORY_ID = "all";
 
 /** Page-local visual tokens — candidate for shared restaurant-detail theme later */
@@ -324,13 +333,19 @@ const RestaurantDetail = () => {
     }
   };
 
-  const handleShare = async () => {
+  const shareRestaurantLink = async (menuItemId?: number) => {
     if (!restaurant?.name) return;
 
-    const shareUrl = window.location.href;
+    const url = new URL(window.location.href);
+    if (menuItemId) {
+      url.searchParams.set("item", String(menuItemId));
+    }
+    const shareUrl = url.toString();
     const shareData = {
       title: restaurant.name,
-      text: `Check out ${restaurant.name} on ReserveBites`,
+      text: menuItemId
+        ? `Check out this dish at ${restaurant.name} on ReserveBites`
+        : `Check out ${restaurant.name} on ReserveBites`,
       url: shareUrl,
     };
 
@@ -338,20 +353,22 @@ const RestaurantDetail = () => {
       try {
         await navigator.share(shareData);
       } catch (err: unknown) {
-        const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
-        if (name !== 'AbortError') {
-          toast.error('Could not share. Try copying the link instead.');
+        const name = err && typeof err === "object" && "name" in err ? String((err as { name: unknown }).name) : "";
+        if (name !== "AbortError") {
+          toast.error("Could not share. Try copying the link instead.");
         }
       }
     } else {
       try {
         await navigator.clipboard.writeText(shareUrl);
-        toast.success('Link copied to clipboard!');
+        toast.success("Link copied to clipboard!");
       } catch {
-        toast.error('Could not copy link. Please copy the URL manually.');
+        toast.error("Could not copy link. Please copy the URL manually.");
       }
     }
   };
+
+  const handleShare = () => void shareRestaurantLink();
 
   const [activeCategory, setActiveCategory] = useState(ALL_CATEGORY_ID);
   const [foodFilter, setFoodFilter] = useState<DishFoodFilter>("all");
@@ -359,6 +376,17 @@ const RestaurantDetail = () => {
   const [customizeItem, setCustomizeItem] = useState<APIMenuItem | null>(null);
   const [customizeCartItem, setCustomizeCartItem] = useState<CartItemAPI | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [customizePrefillFromMemory, setCustomizePrefillFromMemory] = useState(true);
+  const [customizeDraftInitial, setCustomizeDraftInitial] = useState<{
+    variant_id?: number | null;
+    selected_addons?: number[];
+    special_instructions?: string;
+    quantity?: number;
+  } | null>(null);
+  const [repeatSheetOpen, setRepeatSheetOpen] = useState(false);
+  const [repeatLastCustomization, setRepeatLastCustomization] =
+    useState<ResolvedLastCustomization | null>(null);
+  const [recentOrders, setRecentOrders] = useState<TakeawayOrder[]>([]);
   const [highlightedItemId, setHighlightedItemId] = useState<number | null>(null);
 
   const menuTopRef = useRef<HTMLDivElement | null>(null);
@@ -367,6 +395,27 @@ const RestaurantDetail = () => {
   const deepLinkHandledRef = useRef<number | null>(null);
 
   const flatMenu = useMemo(() => menuCategories.flatMap((c) => c.items), [menuCategories]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !selectedBranchId) {
+      setRecentOrders([]);
+      return;
+    }
+
+    let cancelled = false;
+    void ordersApi
+      .myOrders({ page_size: 40 })
+      .then((response) => {
+        if (!cancelled) setRecentOrders(response.results ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setRecentOrders([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, selectedBranchId]);
 
   const groupedMenu = useMemo(
     () =>
@@ -647,6 +696,25 @@ const RestaurantDetail = () => {
       setCustomizeCartItem(null);
     }
     await addToCart(payload, customizeItem, customizeItem.name);
+    saveCustomization(payload.menu_item_id, {
+      variant_id: payload.variant_id ?? null,
+      selected_addons: payload.selected_addons ?? [],
+      special_instructions: payload.special_instructions ?? "",
+    });
+  };
+
+  const openCustomizeSheet = (
+    item: APIMenuItem,
+    options?: {
+      initial?: typeof customizeDraftInitial;
+      prefillFromMemory?: boolean;
+    },
+  ) => {
+    setCustomizeCartItem(null);
+    setCustomizeDraftInitial(options?.initial ?? null);
+    setCustomizePrefillFromMemory(options?.prefillFromMemory ?? true);
+    setCustomizeItem(item);
+    setCustomizeOpen(true);
   };
 
   const openCustomizeOrAdd = async (item: APIMenuItem) => {
@@ -660,9 +728,17 @@ const RestaurantDetail = () => {
     const allowed = await guardCurrentBranch();
     if (!allowed) return;
 
-    setCustomizeCartItem(null);
-    setCustomizeItem(item);
-    setCustomizeOpen(true);
+    if (itemNeedsCustomization(item)) {
+      const last = resolveLastItemCustomization(item, selectedBranchId, recentOrders);
+      if (last) {
+        setCustomizeItem(item);
+        setRepeatLastCustomization(last);
+        setRepeatSheetOpen(true);
+        return;
+      }
+    }
+
+    openCustomizeSheet(item);
   };
 
   const openCartLineCustomize = (cartItem: CartItemAPI) => {
@@ -1521,16 +1597,14 @@ const RestaurantDetail = () => {
                                   onClick={() => openCartLineCustomize(ci)}
                                   className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-not-allowed disabled:opacity-60"
                                 >
-                                  <img
-                                    src={getMenuItemImage(ci.menu_item_image)}
-                                    alt={ci.menu_item_name}
-                                    className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5"
-                                    onError={(e) => {
-                                      const fallback = getMenuItemImage(null);
-                                      if (e.currentTarget.src !== fallback) {
-                                        e.currentTarget.src = fallback;
-                                      }
-                                    }}
+                                  <CartItemThumbnail
+                                    image={
+                                      ci.menu_item_image ||
+                                      flatMenu.find((item) => item.id === ci.menu_item)?.image
+                                    }
+                                    name={ci.menu_item_name}
+                                    size="sm"
+                                    className="rounded-xl ring-1 ring-black/5"
                                   />
                                   <div className="min-w-0 flex-1">
                                     <p className="truncate font-semibold text-gray-900">{ci.menu_item_name}</p>
@@ -1736,12 +1810,47 @@ const RestaurantDetail = () => {
     </button>
   </div>
 ) : null}
+      {customizeItem && repeatLastCustomization && selectedBranchId ? (
+        <RepeatCustomizationSheet
+          item={customizeItem}
+          open={repeatSheetOpen}
+          onOpenChange={(open) => {
+            setRepeatSheetOpen(open);
+            if (!open) setRepeatLastCustomization(null);
+          }}
+          lastCustomization={repeatLastCustomization}
+          branchId={selectedBranchId}
+          serviceType={cartServiceType}
+          onConfirm={handleConfirmCustomize}
+          onEdit={() => {
+            setRepeatSheetOpen(false);
+            openCustomizeSheet(customizeItem, {
+              initial: {
+                variant_id: repeatLastCustomization.variant_id,
+                selected_addons: repeatLastCustomization.selected_addons,
+                special_instructions: repeatLastCustomization.special_instructions,
+                quantity: repeatLastCustomization.quantity,
+              },
+              prefillFromMemory: true,
+            });
+          }}
+          onAddNew={() => {
+            setRepeatSheetOpen(false);
+            openCustomizeSheet(customizeItem, { prefillFromMemory: false });
+          }}
+        />
+      ) : null}
+
       <MenuItemCustomizeSheet
         item={customizeItem}
         open={customizeOpen}
         onOpenChange={(open) => {
           setCustomizeOpen(open);
-          if (!open) setCustomizeCartItem(null);
+          if (!open) {
+            setCustomizeCartItem(null);
+            setCustomizeDraftInitial(null);
+            setCustomizePrefillFromMemory(true);
+          }
         }}
         branchId={selectedBranchId}
         serviceType={cartServiceType}
@@ -1752,6 +1861,7 @@ const RestaurantDetail = () => {
             : undefined
         }
         browseActionLabel="Book Table"
+        prefillFromMemory={customizePrefillFromMemory}
         initialValues={
           customizeCartItem
             ? {
@@ -1760,9 +1870,14 @@ const RestaurantDetail = () => {
                 special_instructions: customizeCartItem.special_instructions || "",
                 quantity: customizeCartItem.quantity,
               }
-            : undefined
+            : customizeDraftInitial ?? undefined
         }
         confirmLabel={customizeCartItem ? "Update item" : undefined}
+        showFavoriteActions={currentMode !== "dine-in"}
+        isFavorited={liked}
+        favoriteLoading={favoriteLoading}
+        onFavoriteToggle={() => void handleFavoriteToggle()}
+        onShare={() => void shareRestaurantLink(customizeItem?.id)}
         onConfirm={handleConfirmCustomize}
       />
 

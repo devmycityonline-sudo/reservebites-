@@ -8,6 +8,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import { FoodTypeIcon } from "@/components/menu/FoodTypeIcon";
+import { CartItemThumbnail } from "@/components/cart/CartItemThumbnail";
 import { useCartContext } from "@/components/cart/CartContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,8 +29,6 @@ import {
   formatOfferApplyError,
   shouldShowOfferApplyBanner,
 } from "@/lib/offerEligibility";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { getRestaurantCoverImage } from "@/lib/restaurantImage";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
 import { consumeReorderSkippedNotice, formatReorderSkippedMessage } from "@/lib/reorderNotice";
 
@@ -353,26 +352,12 @@ const Cart = () => {
 
                   return (
                   <div key={cartItem.id} className="flex gap-3 p-4">
-                    <div className="shrink-0">
-                      {cartItem.menu_item_image?.trim() ? (
-                        <img
-                          src={resolveMediaUrl(cartItem.menu_item_image)}
-                          alt=""
-                          className="h-16 w-16 rounded-lg object-cover"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = getRestaurantCoverImage(null);
-                          }}
-                        />
-                      ) : (
-                        <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-muted">
-                          {menuMeta?.food_type ? (
-                            <FoodTypeIcon type={menuMeta.food_type} size="sm" />
-                          ) : (
-                            <span className="text-lg opacity-40">🍽</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <CartItemThumbnail
+                      image={cartItem.menu_item_image || menuMeta?.image}
+                      name={cartItem.menu_item_name}
+                      foodType={menuMeta?.food_type}
+                      size="md"
+                    />
                     <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start gap-2">
