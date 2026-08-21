@@ -77,6 +77,7 @@ class AdminRestaurantBulkStatusView(APIView):
             return Response({'action': 'Use suspend or activate.'}, status=400)
 
         updated = 0
+        skipped = 0
         qs = get_restaurant_queryset_for_admin(request.user).filter(
             pk__in=restaurant_ids,
             approval_status=Restaurant.ApprovalStatus.APPROVED,
@@ -88,11 +89,15 @@ class AdminRestaurantBulkStatusView(APIView):
                     restaurant.save(update_fields=['is_active'])
                     restaurant.branches.update(is_active=False)
                     updated += 1
+                else:
+                    skipped += 1
             else:
                 if not restaurant.is_active:
                     restaurant.is_active = True
                     restaurant.save(update_fields=['is_active'])
                     restaurant.branches.update(is_active=True)
                     updated += 1
+                else:
+                    skipped += 1
 
-        return Response({'updated': updated, 'action': action})
+        return Response({'updated': updated, 'skipped': skipped, 'action': action})

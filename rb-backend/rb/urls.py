@@ -391,15 +391,9 @@ from rb.views import (
 )
 from rb.admin_geo_views import AdminGeoAreasView, AdminGeoCitiesView
 from rb.catalog_views import (
-    CatalogRestaurantAdminListView,
-    CatalogRestaurantDetailView,
-    CatalogRestaurantListCreateView,
     FoodCategoryDetailView,
     FoodCategoryListCreateView,
     FoodCategoryUsageView,
-    FoodItemAdminListView,
-    FoodItemDetailView,
-    FoodItemListCreateView,
 )
 from rb.category_request_views import (
     AdminCategoryRequestApproveView,
@@ -1039,14 +1033,7 @@ urlpatterns = [
     path('admin/platform-tax-default/', PlatformTaxSettingView.as_view()),
     path('admin/orders/<int:order_id>/tax-refund/', AdminOrderTaxRefundView.as_view()),
 
-    path('food-items/manage/', FoodItemAdminListView.as_view()),
-    path('food-items/<int:pk>/', FoodItemDetailView.as_view()),
-    path('food-items/', FoodItemListCreateView.as_view()),
-    path('restaurants/manage/', CatalogRestaurantAdminListView.as_view()),
-    path('restaurants/<int:pk>/', CatalogRestaurantDetailView.as_view()),
-
     # Offers (restaurant owner + public validate/list)
-    path('offers/', OfferListCreateView.as_view()),
     path('offers/generate-code/', OfferGenerateCodeView.as_view()),
     path('offers/<int:pk>/', OfferDetailView.as_view()),
     path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),
@@ -1060,7 +1047,6 @@ urlpatterns = [
     path('platform/offers/', PublicPlatformOfferListView.as_view()),
 
     # Customer: Public restaurant endpoints (legacy detail/menu; listing uses public_api)
-    path('restaurants/', CatalogRestaurantListCreateView.as_view()),
     path('restaurants/<slug:slug>/deals/', PublicRestaurantDealListView.as_view()),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view()),
     path('restaurants/<slug:slug>/branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view()),

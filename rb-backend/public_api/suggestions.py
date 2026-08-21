@@ -66,6 +66,7 @@ def get_popular_dishes_for_city(city: str | None, *, limit: int = 6) -> list[str
     Proxy for 'popular near you' — most-ordered menu item names in the city.
     No server-side search-term logging exists yet; order volume is the stand-in.
     """
+    from rb.menu_item_name_display import canonical_menu_item_display_name
     from rb.order_models import OrderItem
 
     city = _normalize_city(city)
@@ -83,9 +84,13 @@ def get_popular_dishes_for_city(city: str | None, *, limit: int = 6) -> list[str
         .annotate(order_count=Sum('quantity'))
         .order_by('-order_count', 'menu_item_name')[:limit]
     )
-    names = [row['menu_item_name'] for row in rows if row['menu_item_name']]
+    names = [
+        canonical_menu_item_display_name(row['menu_item_name'])
+        for row in rows
+        if row['menu_item_name']
+    ]
     if names or not city:
-        return names
+        return _dedupe_preserve_order(names)
 
     rows = (
         OrderItem.objects.filter(order__status__in=COMPLETED_ORDER_STATUSES)
@@ -93,7 +98,25 @@ def get_popular_dishes_for_city(city: str | None, *, limit: int = 6) -> list[str
         .annotate(order_count=Sum('quantity'))
         .order_by('-order_count', 'menu_item_name')[:limit]
     )
-    return [row['menu_item_name'] for row in rows if row['menu_item_name']]
+    return _dedupe_preserve_order(
+        [
+            canonical_menu_item_display_name(row['menu_item_name'])
+            for row in rows
+            if row['menu_item_name']
+        ]
+    )
+
+
+def _dedupe_preserve_order(names: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for name in names:
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+    return out
 
 
 def get_search_suggestions(city: str | None) -> dict:

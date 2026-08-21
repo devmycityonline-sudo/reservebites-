@@ -16,6 +16,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useAuthModal } from "@/context/AuthModalContext";
 import { useCartContext } from "@/components/cart/CartContext";
 import { useLocation2, GEOLOCATION_OPTIONS, reverseGeocode, type LocationData } from "@/components/location/LocationContext";
+import { getHeaderLocationDisplay } from "@/lib/headerLocationDisplay";
 import { getBranchCities } from "@/lib/branchCitiesCache";
 import { CITIES_BY_STATE } from "@/constants/indianGeo";
 import { normalizeGeocodedLocation } from "@/lib/reverseGeocode";
@@ -35,7 +36,7 @@ const Header = () => {
   const { isAuthenticated, user, activeRole, logout, logoutRoleStayOnPage } = useAuth();
   const { openLogin, openSignup } = useAuthModal();
   const { totalItems } = useCartContext();
-  const { location, status, setManualLocation, history } = useLocation2();
+  const { location, status, setManualLocation, history, locationPickerRequestId, cityBrowseFallback, locationFailureReason } = useLocation2();
   const [locationOpen, setLocationOpen] = useState(false);
 
   const [query, setQuery] = useState("");
@@ -64,6 +65,12 @@ const Header = () => {
 
     return () => document.removeEventListener("mousedown", handler);
   }, [locationOpen]);
+
+  useEffect(() => {
+    if (locationPickerRequestId > 0) {
+      setLocationOpen(true);
+    }
+  }, [locationPickerRequestId]);
 
   // Debounced Ola Maps autocomplete
   useEffect(() => {
@@ -186,9 +193,7 @@ const Header = () => {
     ? user.full_name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase()
     : "RB";
 
-  const locationLabel =
-    status === "loading" ? "Detecting..." : location ? location.area : "Set Location";
-  const locationCity = location?.city && location.city !== location.area ? location.city : null;
+  const locationDisplay = getHeaderLocationDisplay(location, status, cityBrowseFallback, locationFailureReason);
 
   const handleProfileLogout = () => {
     if (activeRole && activeRole !== "customer") {
@@ -316,29 +321,53 @@ const Header = () => {
                 <button
                   type="button"
                   onClick={() => setLocationOpen(true)}
-                  className="flex items-center gap-1.5 text-sm hover:text-foreground transition-colors w-full"
+                  aria-label={
+                    locationDisplay.emphasizeChange
+                      ? "Change delivery location"
+                      : "Choose delivery location"
+                  }
+                  className="flex min-h-11 min-w-[8.5rem] max-w-full items-center gap-2 rounded-xl border border-transparent px-2.5 py-2 text-left transition-colors hover:border-orange-200 hover:bg-orange-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange/30"
                 >
                   {status === "loading" ? (
                     <Loader2 className="h-4 w-4 text-primary animate-spin shrink-0" />
                   ) : (
-                    <MapPin className="h-4 w-4 text-brand-orange shrink-0" />
+                    <MapPin
+                      className={`h-4 w-4 shrink-0 ${locationDisplay.emphasizeChange ? "text-brand-orange" : "text-brand-orange"}`}
+                    />
                   )}
-                  <span className="min-w-0 text-left">
-                    {location && status !== "loading" ? (
+                  <span className="min-w-0 flex-1">
+                    {locationDisplay.headerPrefix || locationDisplay.deliverToPrefix ? (
                       <>
-                        <span className="block text-[10px] font-medium leading-none text-muted-foreground">
-                          Deliver to
+                        <span className="block text-[10px] font-semibold uppercase tracking-wide leading-none text-muted-foreground">
+                          {locationDisplay.headerPrefix ?? "Deliver to"}
                         </span>
-                        <span className="mt-0.5 block truncate text-sm font-semibold text-foreground">
-                          {locationLabel}
-                          {locationCity ? `, ${locationCity}` : ""}
+                        <span
+                          className={`mt-0.5 block truncate text-sm font-semibold ${
+                            locationDisplay.emphasizeChange
+                              ? "text-brand-orange underline decoration-orange-300/80 underline-offset-2"
+                              : "text-foreground"
+                          }`}
+                        >
+                          {locationDisplay.primaryLabel}
+                          {locationDisplay.citySuffix ? `, ${locationDisplay.citySuffix}` : ""}
                         </span>
                       </>
                     ) : (
-                      <span className="font-semibold text-foreground truncate text-sm">{locationLabel}</span>
+                      <span
+                        className={`block truncate text-sm font-semibold ${
+                          locationDisplay.emphasizeChange
+                            ? "text-brand-orange underline decoration-orange-300/80 underline-offset-2"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {locationDisplay.primaryLabel}
+                      </span>
                     )}
                   </span>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 ${locationDisplay.emphasizeChange ? "text-brand-orange" : "text-muted-foreground"}`}
+                    aria-hidden
+                  />
                 </button>
               )}
 

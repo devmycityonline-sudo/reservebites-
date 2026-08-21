@@ -105,9 +105,10 @@ def lookup_india_pincode(pincode: str, *, timeout: float = LOOKUP_TIMEOUT_SECOND
 
     Never raises for network/API issues — callers treat None as fail-open.
     """
-    pin = (pincode or '').strip()
-    if not PINCODE_RE.match(pin):
+    exists = india_pincode_exists(pincode, timeout=timeout)
+    if exists is not True:
         return None
+    pin = (pincode or '').strip()
     try:
         response = requests.get(
             POSTAL_PINCODE_URL.format(pincode=pin),
@@ -134,6 +135,38 @@ def lookup_india_pincode(pincode: str, *, timeout: float = LOOKUP_TIMEOUT_SECOND
         return {'city': city, 'state': state, 'pincode': pin}
     except Exception as exc:  # noqa: BLE001 — fail open on any lookup failure
         logger.info('India pincode lookup unavailable for %s: %s', pin, exc)
+        return None
+
+
+def india_pincode_exists(pincode: str, *, timeout: float = LOOKUP_TIMEOUT_SECONDS) -> bool | None:
+    """
+    True when India Post recognizes the pincode, False when explicitly not found,
+    None when lookup is unavailable (network/API error — fail open).
+    """
+    pin = (pincode or '').strip()
+    if not PINCODE_RE.match(pin):
+        return False
+    try:
+        response = requests.get(
+            POSTAL_PINCODE_URL.format(pincode=pin),
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+        if not isinstance(payload, list) or not payload:
+            return None
+        entry = payload[0]
+        if not isinstance(entry, dict):
+            return None
+        status = entry.get('Status')
+        if status == 'Success':
+            return True
+        if status == 'Error':
+            return False
+        return None
+    except Exception as exc:  # noqa: BLE001
+        logger.info('India pincode existence check unavailable for %s: %s', pin, exc)
         return None
 
 

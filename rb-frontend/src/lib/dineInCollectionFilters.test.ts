@@ -48,11 +48,14 @@ describe("filterRestaurantsForDineCollection", () => {
     expect(result.map((r) => r.id)).toEqual([3]);
   });
 
-  it("filters best deals by offer restaurant ids", () => {
-    const result = filterRestaurantsForDineCollection(restaurants, "best-deals", {
-      offerRestaurantIds: new Set([2, 4]),
-    });
-    expect(result.map((r) => r.id)).toEqual([2, 4]);
+  it("filters best deals by offer badge", () => {
+    const withOffers = [
+      baseRestaurant({ id: 1, offer_badge: "20% OFF" }),
+      baseRestaurant({ id: 2 }),
+      baseRestaurant({ id: 3, offer_badge: "Free dessert" }),
+    ];
+    const result = filterRestaurantsForDineCollection(withOffers, "best-deals");
+    expect(result.map((r) => r.id)).toEqual([1, 3]);
   });
 
   it("filters open now restaurants", () => {

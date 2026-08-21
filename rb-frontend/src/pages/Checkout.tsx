@@ -24,6 +24,7 @@ import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
 import AddressPickerModal from "@/components/checkout/AddressPickerModal";
 import { useCartContext } from "@/components/cart/CartContext";
+import { loadGuestCart } from "@/lib/guestCart";
 import { randomUUID } from "@/lib/uuid";
 import { formatMoneyAmount } from "@/lib/formatMoney";
 import { useActiveOrder } from "@/context/ActiveOrderContext";
@@ -85,6 +86,7 @@ const Checkout = () => {
     restaurantName,
     appliedOffer,
     getOrderTotals,
+    refreshCart,
   } = useCartContext();
   const { refreshActiveOrder } = useActiveOrder();
 
@@ -282,6 +284,11 @@ const Checkout = () => {
     if (!user) {
       openLogin(() => void handlePlaceOrder(addressOverride));
       return;
+    }
+
+    // Delivery/dine-in place-order uses the server cart — merge guest localStorage first.
+    if (loadGuestCart()?.items.length) {
+      await refreshCart();
     }
 
     const addressId = addressOverride ?? selectedAddressId;

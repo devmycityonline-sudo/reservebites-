@@ -17,6 +17,7 @@ import {
   recordRecentSearch,
   removeRecentSearch,
 } from "@/lib/searchRecentHistory";
+import { canonicalPopularSearchTerm } from "@/lib/popularSearchTermDisplay";
 import type { MenuItemSearchResult, RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 
 const MIN_SEARCH_LENGTH = 2;
@@ -243,7 +244,8 @@ const SearchPage = () => {
       chips.push({ key: `recent-${term}`, label: term, onSelect: () => applyTextSearch(term) });
     });
     popularNearYou.forEach((term) => {
-      chips.push({ key: `popular-${term}`, label: term, onSelect: () => applyTextSearch(term) });
+      const label = canonicalPopularSearchTerm(term);
+      chips.push({ key: `popular-${label}`, label, onSelect: () => applyTextSearch(label) });
     });
     exploreCuisines.forEach((cuisine) => {
       chips.push({ key: `cuisine-${cuisine}`, label: cuisine, onSelect: () => applyCuisineFilter(cuisine) });
@@ -420,18 +422,19 @@ const SearchPage = () => {
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {popularNearYou.map((term) => {
+                    const displayTerm = canonicalPopularSearchTerm(term);
                     const currentIndex = chipIndex;
                     chipIndex += 1;
                     return (
                     <button
-                      key={term}
+                      key={displayTerm}
                       type="button"
                       ref={registerChipRef(currentIndex)}
-                      onClick={() => applyTextSearch(term)}
-                      onKeyDown={(e) => handleChipKeyDown(e, currentIndex, () => applyTextSearch(term))}
+                      onClick={() => applyTextSearch(displayTerm)}
+                      onKeyDown={(e) => handleChipKeyDown(e, currentIndex, () => applyTextSearch(displayTerm))}
                       className="px-4 py-2 rounded-full bg-accent text-accent-foreground text-sm font-medium hover:bg-primary/10 transition-colors"
                     >
-                      {term}
+                      {displayTerm}
                     </button>
                     );
                   })}

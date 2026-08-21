@@ -1,5 +1,5 @@
 import type { CartItemAPI } from '@/types/customer';
-import type { Offer, OfferNamedItem } from '@/types/offer';
+import { formatOfferMinOrder, type Offer, type OfferNamedItem } from '@/types/offer';
 
 export const OFFER_NOT_AVAILABLE_MESSAGE = "This offer isn't available right now.";
 
@@ -278,6 +278,41 @@ export function formatOfferScopeFallbackText(offer: Offer): string | null {
   }
 
   return null;
+}
+
+function normalizeOfferTeaser(text: string | null | undefined): string | null {
+  const trimmed = text?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** One-line scope hint for compact marketplace cards (e.g. delivery live offers). */
+export function formatOfferMarketplaceTeaser(offer: Offer): string | null {
+  if (offerShowsScopeSummary(offer)) {
+    const scope = normalizeOfferTeaser(formatOfferScopeText(offer));
+    if (!scope) return null;
+
+    const vague = new Set(
+      [offer.title, offer.discountLabel, 'On selected items', 'On selected categories']
+        .map((value) => value?.trim())
+        .filter(Boolean),
+    );
+
+    if (offer.type === 'BOGO') return scope;
+    if (vague.has(scope)) return null;
+
+    if (offer.type === 'ITEM' || offer.type === 'COMBO') {
+      return scope.startsWith('On ') ? scope : `On ${scope}`;
+    }
+
+    return scope;
+  }
+
+  if (offer.type === 'FLAT') {
+    const minLine = normalizeOfferTeaser(formatOfferMinOrder(offer.minOrderValue));
+    if (minLine) return minLine;
+  }
+
+  return normalizeOfferTeaser(formatOfferScopeFallbackText(offer));
 }
 
 export function checkOfferEligibility(

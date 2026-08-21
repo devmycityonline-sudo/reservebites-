@@ -142,6 +142,21 @@ class AdminApproveRestaurantView(APIView):
         if not restaurant:
             return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        from rb.branch_coords import branches_missing_coordinates
+
+        missing = branches_missing_coordinates(restaurant)
+        if missing:
+            return Response(
+                {
+                    'detail': (
+                        'Cannot approve until every customer-facing branch has map coordinates. '
+                        'Ask the owner to drop a pin on each branch, or geocode existing addresses.'
+                    ),
+                    'branches_missing_coordinates': missing,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         restaurant.approval_status = Restaurant.ApprovalStatus.APPROVED
         restaurant.is_active = True
         restaurant.approved_at = timezone.now()
@@ -270,6 +285,16 @@ def _ui_status(restaurant):
     return 'active'
 
 
+def _owner_display_name(user):
+    name = (user.full_name or '').strip()
+    if name:
+        return name
+    email = (user.email or '').strip()
+    if email:
+        return email
+    return (user.username or '').strip()
+
+
 def _restaurant_list_queryset(user):
     # IST calendar day — not timezone.localdate() / created_at__date (UTC cutoff at 18:30 IST)
     today = business_localdate()
@@ -291,7 +316,7 @@ def _serialize_restaurant_list_item(request, restaurant):
     return {
         'id': restaurant.id,
         'name': restaurant.name,
-        'owner_name': restaurant.owner.full_name,
+        'owner_name': _owner_display_name(restaurant.owner),
         'owner_email': restaurant.owner.email,
         'city': restaurant.city or '',
         'status': _ui_status(restaurant),
@@ -481,6 +506,9 @@ class AdminSuspendRestaurantView(APIView):
         if not restaurant:
             return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        if not restaurant.is_active:
+            return Response({'status': 'already_suspended'})
+
         restaurant.is_active = False
         restaurant.save(update_fields=['is_active'])
         restaurant.branches.update(is_active=False)
@@ -498,6 +526,9 @@ class AdminActivateRestaurantView(APIView):
         )
         if not restaurant:
             return Response({'detail': 'Restaurant not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if restaurant.is_active:
+            return Response({'status': 'already_active'})
 
         restaurant.is_active = True
         restaurant.save(update_fields=['is_active'])
@@ -554,7 +585,7 @@ class AdminBranchListView(APIView):
                 'name': branch.name,
                 'restaurant_id': branch.restaurant_id,
                 'restaurant_name': branch.restaurant.name,
-                'owner_name': branch.restaurant.owner.full_name,
+                'owner_name': _owner_display_name(branch.restaurant.owner),
                 'address': branch.address or branch.address_line1,
                 'city': branch.city or branch.restaurant.city,
                 'phone': branch.phone,

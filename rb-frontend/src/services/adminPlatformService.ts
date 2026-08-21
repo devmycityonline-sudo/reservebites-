@@ -288,7 +288,15 @@ type Paginated<T> = {
 };
 
 export const adminPlatformApi = {
-  users: (params?: { search?: string; role?: string; status?: string; page?: number; page_size?: number }) =>
+  users: (params?: {
+    search?: string;
+    role?: string;
+    status?: string;
+    page?: number;
+    page_size?: number;
+    sort?: "name" | "joined" | "orders";
+    sort_dir?: "asc" | "desc";
+  }) =>
     api.get<Paginated<AdminUserListItem>>("/api/admin/users/", { params }),
 
   userDetail: (id: number) => api.get<AdminUserDetail>(`/api/admin/users/${id}/`),

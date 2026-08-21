@@ -96,7 +96,7 @@ export const adminRestaurantApi = {
   activate: (id: number) => api.post<{ status: string }>(`/api/admin/restaurants/${id}/activate/`),
 
   bulkStatus: (restaurant_ids: number[], action: "suspend" | "activate") =>
-    api.post<{ updated: number; action: string }>("/api/admin/restaurants/bulk-status/", {
+    api.post<{ updated: number; skipped?: number; action: string }>("/api/admin/restaurants/bulk-status/", {
       restaurant_ids,
       action,
     }),

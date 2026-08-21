@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from menu.models import MenuItem, MenuItemVariant
 from rb.admin_permissions import user_has_admin_permission
-from rb.models import FoodCategory, FoodItem, User
+from rb.models import FoodCategory, User
 from rb.tax_engine import get_active_tax_version
 from rb.tax_models import (
     MENU_ASSIGNABLE_APPLIES_TO,
@@ -81,10 +81,6 @@ def _tax_category_delete_blockers(cat: TaxCategory) -> list[str]:
     food_category_count = FoodCategory.objects.filter(default_tax_category_id=cat.id).count()
     if food_category_count:
         blockers.append(f'{food_category_count} platform food categor(ies) use this as default tax.')
-
-    food_item_count = FoodItem.objects.filter(tax_category_id=cat.id).count()
-    if food_item_count:
-        blockers.append(f'{food_item_count} catalog food item(s) use this as tax override.')
 
     menu_item_count = MenuItem.objects.filter(tax_category_id=cat.id).count()
     if menu_item_count:

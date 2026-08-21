@@ -3,14 +3,11 @@
 from django.core.management.base import BaseCommand
 
 from menu.models import MenuItem
+from rb.menu_item_name_display import KNOWN_MENU_NAME_DISPLAY_FIXES
 from rb.order_models import OrderItem
 
 # Common typos seen on live boards → canonical display name
-NAME_FIXES = {
-    'margrita': 'Margherita Pizza',
-    'marghrita': 'Margherita Pizza',
-    'margarita': 'Margherita Pizza',
-}
+NAME_FIXES = KNOWN_MENU_NAME_DISPLAY_FIXES
 
 
 class Command(BaseCommand):

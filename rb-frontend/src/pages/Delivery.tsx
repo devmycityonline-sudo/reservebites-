@@ -297,9 +297,11 @@ const Delivery = () => {
               </Select>
             </div>
 
-            <div className="overflow-x-auto scrollbar-hide">
-              <div className="flex w-max items-center gap-2.5">
-                {filterChips.map((chip) => {
+            <div
+              className="flex flex-wrap items-center gap-2.5"
+              data-testid="delivery-filter-chip-row"
+            >
+              {filterChips.map((chip) => {
                   const Icon = chip.icon;
                   const active =
                     chip.id === "all"
@@ -330,9 +332,8 @@ const Delivery = () => {
                       ) : null}
                       {chip.label}
                     </button>
-                  );
-                })}
-              </div>
+                );
+              })}
             </div>
 
             {cuisineOptions.length > 0 ? (
@@ -343,9 +344,11 @@ const Delivery = () => {
                     Cuisine
                   </p>
                 </div>
-                <div className="overflow-x-auto scrollbar-hide">
-                  <div className="flex w-max gap-2 pb-0.5">
-                    {cuisineOptions.map((cuisine) => {
+                <div
+                  className="flex flex-wrap gap-2"
+                  data-testid="delivery-cuisine-chip-row"
+                >
+                  {cuisineOptions.map((cuisine) => {
                       const active = selectedCuisines.includes(cuisine);
                       return (
                         <button
@@ -363,7 +366,6 @@ const Delivery = () => {
                         </button>
                       );
                     })}
-                  </div>
                 </div>
               </div>
             ) : null}

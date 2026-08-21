@@ -8,6 +8,9 @@ vi.mock("@/components/layout/AppLayout", () => ({
 
 vi.mock("@/components/home/RestaurantCard", () => ({
   default: () => null,
+  RestaurantCardSkeleton: () => null,
+  RESTAURANT_CARD_GRID_CLASS: "grid",
+  RESTAURANT_CARD_MEDIA_CLASS: "relative aspect-[4/3]",
 }));
 
 vi.mock("@/hooks/useServiceRestaurants", () => ({
@@ -17,6 +20,19 @@ vi.mock("@/hooks/useServiceRestaurants", () => ({
 vi.mock("@/hooks/useMarketplaceOffers", () => ({
   useMarketplaceOffers: vi.fn(() => ({ offers: [] })),
   buildBranchOfferCodeMap: vi.fn(() => new Map()),
+}));
+
+vi.mock("@/components/location/LocationContext", () => ({
+  useLocation2: vi.fn(() => ({
+    location: null,
+    setLocation: vi.fn(),
+    loading: false,
+    error: null,
+  })),
+}));
+
+vi.mock("@/components/location/CityFilterHint", () => ({
+  CityFilterHint: () => null,
 }));
 
 import DineIn from "@/pages/DineIn";

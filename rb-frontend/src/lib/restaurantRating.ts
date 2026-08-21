@@ -23,3 +23,12 @@ export function formatRestaurantRatingSummary(
 export function restaurantRatingValue(avgRating: number | null | undefined): number {
   return avgRating ?? 0;
 }
+
+/** Gate the restaurant detail reviews block until count is known and non-zero. */
+export function shouldShowRestaurantReviewsSection(
+  reviewCount: number | null | undefined,
+  pageLoading: boolean,
+): boolean {
+  if (pageLoading) return false;
+  return (reviewCount ?? 0) > 0;
+}

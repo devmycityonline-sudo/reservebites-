@@ -256,6 +256,8 @@ else:
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '')
 GOOGLE_REDIRECT_URI = os.getenv('GOOGLE_REDIRECT_URI', '')
+# Ola Maps — same provider as rb-frontend (VITE_OLA_MAPS_API_KEY).
+OLA_MAPS_API_KEY = os.getenv('OLA_MAPS_API_KEY', os.getenv('VITE_OLA_MAPS_API_KEY', '')).strip()
 
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))

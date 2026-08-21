@@ -29,7 +29,10 @@ import type { PublicRestaurantDeal } from "@/types/deal";
 import { toApiServiceType, type Offer } from "@/types/offer";
 import type { APIMenuItem, AddToCartPayload, CartItemAPI, MenuCategory, RestaurantDetail as RestaurantDetailType } from "@/types/customer";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
-import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
+import {
+  formatRestaurantRatingSummary,
+  shouldShowRestaurantReviewsSection,
+} from "@/lib/restaurantRating";
 import { setPendingOffer, clearPendingOffer } from "@/lib/offerNavigation";
 import { STALE_DEAL_MESSAGE, validateAndStageDealOffer } from "@/lib/dealOfferApply";
 import { expandMenuItemIdsByQuantity, formatOfferApplyError } from "@/lib/offerEligibility";
@@ -54,6 +57,11 @@ import { type DishFoodFilter, isVegFoodType } from "@/lib/searchDishFilters";
 import MenuItemCustomizeSheet from "@/components/menu/MenuItemCustomizeSheet";
 import RepeatCustomizationSheet from "@/components/menu/RepeatCustomizationSheet";
 import { RestaurantMenuCategorySection } from "@/components/menu/RestaurantMenuBrowse";
+import {
+  RestaurantMenuEmptyState,
+  RestaurantMenuListSkeleton,
+} from "@/components/menu/RestaurantMenuEmptyState";
+import { getRestaurantCartEmptyState } from "@/lib/restaurantMenuEmptyState";
 import ProceedToPayLoginSheet from "@/components/flows/ProceedToPayLoginSheet";
 import { ModeNavLink } from "@/hooks/useModeSwitchGuard";
 import { useAuth } from "@/context/AuthContext";
@@ -135,10 +143,16 @@ const RestaurantDetail = () => {
   useEffect(() => {
     if (!slug) {
       setPageLoading(false);
+      setMenuLoading(false);
       return;
     }
+
+    let cancelled = false;
     setPageLoading(true);
+    setMenuLoading(false);
     setBranchMissing(false);
+    setMenuCategories([]);
+
     const branchParam = new URLSearchParams(routerLocation.search).get("branch");
     const hasExplicitBranch = branchParam != null && branchParam.trim() !== "";
     const branchIdFromUrl = hasExplicitBranch ? Number(branchParam) : NaN;
@@ -146,6 +160,7 @@ const RestaurantDetail = () => {
     publicApi
       .getPublicRestaurantDetail(slug)
       .then((res) => {
+        if (cancelled) return null;
         setRestaurant(res.data);
         const activeBranches = res.data.branches.filter((branch) => isOrderEligibleBranch(branch));
 
@@ -161,6 +176,7 @@ const RestaurantDetail = () => {
             return null;
           }
           setSelectedBranchId(matched.id);
+          setMenuLoading(true);
           return publicApi.getPublicBranchMenu(matched.id);
         }
 
@@ -169,21 +185,33 @@ const RestaurantDetail = () => {
 
         if (selectedBranch) {
           setSelectedBranchId(selectedBranch.id);
+          setMenuLoading(true);
           return publicApi.getPublicBranchMenu(selectedBranch.id);
         }
         setSelectedBranchId(null);
+        setMenuCategories([]);
         return null;
       })
       .then((menuRes) => {
+        if (cancelled) return;
         if (menuRes) setMenuCategories(filterMenuCategoriesWithItems(menuRes.data));
       })
       .catch(() => {
+        if (cancelled) return;
         setRestaurant(null);
         setMenuCategories([]);
         setSelectedBranchId(null);
         setBranchMissing(false);
       })
-      .finally(() => setPageLoading(false));
+      .finally(() => {
+        if (cancelled) return;
+        setPageLoading(false);
+        setMenuLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug, routerLocation.search]);
 
   useEffect(() => {
@@ -395,6 +423,11 @@ const RestaurantDetail = () => {
   const deepLinkHandledRef = useRef<number | null>(null);
 
   const flatMenu = useMemo(() => menuCategories.flatMap((c) => c.items), [menuCategories]);
+
+  const cartEmptyState = useMemo(
+    () => getRestaurantCartEmptyState(flatMenu.length, menuLoading),
+    [flatMenu.length, menuLoading],
+  );
 
   useEffect(() => {
     if (!isAuthenticated || !selectedBranchId) {
@@ -1091,27 +1124,16 @@ const RestaurantDetail = () => {
                 </div>
 
                 {menuLoading ? (
-                  <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  <div className="px-4 py-5 sm:px-5">
+                    <RestaurantMenuListSkeleton rows={3} />
                   </div>
                 ) : groupedMenu.length === 0 ? (
-                  <div className="px-6 py-10 text-center">
-                    <p className="text-sm font-semibold text-gray-800">
-                      {flatMenu.length === 0
-                        ? "Menu coming soon"
-                        : `No ${foodFilter === "veg" ? "veg" : "non-veg"} items in this menu`}
-                    </p>
-                    {flatMenu.length > 0 ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-4 rounded-full"
-                        onClick={() => handleFoodFilterChange("all")}
-                      >
-                        Show all items
-                      </Button>
-                    ) : null}
+                  <div className="px-4 py-5 sm:px-5">
+                    <RestaurantMenuEmptyState
+                      flatMenuCount={flatMenu.length}
+                      foodFilter={foodFilter}
+                      onResetFilter={() => handleFoodFilterChange("all")}
+                    />
                   </div>
                 ) : (
                   <>
@@ -1200,13 +1222,14 @@ const RestaurantDetail = () => {
                 ) : null}
               </section>
 
-              {restaurant ? (
+              {shouldShowRestaurantReviewsSection(restaurant?.review_count, pageLoading) ? (
                 <RestaurantReviewsSection
-                  restaurantId={restaurant.id}
-                  restaurantName={restaurant.name}
+                  restaurantId={restaurant!.id}
+                  restaurantName={restaurant!.name}
                   branchId={selectedBranchId}
-                  avgRating={restaurant.avg_rating}
-                  reviewCount={restaurant.review_count}
+                  avgRating={restaurant!.avg_rating}
+                  reviewCount={restaurant!.review_count}
+                  hideWhenEmpty
                 />
               ) : null}
             </div>
@@ -1235,12 +1258,11 @@ const RestaurantDetail = () => {
               </div>
 
               {menuLoading ? (
-                <div className="mb-6 flex items-center justify-center py-10">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <RestaurantMenuListSkeleton />
               ) : (
               <>
 
+              {!menuLoading && flatMenu.length > 0 ? (
               <div
                 className={cn(
                   "sticky top-[7.25rem] z-10 mb-6 space-y-3 rounded-2xl border px-3 py-3 scrollbar-hide md:top-[4.5rem]",
@@ -1296,6 +1318,7 @@ const RestaurantDetail = () => {
                   })}
                 </div>
 
+                {groupedMenu.length > 0 ? (
                 <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 scrollbar-hide">
                   {menuTabs.map((tab) => (
                     <button
@@ -1317,25 +1340,17 @@ const RestaurantDetail = () => {
                     </button>
                   ))}
                 </div>
+                ) : null}
               </div>
+              ) : null}
 
               <div className="mb-36 space-y-8">
                 {groupedMenu.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-6 py-10 text-center">
-                    <p className="text-sm font-semibold text-gray-800">
-                      No {foodFilter === "veg" ? "veg" : "non-veg"} items in this menu
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500">Try switching the diet filter to see more dishes.</p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-4 rounded-full"
-                      onClick={() => handleFoodFilterChange("all")}
-                    >
-                      Show all items
-                    </Button>
-                  </div>
+                  <RestaurantMenuEmptyState
+                    flatMenuCount={flatMenu.length}
+                    foodFilter={foodFilter}
+                    onResetFilter={() => handleFoodFilterChange("all")}
+                  />
                 ) : (
                 groupedMenu.map((group) => (
                   <section
@@ -1525,14 +1540,15 @@ const RestaurantDetail = () => {
               )}
               </div>
 
-              {restaurant ? (
+              {shouldShowRestaurantReviewsSection(restaurant?.review_count, pageLoading) ? (
                 <div className="mt-8 mb-6">
                   <RestaurantReviewsSection
-                    restaurantId={restaurant.id}
-                    restaurantName={restaurant.name}
+                    restaurantId={restaurant!.id}
+                    restaurantName={restaurant!.name}
                     branchId={selectedBranchId}
-                    avgRating={restaurant.avg_rating}
-                    reviewCount={restaurant.review_count}
+                    avgRating={restaurant!.avg_rating}
+                    reviewCount={restaurant!.review_count}
+                    hideWhenEmpty
                   />
                 </div>
               ) : null}
@@ -1584,7 +1600,13 @@ const RestaurantDetail = () => {
                       <p className="text-sm text-gray-500">Ordering is paused while this restaurant is temporarily closed.</p>
                     ) : null}
                     {restaurantCartItems.length === 0 ? (
-                      <p className="text-sm text-gray-500">Add items from the menu to get started.</p>
+                      cartEmptyState.status === "loading" ? (
+                        <p className="text-sm text-gray-400" aria-live="polite">
+                          Loading menu…
+                        </p>
+                      ) : (
+                        <p className="text-sm text-gray-500">{cartEmptyState.message}</p>
+                      )
                     ) : (
                       <>
                         <ul className="max-h-72 space-y-4 overflow-y-auto">

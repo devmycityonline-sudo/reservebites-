@@ -7,12 +7,21 @@ type FormSectionCardProps = {
   title: string;
   desc?: string;
   icon?: string;
+  iconNode?: ReactNode;
   children: ReactNode;
   className?: string;
   delay?: number;
 };
 
-const FormSectionCard = ({ title, desc, icon, children, className, delay = 0 }: FormSectionCardProps) => (
+const FormSectionCard = ({
+  title,
+  desc,
+  icon,
+  iconNode,
+  children,
+  className,
+  delay = 0,
+}: FormSectionCardProps) => (
   <motion.div
     initial={{ opacity: 0, y: 16 }}
     animate={{ opacity: 1, y: 0 }}
@@ -25,7 +34,11 @@ const FormSectionCard = ({ title, desc, icon, children, className, delay = 0 }: 
     <div className="h-1 w-full bg-gradient-to-r from-primary/80 via-orange-400/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
     <div className="p-6">
       <div className="flex items-start gap-3">
-        {icon ? (
+        {iconNode ? (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600 transition-transform duration-300 group-hover:scale-105">
+            {iconNode}
+          </span>
+        ) : icon ? (
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-lg transition-transform duration-300 group-hover:scale-105">
             {icon}
           </span>

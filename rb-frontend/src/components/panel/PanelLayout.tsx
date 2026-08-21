@@ -81,7 +81,7 @@ export type PanelNotification = {
   createdAt?: string | null;
 };
 
-const menuByRole: Record<PanelRole, PanelNavItem[]> = {
+export const menuByRole: Record<PanelRole, PanelNavItem[]> = {
   admin: [
     { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true, isNavActive: (pathname) => pathname === "/admin" || pathname === "/admin/area" },
     {
@@ -90,14 +90,7 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
       icon: Building2,
       isNavActive: (pathname) =>
         pathname.startsWith("/admin/restaurants") &&
-        !pathname.startsWith("/admin/restaurants/branches") &&
-        pathname !== "/admin/restaurants/add",
-    },
-    {
-      label: "Add Restaurant",
-      path: "/admin/restaurants/add",
-      icon: Store,
-      superadminOnly: true,
+        !pathname.startsWith("/admin/restaurants/branches"),
     },
     {
       label: "Branches",
@@ -110,18 +103,6 @@ const menuByRole: Record<PanelRole, PanelNavItem[]> = {
     {
       label: "Branch Menus",
       path: "/admin/branch-menus",
-      icon: ChefHat,
-      superadminOnly: true,
-    },
-    {
-      label: "Catalog Restaurants",
-      path: "/admin/catalog/restaurants",
-      icon: Store,
-      superadminOnly: true,
-    },
-    {
-      label: "Food Items",
-      path: "/admin/catalog/food-items",
       icon: ChefHat,
       superadminOnly: true,
     },

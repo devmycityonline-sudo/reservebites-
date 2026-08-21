@@ -310,6 +310,55 @@ class PublicRestaurantDiscoveryFilterTests(TestCase):
         self.assertEqual(slugs[0], 'pure-veg-kitchen')
         self.assertNotIn('premium-place', slugs)
 
+    def test_nearby_restaurants_returns_distance_and_branch_coords_with_lat_lng(self):
+        branch = self.pure_veg.branches.first()
+        branch.latitude = Decimal('19.0760')
+        branch.longitude = Decimal('72.8777')
+        branch.save(update_fields=['latitude', 'longitude'])
+
+        response = self.client.get('/api/public/home/nearby-restaurants/', {
+            'lat': '19.0860',
+            'lng': '72.8777',
+            'limit': 5,
+        })
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data['results'] if item['slug'] == 'pure-veg-kitchen')
+        self.assertIsNotNone(row.get('distance_km'))
+        self.assertLess(row['distance_km'], 500)
+        self.assertEqual(str(row['branch_latitude']), '19.0760000')
+        self.assertEqual(str(row['branch_longitude']), '72.8777000')
+
+    def test_nearby_restaurants_without_branch_coords_returns_null_distance_km(self):
+        branch = self.pure_veg.branches.first()
+        branch.latitude = None
+        branch.longitude = None
+        branch.save(update_fields=['latitude', 'longitude'])
+
+        response = self.client.get('/api/public/home/nearby-restaurants/', {
+            'lat': '19.0860',
+            'lng': '72.8777',
+            'limit': 50,
+        })
+        self.assertEqual(response.status_code, 200)
+        slugs = [item['slug'] for item in response.data['results']]
+        self.assertIn('pure-veg-kitchen', slugs)
+        row = next(item for item in response.data['results'] if item['slug'] == 'pure-veg-kitchen')
+        self.assertIsNone(row.get('distance_km'))
+        for item in response.data['results']:
+            self.assertNotIn(item.get('distance_km'), (9999, 9999.0))
+
+    def test_nearby_restaurants_without_user_coords_omits_distance_km(self):
+        response = self.client.get('/api/public/home/nearby-restaurants/', {'limit': 5})
+        self.assertEqual(response.status_code, 200)
+        for row in response.data['results']:
+            self.assertIsNone(row.get('distance_km'))
+
+    def test_nearby_restaurants_include_created_at_for_unrated_badge_logic(self):
+        response = self.client.get('/api/public/home/nearby-restaurants/', {'limit': 1})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['results'])
+        self.assertIn('created_at', response.data['results'][0])
+
     def test_sort_change_paginates_from_page_one_in_new_order(self):
         """Page 1 under rating must be the top-rated row, not a leftover middle page."""
         page1 = self.client.get('/api/public/restaurants/', {

@@ -833,6 +833,24 @@ class OwnerBranchWriteSerializer(serializers.ModelSerializer):
         from rb.india_pincode_lookup import assert_branch_address_geo_or_raise
 
         assert_branch_address_geo_or_raise(attrs, self.instance)
+
+        is_warehouse = attrs.get(
+            'is_warehouse',
+            getattr(self.instance, 'is_warehouse', False) if self.instance else False,
+        )
+        if not is_warehouse:
+            from rb.branch_coords import branch_has_valid_coords
+
+            class _Probe:
+                pass
+
+            probe = _Probe()
+            probe.latitude = lat
+            probe.longitude = lng
+            if not branch_has_valid_coords(probe):
+                raise serializers.ValidationError({
+                    'latitude': 'Set the branch location on the map before saving.',
+                })
         return attrs
 
     def validate_operating_hours(self, value):

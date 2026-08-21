@@ -51,6 +51,8 @@ class AdminRestaurantCreateTests(APITestCase):
             ),
             "service_types": json.dumps(["delivery", "takeaway"]),
             "commission_rates": json.dumps({"delivery": "14", "takeaway": "11"}),
+            "latitude": "12.9716000",
+            "longitude": "77.5946000",
         }
         base.update(overrides)
         return base

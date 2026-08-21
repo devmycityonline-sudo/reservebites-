@@ -49,6 +49,13 @@ export interface RestaurantCard {
   /** Real ETA minutes when API provides it — never fake on the client. */
   estimated_delivery_minutes?: number | null;
   delivery_time_minutes?: number | null;
+  /** Branch pin — used for client-side distance when user coords exist. */
+  branch_latitude?: number | null;
+  branch_longitude?: number | null;
+  /** Present when listing API receives customer lat/lng — do not invent. */
+  distance_km?: number | null;
+  /** Restaurant signup time — used for "New" vs "No ratings yet" on cards. */
+  created_at?: string | null;
 }
 
 export interface RestaurantDetail extends Omit<RestaurantCard, 'branch_id' | 'branch_name' | 'branch_city' | 'branch_address'> {

@@ -4,6 +4,7 @@ import {
   formatRestaurantRatingSummary,
   hasRestaurantReviews,
   restaurantRatingValue,
+  shouldShowRestaurantReviewsSection,
 } from "@/lib/restaurantRating";
 
 describe("restaurantRating", () => {
@@ -32,5 +33,12 @@ describe("restaurantRating", () => {
   it("falls back rating value to zero for filters", () => {
     expect(restaurantRatingValue(null)).toBe(0);
     expect(restaurantRatingValue(4.5)).toBe(4.5);
+  });
+
+  it("hides the reviews section while loading or when count is zero", () => {
+    expect(shouldShowRestaurantReviewsSection(0, false)).toBe(false);
+    expect(shouldShowRestaurantReviewsSection(null, false)).toBe(false);
+    expect(shouldShowRestaurantReviewsSection(3, false)).toBe(true);
+    expect(shouldShowRestaurantReviewsSection(3, true)).toBe(false);
   });
 });

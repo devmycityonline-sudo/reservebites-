@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from menu.models import MenuCategory, MenuItem
-from rb.models import Branch, CatalogRestaurant, FoodCategory, FoodItem, Restaurant
+from rb.models import Branch, FoodCategory, Restaurant
 from rb.tax_models import PlatformTaxSetting, TaxCategory, TaxCategoryVersion
 from rb.tax_resolution import get_effective_tax, split_tax
 
@@ -113,18 +113,6 @@ class TaxResolutionTests(TestCase):
             is_available=True,
         )
 
-        self.catalog_restaurant = CatalogRestaurant.objects.create(
-            name='Catalog',
-            location='Bangalore',
-            rating=Decimal('4.5'),
-        )
-        self.food_item = FoodItem.objects.create(
-            restaurant=self.catalog_restaurant,
-            name='Catalog Pizza',
-            price=Decimal('250.00'),
-            category='Pizza',
-        )
-
     def test_get_effective_tax_returns_item_override(self):
         self.menu_item.tax_category = self.item_tax
         self.menu_item.save(update_fields=['tax_category'])
@@ -147,20 +135,6 @@ class TaxResolutionTests(TestCase):
 
         result = get_effective_tax(self.menu_item, include_platform_default=True)
         self.assertEqual(result.id, self.platform_tax.id)
-
-    def test_get_effective_tax_for_catalog_food_item_by_category_name(self):
-        self.food_item.tax_category = None
-        self.food_item.save(update_fields=['tax_category'])
-
-        result = get_effective_tax(self.food_item)
-        self.assertEqual(result.id, self.category_tax.id)
-
-    def test_get_effective_tax_for_catalog_food_item_override(self):
-        self.food_item.tax_category = self.item_tax
-        self.food_item.save(update_fields=['tax_category'])
-
-        result = get_effective_tax(self.food_item)
-        self.assertEqual(result.id, self.item_tax.id)
 
     def test_split_tax_intra_state_uses_cgst_sgst(self):
         split = split_tax(self.platform_tax, 'Karnataka', 'Karnataka', as_of=self.now)

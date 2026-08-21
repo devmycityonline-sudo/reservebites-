@@ -104,15 +104,16 @@ const AuthModal = ({ activeTab, onTabChange, onClose, onAuthSuccess }: AuthModal
   const handleAuthSuccess = (data: LoginResponse) => {
     login(data.access, data.refresh, data.user);
     toast.success("Welcome to ReserveBites!");
-    // New users: close without running the resume callback, then go to onboarding.
+    // Resume interrupted checkout/favorites flow — takes precedence over onboarding.
+    if (onAuthSuccess) {
+      onAuthSuccess();
+      return;
+    }
     if (shouldRouteToOnboarding(data.is_new_user)) {
       onClose();
       navigate("/onboarding");
       return;
     }
-    // Existing users: fire resume callback first (it closes the modal via context),
-    // never call onClose() first — that nulls onSuccessRef before the callback runs.
-    onAuthSuccess?.();
   };
 
   const sendOtp = async (email: string) => {

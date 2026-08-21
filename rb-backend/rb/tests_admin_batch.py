@@ -90,8 +90,60 @@ class AdminBulkRestaurantTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['updated'], 1)
+        self.assertEqual(response.data['skipped'], 0)
         self.restaurant.refresh_from_db()
         self.assertFalse(self.restaurant.is_active)
+
+    def test_bulk_activate_already_active_is_noop(self):
+        response = self.client.post(
+            '/api/admin/restaurants/bulk-status/',
+            {'restaurant_ids': [self.restaurant.id], 'action': 'activate'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['updated'], 0)
+        self.assertEqual(response.data['skipped'], 1)
+        self.restaurant.refresh_from_db()
+        self.assertTrue(self.restaurant.is_active)
+
+    def test_bulk_suspend_already_suspended_is_noop(self):
+        self.restaurant.is_active = False
+        self.restaurant.save(update_fields=['is_active'])
+
+        response = self.client.post(
+            '/api/admin/restaurants/bulk-status/',
+            {'restaurant_ids': [self.restaurant.id], 'action': 'suspend'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['updated'], 0)
+        self.assertEqual(response.data['skipped'], 1)
+        self.restaurant.refresh_from_db()
+        self.assertFalse(self.restaurant.is_active)
+
+    def test_bulk_mixed_status_only_updates_matching_rows(self):
+        owner = UserModel.objects.get(username='bulk_rest_owner')
+        suspended = Restaurant.objects.create(
+            name='Bulk Activate Kitchen',
+            city='Mumbai',
+            owner=owner,
+            approval_status=Restaurant.ApprovalStatus.APPROVED,
+            is_active=False,
+        )
+
+        response = self.client.post(
+            '/api/admin/restaurants/bulk-status/',
+            {'restaurant_ids': [self.restaurant.id, suspended.id], 'action': 'activate'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['updated'], 1)
+        self.assertEqual(response.data['skipped'], 1)
+
+        self.restaurant.refresh_from_db()
+        suspended.refresh_from_db()
+        self.assertTrue(self.restaurant.is_active)
+        self.assertTrue(suspended.is_active)
 
 
 class SupportTicketSlaTests(APITestCase):

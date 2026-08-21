@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from django.db.models import Avg, FloatField, Min, OuterRef, Q, Subquery, Value
+from django.db.models import Avg, Case, F, FloatField, Min, OuterRef, Q, Subquery, Value, When
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -45,33 +45,49 @@ def _parse_coord(value):
         return None
 
 
+def _branch_haversine_distance_sql(table: str, lat: float, lng: float) -> RawSQL:
+    return RawSQL(
+        f"""(
+            6371 * acos(
+                least(
+                    1.0,
+                    greatest(
+                        -1.0,
+                        cos(radians(%s)) * cos(radians(`{table}`.`latitude`))
+                        * cos(radians(`{table}`.`longitude`) - radians(%s))
+                        + sin(radians(%s)) * sin(radians(`{table}`.`latitude`))
+                    )
+                )
+            )
+        )""",
+        (lat, lng, lat),
+        output_field=FloatField(),
+    )
+
+
 def annotate_branch_distance_km(qs, lat: float, lng: float):
-    """Haversine distance (km) from customer coords to branch pin; missing pins → far away."""
+    """Haversine distance (km) from customer coords to branch pin.
+
+    ``distance_km`` is NULL when the branch has no coordinates (never a sentinel in API).
+    ``distance_sort_km`` uses MISSING_DISTANCE_KM only for SQL ordering.
+    """
     from rb.models import Branch
 
     table = Branch._meta.db_table
+    haversine = _branch_haversine_distance_sql(table, lat, lng)
+    qs = qs.annotate(
+        distance_km=Case(
+            When(latitude__isnull=False, longitude__isnull=False, then=haversine),
+            default=None,
+            output_field=FloatField(),
+        ),
+    )
     return qs.annotate(
-        distance_km=Coalesce(
-            RawSQL(
-                f"""(
-                    6371 * acos(
-                        least(
-                            1.0,
-                            greatest(
-                                -1.0,
-                                cos(radians(%s)) * cos(radians(`{table}`.`latitude`))
-                                * cos(radians(`{table}`.`longitude`) - radians(%s))
-                                + sin(radians(%s)) * sin(radians(`{table}`.`latitude`))
-                            )
-                        )
-                    )
-                )""",
-                (lat, lng, lat),
-                output_field=FloatField(),
-            ),
+        distance_sort_km=Coalesce(
+            F('distance_km'),
             Value(MISSING_DISTANCE_KM),
             output_field=FloatField(),
-        )
+        ),
     )
 
 
@@ -283,18 +299,18 @@ def apply_public_restaurant_sort(
     if sort == 'fastest':
         return _annotate_branch_avg_prep(qs).order_by('branch_avg_prep', 'restaurant__name', 'name')
     if sort == 'distance' and has_distance:
-        return qs.order_by('distance_km', '-review_avg', 'restaurant__name', 'name')
+        return qs.order_by('distance_sort_km', '-review_avg', 'restaurant__name', 'name')
 
     # relevance (default)
     if has_search:
         order = ['-search_rank']
         if has_distance:
-            order.append('distance_km')
+            order.append('distance_sort_km')
         order.extend(['-review_avg', 'restaurant__name', 'name'])
         return qs.order_by(*order)
 
     if has_distance:
-        return qs.order_by('distance_km', '-review_avg', 'restaurant__name', 'name')
+        return qs.order_by('distance_sort_km', '-review_avg', 'restaurant__name', 'name')
     return qs.order_by('-review_avg', 'restaurant__name', 'name')
 
 

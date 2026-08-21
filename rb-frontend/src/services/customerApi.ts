@@ -40,7 +40,10 @@ function toPublicListParams(params?: RestaurantListParams) {
 // ── Public (unauthenticated) discovery API ───────────────────────────────
 
 export const publicApi = {
-  getHomeNearbyRestaurants: (params?: { city?: string; limit?: number }, signal?: AbortSignal) =>
+  getHomeNearbyRestaurants: (
+    params?: { city?: string; limit?: number; lat?: number; lng?: number },
+    signal?: AbortSignal,
+  ) =>
     api
       .get<{ results: PublicRestaurantListItem[] }>('/api/public/home/nearby-restaurants/', { params, signal })
       .then((res) => res.data.results.map(mapPublicListItemToCard)),

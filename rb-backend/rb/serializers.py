@@ -963,6 +963,12 @@ class OwnerRegisterSerializer(serializers.Serializer):
         max_value=Decimal('50'),
     )
     delivery_type = serializers.CharField(required=False, allow_blank=True, default='')
+    latitude = serializers.DecimalField(
+        required=False, allow_null=True, max_digits=10, decimal_places=7,
+    )
+    longitude = serializers.DecimalField(
+        required=False, allow_null=True, max_digits=10, decimal_places=7,
+    )
     address_line1 = serializers.CharField(required=False, allow_blank=True, default='')
     address_line2 = serializers.CharField(required=False, allow_blank=True, default='')
     locality = serializers.CharField(required=False, allow_blank=True, default='')
@@ -1261,6 +1267,26 @@ class OwnerRegisterSerializer(serializers.Serializer):
         if branch_errors:
             raise serializers.ValidationError({'branches': branch_errors})
 
+        from rb.branch_coords import branch_has_valid_coords, parse_coords_from_maps_link
+
+        top_lat = attrs.get('latitude')
+        top_lng = attrs.get('longitude')
+        maps_coords = parse_coords_from_maps_link(attrs.get('google_maps_link') or attrs.get('maps_link') or '')
+
+        class _CoordProbe:
+            latitude = top_lat if top_lat is not None else (maps_coords[0] if maps_coords else None)
+            longitude = top_lng if top_lng is not None else (maps_coords[1] if maps_coords else None)
+
+        if not branch_has_valid_coords(_CoordProbe()):
+            raise serializers.ValidationError({
+                'latitude': 'Drop a map pin for your restaurant location before submitting.',
+            })
+
+        attrs['_registration_coords'] = (
+            float(_CoordProbe.latitude),
+            float(_CoordProbe.longitude),
+        )
+
         return attrs
 
     def _unique_branch_code(self, name):
@@ -1415,6 +1441,9 @@ class OwnerRegisterSerializer(serializers.Serializer):
                 line2 = branch_data.get('address_line2', '')
                 address = ', '.join(part for part in (line1, line2) if part)
 
+                reg_lat, reg_lng = validated_data.get('_registration_coords', (None, None))
+                from rb.branch_coords import decimal_coords
+
                 branch = Branch.objects.create(
                     restaurant=restaurant,
                     branch_code=self._unique_branch_code(branch_data['name']),
@@ -1428,6 +1457,8 @@ class OwnerRegisterSerializer(serializers.Serializer):
                     phone=branch_data.get('phone', '') or validated_data['phone'],
                     email=branch_data.get('email', '') or user.email,
                     google_maps_link=branch_data.get('google_maps_link', ''),
+                    latitude=decimal_coords(reg_lat, reg_lng)[0] if index == 0 and reg_lat is not None else None,
+                    longitude=decimal_coords(reg_lat, reg_lng)[1] if index == 0 and reg_lng is not None else None,
                     operating_hours=hours,
                     is_primary=index == 0,
                     is_active=False,

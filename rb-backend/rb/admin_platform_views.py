@@ -245,6 +245,19 @@ class AdminUserListView(APIView):
         elif status_filter == 'blocked':
             qs = qs.filter(is_active=False)
 
+        sort = (request.query_params.get('sort') or 'joined').strip().lower()
+        sort_dir = (request.query_params.get('sort_dir') or 'desc').strip().lower()
+        if sort_dir not in ('asc', 'desc'):
+            sort_dir = 'desc'
+        sort_fields = {
+            'name': 'full_name',
+            'joined': 'created_at',
+            'orders': 'total_orders',
+        }
+        order_field = sort_fields.get(sort, 'created_at')
+        order_prefix = '' if sort_dir == 'asc' else '-'
+        qs = qs.order_by(f'{order_prefix}{order_field}')
+
         page_qs, page, page_size, total = _paginate(request, qs)
 
         results = [

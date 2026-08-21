@@ -12,6 +12,7 @@ from rb.customer_serializers import (
     _is_branch_open,
 )
 from rb.review_display import read_avg_rating, read_review_count
+from public_api.restaurant_filters import MISSING_DISTANCE_KM
 
 
 def _absolute_image_url(request, image_field):
@@ -27,6 +28,7 @@ class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
     supported_order_modes = serializers.SerializerMethodField()
     is_open = serializers.SerializerMethodField()
     search_match = serializers.SerializerMethodField()
+    distance_km = serializers.SerializerMethodField()
 
     class Meta(PublicRestaurantBranchCardSerializer.Meta):
         fields = PublicRestaurantBranchCardSerializer.Meta.fields + [
@@ -34,7 +36,17 @@ class PublicRestaurantListSerializer(PublicRestaurantBranchCardSerializer):
             'supported_order_modes',
             'is_open',
             'search_match',
+            'distance_km',
         ]
+
+    def get_distance_km(self, obj):
+        raw = getattr(obj, 'distance_km', None)
+        if raw is None:
+            return None
+        value = float(raw)
+        if value >= MISSING_DISTANCE_KM:
+            return None
+        return round(value, 1)
 
     def get_supported_order_modes(self, obj):
         modes = list(obj.restaurant.service_types or [])

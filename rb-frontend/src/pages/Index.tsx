@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
+import { LocationConfirmBanner } from "@/components/location/LocationConfirmBanner";
 import { useLocation2 } from "@/components/location/LocationContext";
 import PlatformHeroCarousel from "@/components/home/PlatformHeroCarousel";
 import ServiceCards from "@/components/home/ServiceCards";
@@ -16,6 +17,13 @@ import { offerApi } from "@/services/offerService";
 import { categoryToSlug } from "@/lib/categorySlug";
 import { type CanonicalOrderMode } from "@/lib/orderMode";
 import { getRestaurantCardKey, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { hasUsableGeoCoords } from "@/lib/locationCoords";
+import {
+  buildCityBrowseFallbackState,
+  traceCityFilterFallback,
+} from "@/lib/cityFilterFallback";
+import { getBranchCities } from "@/lib/branchCitiesCache";
+import { resolveCanonicalCity } from "@/lib/reverseGeocode";
 import { cn } from "@/lib/utils";
 import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import type { RestaurantCard as RestaurantCardType } from "@/types/customer";
@@ -28,7 +36,7 @@ const HOME_TOP_OFFERS_PREVIEW = 8;
 const Index = () => {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
-  const { location } = useLocation2();
+  const { location, setCityBrowseFallback } = useLocation2();
   const nearbyPageSize = useRestaurantGridPageSize(2);
   const [categories, setCategories] = useState<MarqueeCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -75,24 +83,64 @@ const Index = () => {
     let cancelled = false;
     setRestaurantsLoading(true);
     setCityFilterUnconfirmed(false);
+    setCityBrowseFallback(null);
     setNearbyVisibleCount(nearbyPageSize);
 
     const loadNearbyRestaurants = async () => {
       try {
-        let data = await publicApi.getHomeNearbyRestaurants({ city: cityFilter, limit: 20 });
+        const coords = hasUsableGeoCoords(location)
+          ? { lat: location!.lat, lng: location!.lng }
+          : {};
+        const rawCity = cityFilter;
+        const knownCities = rawCity ? await getBranchCities() : [];
+        const canonicalCity = rawCity ? resolveCanonicalCity(rawCity, knownCities) : undefined;
+
+        if (rawCity && !canonicalCity) {
+          const data = await publicApi.getHomeNearbyRestaurants({ limit: 20, ...coords });
+          if (!cancelled) {
+            setDiscoverRestaurants(data);
+            setCityFilterUnconfirmed(true);
+            const fallback = buildCityBrowseFallbackState(
+              "city_not_in_service_area",
+              rawCity,
+              data,
+            );
+            traceCityFilterFallback(fallback);
+            setCityBrowseFallback(fallback);
+          }
+          return;
+        }
+
+        let data = await publicApi.getHomeNearbyRestaurants({
+          city: canonicalCity,
+          limit: 20,
+          ...coords,
+        });
         let usedFallback = false;
-        if (cityFilter && data.length === 0) {
-          data = await publicApi.getHomeNearbyRestaurants({ limit: 20 });
+        if (canonicalCity && data.length === 0) {
+          data = await publicApi.getHomeNearbyRestaurants({ limit: 20, ...coords });
           usedFallback = true;
         }
         if (!cancelled) {
           setDiscoverRestaurants(data);
           setCityFilterUnconfirmed(usedFallback);
+          if (usedFallback && canonicalCity) {
+            const fallback = buildCityBrowseFallbackState(
+              "no_restaurants_in_city",
+              canonicalCity,
+              data,
+            );
+            traceCityFilterFallback(fallback);
+            setCityBrowseFallback(fallback);
+          } else {
+            setCityBrowseFallback(null);
+          }
         }
       } catch {
         if (!cancelled) {
           setDiscoverRestaurants([]);
           setCityFilterUnconfirmed(false);
+          setCityBrowseFallback(null);
         }
       } finally {
         if (!cancelled) setRestaurantsLoading(false);
@@ -103,7 +151,7 @@ const Index = () => {
     return () => {
       cancelled = true;
     };
-  }, [cityFilter]);
+  }, [cityFilter, location?.lat, location?.lng, nearbyPageSize, setCityBrowseFallback]);
 
   useEffect(() => {
     setNearbyVisibleCount(nearbyPageSize);
@@ -170,6 +218,12 @@ const Index = () => {
       <div className="w-full bg-white pb-rb-8">
         <PlatformHeroCarousel />
 
+        <div className="px-rb-4 pt-rb-4 md:px-6 lg:px-8 xl:px-10">
+          <LocationConfirmBanner />
+        </div>
+
+        <ServiceCards />
+
         <motion.section
           className="mt-rb-5 bg-white px-0"
           aria-labelledby="categories-heading"
@@ -216,8 +270,6 @@ const Index = () => {
             )}
           </div>
         </motion.section>
-
-        <ServiceCards />
 
         {!topOffersLoading && topOffers.length > 0 ? (
           <motion.section

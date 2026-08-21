@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
 
+import { useLocation2 } from "@/components/location/LocationContext";
+import {
+  buildCityBrowseFallbackState,
+  traceCityFilterFallback,
+} from "@/lib/cityFilterFallback";
 import { getBranchCities } from "@/lib/branchCitiesCache";
 import { PLACEHOLDER_LOCATION_LABELS, resolveCanonicalCity } from "@/lib/reverseGeocode";
 import { publicApi } from "@/services/customerApi";
 import type { RestaurantCard, RestaurantListParams } from "@/types/customer";
 
+/** @deprecated use cityBrowseFallback from LocationContext */
 export const CITY_FILTER_UNCONFIRMED_MESSAGE =
   "Showing all restaurants — couldn't confirm your area";
 
@@ -41,6 +47,7 @@ export function useServiceRestaurants(
   city?: string,
   options?: UseServiceRestaurantsOptions,
 ) {
+  const { setCityBrowseFallback } = useLocation2();
   const [restaurants, setRestaurants] = useState<RestaurantCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [cityFilterUsed, setCityFilterUsed] = useState<string | undefined>();
@@ -54,6 +61,7 @@ export function useServiceRestaurants(
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setCityBrowseFallback(null);
 
     const fetchList = (cityParam?: string) =>
       publicApi.getPublicRestaurants({
@@ -73,10 +81,18 @@ export function useServiceRestaurants(
         if (rawCity && !cityFilter) {
           const response = await fetchList();
           const data = response.data ?? [];
+          const matched = data.filter((restaurant) => restaurantOffersService(restaurant, serviceType));
           if (!cancelled) {
             setCityFilterUsed(undefined);
             setCityFilterUnconfirmed(true);
-            setRestaurants(data.filter((restaurant) => restaurantOffersService(restaurant, serviceType)));
+            const fallback = buildCityBrowseFallbackState(
+              'city_not_in_service_area',
+              rawCity,
+              matched,
+            );
+            traceCityFilterFallback(fallback);
+            setCityBrowseFallback(fallback);
+            setRestaurants(matched);
           }
           return;
         }
@@ -87,13 +103,26 @@ export function useServiceRestaurants(
         if (cityFilter && data.length === 0) {
           response = await fetchList();
           data = response.data ?? [];
+          const matched = data.filter((restaurant) => restaurantOffersService(restaurant, serviceType));
           if (!cancelled) {
             setCityFilterUsed(undefined);
             setCityFilterUnconfirmed(true);
+            const fallback = buildCityBrowseFallbackState(
+              'no_restaurants_in_city',
+              cityFilter,
+              matched,
+            );
+            traceCityFilterFallback(fallback);
+            setCityBrowseFallback(fallback);
+            setRestaurants(matched);
           }
-        } else if (!cancelled) {
+          return;
+        }
+
+        if (!cancelled) {
           setCityFilterUsed(cityFilter);
           setCityFilterUnconfirmed(false);
+          setCityBrowseFallback(null);
         }
 
         const matched = data.filter((restaurant) => restaurantOffersService(restaurant, serviceType));
@@ -104,6 +133,7 @@ export function useServiceRestaurants(
         if (!cancelled) {
           setCityFilterUsed(undefined);
           setCityFilterUnconfirmed(false);
+          setCityBrowseFallback(null);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -114,7 +144,7 @@ export function useServiceRestaurants(
     return () => {
       cancelled = true;
     };
-  }, [serviceType, city, listingParamsKey, coordsKey, lat, lng]);
+  }, [serviceType, city, listingParamsKey, coordsKey, lat, lng, setCityBrowseFallback]);
 
   return { restaurants, loading, cityFilterUsed, cityFilterUnconfirmed };
 }

@@ -249,6 +249,13 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     offer_badge = serializers.SerializerMethodField()
     outlet_type = serializers.CharField(source='restaurant.outlet_type', read_only=True, allow_blank=True)
     pure_veg = serializers.SerializerMethodField()
+    branch_latitude = serializers.DecimalField(
+        source='latitude', max_digits=10, decimal_places=7, read_only=True, allow_null=True,
+    )
+    branch_longitude = serializers.DecimalField(
+        source='longitude', max_digits=10, decimal_places=7, read_only=True, allow_null=True,
+    )
+    created_at = serializers.DateTimeField(source='restaurant.created_at', read_only=True)
 
     class Meta:
         model = Branch
@@ -261,6 +268,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'is_temporarily_closed', 'temporarily_closed_until',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
             'offer_badge', 'outlet_type', 'pure_veg',
+            'branch_latitude', 'branch_longitude', 'created_at',
         ]
 
     def get_pure_veg(self, obj):

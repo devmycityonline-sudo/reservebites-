@@ -6,11 +6,13 @@ import { resolveGooglePostLoginDestination } from "@/lib/googleAuth";
 type PostLoginRouteInput = {
   isNewUser?: boolean;
   activeTab: "login" | "signup";
+  hasResumeCallback?: boolean;
 };
 
 /** Mirrors AuthModal handleAuthSuccess onboarding branch (routing only). */
-function resolvePostLoginRoute({ isNewUser, activeTab }: PostLoginRouteInput) {
+function resolvePostLoginRoute({ isNewUser, activeTab, hasResumeCallback }: PostLoginRouteInput) {
   void activeTab;
+  if (hasResumeCallback) return "resume";
   if (shouldRouteToOnboarding(isNewUser)) {
     return "/onboarding";
   }
@@ -29,18 +31,34 @@ describe("AuthModal post-login routing", () => {
   it("does not route when is_new_user is missing", () => {
     expect(resolvePostLoginRoute({ activeTab: "signup" })).toBe("stay");
   });
+
+  it("resume callback takes precedence over onboarding for new users at checkout", () => {
+    expect(
+      resolvePostLoginRoute({ isNewUser: true, activeTab: "signup", hasResumeCallback: true }),
+    ).toBe("resume");
+  });
 });
 
 describe("GoogleCallback post-login routing", () => {
-  it("routes using shouldRouteToOnboarding(is_new_user) with return-path precedence", () => {
-    expect(shouldRouteToOnboarding(true)).toBe(true);
-    expect(shouldRouteToOnboarding(false)).toBe(false);
+  it("returns guest to checkout when signing up mid-order", () => {
     expect(
       resolveGooglePostLoginDestination({
         isNewUser: true,
         storedReturnPath: "/checkout",
       }),
+    ).toBe("/checkout");
+  });
+
+  it("still routes new users to onboarding when no checkout resume path", () => {
+    expect(
+      resolveGooglePostLoginDestination({
+        isNewUser: true,
+        storedReturnPath: "/restaurants",
+      }),
     ).toBe("/onboarding");
+  });
+
+  it("returns existing users to stored return path", () => {
     expect(
       resolveGooglePostLoginDestination({
         isNewUser: false,

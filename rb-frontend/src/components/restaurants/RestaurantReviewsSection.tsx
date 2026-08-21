@@ -13,6 +13,8 @@ type RestaurantReviewsSectionProps = {
   branchId?: number | null;
   avgRating?: number | null;
   reviewCount?: number | null;
+  /** Omit the entire section while loading or when no reviews exist (restaurant detail page). */
+  hideWhenEmpty?: boolean;
 };
 
 const RestaurantReviewsSection = ({
@@ -21,6 +23,7 @@ const RestaurantReviewsSection = ({
   branchId,
   avgRating,
   reviewCount,
+  hideWhenEmpty = false,
 }: RestaurantReviewsSectionProps) => {
   const [reviews, setReviews] = useState<PublicRestaurantReview[]>([]);
   const [page, setPage] = useState(1);
@@ -70,6 +73,14 @@ const RestaurantReviewsSection = ({
       setLoadingMore(false);
     }
   };
+
+  if (hideWhenEmpty && loading) {
+    return null;
+  }
+
+  if (hideWhenEmpty && !loading && !error && reviews.length === 0) {
+    return null;
+  }
 
   return (
     <section className="rounded-2xl border bg-white p-4 shadow-sm">

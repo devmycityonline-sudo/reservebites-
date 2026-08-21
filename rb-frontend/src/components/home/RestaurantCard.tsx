@@ -3,10 +3,26 @@ import { Link } from "react-router-dom";
 import type { Restaurant as MockRestaurant } from "@/data/mockData";
 import type { RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 import RestaurantFavoriteButton from "@/components/home/RestaurantFavoriteButton";
-import { getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
+import { useLocation2 } from "@/components/location/LocationContext";
+import { getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage, RESTAURANT_IMAGE_FALLBACK } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary } from "@/lib/restaurantRating";
+import {
+  formatRestaurantCardServiceLine,
+  getRestaurantCardBranchLine,
+  getRestaurantCardCuisineChips,
+  getRestaurantCardLocationLabel,
+  resolveRestaurantCardDistanceKm,
+  resolveRestaurantCardEtaMinutes,
+  resolveRestaurantPriceTier,
+} from "@/lib/restaurantCardDisplay";
 import { getTemporaryClosureShortLabel } from "@/lib/restaurantClosure";
+import { hasUsableGeoCoords } from "@/lib/locationCoords";
+import {
+  RESTAURANT_CARD_IMAGE_ACTION_GAP_CLASS,
+  RESTAURANT_CARD_IMAGE_ACTION_INSET,
+  RESTAURANT_CARD_IMAGE_ACTION_SURFACE,
+} from "@/lib/restaurantCardImageActions";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -22,18 +38,41 @@ export const RESTAURANT_CARD_MEDIA_CLASS =
 const RESTAURANT_CARD_IMG_CLASS =
   "home-img-zoom absolute inset-0 h-full w-full object-cover object-center";
 
-function formatCardCostLabel(restaurant: CustomerRestaurantCard): string | null {
-  const avg = restaurant.avg_cost_for_two;
-  if (avg != null && Number(avg) > 0) {
-    return `₹${Number(avg).toLocaleString("en-IN")} for two`;
-  }
-  return null;
+/** Compact rating tag — pairs with wishlist in top-right image cluster. */
+function RestaurantCardRatingTag({ value }: { value: string }) {
+  return (
+    <div
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-md px-2.5 py-1 text-[11px] font-semibold leading-none text-foreground",
+        RESTAURANT_CARD_IMAGE_ACTION_SURFACE,
+      )}
+      aria-label={`Rating ${value} out of 5`}
+    >
+      <Star className="h-3 w-3 shrink-0 fill-[#EF9F27] text-[#EF9F27]" aria-hidden />
+      <span>{value}</span>
+    </div>
+  );
 }
 
-function isApiRestaurant(
-  restaurant: CustomerRestaurantCard | MockRestaurant,
-): restaurant is CustomerRestaurantCard {
-  return typeof restaurant.id === "number";
+function RestaurantCardImageActions({
+  restaurantId,
+  ratingValue,
+}: {
+  restaurantId: number;
+  ratingValue?: string | null;
+}) {
+  return (
+    <div
+      className={cn(
+        "absolute z-10 flex flex-col items-end",
+        RESTAURANT_CARD_IMAGE_ACTION_INSET,
+        RESTAURANT_CARD_IMAGE_ACTION_GAP_CLASS,
+      )}
+    >
+      {ratingValue ? <RestaurantCardRatingTag value={ratingValue} /> : null}
+      <RestaurantFavoriteButton restaurantId={restaurantId} layout="cluster" />
+    </div>
+  );
 }
 
 function formatOfferBadgeLabel(label: string): string {
@@ -42,13 +81,6 @@ function formatOfferBadgeLabel(label: string): string {
   if (/^\d+(\.\d+)?%$/.test(trimmed)) return `${trimmed} OFF`;
   if (/^\d+(\.\d+)?\s*%$/i.test(trimmed)) return `${trimmed.replace(/\s+/g, "")} OFF`;
   return trimmed;
-}
-
-/** Resolve real ETA only — never invent minutes. */
-function resolveEtaMinutes(restaurant: CustomerRestaurantCard): number | null {
-  const raw = restaurant.estimated_delivery_minutes ?? restaurant.delivery_time_minutes;
-  if (raw == null || Number.isNaN(Number(raw)) || Number(raw) <= 0) return null;
-  return Math.round(Number(raw));
 }
 
 export function RestaurantCardSkeleton({ className }: { className?: string }) {
@@ -67,26 +99,41 @@ export function RestaurantCardSkeleton({ className }: { className?: string }) {
   );
 }
 
+function isApiRestaurant(
+  restaurant: CustomerRestaurantCard | MockRestaurant,
+): restaurant is CustomerRestaurantCard {
+  return typeof restaurant.id === "number";
+}
+
 const RestaurantCard = ({
   restaurant,
 }: {
   restaurant: CustomerRestaurantCard | MockRestaurant;
 }) => {
+  const { location } = useLocation2();
+
   if (isApiRestaurant(restaurant)) {
     const image = getRestaurantCoverImage(restaurant);
-    const branchLabel = getRestaurantBranchLabel(restaurant);
+    const branchLine = getRestaurantCardBranchLine(restaurant);
     const ratingSummary = formatRestaurantRatingSummary(restaurant.avg_rating, restaurant.review_count);
+    const showRating = ratingSummary.hasReviews;
     const showClosedOverlay = restaurant.is_temporarily_closed || !restaurant.is_open_now;
     const closedOverlayLabel = restaurant.is_temporarily_closed
       ? getTemporaryClosureShortLabel(true, restaurant.temporarily_closed_until)
       : "Closed";
     const offerBadge = restaurant.offer_badge?.trim() || null;
-    const etaMinutes = resolveEtaMinutes(restaurant);
-    const cuisineChips = (restaurant.cuisine_types || []).filter(Boolean).slice(0, 3);
+    const etaMinutes = resolveRestaurantCardEtaMinutes(restaurant);
+    const userLat = hasUsableGeoCoords(location) ? location!.lat : null;
+    const userLng = hasUsableGeoCoords(location) ? location!.lng : null;
+    const distanceKm = resolveRestaurantCardDistanceKm(restaurant, userLat, userLng);
+    const serviceLine = formatRestaurantCardServiceLine(etaMinutes, distanceKm);
+    const priceTier = resolveRestaurantPriceTier(restaurant.avg_cost_for_two, restaurant.price_range);
+    const cuisineChips = getRestaurantCardCuisineChips(restaurant.cuisine_types);
+    const locationLabel = getRestaurantCardLocationLabel(restaurant);
+    const showCuisineRow = cuisineChips.length > 0 || priceTier != null;
 
     return (
       <div className="group relative h-full">
-        <RestaurantFavoriteButton restaurantId={restaurant.id} className="z-20" />
         <Link
           to={getRestaurantDetailPath(restaurant.slug, restaurant.branch_id)}
           className="block h-full rb-focus-ring rounded-2xl"
@@ -109,6 +156,10 @@ const RestaurantCard = ({
                   {formatOfferBadgeLabel(offerBadge)}
                 </Badge>
               ) : null}
+              <RestaurantCardImageActions
+                restaurantId={restaurant.id}
+                ratingValue={showRating ? ratingSummary.avgText : null}
+              />
               {!showClosedOverlay ? null : (
                 <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center bg-black/40 px-3 text-center text-sm font-semibold text-white">
                   {closedOverlayLabel}
@@ -116,18 +167,15 @@ const RestaurantCard = ({
               )}
             </div>
             <div className="flex flex-1 flex-col p-3">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="truncate font-heading font-semibold text-foreground">{restaurant.name}</h3>
-                {ratingSummary.hasReviews ? (
-                  <div className="flex shrink-0 items-center gap-1 rounded-md bg-green-600 px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
-                    <Star className="h-3 w-3 fill-current" />
-                    {ratingSummary.avgText}
-                  </div>
-                ) : null}
-              </div>
-              <p className="mt-1 truncate text-xs font-medium text-brand-deep">{branchLabel}</p>
-              {cuisineChips.length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1">
+              <h3 className="truncate font-heading font-semibold text-foreground">{restaurant.name}</h3>
+              {serviceLine ? (
+                <p className="mt-1 text-xs font-medium text-muted-foreground">{serviceLine}</p>
+              ) : null}
+              {branchLine ? (
+                <p className="mt-1 truncate text-xs font-medium text-brand-deep">{branchLine}</p>
+              ) : null}
+              {showCuisineRow ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1">
                   {cuisineChips.map((c) => (
                     <span
                       key={c}
@@ -136,24 +184,19 @@ const RestaurantCard = ({
                       {c}
                     </span>
                   ))}
+                  {priceTier ? (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      {priceTier}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
-              <div className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted-foreground">
-                {etaMinutes != null ? (
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {etaMinutes} min
-                  </span>
-                ) : null}
-                <span className="flex min-w-0 items-center gap-1 truncate">
-                  <MapPin className="h-3 w-3 shrink-0" />
-                  {restaurant.branch_city || restaurant.locality}
-                </span>
-                {(() => {
-                  const cost = formatCardCostLabel(restaurant);
-                  return cost ? <span className="shrink-0">{cost}</span> : null;
-                })()}
-              </div>
+              {locationLabel ? (
+                <div className="mt-auto flex items-center gap-1 pt-2 text-xs text-muted-foreground">
+                  <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+                  <span className="truncate">{locationLabel}</span>
+                </div>
+              ) : null}
             </div>
           </div>
         </Link>
@@ -162,6 +205,11 @@ const RestaurantCard = ({
   }
 
   const { id, name, cuisine, rating, priceRange, deliveryTime, distance, image, offer } = restaurant;
+  const mockCuisineChips = (cuisine ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 3);
+  const mockDeliveryTime = deliveryTime?.trim() ?? "";
+  const mockDistance = distance?.trim() ?? "";
+  const mockPriceRange = priceRange?.trim() ?? "";
+  const showMockFooter = Boolean(mockDeliveryTime || mockDistance || mockPriceRange);
 
   return (
     <Link to={`/restaurant/${id}`} className="group block h-full rb-focus-ring rounded-2xl">
@@ -178,23 +226,26 @@ const RestaurantCard = ({
               }
             }}
           />
-          {offer ? (
+          {offer?.trim() ? (
             <div className="absolute bottom-2 left-2 z-[1]">
-              <Badge className="gradient-primary border-0 text-xs font-bold text-primary-foreground">{offer}</Badge>
+              <Badge className="gradient-primary border-0 text-xs font-bold text-primary-foreground">{offer.trim()}</Badge>
             </div>
           ) : null}
+          <div
+            className={cn(
+              "absolute z-[1] flex flex-col items-end",
+              RESTAURANT_CARD_IMAGE_ACTION_INSET,
+              RESTAURANT_CARD_IMAGE_ACTION_GAP_CLASS,
+            )}
+          >
+            <RestaurantCardRatingTag value={String(rating)} />
+          </div>
         </div>
         <div className="flex flex-1 flex-col p-3">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="truncate font-heading font-semibold text-foreground">{name}</h3>
-            <div className="flex shrink-0 items-center gap-1 rounded-md bg-green-600 px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
-              <Star className="h-3 w-3 fill-current" />
-              {rating}
-            </div>
-          </div>
-          {cuisine?.length ? (
+          <h3 className="truncate font-heading font-semibold text-foreground">{name}</h3>
+          {mockCuisineChips.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1">
-              {cuisine.slice(0, 3).map((c) => (
+              {mockCuisineChips.map((c) => (
                 <span
                   key={c}
                   className="home-cuisine-chip max-w-[7rem] truncate rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
@@ -204,21 +255,23 @@ const RestaurantCard = ({
               ))}
             </div>
           ) : null}
-          <div className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted-foreground">
-            {deliveryTime ? (
-              <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                {deliveryTime}
-              </span>
-            ) : null}
-            {distance ? (
-              <span className="flex items-center gap-1">
-                <MapPin className="h-3 w-3" />
-                {distance}
-              </span>
-            ) : null}
-            <span>{priceRange}</span>
-          </div>
+          {showMockFooter ? (
+            <div className="mt-auto flex items-center gap-3 pt-2 text-xs text-muted-foreground">
+              {mockDeliveryTime ? (
+                <span className="flex items-center gap-1">
+                  <Clock className="h-3 w-3" aria-hidden />
+                  {mockDeliveryTime}
+                </span>
+              ) : null}
+              {mockDistance ? (
+                <span className="flex items-center gap-1">
+                  <MapPin className="h-3 w-3" aria-hidden />
+                  {mockDistance}
+                </span>
+              ) : null}
+              {mockPriceRange ? <span>{mockPriceRange}</span> : null}
+            </div>
+          ) : null}
         </div>
       </div>
     </Link>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownAZ, ArrowUpAZ, Loader2, SearchX, Star, Store, UtensilsCrossed } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, Loader2, SearchX, Star, Store, UtensilsCrossed } from "lucide-react";
 
 import RestaurantCard, {
   RESTAURANT_CARD_GRID_CLASS,
@@ -14,6 +14,7 @@ import {
   type DishFoodFilter,
   type DishSortOption,
 } from "@/lib/searchDishFilters";
+import { DISH_SORT_CHIP_LABELS } from "@/lib/searchDishSortLabels";
 import type { MenuItemSearchResult, RestaurantCard as CustomerRestaurantCard } from "@/types/customer";
 
 interface SearchResultsProps {
@@ -258,12 +259,14 @@ const SearchResults = ({
             </FilterChip>
             <FilterChip active={dishSort === "price_asc"} onClick={() => setDishSort("price_asc")}>
               <span className="inline-flex items-center gap-1">
-                <ArrowDownAZ className="h-3 w-3" /> Price
+                <ArrowUpWideNarrow className="h-3 w-3" aria-hidden />
+                {DISH_SORT_CHIP_LABELS.price_asc}
               </span>
             </FilterChip>
             <FilterChip active={dishSort === "price_desc"} onClick={() => setDishSort("price_desc")}>
               <span className="inline-flex items-center gap-1">
-                <ArrowUpAZ className="h-3 w-3" /> Price
+                <ArrowDownWideNarrow className="h-3 w-3" aria-hidden />
+                {DISH_SORT_CHIP_LABELS.price_desc}
               </span>
             </FilterChip>
             <FilterChip active={dishSort === "rating_desc"} onClick={() => setDishSort("rating_desc")}>

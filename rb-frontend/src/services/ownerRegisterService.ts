@@ -200,6 +200,8 @@ export const submitPartnerRegistration = (form: PartnerRegisterForm, files: Part
   fd.append('city', form.city);
   fd.append('state', form.state);
   fd.append('pincode', form.pincode || '380001');
+  fd.append('latitude', String(form.latitude));
+  fd.append('longitude', String(form.longitude));
   if (form.mapsLink) fd.append('maps_link', form.mapsLink);
   fd.append('operating_hours', JSON.stringify(buildOperatingHours(form)));
   if (form.seatingCapacity != null) fd.append('seating_capacity', String(form.seatingCapacity));

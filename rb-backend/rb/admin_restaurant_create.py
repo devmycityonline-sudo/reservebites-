@@ -193,6 +193,8 @@ class AdminRestaurantCreateSerializer(serializers.Serializer):
     city = serializers.CharField(max_length=100)
     state = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     pincode = serializers.CharField(max_length=10, required=False, allow_blank=True, default='')
+    latitude = serializers.DecimalField(max_digits=10, decimal_places=7)
+    longitude = serializers.DecimalField(max_digits=10, decimal_places=7)
     phone = serializers.CharField(max_length=20)
     owner_name = serializers.CharField(max_length=150)
     owner_email = serializers.EmailField()
@@ -222,6 +224,16 @@ class AdminRestaurantCreateSerializer(serializers.Serializer):
         if not isinstance(commission, dict):
             raise serializers.ValidationError({'commission_rates': 'Must be a JSON object.'})
         attrs['commission_rates'] = commission
+        from rb.branch_coords import branch_has_valid_coords
+
+        class _Probe:
+            latitude = attrs.get('latitude')
+            longitude = attrs.get('longitude')
+
+        if not branch_has_valid_coords(_Probe()):
+            raise serializers.ValidationError({
+                'latitude': 'Latitude and longitude are required for the branch map pin.',
+            })
         return attrs
 
     @transaction.atomic
@@ -300,6 +312,8 @@ class AdminRestaurantCreateSerializer(serializers.Serializer):
             pincode=validated_data.get('pincode') or '000000',
             phone=validated_data['phone'],
             email=owner.email,
+            latitude=validated_data['latitude'],
+            longitude=validated_data['longitude'],
             operating_hours=validated_data['operating_hours'],
             is_primary=True,
             is_active=True,

@@ -1,4 +1,5 @@
 import api from "@/lib/axios";
+import { isGuestCheckoutResumePath } from "@/lib/guestCheckoutPaths";
 import type { LoginResponse } from "@/types/auth";
 
 /** Supports NEXT_PUBLIC_ (Next-style) and VITE_ (Vite default) env names. */
@@ -123,15 +124,16 @@ export async function authenticateWithGoogle(
 
 /**
  * Resolve where to send the user after Google auth.
- * Precedence: onboarding (new user) > stored return path > backend redirect_to > `/`.
+ * Precedence: guest checkout resume path > onboarding (new user) > stored return path > backend redirect_to > `/`.
  */
 export function resolveGooglePostLoginDestination(options: {
   isNewUser?: boolean;
   backendRedirectTo?: string | null;
   storedReturnPath?: string | null;
 }): string {
-  if (options.isNewUser === true) return "/onboarding";
   const stored = sanitizeGoogleReturnPath(options.storedReturnPath);
+  if (stored && isGuestCheckoutResumePath(stored)) return stored;
+  if (options.isNewUser === true) return "/onboarding";
   if (stored) return stored;
   const backend = sanitizeGoogleReturnPath(options.backendRedirectTo);
   if (backend) return backend;

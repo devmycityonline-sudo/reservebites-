@@ -115,6 +115,13 @@ class SearchSuggestionsTests(TestCase):
         self.assertIn('Butter Chicken', popular)
         self.assertNotIn('Chow Mein', popular)
 
+    def test_popular_dishes_normalizes_common_menu_name_typos_for_display(self):
+        self._create_completed_order(self.mumbai_branch, 'margrita', 4)
+
+        popular = get_popular_dishes_for_city('Mumbai')
+        self.assertIn('Margherita Pizza', popular)
+        self.assertNotIn('margrita', popular)
+
     def test_public_suggestions_endpoint(self):
         self._create_completed_order(self.mumbai_branch, 'Masala Dosa', 3)
 

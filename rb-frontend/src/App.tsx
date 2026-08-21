@@ -160,8 +160,6 @@ import AdminAreaAdmins from "@/pages/admin/AdminAreaAdmins";
 import AdminCategories from "@/pages/admin/AdminCategories";
 import AdminTax from "@/pages/admin/AdminTax";
 import AdminBranchMenus from "@/pages/admin/AdminBranchMenus";
-import AdminCatalogRestaurants from "@/pages/admin/AdminCatalogRestaurants";
-import AdminFoodItems from "@/pages/admin/AdminFoodItems";
 import AdminPermissions from "./pages/admin/AdminPermissions";
 import AdminLogin from "./pages/admin/AdminLogin";
 import RestaurantHome from "./pages/restaurant/RestaurantHome";
@@ -452,8 +450,6 @@ const App = () => {
                   <Route path="/admin/categories" element={<AdminCategories />} />
                   <Route path="/admin/tax" element={<AdminTax />} />
                   <Route path="/admin/branch-menus" element={<AdminBranchMenus />} />
-                  <Route path="/admin/catalog/restaurants" element={<AdminCatalogRestaurants />} />
-                  <Route path="/admin/catalog/food-items" element={<AdminFoodItems />} />
                   <Route path="/admin/roles" element={<AdminRoles />} />
                   <Route path="/admin/permissions" element={<AdminPermissions />} />
                 </Route>

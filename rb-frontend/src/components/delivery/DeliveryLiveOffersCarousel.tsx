@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import { formatOfferMarketplaceTeaser } from "@/lib/offerEligibility";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { getRestaurantCoverImage } from "@/lib/restaurantImage";
@@ -63,7 +64,9 @@ export function DeliveryLiveOffersCarousel({ offers, onOfferClick }: DeliveryLiv
         className="w-full min-w-0 overflow-x-auto overflow-y-hidden scrollbar-hide [-webkit-overflow-scrolling:touch]"
       >
         <div className="flex w-max gap-3.5 pb-1">
-          {offers.map((deal) => (
+          {offers.map((deal) => {
+            const scopeTeaser = formatOfferMarketplaceTeaser(deal);
+            return (
             <button
               key={deal.id}
               type="button"
@@ -99,11 +102,20 @@ export function DeliveryLiveOffersCarousel({ offers, onOfferClick }: DeliveryLiv
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-slate-900">{deal.restaurantName}</p>
+                  {scopeTeaser ? (
+                    <p
+                      className="truncate text-[10px] font-medium text-slate-500"
+                      title={scopeTeaser}
+                    >
+                      {scopeTeaser}
+                    </p>
+                  ) : null}
                   <p className="text-[10px] font-medium text-brand-deep">View offer →</p>
                 </div>
               </div>
             </button>
-          ))}
+          );
+          })}
         </div>
       </div>
 

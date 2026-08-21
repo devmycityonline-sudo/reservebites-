@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import dineOutImage from "@/assets/dine_out.png";
 import AppLayout from "@/components/layout/AppLayout";
 import MobileAppOnlyModal from "@/components/dine-in/MobileAppOnlyModal";
 import RestaurantCard, {
@@ -31,6 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useLocation2 } from "@/components/location/LocationContext";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
 import { useServiceRestaurants } from "@/hooks/useServiceRestaurants";
 import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
 import {
@@ -38,6 +39,7 @@ import {
   useMarketplaceOffers,
 } from "@/hooks/useMarketplaceOffers";
 import { getRestaurantCuisines } from "@/lib/serviceRestaurantFilters";
+import { buildDineCollectionCards, populatedDineCollectionCards } from "@/lib/dineInCollections";
 import { getRestaurantCardKey, getRestaurantBranchLabel, getRestaurantDetailPath } from "@/lib/restaurantBranch";
 import { getRestaurantCoverImage, RESTAURANT_IMAGE_FALLBACK } from "@/lib/restaurantImage";
 import { formatRestaurantRatingSummary, restaurantRatingValue } from "@/lib/restaurantRating";
@@ -115,8 +117,21 @@ const getDishImage = (imageUrl: string | undefined, index: number) => {
 const DineIn = () => {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
-  const { restaurants: dineInRestaurants, loading } = useServiceRestaurants("dine_in");
-  const { offers: marketplaceOffers } = useMarketplaceOffers("dine_in");
+  const { location } = useLocation2();
+  const city = location?.city;
+  const coords = useMemo(
+    () =>
+      location?.lat != null && location?.lng != null
+        ? { lat: location.lat, lng: location.lng }
+        : undefined,
+    [location?.lat, location?.lng],
+  );
+  const { restaurants: dineInRestaurants, loading, cityFilterUnconfirmed } = useServiceRestaurants(
+    "dine_in",
+    city,
+    coords,
+  );
+  const { offers: marketplaceOffers } = useMarketplaceOffers("dine_in", city);
   const [activeVibe, setActiveVibe] = useState<VibeId>("all");
   const [draftVibe, setDraftVibe] = useState<VibeId>("all");
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
@@ -298,65 +313,19 @@ const DineIn = () => {
   const visibleRestaurants = filteredRestaurants.slice(0, restaurantVisibleCount);
   const hasMoreRestaurants = restaurantVisibleCount < filteredRestaurants.length;
 
-  const dineCollections = useMemo(() => {
-    const premiumCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) >= 900).length;
-    const familyCount = dineInRestaurantsList.filter((restaurant) =>
-      restaurant.cuisine_types.some((cuisine) =>
-        ["North Indian", "South Indian"].some((label) => cuisine.includes(label)),
-      ),
-    ).length;
-    const rooftopCount = dineInRestaurantsList.filter((restaurant) =>
-      /outdoor|rooftop|patio/i.test(restaurant.branch_name),
-    ).length;
-    const luxuryCount = dineInRestaurantsList.filter((restaurant) => (restaurant.avg_cost_for_two ?? 0) > 1000).length;
-    const openNowCount = dineInRestaurantsList.filter((restaurant) => restaurant.is_open_now).length;
+  const dineCollections = useMemo(
+    () => buildDineCollectionCards(dineInRestaurantsList),
+    [dineInRestaurantsList],
+  );
 
-    const coverFor = (index: number) =>
-      getRestaurantCoverImage(dineInRestaurantsList[index] ?? dineInRestaurantsList[0]);
-
-    return [
-      {
-        id: "premium-evenings",
-        title: "Premium Evenings",
-        subtitle: `${premiumCount} curated fine-dine spots`,
-        image: dineInRestaurantsList.length ? coverFor(1) : dineOutImage,
-      },
-      {
-        id: "family-favorites",
-        title: "Family Favorites",
-        subtitle: `${familyCount} trusted family restaurants`,
-        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
-      },
-      {
-        id: "rooftop-vibes",
-        title: "Rooftop Vibes",
-        subtitle: `${rooftopCount} scenic rooftop experiences`,
-        image: dineInRestaurantsList.length ? coverFor(2) : dineOutImage,
-      },
-      {
-        id: "luxury-table",
-        title: "Luxury Table Bookings",
-        subtitle: `${luxuryCount} premium dining destinations`,
-        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
-      },
-      {
-        id: "open-now",
-        title: "Open Right Now",
-        subtitle: `${openNowCount} spots currently serving`,
-        image: dineInRestaurantsList.length ? coverFor(0) : dineOutImage,
-      },
-      {
-        id: "best-deals",
-        title: "Best Dining Deals",
-        subtitle: `${dineInRestaurantsList.filter((r) => Boolean(r.offer_badge)).length} spots with offers`,
-        image: dineInRestaurantsList.length ? coverFor(3) : dineOutImage,
-      },
-    ];
-  }, [dineInRestaurantsList]);
+  const populatedCollections = useMemo(
+    () => populatedDineCollectionCards(dineCollections),
+    [dineCollections],
+  );
 
   const visibleCollections = showAllCollections
-    ? dineCollections
-    : dineCollections.slice(0, 5);
+    ? populatedCollections
+    : populatedCollections.slice(0, 5);
 
   return (
     <AppLayout>
@@ -386,6 +355,8 @@ const DineIn = () => {
         </div>
 
         <div className="container max-w-7xl px-4 pb-12 md:px-6">
+          <CityFilterHint show={cityFilterUnconfirmed} className="mt-4" />
+
           <section className="relative mt-3 h-[180px] overflow-hidden rounded-2xl sm:h-[200px] md:mt-4 md:h-[240px] md:rounded-3xl lg:h-[250px]">
             <img
               src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1400&q=80&auto=format&fit=crop"
@@ -551,7 +522,11 @@ const DineIn = () => {
             <div className="mb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-bold text-gray-900">Top Dine-Out Collections</p>
-                <p className="text-xs text-gray-500">Tap a collection to open a dedicated restaurant list</p>
+                <p className="text-xs text-gray-500">
+                  {city
+                    ? `Curated lists for ${city} — tap to explore matching restaurants`
+                    : "Tap a collection to open a dedicated restaurant list"}
+                </p>
               </div>
               <button
                 type="button"
@@ -568,6 +543,13 @@ const DineIn = () => {
               </button>
             </div>
 
+            {populatedCollections.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-8 text-center text-sm text-muted-foreground">
+                {city
+                  ? `No curated collections in ${city} yet — browse all dine-out restaurants below.`
+                  : "No curated collections match your area yet — browse all dine-out restaurants below."}
+              </div>
+            ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
               {visibleCollections.map((collection, index) => (
                 <motion.button
@@ -606,8 +588,9 @@ const DineIn = () => {
                 </motion.button>
               ))}
             </div>
+            )}
 
-            {!showAllCollections && dineCollections.length > 5 ? (
+            {!showAllCollections && populatedCollections.length > 5 ? (
               <div className="mt-6 flex justify-center">
                 <Button
                   type="button"
@@ -660,7 +643,8 @@ const DineIn = () => {
 
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="text-base font-semibold text-gray-900">
-                {filteredRestaurants.length} Dine Out Restaurants
+                {filteredRestaurants.length} Dine Out Restaurant{filteredRestaurants.length === 1 ? "" : "s"}
+                {city ? ` in ${city}` : ""}
               </h3>
               {appliedFilterCount > 0 ? (
                 <button

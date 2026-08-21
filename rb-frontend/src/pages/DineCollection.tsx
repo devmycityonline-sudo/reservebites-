@@ -3,6 +3,8 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
+import { useLocation2 } from "@/components/location/LocationContext";
 import RestaurantCard, {
   RestaurantCardSkeleton,
   RESTAURANT_CARD_GRID_CLASS,
@@ -63,7 +65,20 @@ const DineCollection = () => {
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
   const { collectionId = "" } = useParams();
-  const { restaurants, loading } = useServiceRestaurants("dine_in");
+  const { location } = useLocation2();
+  const city = location?.city;
+  const coords = useMemo(
+    () =>
+      location?.lat != null && location?.lng != null
+        ? { lat: location.lat, lng: location.lng }
+        : undefined,
+    [location?.lat, location?.lng],
+  );
+  const { restaurants, loading, cityFilterUnconfirmed } = useServiceRestaurants(
+    "dine_in",
+    city,
+    coords,
+  );
   const restaurantGridPageSize = useRestaurantGridPageSize(2);
   const [restaurantVisibleCount, setRestaurantVisibleCount] = useState(restaurantGridPageSize);
 
@@ -151,6 +166,7 @@ const DineCollection = () => {
         </section>
 
         <section className="container mx-auto mt-4 max-w-7xl px-4 md:mt-5">
+          <CityFilterHint show={cityFilterUnconfirmed} className="mb-4" />
           {loading ? (
             <div className={RESTAURANT_CARD_GRID_CLASS}>
               {Array.from({ length: restaurantGridPageSize }).map((_, index) => (
@@ -174,7 +190,8 @@ const DineCollection = () => {
           ) : (
             <>
               <h3 className="mb-3 text-base font-semibold text-gray-900">
-                {filteredRestaurants.length} Restaurants
+                {filteredRestaurants.length} Restaurant{filteredRestaurants.length === 1 ? "" : "s"}
+                {city ? ` in ${city}` : ""}
               </h3>
               <div className={RESTAURANT_CARD_GRID_CLASS}>
                 {visibleRestaurants.map((restaurant) => (

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, Clock, Eye, Loader2, MapPin, ShieldCheck, XCircle } from "lucide-react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Building2, CheckCircle2, Clock, Eye, Loader2, MapPin, Plus, ShieldCheck, XCircle } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
+import { AdminAddRestaurantSheet } from "@/components/admin/AdminAddRestaurantSheet";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,22 @@ import {
   type AdminIncompleteDraft,
 } from "@/services/ownerRegisterService";
 import { formatAdminDate, isStaleDraft } from "@/utils/adminIncompleteDraftUtils";
+import {
+  bulkRestaurantActionLabel,
+  partitionSelectedRestaurantsForBulkActions,
+} from "@/lib/adminRestaurantBulk";
+import {
+  formatAdminOwnerName,
+  RESTAURANT_ROW_ACTIONS_CLASS,
+  RESTAURANT_ROW_SECONDARY_ACTION_SLOT_CLASS,
+  RESTAURANT_STATUS_BADGE_CLASS,
+} from "@/lib/adminRestaurantListDisplay";
+import {
+  closeAddRestaurantSearchParams,
+  isAddRestaurantSheetOpen,
+  openAddRestaurantSearchParams,
+} from "@/lib/adminRestaurantAddSheet";
+import { useAdminPermissions } from "@/hooks/useAdminPermissions";
 import type { PendingRestaurant } from "@/types/restaurantRegister";
 
 type RestaurantStatus = "all" | AdminRestaurantStatus;
@@ -70,9 +87,60 @@ const refreshAdminNotifications = () => {
   window.dispatchEvent(new Event("rb-admin-notifications-refresh"));
 };
 
+type RestaurantRowActionsProps = {
+  status: AdminRestaurantListItem["status"];
+  onView: () => void;
+  onSuspend: () => void;
+  onActivate: () => void;
+};
+
+const RestaurantRowActions = ({
+  status,
+  onView,
+  onSuspend,
+  onActivate,
+}: RestaurantRowActionsProps) => (
+  <div className={RESTAURANT_ROW_ACTIONS_CLASS}>
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-8 w-[4.25rem] shrink-0 border-orange-200 px-2 hover:bg-orange-50"
+      onClick={onView}
+    >
+      View
+    </Button>
+    <div className={RESTAURANT_ROW_SECONDARY_ACTION_SLOT_CLASS}>
+      {status === "active" ? (
+        <Button size="sm" className="h-8 w-full bg-red-600 px-2 text-white hover:bg-red-700" onClick={onSuspend}>
+          Suspend
+        </Button>
+      ) : status === "suspended" ? (
+        <Button
+          size="sm"
+          className="h-8 w-full bg-green-600 px-2 text-white hover:bg-green-700"
+          onClick={onActivate}
+        >
+          Activate
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          className="pointer-events-none h-8 w-full invisible px-2"
+          tabIndex={-1}
+          aria-hidden
+        >
+          Suspend
+        </Button>
+      )}
+    </div>
+  </div>
+);
+
 const AdminRestaurants = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { isSuperAdmin } = useAdminPermissions();
   const isPendingRoute = pathname.includes("pending");
   const isIncompleteRoute = pathname.includes("incomplete");
   const isBranchesRoute = pathname.includes("branches");
@@ -189,11 +257,20 @@ const AdminRestaurants = () => {
   };
 
   const runBulkRestaurantAction = async (action: "suspend" | "activate") => {
-    if (!selectedRestaurantIds.length) return;
+    const targetIds = action === "suspend" ? bulkSelection.activeIds : bulkSelection.suspendedIds;
+    if (!targetIds.length) return;
     setBulkSaving(true);
     try {
-      const { data } = await adminRestaurantApi.bulkStatus(selectedRestaurantIds, action);
-      toast.success(`${action === "suspend" ? "Suspended" : "Activated"} ${data.updated} restaurant(s).`);
+      const { data } = await adminRestaurantApi.bulkStatus(targetIds, action);
+      if (data.updated === 0) {
+        toast.info(`No restaurants needed ${action === "suspend" ? "suspending" : "activating"}.`);
+      } else {
+        const skippedSuffix =
+          data.skipped && data.skipped > 0 ? ` (${data.skipped} already in that state)` : "";
+        toast.success(
+          `${action === "suspend" ? "Suspended" : "Activated"} ${data.updated} restaurant(s)${skippedSuffix}.`,
+        );
+      }
       setSelectedRestaurantIds([]);
       void loadRestaurants();
     } catch {
@@ -307,6 +384,20 @@ const AdminRestaurants = () => {
         ? pagedBranches
         : pagedRestaurants;
 
+  const bulkSelection = useMemo(
+    () => partitionSelectedRestaurantsForBulkActions(restaurants, selectedRestaurantIds),
+    [restaurants, selectedRestaurantIds],
+  );
+
+  const showAddRestaurant = isSuperAdmin && !isPendingRoute && !isIncompleteRoute && !isBranchesRoute;
+  const addRestaurantOpen = showAddRestaurant && isAddRestaurantSheetOpen(searchParams);
+
+  const setAddRestaurantOpen = (open: boolean) => {
+    setSearchParams((prev) => (open ? openAddRestaurantSearchParams(prev) : closeAddRestaurantSearchParams(prev)), {
+      replace: true,
+    });
+  };
+
   const pageTitle = isPendingRoute
     ? "Pending Approvals"
     : isIncompleteRoute
@@ -345,7 +436,8 @@ const AdminRestaurants = () => {
         </div>
 
         {!isBranchesRoute ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
           {restaurantTabs.map((tab) => {
             const active =
               tab.key === "all"
@@ -374,6 +466,17 @@ const AdminRestaurants = () => {
               </Link>
             );
           })}
+          </div>
+          {showAddRestaurant ? (
+            <Button
+              size="sm"
+              className="h-9 shrink-0 rounded-xl bg-orange-500 px-4 text-white hover:bg-orange-600"
+              onClick={() => setAddRestaurantOpen(true)}
+            >
+              <Plus className="h-4 w-4" />
+              Add Restaurant
+            </Button>
+          ) : null}
         </div>
         ) : null}
 
@@ -568,7 +671,7 @@ const AdminRestaurants = () => {
                               <RestaurantLogo url={pending.cover_image_url} name={pending.name} />
                             </td>
                             <td className="px-3 py-2 font-medium">{pending.name}</td>
-                            <td className="px-3 py-2">{pending.owner_name}</td>
+                            <td className="px-3 py-2">{formatAdminOwnerName(pending.owner_name, pending.owner_email)}</td>
                             <td className="px-3 py-2">{pending.owner_email}</td>
                             <td className="px-3 py-2">
                               {pending.submitted_at
@@ -652,7 +755,7 @@ const AdminRestaurants = () => {
                               <p className="text-xs text-gray-400">{branch.branch_code}</p>
                             </td>
                             <td className="px-3 py-2">{branch.restaurant_name}</td>
-                            <td className="px-3 py-2">{branch.owner_name}</td>
+                            <td className="px-3 py-2">{formatAdminOwnerName(branch.owner_name)}</td>
                             <td className="px-3 py-2">{branch.city || "—"}</td>
                             <td className="px-3 py-2">{branch.orders_today}</td>
                             <td className="px-3 py-2">
@@ -682,12 +785,34 @@ const AdminRestaurants = () => {
               {selectedRestaurantIds.length > 0 ? (
                 <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-3 py-2 text-sm">
                   <span className="font-medium text-orange-800">{selectedRestaurantIds.length} selected</span>
-                  <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkRestaurantAction("activate")}>
-                    Activate
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={bulkSaving} onClick={() => void runBulkRestaurantAction("suspend")}>
-                    Suspend
-                  </Button>
+                  {bulkSelection.suspendedIds.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={bulkSaving}
+                      onClick={() => void runBulkRestaurantAction("activate")}
+                    >
+                      {bulkRestaurantActionLabel(
+                        "activate",
+                        bulkSelection.suspendedIds.length,
+                        bulkSelection.isMixed,
+                      )}
+                    </Button>
+                  ) : null}
+                  {bulkSelection.activeIds.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={bulkSaving}
+                      onClick={() => void runBulkRestaurantAction("suspend")}
+                    >
+                      {bulkRestaurantActionLabel(
+                        "suspend",
+                        bulkSelection.activeIds.length,
+                        bulkSelection.isMixed,
+                      )}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               <table className="w-full text-sm">
@@ -714,8 +839,8 @@ const AdminRestaurants = () => {
                     <th className="px-3 py-2">Branches</th>
                     <th className="px-3 py-2">Orders Today</th>
                     <th className="px-3 py-2">Revenue Today</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Actions</th>
+                    <th className="w-[6.5rem] px-3 py-2">Status</th>
+                    <th className="w-[11rem] px-3 py-2">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -754,7 +879,9 @@ const AdminRestaurants = () => {
                               />
                             </td>
                             <td className="px-3 py-2 font-medium">{restaurant.name}</td>
-                            <td className="px-3 py-2">{restaurant.owner_name}</td>
+                            <td className="px-3 py-2">
+                              {formatAdminOwnerName(restaurant.owner_name, restaurant.owner_email)}
+                            </td>
                             <td className="px-3 py-2">{restaurant.branch_count}</td>
                             <td className="px-3 py-2">{restaurant.orders_today}</td>
                             <td className="px-3 py-2">
@@ -762,44 +889,22 @@ const AdminRestaurants = () => {
                             </td>
                             <td className="px-3 py-2">
                               <span
-                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${statusBadgeClass(restaurant.status)}`}
+                                className={`${RESTAURANT_STATUS_BADGE_CLASS} ${statusBadgeClass(restaurant.status)}`}
                               >
                                 {restaurant.status}
                               </span>
                             </td>
                             <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                              <div className="flex flex-wrap gap-1">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-8 border-orange-200 hover:bg-orange-50"
-                                  onClick={() => loadDetail(restaurant.id)}
-                                >
-                                  View
-                                </Button>
-                                {restaurant.status === "active" ? (
-                                  <Button
-                                    size="sm"
-                                    className="h-8 bg-red-600 text-white hover:bg-red-700"
-                                    onClick={() =>
-                                      setConfirmAction({ id: restaurant.id, action: "suspend" })
-                                    }
-                                  >
-                                    Suspend
-                                  </Button>
-                                ) : null}
-                                {restaurant.status === "suspended" ? (
-                                  <Button
-                                    size="sm"
-                                    className="h-8 bg-green-600 text-white hover:bg-green-700"
-                                    onClick={() =>
-                                      setConfirmAction({ id: restaurant.id, action: "activate" })
-                                    }
-                                  >
-                                    Activate
-                                  </Button>
-                                ) : null}
-                              </div>
+                              <RestaurantRowActions
+                                status={restaurant.status}
+                                onView={() => loadDetail(restaurant.id)}
+                                onSuspend={() =>
+                                  setConfirmAction({ id: restaurant.id, action: "suspend" })
+                                }
+                                onActivate={() =>
+                                  setConfirmAction({ id: restaurant.id, action: "activate" })
+                                }
+                              />
                             </td>
                           </tr>
                         );
@@ -991,6 +1096,16 @@ const AdminRestaurants = () => {
           onClick={() => {
             setViewTarget(null);
             setViewDetail(null);
+          }}
+        />
+      ) : null}
+
+      {showAddRestaurant ? (
+        <AdminAddRestaurantSheet
+          open={addRestaurantOpen}
+          onOpenChange={setAddRestaurantOpen}
+          onCreated={() => {
+            void loadRestaurants();
           }}
         />
       ) : null}

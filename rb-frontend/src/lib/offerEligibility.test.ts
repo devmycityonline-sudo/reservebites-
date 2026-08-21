@@ -7,6 +7,7 @@ import {
   formatAppliedOfferSummary,
   formatOfferApplyError,
   formatOfferMechanicHeadline,
+  formatOfferMarketplaceTeaser,
   formatOfferSavingsBadge,
   formatOfferScopeFallbackText,
   formatOfferScopeText,
@@ -188,6 +189,60 @@ describe('offerEligibility', () => {
     const text = formatOfferScopeText(baseOffer());
     expect(text).toContain('Capsicum Pizza');
     expect(text).toContain('Cheese Pizza');
+  });
+
+  it('formatOfferMarketplaceTeaser surfaces BOGO item scope', () => {
+    expect(formatOfferMarketplaceTeaser(baseOffer())).toContain('Capsicum Pizza');
+  });
+
+  it('formatOfferMarketplaceTeaser surfaces category scope with On prefix', () => {
+    const offer = baseOffer({
+      type: 'CATEGORY',
+      applicableCategoryNames: ['Continental', 'Italian'],
+      discountLabel: '20% off',
+      title: 'Weekend special',
+    });
+    expect(formatOfferMarketplaceTeaser(offer)).toBe('On Continental, Italian');
+  });
+
+  it('formatOfferMarketplaceTeaser surfaces min order for flat offers', () => {
+    const offer = baseOffer({
+      type: 'FLAT',
+      discountType: 'PERCENTAGE',
+      discountValue: '40',
+      minOrderValue: '299',
+      title: 'special weekend',
+      discountLabel: '40%',
+      applicableTo: [],
+      applicableItemNames: [],
+      bogoBuyItems: undefined,
+      bogoGetItems: undefined,
+    });
+    expect(formatOfferMarketplaceTeaser(offer)).toBe('Min order ₹299');
+  });
+
+  it('formatOfferMarketplaceTeaser omits vague item scope without names', () => {
+    const offer = baseOffer({
+      type: 'ITEM',
+      title: 'special weekend',
+      discountLabel: '40%',
+      applicableItemNames: [],
+      bogoBuyItems: undefined,
+      bogoGetItems: undefined,
+    });
+    expect(formatOfferMarketplaceTeaser(offer)).toBeNull();
+  });
+
+  it('formatOfferMarketplaceTeaser surfaces free delivery minimum', () => {
+    const offer = baseOffer({
+      type: 'FREE_DELIVERY',
+      minOrderValue: '399',
+      title: 'Free delivery deal',
+      discountLabel: 'Free delivery',
+      bogoBuyItems: undefined,
+      bogoGetItems: undefined,
+    });
+    expect(formatOfferMarketplaceTeaser(offer)).toBe('Get free delivery on orders over ₹399');
   });
 
   it('flags BOGO ineligible when buy quantity is short', () => {

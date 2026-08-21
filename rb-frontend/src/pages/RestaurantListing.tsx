@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
 import PageContainer from "@/components/layout/PageContainer";
+import { CityFilterHint } from "@/components/location/CityFilterHint";
 import RestaurantCard, { RESTAURANT_CARD_GRID_CLASS } from "@/components/home/RestaurantCard";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, SlidersHorizontal, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { publicApi } from "@/services/customerApi";
-import type { RestaurantCard as CustomerRestaurantCard, RestaurantListParams } from "@/types/customer";
+import type { RestaurantListParams } from "@/types/customer";
 import { getRestaurantCardKey } from "@/lib/restaurantBranch";
 import { restaurantRatingValue } from "@/lib/restaurantRating";
 import { useRestaurantGridPageSize } from "@/hooks/useRestaurantGridPageSize";
+import { useCityScopedPublicRestaurants } from "@/hooks/useCityScopedPublicRestaurants";
 
 const filters = ["All", "Rating 4.0+", "Pure Veg", "Offers", "₹₹", "₹₹₹"];
 
@@ -19,33 +21,16 @@ const RestaurantListing = () => {
   const gridPageSize = useRestaurantGridPageSize(2);
   const [activeFilter, setActiveFilter] = useState("All");
   const [activeCuisine, setActiveCuisine] = useState<string | null>(null);
-  const [restaurants, setRestaurants] = useState<CustomerRestaurantCard[]>([]);
   const [cuisineOptions, setCuisineOptions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(gridPageSize);
-
-  useEffect(() => {
-    publicApi
-      .getPublicRestaurants({ page_size: 100 })
-      .then((res) => {
-        const cuisineSet = new Set<string>();
-        res.data.forEach((restaurant) => {
-          restaurant.cuisine_types.forEach((cuisine) => cuisineSet.add(cuisine));
-        });
-        setCuisineOptions(Array.from(cuisineSet).sort());
-      })
-      .catch(() => setCuisineOptions([]));
-  }, []);
 
   const apiParams = useMemo((): RestaurantListParams => {
     const params: RestaurantListParams = {};
-    const city = searchParams.get("city");
     const search = searchParams.get("search");
     const cuisine = searchParams.get("cuisine");
     const serviceType = searchParams.get("service_type");
     const priceRange = searchParams.get("price_range");
 
-    if (city) params.city = city;
     if (search) params.search = search;
     if (cuisine) params.cuisine = cuisine;
     if (serviceType) params.service_type = serviceType;
@@ -57,19 +42,33 @@ const RestaurantListing = () => {
     return params;
   }, [searchParams, activeCuisine, activeFilter]);
 
+  const urlCity = searchParams.get("city");
+
+  const { restaurants, loading, browseCity, scopedCityLabel } = useCityScopedPublicRestaurants({
+    urlCity,
+    listingParams: apiParams,
+  });
+
   useEffect(() => {
-    setLoading(true);
-    setVisibleCount(gridPageSize);
+    const params: RestaurantListParams = { page_size: 100, ...apiParams };
+    if (scopedCityLabel) params.city = scopedCityLabel;
+    else if (browseCity) params.city = browseCity;
+
     publicApi
-      .getPublicRestaurants({ ...apiParams, page_size: 100 })
-      .then((res) => setRestaurants(res.data))
-      .catch(() => setRestaurants([]))
-      .finally(() => setLoading(false));
-  }, [apiParams]);
+      .getPublicRestaurants(params)
+      .then((res) => {
+        const cuisineSet = new Set<string>();
+        res.data.forEach((restaurant) => {
+          restaurant.cuisine_types.forEach((cuisine) => cuisineSet.add(cuisine));
+        });
+        setCuisineOptions(Array.from(cuisineSet).sort());
+      })
+      .catch(() => setCuisineOptions([]));
+  }, [apiParams, browseCity, scopedCityLabel]);
 
   useEffect(() => {
     setVisibleCount(gridPageSize);
-  }, [activeFilter, activeCuisine, gridPageSize]);
+  }, [activeFilter, activeCuisine, gridPageSize, restaurants.length, browseCity]);
 
   const filtered = useMemo(() => {
     return restaurants.filter((r) => {
@@ -89,6 +88,8 @@ const RestaurantListing = () => {
           <h1 className="font-heading text-2xl font-bold">Restaurants</h1>
           <span className="text-sm text-muted-foreground">{filtered.length} places</span>
         </div>
+
+        <CityFilterHint className="mb-4" />
 
         <div className="mb-4 flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
           <button type="button" className="flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-medium">
