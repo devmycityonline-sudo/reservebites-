@@ -200,7 +200,9 @@ export interface CartAPI {
     branch_longitude?: number | null;
     branch_delivery_radius_km?: number | null;
     delivery_radius_km?: number | null;
+    is_temporarily_closed?: boolean;
   } | null;
+  branch_is_open_now?: boolean;
   items: CartItemAPI[];
   item_count: number;
   subtotal: string;

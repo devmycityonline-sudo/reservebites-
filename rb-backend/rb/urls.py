@@ -1034,6 +1034,7 @@ urlpatterns = [
     path('admin/orders/<int:order_id>/tax-refund/', AdminOrderTaxRefundView.as_view()),
 
     # Offers (restaurant owner + public validate/list)
+    path('offers/', OfferListCreateView.as_view()),
     path('offers/generate-code/', OfferGenerateCodeView.as_view()),
     path('offers/<int:pk>/', OfferDetailView.as_view()),
     path('offers/<int:pk>/toggle/', OfferToggleActiveView.as_view()),

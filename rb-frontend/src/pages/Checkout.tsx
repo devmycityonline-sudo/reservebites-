@@ -190,6 +190,11 @@ const Checkout = () => {
     navigate(resolveCartCheckoutPath(mode, cart?.restaurant?.slug), { replace: true });
   }, [cart?.restaurant?.slug, items.length, mode, navigate]);
 
+  useEffect(() => {
+    if (!isAuthenticated || items.length === 0) return;
+    void refreshCart();
+  }, [isAuthenticated, items.length, refreshCart]);
+
   const getIdempotencyKey = () => {
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current = randomUUID();
@@ -208,6 +213,15 @@ const Checkout = () => {
 
   const branchCity = cart?.restaurant?.branch_city ?? null;
   const restaurantCity = cart?.restaurant?.city ?? null;
+  const branchTemporarilyClosed = cart?.restaurant?.is_temporarily_closed === true;
+  const branchClosedByHours = cart?.branch_is_open_now === false && !branchTemporarilyClosed;
+  const placeOrderBlockedByClosure = branchTemporarilyClosed || branchClosedByHours;
+  const closureBlockTitle = branchTemporarilyClosed
+    ? "Restaurant temporarily closed"
+    : "Restaurant currently closed";
+  const closureBlockMessage = branchTemporarilyClosed
+    ? "This restaurant is temporarily closed. You can keep items in your cart, but checkout will be available when they reopen."
+    : "This restaurant is currently closed (outside operating hours). You can keep items in your cart, but checkout will be available when they reopen.";
   const deliveryZone: DeliveryZoneContext = {
     branchCity,
     restaurantCity,
@@ -289,6 +303,11 @@ const Checkout = () => {
     // Delivery/dine-in place-order uses the server cart — merge guest localStorage first.
     if (loadGuestCart()?.items.length) {
       await refreshCart();
+    }
+
+    if (placeOrderBlockedByClosure) {
+      toast.error(`${closureBlockTitle}. ${closureBlockMessage}`);
+      return;
     }
 
     const addressId = addressOverride ?? selectedAddressId;
@@ -579,7 +598,8 @@ const Checkout = () => {
     taxUnavailable ||
     taxPending ||
     placeOrderBlockedByMissingAddress ||
-    placeOrderBlockedByZone;
+    placeOrderBlockedByZone ||
+    placeOrderBlockedByClosure;
   const phoneBlockerActive =
     needsDeliveryPhone && !isValidWalkInIndianMobile(checkoutPhone);
 
@@ -610,6 +630,12 @@ const Checkout = () => {
       text: "Choose a different delivery address (outside delivery area)",
       actionLabel: "Choose another address",
       onAction: () => setAddressPickerOpen(true),
+    });
+  }
+  if (placeOrderBlockedByClosure) {
+    checkoutBlockers.push({
+      key: "closure",
+      text: `${closureBlockTitle}. ${closureBlockMessage}`,
     });
   }
   if (taxPending) {

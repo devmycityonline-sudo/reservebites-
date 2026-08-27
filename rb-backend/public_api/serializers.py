@@ -9,8 +9,8 @@ from rb.customer_serializers import (
     PublicBranchSerializer,
     PublicRestaurantBranchCardSerializer,
     PublicRestaurantDetailSerializer,
-    _is_branch_open,
 )
+from rb.ordering_availability import _is_branch_open
 from rb.review_display import read_avg_rating, read_review_count
 from public_api.restaurant_filters import MISSING_DISTANCE_KM
 

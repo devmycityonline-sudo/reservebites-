@@ -19,6 +19,7 @@ from rb.order_models import Cart, CartItem, Order, OrderItem, OrderStatusLog
 from rb.review_display import read_avg_rating, read_review_count
 
 from rb.branch_settings_services import get_branch_delivery_fee
+from rb.ordering_availability import _is_branch_open, assert_branch_accepting_customer_orders
 
 IST = ZoneInfo('Asia/Kolkata')
 
@@ -129,27 +130,6 @@ def _restaurant_cover_image(restaurant, request=None):
             if url:
                 return url
     return None
-
-
-def _is_branch_open(branch):
-    """Check if branch is open now using India local time and operating_hours JSON."""
-    from rb.operating_hours_utils import is_open_now
-    from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
-
-    if not branch or not branch.is_active:
-        return False
-
-    if is_restaurant_temporarily_closed(branch.restaurant):
-        return False
-
-    hours_map = branch.operating_hours or {}
-    if not hours_map:
-        hours_map = branch.restaurant.operating_hours or {}
-    if not hours_map:
-        return True
-
-    now = timezone.now().astimezone(IST)
-    return is_open_now(hours_map, now)
 
 
 class PublicBranchSerializer(serializers.ModelSerializer):
@@ -586,11 +566,13 @@ class CartReadSerializer(serializers.ModelSerializer):
     tax_error = serializers.SerializerMethodField()
     item_count = serializers.SerializerMethodField()
     restaurant = serializers.SerializerMethodField()
+    branch_is_open_now = serializers.SerializerMethodField()
 
     class Meta:
         model = Cart
         fields = [
             'id', 'branch', 'service_type', 'restaurant',
+            'branch_is_open_now',
             'items', 'item_count',
             'subtotal', 'delivery_fee', 'packaging_fee', 'platform_fee',
             'tax_amount', 'total_amount',
@@ -724,10 +706,17 @@ class CartReadSerializer(serializers.ModelSerializer):
     def get_item_count(self, obj):
         return obj.items.count()
 
+    def get_branch_is_open_now(self, obj):
+        if not obj.branch:
+            return False
+        return _is_branch_open(obj.branch)
+
     def get_restaurant(self, obj):
         if obj.branch:
             r = obj.branch.restaurant
             request = self.context.get('request')
+            from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
+
             return {
                 'id': r.id,
                 'name': r.name,
@@ -743,6 +732,7 @@ class CartReadSerializer(serializers.ModelSerializer):
                 ),
                 'branch_delivery_radius_km': obj.branch.delivery_radius_km,
                 'delivery_radius_km': r.delivery_radius_km,
+                'is_temporarily_closed': is_restaurant_temporarily_closed(r),
             }
         return None
 
@@ -772,13 +762,6 @@ class AddToCartSerializer(serializers.Serializer):
             raise serializers.ValidationError({'branch_id': 'Branch not found or inactive.'})
 
         validate_branch_allows_orders(branch)
-
-        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
-
-        if is_restaurant_temporarily_closed(branch.restaurant):
-            raise serializers.ValidationError(
-                {'branch_id': 'This restaurant is temporarily closed. You can browse the menu, but ordering is unavailable right now.'}
-            )
 
         try:
             item = MenuItem.objects.prefetch_related(
@@ -1064,13 +1047,7 @@ class PlaceOrderSerializer(serializers.Serializer):
         from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
 
         validate_branch_live_ops_for_customer_order(cart.branch)
-
-        from rb.restaurant_closure_utils import is_restaurant_temporarily_closed
-
-        if is_restaurant_temporarily_closed(cart.branch.restaurant):
-            raise serializers.ValidationError(
-                'This restaurant is temporarily closed. Ordering is unavailable right now.'
-            )
+        assert_branch_accepting_customer_orders(cart.branch)
 
         from rb.takeaway_services import resolve_variant, validate_menu_item_for_branch
 

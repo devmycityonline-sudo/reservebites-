@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ReserveBites — Banner Preview</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Inter, system-ui, sans-serif;
+        background: #f3f4f6;
+        color: #111;
+      }
+      .top {
+        height: 56px;
+        background: #fff;
+        border-bottom: 1px solid #e5e7eb;
+        display: flex;
+        align-items: center;
+        padding: 0 24px;
+        gap: 16px;
+      }
+      .logo { color: #ff5c00; font-weight: 800; font-size: 22px; }
+      .wrap { max-width: 96rem; margin: 0 auto; padding: 16px 20px 32px; }
+      .banner {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border-radius: 18px;
+        background: #121212;
+        box-shadow: 0 12px 36px rgba(0,0,0,.28);
+      }
+      .banner > img.base {
+        display: block;
+        width: 100%;
+        height: auto;
+        user-select: none;
+      }
+      .cover-slot {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      .cover-slot img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 72% center;
+        clip-path: url(#bannerCurveClip);
+      }
+      .note {
+        margin-top: 12px;
+        font-size: 13px;
+        color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top"><div class="logo">ReserveBites</div><div>Banner full preview</div></div>
+    <div class="wrap">
+      <svg width="0" height="0" aria-hidden="true">
+        <defs>
+          <clipPath id="bannerCurveClip" clipPathUnits="objectBoundingBox">
+            <path d="M0.545 0.00 C0.500 0.12 0.475 0.28 0.490 0.45 C0.510 0.62 0.600 0.78 0.740 1.00 L1.00 1.00 L1.00 0.00 Z" />
+          </clipPath>
+        </defs>
+      </svg>
+      <section class="banner" id="banner">
+        <img class="base" src="/restaurant-detail-banner.jpg" alt="banner" />
+        <div class="cover-slot">
+          <img src="/cover-preview.jpg" alt="restaurant cover" />
+        </div>
+      </section>
+      <p class="note">Left = banner art · Right = restaurant image clipped exactly inside orange curve</p>
+    </div>
+  </body>
+</html>
