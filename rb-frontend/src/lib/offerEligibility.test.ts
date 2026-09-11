@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildCartEligibilityContext,
+  buildItemNameLookup,
   checkOfferEligibility,
+  enrichOfferWithItemNames,
   expandMenuItemIdsByQuantity,
   formatAppliedOfferSummary,
   formatOfferApplyError,
@@ -189,6 +191,29 @@ describe('offerEligibility', () => {
     const text = formatOfferScopeText(baseOffer());
     expect(text).toContain('Capsicum Pizza');
     expect(text).toContain('Cheese Pizza');
+  });
+
+  it('enrichOfferWithItemNames replaces Item # placeholders from branch menu lookup', () => {
+    const lookup = buildItemNameLookup([
+      [
+        [17, 'Classic Burger'],
+        [12, 'Veggie Burger'],
+      ],
+    ]);
+    const enriched = enrichOfferWithItemNames(
+      baseOffer({
+        bogoBuyItems: [
+          { id: 17, name: 'Item #17' },
+          { id: 12, name: 'Item #12' },
+        ],
+        bogoGetItems: [{ id: 12, name: 'Item #12' }],
+        rules: { buy_item_ids: [17, 12], get_item_ids: [12], buy_quantity: 2, get_quantity: 1 },
+      }),
+      lookup,
+    );
+    expect(formatOfferScopeText(enriched)).toBe('Buy 2× Classic Burger, Veggie Burger, get 1 free');
+    const cart = buildCartEligibilityContext([], 0);
+    expect(checkOfferEligibility(enriched, cart).message).toBe('Add 2× Classic Burger to use this offer');
   });
 
   it('formatOfferMarketplaceTeaser surfaces BOGO item scope', () => {

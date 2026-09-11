@@ -26,6 +26,8 @@ import { menuItemNeedsCustomization } from "@/lib/menuItemCart";
 import {
   formatAppliedOfferSummary,
   buildCartEligibilityContext,
+  buildItemNameLookup,
+  enrichOfferWithItemNames,
   formatOfferApplyError,
   shouldShowOfferApplyBanner,
 } from "@/lib/offerEligibility";
@@ -86,6 +88,20 @@ const Cart = () => {
     [items],
   );
 
+  const itemNameLookup = useMemo(
+    () =>
+      buildItemNameLookup([
+        [...menuByItemId.entries()].map(([id, item]) => [id, item.name] as const),
+        items.map((item) => [item.menu_item, item.menu_item_name] as const),
+      ]),
+    [menuByItemId, items],
+  );
+
+  const offersForPicker = useMemo(
+    () => availableOffers.map((offer) => enrichOfferWithItemNames(offer, itemNameLookup)),
+    [availableOffers, itemNameLookup],
+  );
+
   useEffect(() => {
     const notice = consumeReorderSkippedNotice();
     if (notice) {
@@ -123,8 +139,8 @@ const Cart = () => {
       .then((res) => {
         if (cancelled) return;
         const next = new Map<number, APIMenuItem>();
-        for (const category of filterMenuCategoriesWithItems(res.data)) {
-          for (const menuItem of category.items) {
+        for (const category of res.data) {
+          for (const menuItem of category.items ?? []) {
             next.set(menuItem.id, menuItem);
           }
         }
@@ -185,7 +201,7 @@ const Cart = () => {
   /** Resolves explicit Apply error copy; does not toast (callers toast once). */
   const resolveOfferApplyFailureMessage = (code: string, error?: string): string | null => {
     const message = formatOfferApplyError(error);
-    const offer = availableOffers.find((row) => row.code.toUpperCase() === code.trim().toUpperCase());
+    const offer = offersForPicker.find((row) => row.code.toUpperCase() === code.trim().toUpperCase());
     const cartContext = buildCartEligibilityContext(items, subtotal);
     if (!shouldShowOfferApplyBanner(message, offer, cartContext)) return null;
     return message;
@@ -492,10 +508,10 @@ const Cart = () => {
                       Enter a code manually or pick from available offers below
                     </p>
                   ) : null}
-                  {!appliedOffer && availableOffers.length > 0 ? (
+                  {!appliedOffer && offersForPicker.length > 0 ? (
                     <CartOfferPicker
                       className="mt-3"
-                      offers={availableOffers}
+                      offers={offersForPicker}
                       selectedCode={appliedOffer?.code}
                       applying={couponLoading}
                       onApply={handleUseOfferCode}

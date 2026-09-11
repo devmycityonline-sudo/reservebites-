@@ -17,6 +17,79 @@ export type OfferEligibilityResult = {
 
 const MAX_INLINE_NAMES = 2;
 
+export type ItemNameLookup = ReadonlyMap<number, string>;
+
+function isPlaceholderItemName(name: string | null | undefined, id: number): boolean {
+  const trimmed = name?.trim() ?? '';
+  if (!trimmed) return true;
+  return trimmed.toLowerCase() === `item #${id}`;
+}
+
+function resolveItemDisplayName(
+  id: number,
+  lookup: ItemNameLookup | undefined,
+  current?: string | null,
+): string {
+  const fromLookup = lookup?.get(id)?.trim();
+  if (fromLookup) return fromLookup;
+  if (current?.trim() && !isPlaceholderItemName(current, id)) return current.trim();
+  return 'selected item';
+}
+
+function enrichNamedItemRefs(
+  refs: OfferNamedItem[] | undefined,
+  ids: number[],
+  lookup: ItemNameLookup | undefined,
+): OfferNamedItem[] {
+  if (refs?.length) {
+    return refs.map((ref) => ({
+      ...ref,
+      name: resolveItemDisplayName(ref.id, lookup, ref.name),
+    }));
+  }
+  return ids.map((id) => ({
+    id,
+    name: resolveItemDisplayName(id, lookup),
+  }));
+}
+
+/** Replace API placeholders like "Item #17" with real menu names when available. */
+export function enrichOfferWithItemNames(offer: Offer, lookup: ItemNameLookup): Offer {
+  const buyIds =
+    offer.rules?.buy_item_ids?.length ? offer.rules.buy_item_ids : offer.applicableTo ?? [];
+  const getIds = offer.rules?.get_item_ids?.length ? offer.rules.get_item_ids : buyIds;
+
+  const next: Offer = { ...offer };
+
+  if (offer.type === 'BOGO') {
+    next.bogoBuyItems = enrichNamedItemRefs(offer.bogoBuyItems, buyIds, lookup);
+    next.bogoGetItems = enrichNamedItemRefs(offer.bogoGetItems, getIds, lookup);
+  }
+
+  if (offer.type === 'ITEM' || offer.type === 'COMBO') {
+    const ids = offer.applicableTo ?? [];
+    next.applicableItemNames = ids.map((id, index) =>
+      resolveItemDisplayName(id, lookup, offer.applicableItemNames?.[index]),
+    );
+  }
+
+  return next;
+}
+
+export function buildItemNameLookup(
+  sources: Array<Iterable<readonly [number, string]> | ReadonlyMap<number, string>>,
+): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const source of sources) {
+    const entries = source instanceof Map ? source.entries() : source;
+    for (const [id, name] of entries) {
+      const trimmed = name?.trim();
+      if (trimmed) map.set(id, trimmed);
+    }
+  }
+  return map;
+}
+
 export function buildCartEligibilityContext(
   items: CartItemAPI[],
   subtotal: number,
@@ -61,22 +134,19 @@ export function expandMenuItemIdsByQuantity(
   return ids;
 }
 
-function resolveBogoBuyRefs(offer: Offer): OfferNamedItem[] {
-  if (offer.bogoBuyItems?.length) return offer.bogoBuyItems;
+function resolveBogoBuyRefs(offer: Offer, lookup?: ItemNameLookup): OfferNamedItem[] {
   const ids = offer.rules?.buy_item_ids?.length
     ? offer.rules.buy_item_ids
     : offer.applicableTo ?? [];
-  return ids.map((id) => ({ id, name: `Item #${id}` }));
+  return enrichNamedItemRefs(offer.bogoBuyItems, ids, lookup);
 }
 
-function resolveBogoGetRefs(offer: Offer): OfferNamedItem[] {
-  if (offer.bogoGetItems?.length) return offer.bogoGetItems;
-  const buyRefs = resolveBogoBuyRefs(offer);
-  const ids = offer.rules?.get_item_ids?.length ? offer.rules.get_item_ids : buyRefs.map((row) => row.id);
-  return ids.map((id) => {
-    const named = buyRefs.find((row) => row.id === id);
-    return named ?? { id, name: `Item #${id}` };
-  });
+function resolveBogoGetRefs(offer: Offer, lookup?: ItemNameLookup): OfferNamedItem[] {
+  const buyRefs = resolveBogoBuyRefs(offer, lookup);
+  const ids = offer.rules?.get_item_ids?.length
+    ? offer.rules.get_item_ids
+    : buyRefs.map((row) => row.id);
+  return enrichNamedItemRefs(offer.bogoGetItems, ids, lookup);
 }
 
 function joinNames(names: string[], max = MAX_INLINE_NAMES): { text: string; extra: number } {
@@ -198,12 +268,12 @@ export function formatOfferSavingsBadge(offer: Offer): string | null {
   return null;
 }
 
-export function formatOfferScopeText(offer: Offer): string {
+export function formatOfferScopeText(offer: Offer, lookup?: ItemNameLookup): string {
   const label = offer.discountLabel ?? offer.title;
 
   if (offer.type === 'BOGO') {
-    const buyRefs = resolveBogoBuyRefs(offer);
-    const getRefs = resolveBogoGetRefs(offer);
+    const buyRefs = resolveBogoBuyRefs(offer, lookup);
+    const getRefs = resolveBogoGetRefs(offer, lookup);
     const buyQty = offer.rules?.buy_quantity ?? offer.buyQuantity ?? 1;
     const getQty = offer.rules?.get_quantity ?? offer.getQuantity ?? 1;
 
@@ -318,6 +388,7 @@ export function formatOfferMarketplaceTeaser(offer: Offer): string | null {
 export function checkOfferEligibility(
   offer: Offer,
   cart: CartEligibilityContext,
+  lookup?: ItemNameLookup,
 ): OfferEligibilityResult {
   const minOrder = Number(offer.minOrderValue ?? 0);
 
@@ -342,8 +413,9 @@ export function checkOfferEligibility(
       return { eligible: true, message: 'Eligible with your current cart' };
     }
     const missing =
-      offer.applicableItemNames?.[0] ??
-      (ids[0] ? `item #${ids[0]}` : 'a qualifying item');
+      ids[0] != null
+        ? resolveItemDisplayName(ids[0], lookup, offer.applicableItemNames?.[0])
+        : 'a qualifying item';
     return {
       eligible: false,
       message: `Add ${missing} to use this offer`,
@@ -369,7 +441,7 @@ export function checkOfferEligibility(
   }
 
   if (offer.type === 'BOGO') {
-    const buyRefs = resolveBogoBuyRefs(offer);
+    const buyRefs = resolveBogoBuyRefs(offer, lookup);
     const buyQty = Math.max(offer.rules?.buy_quantity ?? offer.buyQuantity ?? 1, 1);
     if (!buyRefs.length) {
       return { eligible: true, message: 'Eligible with your current cart' };

@@ -37,6 +37,7 @@ def collect_offer_reference_ids(offers: list[Offer]) -> tuple[set[int], set[int]
 def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
     """Batch-resolve menu item and category names for a list of offers."""
     item_ids, category_ids = collect_offer_reference_ids(offers)
+    restaurant_ids = {offer.restaurant_id for offer in offers if getattr(offer, 'restaurant_id', None)}
 
     items_by_id: dict[int, dict] = {}
     category_names_by_id: dict[int, str] = {}
@@ -44,14 +45,24 @@ def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
     if item_ids:
         from menu.models import MenuItem
 
-        items_by_id = {
-            row['id']: {
-                'name': row['name'],
-                'base_price': row['base_price'],
-                'image': row['image'] or '',
+        def _item_rows(qs):
+            return {
+                row['id']: {
+                    'name': row['name'],
+                    'base_price': row['base_price'],
+                    'image': row['image'] or '',
+                }
+                for row in qs.values('id', 'name', 'base_price', 'image')
             }
-            for row in MenuItem.objects.filter(id__in=item_ids).values('id', 'name', 'base_price', 'image')
-        }
+
+        item_qs = MenuItem.objects.filter(id__in=item_ids)
+        if restaurant_ids:
+            item_qs = item_qs.filter(branch__restaurant_id__in=restaurant_ids)
+        items_by_id = _item_rows(item_qs)
+
+        missing_ids = set(item_ids) - set(items_by_id)
+        if missing_ids:
+            items_by_id.update(_item_rows(MenuItem.objects.filter(id__in=missing_ids)))
 
     category_images_by_id: dict[int, str] = {}
     if category_ids:
