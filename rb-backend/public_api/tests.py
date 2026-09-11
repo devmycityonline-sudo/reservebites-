@@ -123,3 +123,14 @@ class PublicApiSmokeTests(TestCase):
     def test_menu_404_for_inactive_branch(self):
         response = self.client.get(f'/api/public/branches/{self.inactive_branch.id}/menu/')
         self.assertEqual(response.status_code, 404)
+
+    def test_menu_item_labels_returns_names_for_unavailable_items(self):
+        response = self.client.get(
+            f'/api/public/branches/{self.branch.id}/menu-item-labels/',
+            {'ids': f'{self.item_available.id},{self.item_unavailable.id},999999'},
+        )
+        self.assertEqual(response.status_code, 200)
+        labels = {row['id']: row['name'] for row in response.data['items']}
+        self.assertEqual(labels[self.item_available.id], 'Paneer Tikka')
+        self.assertEqual(labels[self.item_unavailable.id], 'Sold Out')
+        self.assertNotIn(999999, labels)

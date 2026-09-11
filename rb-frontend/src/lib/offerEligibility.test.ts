@@ -14,6 +14,7 @@ import {
   formatOfferScopeFallbackText,
   formatOfferScopeText,
   listOfferScopeNames,
+  normalizeMenuItemId,
   offerShowsScopeSummary,
   shouldShowOfferApplyBanner,
 } from '@/lib/offerEligibility';
@@ -191,6 +192,30 @@ describe('offerEligibility', () => {
     const text = formatOfferScopeText(baseOffer());
     expect(text).toContain('Capsicum Pizza');
     expect(text).toContain('Cheese Pizza');
+  });
+
+  it('normalizes string menu item ids for BOGO eligibility and names', () => {
+    const lookup = buildItemNameLookup([[['17', 'Classic Burger']]]);
+    const enriched = enrichOfferWithItemNames(
+      baseOffer({
+        bogoBuyItems: [{ id: '17' as unknown as number, name: 'Item #17' }],
+        bogoGetItems: [{ id: '17' as unknown as number, name: 'Item #17' }],
+        rules: {
+          buy_item_ids: ['17' as unknown as number],
+          get_item_ids: ['17' as unknown as number],
+          buy_quantity: 2,
+          get_quantity: 1,
+        },
+      }),
+      lookup,
+    );
+    expect(normalizeMenuItemId('17')).toBe(17);
+    expect(formatOfferScopeText(enriched)).toBe('Buy 2× Classic Burger, get 1 free');
+    const cart = buildCartEligibilityContext(
+      [cartLine({ menu_item: 17, quantity: 2, menu_item_name: 'Classic Burger' })],
+      160,
+    );
+    expect(checkOfferEligibility(enriched, cart).eligible).toBe(true);
   });
 
   it('enrichOfferWithItemNames replaces Item # placeholders from branch menu lookup', () => {

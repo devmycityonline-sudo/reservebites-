@@ -76,6 +76,12 @@ export const publicApi = {
   getPublicBranchMenu: (branchId: number) =>
     api.get<MenuCategory[]>(`/api/public/branches/${branchId}/menu/`),
 
+  getPublicBranchMenuItemLabels: (branchId: number, itemIds: number[]) =>
+    api.get<{ items: Array<{ id: number; name: string }> }>(
+      `/api/public/branches/${branchId}/menu-item-labels/`,
+      { params: { ids: itemIds.join(',') } },
+    ),
+
   getPublicRestaurantReviews: (
     restaurantId: number,
     params?: { branch_id?: number; page?: number; page_size?: number },

@@ -71,7 +71,7 @@ class OfferListCreateView(APIView):
             serializer = OfferPublicSerializer(
                 offers,
                 many=True,
-                context=offer_public_serializer_context(offers),
+                context=offer_public_serializer_context(offers, branch_id=branch_id),
             )
             return Response(serializer.data)
 

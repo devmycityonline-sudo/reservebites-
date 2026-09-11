@@ -19,10 +19,18 @@ const MAX_INLINE_NAMES = 2;
 
 export type ItemNameLookup = ReadonlyMap<number, string>;
 
+export function normalizeMenuItemId(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.floor(parsed);
+}
+
 function isPlaceholderItemName(name: string | null | undefined, id: number): boolean {
   const trimmed = name?.trim() ?? '';
   if (!trimmed) return true;
-  return trimmed.toLowerCase() === `item #${id}`;
+  const lower = trimmed.toLowerCase();
+  return lower === `item #${id}` || lower === 'selected item';
 }
 
 function resolveItemDisplayName(
@@ -33,24 +41,73 @@ function resolveItemDisplayName(
   const fromLookup = lookup?.get(id)?.trim();
   if (fromLookup) return fromLookup;
   if (current?.trim() && !isPlaceholderItemName(current, id)) return current.trim();
-  return 'selected item';
+  return `Item #${id}`;
 }
 
 function enrichNamedItemRefs(
   refs: OfferNamedItem[] | undefined,
-  ids: number[],
+  ids: unknown[],
   lookup: ItemNameLookup | undefined,
 ): OfferNamedItem[] {
+  const normalizedIds = ids
+    .map((raw) => normalizeMenuItemId(raw))
+    .filter((id): id is number => id != null);
+
   if (refs?.length) {
-    return refs.map((ref) => ({
-      ...ref,
-      name: resolveItemDisplayName(ref.id, lookup, ref.name),
-    }));
+    return refs.flatMap((ref) => {
+      const id = normalizeMenuItemId(ref.id);
+      if (id == null) return [];
+      return [{
+        ...ref,
+        id,
+        name: resolveItemDisplayName(id, lookup, ref.name),
+      }];
+    });
   }
-  return ids.map((id) => ({
+  return normalizedIds.map((id) => ({
     id,
     name: resolveItemDisplayName(id, lookup),
   }));
+}
+
+/** Collect menu item ids referenced by public offer payloads (for name lookups). */
+export function collectOfferReferencedItemIds(offers: Offer[]): number[] {
+  const ids = new Set<number>();
+  for (const offer of offers) {
+    const buyIds = offer.rules?.buy_item_ids?.length ? offer.rules.buy_item_ids : offer.applicableTo ?? [];
+    const getIds = offer.rules?.get_item_ids?.length ? offer.rules.get_item_ids : buyIds;
+    for (const raw of [...buyIds, ...getIds, ...(offer.applicableTo ?? [])]) {
+      const id = normalizeMenuItemId(raw);
+      if (id != null) ids.add(id);
+    }
+    for (const ref of [...(offer.bogoBuyItems ?? []), ...(offer.bogoGetItems ?? [])]) {
+      const id = normalizeMenuItemId(ref.id);
+      if (id != null) ids.add(id);
+    }
+  }
+  return [...ids].sort((a, b) => a - b);
+}
+
+/** Seed lookup from API-resolved names before branch menu / cart enrichment. */
+export function buildItemNameLookupFromOffers(offers: Offer[]): Map<number, string> {
+  const entries: Array<readonly [number, string]> = [];
+  for (const offer of offers) {
+    for (const ref of [...(offer.bogoBuyItems ?? []), ...(offer.bogoGetItems ?? [])]) {
+      const id = normalizeMenuItemId(ref.id);
+      const name = ref.name?.trim();
+      if (id == null || !name || isPlaceholderItemName(name, id)) continue;
+      entries.push([id, name] as const);
+    }
+    const appIds = offer.applicableTo ?? [];
+    const appNames = offer.applicableItemNames ?? [];
+    appIds.forEach((rawId, index) => {
+      const id = normalizeMenuItemId(rawId);
+      const name = appNames[index]?.trim();
+      if (id == null || !name || isPlaceholderItemName(name, id)) return;
+      entries.push([id, name] as const);
+    });
+  }
+  return buildItemNameLookup([entries]);
 }
 
 /** Replace API placeholders like "Item #17" with real menu names when available. */
@@ -68,23 +125,26 @@ export function enrichOfferWithItemNames(offer: Offer, lookup: ItemNameLookup): 
 
   if (offer.type === 'ITEM' || offer.type === 'COMBO') {
     const ids = offer.applicableTo ?? [];
-    next.applicableItemNames = ids.map((id, index) =>
-      resolveItemDisplayName(id, lookup, offer.applicableItemNames?.[index]),
-    );
+    next.applicableItemNames = ids.flatMap((rawId, index) => {
+      const id = normalizeMenuItemId(rawId);
+      if (id == null) return [];
+      return [resolveItemDisplayName(id, lookup, offer.applicableItemNames?.[index])];
+    });
   }
 
   return next;
 }
 
 export function buildItemNameLookup(
-  sources: Array<Iterable<readonly [number, string]> | ReadonlyMap<number, string>>,
+  sources: Array<Iterable<readonly [unknown, string]> | ReadonlyMap<number, string>>,
 ): Map<number, string> {
   const map = new Map<number, string>();
   for (const source of sources) {
     const entries = source instanceof Map ? source.entries() : source;
-    for (const [id, name] of entries) {
+    for (const [rawId, name] of entries) {
+      const id = normalizeMenuItemId(rawId);
       const trimmed = name?.trim();
-      if (trimmed) map.set(id, trimmed);
+      if (id != null && trimmed) map.set(id, trimmed);
     }
   }
   return map;
@@ -99,14 +159,19 @@ export function buildCartEligibilityContext(
   const categoryIds: number[] = [];
 
   for (const item of items) {
-    quantities[item.menu_item] = (quantities[item.menu_item] ?? 0) + item.quantity;
+    const menuItemId = normalizeMenuItemId(item.menu_item);
+    if (menuItemId == null) continue;
+    quantities[menuItemId] = (quantities[menuItemId] ?? 0) + item.quantity;
     if (item.menu_category != null) {
       categoryIds.push(item.menu_category);
     }
   }
 
   return {
-    menuItemIds: items.map((item) => item.menu_item),
+    menuItemIds: items.flatMap((item) => {
+      const id = normalizeMenuItemId(item.menu_item);
+      return id == null ? [] : [id];
+    }),
     categoryIds,
     quantities,
     subtotal,
@@ -404,7 +469,10 @@ export function checkOfferEligibility(
   }
 
   if (offer.type === 'ITEM' || offer.type === 'COMBO') {
-    const ids = offer.applicableTo ?? [];
+    const ids = (offer.applicableTo ?? []).flatMap((rawId) => {
+      const id = normalizeMenuItemId(rawId);
+      return id == null ? [] : [id];
+    });
     if (!ids.length) {
       return { eligible: true, message: 'Eligible with your current cart' };
     }
@@ -423,7 +491,10 @@ export function checkOfferEligibility(
   }
 
   if (offer.type === 'CATEGORY') {
-    const ids = offer.applicableTo ?? [];
+    const ids = (offer.applicableTo ?? []).flatMap((rawId) => {
+      const id = normalizeMenuItemId(rawId);
+      return id == null ? [] : [id];
+    });
     if (!ids.length) {
       return { eligible: true, message: 'Eligible with your current cart' };
     }

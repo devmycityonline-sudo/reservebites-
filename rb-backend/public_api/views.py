@@ -263,3 +263,46 @@ class PublicBranchMenuView(APIView):
             context={'request': request},
         )
         return Response(serializer.data)
+
+
+class PublicBranchMenuItemLabelsView(APIView):
+    """GET /api/public/branches/<branch_id>/menu-item-labels/?ids=1,2 — item names for offer display."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, branch_id):
+        branch = public_branch_queryset().filter(id=branch_id).first()
+        if not branch:
+            return Response({'detail': 'Not found.'}, status=404)
+
+        item_ids: list[int] = []
+        for part in (request.query_params.get('ids') or '').split(','):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                parsed = int(part)
+            except (TypeError, ValueError):
+                continue
+            if parsed > 0:
+                item_ids.append(parsed)
+
+        if not item_ids:
+            return Response({'items': []})
+
+        from menu.models import MenuItem
+
+        rows = list(
+            MenuItem.objects.filter(
+                id__in=item_ids,
+                branch__restaurant_id=branch.restaurant_id,
+            ).values('id', 'name')
+        )
+        found_ids = {row['id'] for row in rows}
+        missing_ids = set(item_ids) - found_ids
+        if missing_ids:
+            rows.extend(
+                MenuItem.objects.filter(id__in=missing_ids).values('id', 'name')
+            )
+
+        return Response({'items': rows})

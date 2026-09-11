@@ -34,7 +34,7 @@ def collect_offer_reference_ids(offers: list[Offer]) -> tuple[set[int], set[int]
     return item_ids, category_ids
 
 
-def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
+def build_offer_display_maps(offers: list[Offer], *, branch_id: int | None = None) -> dict[str, dict]:
     """Batch-resolve menu item and category names for a list of offers."""
     item_ids, category_ids = collect_offer_reference_ids(offers)
     restaurant_ids = {offer.restaurant_id for offer in offers if getattr(offer, 'restaurant_id', None)}
@@ -56,9 +56,14 @@ def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
             }
 
         item_qs = MenuItem.objects.filter(id__in=item_ids)
+        if branch_id is not None:
+            branch_qs = item_qs.filter(branch_id=branch_id)
+            items_by_id.update(_item_rows(branch_qs))
         if restaurant_ids:
-            item_qs = item_qs.filter(branch__restaurant_id__in=restaurant_ids)
-        items_by_id = _item_rows(item_qs)
+            restaurant_qs = item_qs.filter(branch__restaurant_id__in=restaurant_ids)
+            items_by_id.update(_item_rows(restaurant_qs))
+        else:
+            items_by_id.update(_item_rows(item_qs))
 
         missing_ids = set(item_ids) - set(items_by_id)
         if missing_ids:
@@ -88,10 +93,14 @@ def build_offer_display_maps(offers: list[Offer]) -> dict[str, dict]:
     }
 
 
-def offer_public_serializer_context(offers: Offer | list[Offer]) -> dict:
+def offer_public_serializer_context(
+    offers: Offer | list[Offer],
+    *,
+    branch_id: int | None = None,
+) -> dict:
     if isinstance(offers, Offer):
         offers = [offers]
-    return {'offer_display_maps': build_offer_display_maps(offers)}
+    return {'offer_display_maps': build_offer_display_maps(offers, branch_id=branch_id)}
 
 
 def _normalize_id_list(raw) -> list[int]:

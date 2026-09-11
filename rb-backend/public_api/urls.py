@@ -1,6 +1,7 @@
 from django.urls import path
 
 from public_api.views import (
+    PublicBranchMenuItemLabelsView,
     PublicBranchMenuView,
     PublicMarqueeCategoryListView,
     PublicMenuItemDiscoverView,
@@ -22,4 +23,9 @@ urlpatterns = [
     path('restaurants/<int:restaurant_id>/reviews/', PublicRestaurantReviewsView.as_view(), name='public-restaurant-reviews'),
     path('restaurants/<slug:slug>/', PublicRestaurantDetailView.as_view(), name='public-restaurant-detail'),
     path('branches/<int:branch_id>/menu/', PublicBranchMenuView.as_view(), name='public-branch-menu'),
+    path(
+        'branches/<int:branch_id>/menu-item-labels/',
+        PublicBranchMenuItemLabelsView.as_view(),
+        name='public-branch-menu-item-labels',
+    ),
 ]

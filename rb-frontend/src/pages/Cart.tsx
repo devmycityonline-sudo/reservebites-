@@ -27,8 +27,11 @@ import {
   formatAppliedOfferSummary,
   buildCartEligibilityContext,
   buildItemNameLookup,
+  buildItemNameLookupFromOffers,
+  collectOfferReferencedItemIds,
   enrichOfferWithItemNames,
   formatOfferApplyError,
+  normalizeMenuItemId,
   shouldShowOfferApplyBanner,
 } from "@/lib/offerEligibility";
 import { clearPendingOffer, getPendingOffer } from "@/lib/offerNavigation";
@@ -62,6 +65,7 @@ const Cart = () => {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuByItemId, setMenuByItemId] = useState<Map<number, APIMenuItem>>(new Map());
+  const [offerItemNames, setOfferItemNames] = useState<Map<number, string>>(new Map());
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
   const [offerCelebrate, setOfferCelebrate] = useState(false);
 
@@ -88,13 +92,21 @@ const Cart = () => {
     [items],
   );
 
+  const offerReferencedItemIds = useMemo(
+    () => collectOfferReferencedItemIds(availableOffers),
+    [availableOffers],
+  );
+  const offerReferencedItemIdsKey = offerReferencedItemIds.join(",");
+
   const itemNameLookup = useMemo(
     () =>
       buildItemNameLookup([
+        buildItemNameLookupFromOffers(availableOffers),
+        [...offerItemNames.entries()],
         [...menuByItemId.entries()].map(([id, item]) => [id, item.name] as const),
         items.map((item) => [item.menu_item, item.menu_item_name] as const),
       ]),
-    [menuByItemId, items],
+    [availableOffers, offerItemNames, menuByItemId, items],
   );
 
   const offersForPicker = useMemo(
@@ -141,7 +153,8 @@ const Cart = () => {
         const next = new Map<number, APIMenuItem>();
         for (const category of res.data) {
           for (const menuItem of category.items ?? []) {
-            next.set(menuItem.id, menuItem);
+            const id = normalizeMenuItemId(menuItem.id);
+            if (id != null) next.set(id, menuItem);
           }
         }
         setMenuByItemId(next);
@@ -153,6 +166,32 @@ const Cart = () => {
       cancelled = true;
     };
   }, [cart?.branch, cartMenuItemIds, items.length]);
+
+  useEffect(() => {
+    if (!cart?.branch || offerReferencedItemIds.length === 0) {
+      setOfferItemNames(new Map());
+      return;
+    }
+    let cancelled = false;
+    publicApi
+      .getPublicBranchMenuItemLabels(cart.branch, offerReferencedItemIds)
+      .then((res) => {
+        if (cancelled) return;
+        const next = new Map<number, string>();
+        for (const row of res.data.items ?? []) {
+          const id = normalizeMenuItemId(row.id);
+          const name = row.name?.trim();
+          if (id != null && name) next.set(id, name);
+        }
+        setOfferItemNames(next);
+      })
+      .catch(() => {
+        if (!cancelled) setOfferItemNames(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cart?.branch, offerReferencedItemIdsKey]);
 
   const triggerOfferCelebration = (code: string, savings: number) => {
     setOfferCelebrate(true);
