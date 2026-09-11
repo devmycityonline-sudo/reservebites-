@@ -14,7 +14,10 @@ from rest_framework.views import APIView
 from menu.banned_words import contains_banned_word
 from menu.models import AddOnGroup, AddOnOption, MenuCategory, MenuItem, MenuItemVariant
 from menu.sellability import reconcile_standard_item_sellability
-from menu.platform_category_utils import get_or_create_platform_menu_category
+from menu.platform_category_utils import (
+    ensure_default_platform_categories_for_branch,
+    get_or_create_platform_menu_category,
+)
 from menu.permissions import (
     IsRestaurantOwner,
     IsRestaurantOwnerOrStaffMenuManage,
@@ -146,6 +149,7 @@ class MenuCategoryListCreateView(APIView):
 
     def get(self, request, branch_id):
         branch = get_branch_for_menu_user(request.user, branch_id)
+        ensure_default_platform_categories_for_branch(branch)
         categories = (
             owner_category_queryset(branch)
             .prefetch_related('items__variants', 'items__addon_groups__options')

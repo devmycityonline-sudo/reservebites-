@@ -29,11 +29,11 @@ import { cn } from "@/lib/utils";
 /** Shared listing grid — keeps card (and image) widths consistent across home + service pages.
  * Column breakpoints must stay in sync with `useRestaurantGridPageSize`. */
 export const RESTAURANT_CARD_GRID_CLASS =
-  "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+  "grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
 
 /** Shorter shared media frame used on every restaurant card image. */
 export const RESTAURANT_CARD_MEDIA_CLASS =
-  "relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-muted";
+  "relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-muted";
 
 const RESTAURANT_CARD_IMG_CLASS =
   "home-img-zoom absolute inset-0 h-full w-full object-cover object-center";
@@ -87,7 +87,7 @@ export function RestaurantCardSkeleton({ className }: { className?: string }) {
   return (
     <div className={cn("h-full overflow-hidden rounded-2xl border bg-card", className)}>
       <div className={cn(RESTAURANT_CARD_MEDIA_CLASS, "animate-pulse")} />
-      <div className="space-y-2 p-3">
+      <div className="space-y-1.5 p-2.5">
         <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
         <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
         <div className="flex gap-1.5 pt-1">
@@ -166,33 +166,32 @@ const RestaurantCard = ({
                 </div>
               )}
             </div>
-            <div className="flex flex-1 flex-col p-3">
-              <h3 className="truncate font-heading font-semibold text-foreground">{restaurant.name}</h3>
-              {serviceLine ? (
-                <p className="mt-1 text-xs font-medium text-muted-foreground">{serviceLine}</p>
-              ) : null}
-              {branchLine ? (
-                <p className="mt-1 truncate text-xs font-medium text-brand-deep">{branchLine}</p>
+            <div className="flex flex-1 flex-col p-2.5">
+              <h3 className="truncate text-sm font-heading font-semibold text-foreground">{restaurant.name}</h3>
+              {serviceLine || branchLine ? (
+                <p className="mt-0.5 truncate text-[11px] font-medium text-muted-foreground">
+                  {[serviceLine, branchLine].filter(Boolean).join(" · ")}
+                </p>
               ) : null}
               {showCuisineRow ? (
-                <div className="mt-2 flex flex-wrap items-center gap-1">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   {cuisineChips.map((c) => (
                     <span
                       key={c}
-                      className="home-cuisine-chip max-w-[7rem] truncate rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                      className="home-cuisine-chip max-w-[6.5rem] truncate rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
                     >
                       {c}
                     </span>
                   ))}
                   {priceTier ? (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                       {priceTier}
                     </span>
                   ) : null}
                 </div>
               ) : null}
               {locationLabel ? (
-                <div className="mt-auto flex items-center gap-1 pt-2 text-xs text-muted-foreground">
+                <div className="mt-auto flex items-center gap-1 pt-1.5 text-[11px] text-muted-foreground">
                   <MapPin className="h-3 w-3 shrink-0" aria-hidden />
                   <span className="truncate">{locationLabel}</span>
                 </div>
@@ -241,10 +240,10 @@ const RestaurantCard = ({
             <RestaurantCardRatingTag value={String(rating)} />
           </div>
         </div>
-        <div className="flex flex-1 flex-col p-3">
-          <h3 className="truncate font-heading font-semibold text-foreground">{name}</h3>
+        <div className="flex flex-1 flex-col p-2.5">
+          <h3 className="truncate text-sm font-heading font-semibold text-foreground">{name}</h3>
           {mockCuisineChips.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1">
+            <div className="mt-1.5 flex flex-wrap gap-1">
               {mockCuisineChips.map((c) => (
                 <span
                   key={c}

@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.db import transaction
 
 from menu.models import MenuCategory, MenuItem
+from rb.models import FoodCategory
 
 
 def _merge_platform_menu_category_duplicates(
@@ -28,6 +29,32 @@ def dedupe_branch_food_category(branch_id: int, food_category_id: int) -> MenuCa
     keeper, *duplicates = categories
     _merge_platform_menu_category_duplicates(keeper, duplicates)
     return keeper
+
+
+@transaction.atomic
+def ensure_default_platform_categories_for_branch(branch) -> int:
+    """
+    Ensure every enabled platform FoodCategory has a branch MenuCategory row.
+    New rows are active by default; existing rows (including owner-disabled) are left unchanged.
+    """
+    existing_food_category_ids = set(
+        MenuCategory.objects.filter(
+            branch=branch,
+            food_category_id__isnull=False,
+        ).values_list('food_category_id', flat=True)
+    )
+    created = 0
+    for food_category in FoodCategory.objects.filter(is_disabled=False).order_by('name', 'id'):
+        if food_category.id in existing_food_category_ids:
+            continue
+        MenuCategory.objects.create(
+            branch=branch,
+            food_category=food_category,
+            name=food_category.name,
+            is_active=True,
+        )
+        created += 1
+    return created
 
 
 @transaction.atomic
