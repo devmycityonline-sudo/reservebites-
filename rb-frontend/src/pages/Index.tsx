@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Flame } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import AppLayout from "@/components/layout/AppLayout";
 import { CityFilterHint } from "@/components/location/CityFilterHint";
@@ -280,12 +280,17 @@ const Index = () => {
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           >
-            <div className="flex items-end justify-between gap-rb-3">
-              <div>
-                <h2 id="top-offers-heading" className="font-heading text-xl font-bold text-gray-900 md:text-2xl">
-                  Top offers near you
-                </h2>
-                <p className="mt-rb-1 text-xs text-muted-foreground">Swipe or auto-scrolls</p>
+            <div className="mb-rb-4 flex flex-wrap items-center justify-between gap-rb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-orange to-brand-deep text-white shadow-md shadow-brand-orange/30">
+                  <Flame className="h-4 w-4" aria-hidden />
+                </span>
+                <div>
+                  <h2 id="top-offers-heading" className="font-heading text-lg font-bold tracking-tight text-slate-900 md:text-xl">
+                    Live Offers
+                  </h2>
+                  <p className="text-[11px] text-slate-500">Grab deals before they expire</p>
+                </div>
               </div>
               {showSeeAllOffers ? (
                 <button
@@ -297,9 +302,7 @@ const Index = () => {
                 </button>
               ) : null}
             </div>
-            <div className="mt-rb-4">
-              <HomeOffersAutoGrid offers={topOffers} onOfferClick={handleTopOfferClick} />
-            </div>
+            <HomeOffersAutoGrid offers={topOffers.slice(0, 12)} onOfferClick={handleTopOfferClick} />
           </motion.section>
         ) : null}
 

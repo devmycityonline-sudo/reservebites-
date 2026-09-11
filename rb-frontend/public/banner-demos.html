@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ReserveBites — Banner UI Demos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: Inter, system-ui, sans-serif;
+        background: #eef0f3;
+        color: #1f1a17;
+        line-height: 1.45;
+      }
+      .top {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 24px;
+        background: rgba(255,255,255,.92);
+        border-bottom: 1px solid #e5e7eb;
+        backdrop-filter: blur(10px);
+      }
+      .logo { color: #ff5722; font-weight: 800; font-size: 22px; }
+      .top p { font-size: 13px; color: #6b7280; }
+      .wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 28px 20px 56px;
+      }
+      h1 {
+        font-size: 1.75rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .intro {
+        margin-top: 8px;
+        max-width: 640px;
+        font-size: 14px;
+        color: #6b7280;
+      }
+      .grid {
+        display: grid;
+        gap: 28px;
+        margin-top: 28px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #e8eaed;
+        border-radius: 20px;
+        overflow: hidden;
+        box-shadow: 0 8px 28px rgba(15,23,42,.06);
+      }
+      .card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 18px 20px 14px;
+        border-bottom: 1px solid #f1f3f5;
+      }
+      .card-head h2 {
+        font-size: 1.05rem;
+        font-weight: 800;
+      }
+      .card-head p {
+        margin-top: 4px;
+        font-size: 13px;
+        color: #6b7280;
+      }
+      .tag {
+        flex-shrink: 0;
+        border-radius: 999px;
+        background: #fff1e8;
+        color: #c45a1a;
+        padding: 6px 12px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+      }
+      .mock img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .live {
+        padding: 16px 20px 20px;
+        background: #f8f9fb;
+      }
+      .live-label {
+        margin-bottom: 10px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        color: #9ca3af;
+      }
+
+      /* ── Live CSS demos (sample data: Burger Boulevard) ── */
+      .banner {
+        position: relative;
+        overflow: hidden;
+        border-radius: 18px;
+        height: 220px;
+        box-shadow: 0 12px 36px rgba(0,0,0,.18);
+      }
+      .pill {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      /* A — Dark curve */
+      .banner-a { background: #110e0d; }
+      .banner-a .left {
+        position: absolute;
+        inset: 0;
+        width: 58%;
+        padding: 18px 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        z-index: 2;
+        background: linear-gradient(135deg, #1a1412, #110e0d);
+      }
+      .banner-a .right {
+        position: absolute;
+        inset: 0;
+        left: auto;
+        width: 44%;
+        background: url(/cover-preview.jpg) center/cover;
+        clip-path: path("M 14 0 C 2 40 2 180 14 220 L 440 220 L 440 0 Z");
+      }
+      .banner-a .curve {
+        position: absolute;
+        inset: 0;
+        left: 54%;
+        width: 8%;
+        z-index: 3;
+        pointer-events: none;
+      }
+      .banner-a .curve path { fill: none; stroke: #ff5722; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(255,87,34,.7)); }
+
+      /* B — Full photo */
+      .banner-b {
+        background: url(/cover-preview.jpg) center/cover;
+      }
+      .banner-b::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, rgba(0,0,0,.88) 0%, rgba(0,0,0,.35) 55%, rgba(0,0,0,.15) 100%);
+      }
+      .banner-b .content {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding: 18px 20px;
+        color: #fff;
+      }
+
+      /* C — Orange gradient */
+      .banner-c {
+        background: linear-gradient(125deg, #ff5722 0%, #ff8a50 55%, #ffb088 100%);
+      }
+      .banner-c .left {
+        position: absolute;
+        inset: 0;
+        width: 62%;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        color: #fff;
+        z-index: 2;
+      }
+      .banner-c .photo {
+        position: absolute;
+        right: 24px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 140px;
+        height: 140px;
+        border-radius: 50%;
+        border: 4px solid rgba(255,255,255,.85);
+        background: url(/cover-preview.jpg) center/cover;
+        box-shadow: 0 12px 32px rgba(0,0,0,.25);
+      }
+
+      /* D — Minimal white */
+      .banner-d {
+        background: #fff;
+        border: 1px solid #eceff3;
+        box-shadow: 0 6px 24px rgba(15,23,42,.06);
+        height: 200px;
+      }
+      .banner-d .left {
+        position: absolute;
+        inset: 0;
+        width: 66%;
+        padding: 20px 22px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .banner-d .thumb {
+        position: absolute;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 34%;
+        background: url(/cover-preview.jpg) center/cover;
+        border-left: 4px solid #ff5722;
+        border-radius: 0 18px 18px 0;
+      }
+
+      .name { font-size: 1.35rem; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+      .meta { margin-top: 8px; font-size: 11px; opacity: .85; }
+      .chips { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip-dark { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.18); color: #fff; }
+      .chip-light { background: #fff1e8; color: #c45a1a; }
+      .chip-gray { background: #f3f4f6; color: #4b5563; }
+      .open { display: inline-block; margin-top: 8px; background: #dcfce7; color: #166534; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="logo">ReserveBites</div>
+      <p>Banner UI demos — pick A, B, C, or D</p>
+    </header>
+
+    <main class="wrap">
+      <h1>Restaurant banner concepts</h1>
+      <p class="intro">
+        Four styles for the restaurant detail hero. Each uses sample data
+        <strong>Burger Boulevard</strong>. Tell me which option (or mix) you prefer and I’ll build it with real dynamic data.
+      </p>
+
+      <div class="grid">
+        <!-- A -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Option A — Dark Curve Split</h2>
+              <p>Dark editorial left panel + orange glowing S-curve + food photo right. Premium &amp; unique.</p>
+            </div>
+            <span class="tag">Unique</span>
+          </div>
+          <div class="mock"><img src="/banner-demo-a-dark-curve.png" alt="Option A mockup" /></div>
+          <div class="live">
+            <div class="live-label">Live CSS preview</div>
+            <div class="banner banner-a">
+              <div class="right"></div>
+              <svg class="curve" viewBox="0 0 100 220" preserveAspectRatio="none"><path d="M14 0 C2 40 2 180 14 220" /></svg>
+              <div class="left">
+                <div class="pill chip-dark">ReserveBites</div>
+                <div class="name" style="color:#fff;margin-top:8px">Burger Boulevard</div>
+                <div class="chips">
+                  <span class="pill chip-dark">Burgers</span>
+                  <span class="pill chip-dark">Pizza</span>
+                  <span class="pill chip-dark">Fast Food</span>
+                </div>
+                <div class="meta">★ No reviews yet · Ahmedabad</div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- B -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Option B — Full Photo + Gradient</h2>
+              <p>Classic food-app style. Full cover image with bottom gradient and white text overlay.</p>
+            </div>
+            <span class="tag">Classic</span>
+          </div>
+          <div class="mock"><img src="/banner-demo-b-full-photo.png" alt="Option B mockup" /></div>
+          <div class="live">
+            <div class="live-label">Live CSS preview</div>
+            <div class="banner banner-b">
+              <div class="content">
+                <div class="pill chip-dark">ReserveBites</div>
+                <div class="name" style="margin-top:6px">Burger Boulevard</div>
+                <div class="chips">
+                  <span class="pill chip-dark">Burgers</span>
+                  <span class="pill chip-dark">Pizza</span>
+                </div>
+                <div class="meta">★ 4.5 (120 reviews) · 30 min · Ahmedabad</div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- C -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Option C — Orange Gradient + Circle Photo</h2>
+              <p>Bright, on-brand orange. Circular food photo floats on the right. Friendly &amp; energetic.</p>
+            </div>
+            <span class="tag">On-brand</span>
+          </div>
+          <div class="mock"><img src="/banner-demo-c-orange-gradient.png" alt="Option C mockup" /></div>
+          <div class="live">
+            <div class="live-label">Live CSS preview</div>
+            <div class="banner banner-c">
+              <div class="photo"></div>
+              <div class="left">
+                <div class="name">Burger Boulevard</div>
+                <div class="chips">
+                  <span class="pill" style="background:rgba(255,255,255,.22);color:#fff">Burgers</span>
+                  <span class="pill" style="background:rgba(255,255,255,.22);color:#fff">Pizza</span>
+                </div>
+                <div class="meta">★ 4.5 · 30 min delivery</div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- D -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Option D — Minimal White Card</h2>
+              <p>Clean white card with photo strip on the right. Light, airy, matches the rest of the page.</p>
+            </div>
+            <span class="tag">Minimal</span>
+          </div>
+          <div class="mock"><img src="/banner-demo-d-minimal-white.png" alt="Option D mockup" /></div>
+          <div class="live">
+            <div class="live-label">Live CSS preview</div>
+            <div class="banner banner-d">
+              <div class="thumb"></div>
+              <div class="left">
+                <div class="name" style="color:#1f1a17">Burger Boulevard</div>
+                <div class="chips">
+                  <span class="pill chip-light">Burgers</span>
+                  <span class="pill chip-light">Pizza</span>
+                  <span class="pill chip-light">Fast Food</span>
+                </div>
+                <span class="open">Open now</span>
+                <div class="meta" style="color:#6b7280;margin-top:8px">★ No reviews yet · Ahmedabad · rajkot</div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

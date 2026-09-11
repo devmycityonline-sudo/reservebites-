@@ -1,6 +1,11 @@
 import { Flame, Minus, Plus } from "lucide-react";
 import { motion } from "framer-motion";
 
+import {
+  RestaurantDetailMenuItemRow,
+  RestaurantDetailMenuSection,
+} from "@/components/restaurant-detail/RestaurantDetailMenuItemRow";
+import { RD_SCROLL_MT } from "@/components/restaurant-detail/restaurantDetailTheme";
 import { formatComboIncludes } from "@/lib/menuItemCart";
 import { formatMenuTitleCase } from "@/lib/menuDisplay";
 import { isVegFoodType } from "@/lib/searchDishFilters";
@@ -333,6 +338,31 @@ export function RestaurantMenuCategorySection({
   onOpenDetail,
 }: RestaurantMenuCategorySectionProps) {
   const categoryLabel = formatMenuTitleCase(group.name);
+
+  if (browseOnly) {
+    return (
+      <RestaurantDetailMenuSection
+        title={categoryLabel}
+        subtitle={`${group.items.length} item${group.items.length === 1 ? "" : "s"}`}
+        sectionRef={sectionRef}
+        className={RD_SCROLL_MT}
+      >
+        {group.items.map((item) => (
+          <RestaurantDetailMenuItemRow
+            key={item.id}
+            item={item}
+            quantity={0}
+            displayPrice={getDisplayPrice(item)}
+            orderingDisabled={orderingDisabled}
+            browseOnly
+            onAdd={() => onOpenDetail?.(item)}
+            onDecrease={() => undefined}
+            onOpen={() => onOpenDetail?.(item)}
+          />
+        ))}
+      </RestaurantDetailMenuSection>
+    );
+  }
 
   return (
     <section ref={sectionRef} className="scroll-mt-40 space-y-4">

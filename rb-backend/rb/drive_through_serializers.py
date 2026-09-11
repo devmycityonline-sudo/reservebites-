@@ -181,6 +181,14 @@ class DriveThroughOrderCreateSerializer(serializers.Serializer):
         if not branch.is_active:
             raise serializers.ValidationError({'branch_id': 'Branch is not active.'})
 
+        from rb.branch_querysets import validate_branch_allows_orders
+
+        validate_branch_allows_orders(branch)
+
+        from rb.ordering_availability import assert_branch_accepting_customer_orders
+
+        assert_branch_accepting_customer_orders(branch, field='branch_id')
+
         from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
 
         validate_branch_live_ops_for_customer_order(branch)

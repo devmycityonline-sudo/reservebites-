@@ -84,6 +84,10 @@ class TakeawayOrderCreateSerializer(serializers.Serializer):
 
         validate_branch_allows_orders(branch)
 
+        from rb.ordering_availability import assert_branch_accepting_customer_orders
+
+        assert_branch_accepting_customer_orders(branch, field='branch_id')
+
         from rb.saas_billing_guards import validate_branch_live_ops_for_customer_order
 
         validate_branch_live_ops_for_customer_order(branch)

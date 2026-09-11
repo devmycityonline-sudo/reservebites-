@@ -202,7 +202,7 @@ const Delivery = () => {
     <AppLayout>
       <div className="min-h-screen bg-gradient-to-b from-brand-cream via-[#fffaf6] to-[#f7f4f0]">
         {/* Page header */}
-        <div className="sticky top-16 z-40 border-b border-black/[0.05] bg-white/90 shadow-sm backdrop-blur-md">
+        <div className="border-b border-black/[0.05] bg-white/90 shadow-sm">
           <div className="container flex max-w-7xl items-center justify-between gap-3 px-4 py-3 md:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <Button
@@ -278,7 +278,7 @@ const Delivery = () => {
           ) : null}
 
           {/* Filters — same content column as offers/dishes (no negative margin bleed) */}
-          <div className="sticky top-[calc(64px+57px)] z-30 mt-6 rounded-2xl border border-slate-200/90 bg-white px-4 py-4 shadow-[0_4px_20px_rgba(15,23,42,0.04)] backdrop-blur-md sm:px-5">
+          <div className="mt-6 rounded-2xl border border-slate-200/90 bg-white px-4 py-4 shadow-[0_4px_20px_rgba(15,23,42,0.04)] sm:px-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">
                 Filters

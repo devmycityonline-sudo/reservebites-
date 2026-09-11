@@ -74,7 +74,14 @@ const RestaurantOffersPage = () => {
     offerApi
       .listPublic(restaurant.id, offerServiceType, branchId ?? undefined)
       .then((res) => {
-        if (!cancelled) setOffers(Array.isArray(res.data) ? res.data : []);
+        if (cancelled) return;
+        const raw = res.data as unknown;
+        const list = Array.isArray(raw)
+          ? raw
+          : Array.isArray((raw as { results?: Offer[] })?.results)
+            ? (raw as { results: Offer[] }).results
+            : [];
+        setOffers(list);
       })
       .catch(() => {
         if (!cancelled) setOffers([]);

@@ -8,7 +8,8 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from menu.models import MenuItem
-from rb.customer_serializers import _is_branch_open, normalize_service_type
+from rb.customer_serializers import normalize_service_type
+from rb.ordering_availability import _is_branch_open
 from rb.offer_models import Offer
 from rb.offer_schedule_utils import filter_offers_active_now
 from rb.offer_services import (
