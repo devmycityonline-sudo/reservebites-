@@ -1,0 +1,16 @@
+nohup: ignoring input
+/var/www/reservebites/rb-backend/venv/lib64/python3.12/site-packages/django/db/backends/utils.py:98: RuntimeWarning: Accessing the database during app initialization is discouraged. To fix this warning, avoid executing queries in AppConfig.ready() or when your app modules are imported.
+  warnings.warn(self.APPS_NOT_READY_WARNING_MSG, category=RuntimeWarning)
+rb.W001: Platform GSTIN and/or platform state are blank. Platform-fee tax will silently use CGST+SGST (intra-state). Set both under Admin -> GST Tax.
+/var/www/reservebites/rb-backend/venv/lib64/python3.12/site-packages/django/db/backends/utils.py:98: RuntimeWarning: Accessing the database during app initialization is discouraged. To fix this warning, avoid executing queries in AppConfig.ready() or when your app modules are imported.
+  warnings.warn(self.APPS_NOT_READY_WARNING_MSG, category=RuntimeWarning)
+rb.W001: Platform GSTIN and/or platform state are blank. Platform-fee tax will silently use CGST+SGST (intra-state). Set both under Admin -> GST Tax.
+Watching for file changes with StatReloader
+System check identified some issues:
+
+WARNINGS:
+?: (rb.W001) Platform GSTIN and/or platform state are blank. Platform-fee tax will silently use CGST+SGST (intra-state). Set both under Admin -> GST Tax.
+	HINT: Set PLATFORM_GSTIN and PLATFORM_STATE in the environment, or Admin -> GST Tax.
+
+System check identified 1 issue (2 silenced).
+Listen failure: Couldn't listen on 0.0.0.0:8000: [Errno 98] Address already in use.
