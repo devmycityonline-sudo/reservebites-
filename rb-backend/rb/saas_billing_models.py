@@ -30,6 +30,14 @@ class SubscriptionPlan(models.Model):
     included_kds = models.PositiveIntegerField(default=1)
     included_pos = models.PositiveIntegerField(default=1)
     included_kiosk = models.PositiveIntegerField(default=1)
+    included_branches = models.PositiveIntegerField(
+        default=1,
+        help_text='Outlets included in the plan price. Extra branches are billed at the per-branch plan rate.',
+    )
+    included_captain_app = models.PositiveIntegerField(
+        default=1,
+        help_text='1 = Captain App included per branch. 0 = sold as a branch add-on.',
+    )
     max_orders_per_month = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -76,6 +84,7 @@ class AddonModule(models.Model):
         KDS = 'kds', 'KDS'
         POS = 'pos', 'POS'
         CAPTAIN_APP = 'captain_app', 'Captain App'
+        BRANCH = 'branch', 'Extra branch'
         DELIVERY = 'delivery', 'Delivery'
 
     class BillingUnit(models.TextChoices):
@@ -536,6 +545,10 @@ class SaaSBillingConfig(models.Model):
     past_due_grace_days = models.PositiveIntegerField(
         default=3,
         help_text='Days after a payment failure before past_due becomes read-only.',
+    )
+    premium_listing_duration_days = models.PositiveIntegerField(
+        default=30,
+        help_text='Days of premium listing visibility granted on activation (register opt-in or billing).',
     )
     manual_offline_billing = models.BooleanField(
         default=False,

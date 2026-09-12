@@ -6,6 +6,7 @@ import DocumentsChecklist, {
 import DocumentUploadCard from '@/components/restaurant-register/DocumentUploadCard';
 import FormField from '@/components/restaurant-register/FormField';
 import FormSectionCard from '@/components/restaurant-register/FormSectionCard';
+import PremiumListingOption from '@/components/restaurant-register/PremiumListingOption';
 import type { RegisterFieldErrors } from '@/lib/registerValidation';
 import type { PartnerRegisterFiles, PartnerRegisterForm } from '@/types/partnerRegisterForm';
 
@@ -354,6 +355,11 @@ const Step3Documents = ({
           </div>
         </FormField>
       </FormSectionCard>
+
+      <PremiumListingOption
+        checked={Boolean(form.wantsPremiumListing)}
+        onChange={(wantsPremiumListing) => onChange({ wantsPremiumListing })}
+      />
     </div>
   );
 };

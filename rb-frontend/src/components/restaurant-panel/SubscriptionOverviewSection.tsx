@@ -47,6 +47,8 @@ function planIncludedFor(
   if (code === 'kiosk') return plan.included_kiosk;
   if (code === 'pos') return plan.included_pos;
   if (code === 'kds') return plan.included_kds;
+  if (code === 'captain_app') return Number(plan.included_captain_app ?? 0);
+  if (code === 'branch') return Number(plan.included_branches ?? 1);
   return 0;
 }
 
@@ -127,6 +129,15 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
 
   const sub = subQuery.data;
   const latestInvoice = invoicesQuery.data?.[0] ?? null;
+  const unpaidInvoice =
+    (invoicesQuery.data ?? []).find(
+      (inv) => inv.status === 'open' || inv.status === 'past_due',
+    ) ?? null;
+  const renewOverdue = Boolean(
+    sub?.next_billing_date && new Date(sub.next_billing_date).getTime() < Date.now(),
+  );
+  const needsRenewalPay =
+    sub?.status === 'past_due' || (renewOverdue && Boolean(unpaidInvoice));
   const branchSummaries = useMemo(
     () => summarizeBranchAddons(addonsQuery.data ?? [], sub?.plan_detail),
     [addonsQuery.data, sub?.plan_detail],
@@ -204,6 +215,23 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
       qc.invalidateQueries({ queryKey: ['saas-subscription', restaurantId] });
     },
     onError: (e: Error) => toast.error(e.message || 'Could not reactivate subscription'),
+  });
+
+  const payInvoiceMutation = useMutation({
+    mutationFn: async () => {
+      if (!unpaidInvoice) throw new Error('No unpaid invoice');
+      const existing = (unpaidInvoice.razorpay_addon_payment_link || '').trim();
+      if (existing) return existing;
+      const invoice = await saasBillingApi.ensureInvoicePaymentLink(restaurantId, unpaidInvoice.id);
+      const url = (invoice.razorpay_addon_payment_link || '').trim();
+      if (!url) throw new Error('Could not create a payment link. Try again or contact support.');
+      return url;
+    },
+    onSuccess: (url) => {
+      qc.invalidateQueries({ queryKey: ['saas-invoices', restaurantId] });
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not open payment'),
   });
 
   const handleCancel = async () => {
@@ -310,6 +338,32 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
           POS, and KDS stay available until then. Undo below to keep your subscription renewing.
         </div>
       ) : null}
+      {needsRenewalPay ? (
+        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950">
+          <p>
+            <span className="font-semibold">Renewal payment is overdue.</span> Live Orders, kiosk,
+            and POS stay locked until this invoice is paid in restaurant billing — not customer
+            order history.
+          </p>
+          {unpaidInvoice ? (
+            <Button
+              className="mt-3 rounded-xl bg-orange-500 hover:bg-orange-600"
+              disabled={payInvoiceMutation.isPending}
+              onClick={() => payInvoiceMutation.mutate()}
+            >
+              {payInvoiceMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Pay {money(unpaidInvoice.grand_total)} now
+            </Button>
+          ) : (
+            <Link
+              to="/restaurant-panel/billing/history"
+              className="mt-3 inline-flex text-sm font-semibold text-orange-700 hover:underline"
+            >
+              Open billing history
+            </Link>
+          )}
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div className="flex items-center gap-3">
@@ -396,6 +450,10 @@ const SubscriptionOverviewSection = ({ restaurantId }: Props) => {
           {isCancelling && periodEnd ? (
             <p className="mt-2 text-sm text-slate-800">
               Access ends on <strong>{periodEnd}</strong> — no further charges
+            </p>
+          ) : sub?.status === 'past_due' || renewOverdue ? (
+            <p className="mt-2 text-sm text-red-700">
+              Overdue since <strong>{renewDate || periodEnd}</strong>
             </p>
           ) : sub?.status === 'active' && renewDate ? (
             <p className="mt-2 text-sm text-slate-800">

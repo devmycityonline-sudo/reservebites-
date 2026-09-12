@@ -111,6 +111,7 @@ const mapDetailToForm = (detail: OwnerRegistrationDetail): PartnerRegisterForm =
     accountType: detail.account_type || '',
     otpVerified: true,
     phoneVerified: true,
+    wantsPremiumListing: Boolean((detail as { premium_listing_requested?: boolean }).premium_listing_requested),
   };
 };
 

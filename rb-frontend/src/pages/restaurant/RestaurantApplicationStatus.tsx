@@ -23,12 +23,14 @@ type ApplicationLocationState = {
   restaurantName?: string;
   fullName?: string;
   email?: string;
+  wantsPremiumListing?: boolean;
 };
 
 const RestaurantApplicationStatus = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const submitToastShown = useRef(false);
+  const [submitPremiumNotice, setSubmitPremiumNotice] = useState<'reserved' | 'skipped' | null>(null);
   const { user, isAuthenticated, logout } = useAuth();
   const isOwnerSession = isAuthenticated && user?.role === 'restaurant_owner';
 
@@ -65,6 +67,7 @@ const RestaurantApplicationStatus = () => {
     submitToastShown.current = true;
     const name = state.restaurantName || 'your restaurant';
     toast.success(`Application submitted for ${name}! We'll review it within 24–48 hours.`);
+    setSubmitPremiumNotice(state.wantsPremiumListing ? 'reserved' : 'skipped');
     navigate('.', { replace: true, state: null });
   }, [location.state, navigate]);
 
@@ -181,6 +184,22 @@ const RestaurantApplicationStatus = () => {
             Register New Restaurant
           </Link>
         </div>
+
+        {submitPremiumNotice === 'reserved' ? (
+          <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-sm">
+            <p className="font-semibold">Premium Listing reserved</p>
+            <p className="mt-1 text-emerald-700/90">
+              Your Featured placement will start automatically once your restaurant is approved and goes live.
+            </p>
+          </div>
+        ) : submitPremiumNotice === 'skipped' ? (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
+            <p className="font-semibold">Want more visibility from day one?</p>
+            <p className="mt-1 text-amber-800/90">
+              You can enable Premium Listing later from Plans &amp; Billing in your restaurant panel after approval.
+            </p>
+          </div>
+        ) : null}
 
         {error && (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 shadow-sm">

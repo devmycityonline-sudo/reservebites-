@@ -227,6 +227,8 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     offer_badge = serializers.SerializerMethodField()
+    is_premium_listing = serializers.SerializerMethodField()
+    premium_badge = serializers.SerializerMethodField()
     outlet_type = serializers.CharField(source='restaurant.outlet_type', read_only=True, allow_blank=True)
     pure_veg = serializers.SerializerMethodField()
     branch_latitude = serializers.DecimalField(
@@ -247,7 +249,7 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
             'accepts_takeaway',
             'is_temporarily_closed', 'temporarily_closed_until',
             'primary_branch', 'branch_count', 'is_open_now', 'avg_rating', 'review_count',
-            'offer_badge', 'outlet_type', 'pure_veg',
+            'offer_badge', 'is_premium_listing', 'premium_badge', 'outlet_type', 'pure_veg',
             'branch_latitude', 'branch_longitude', 'created_at',
         ]
 
@@ -268,6 +270,16 @@ class PublicRestaurantBranchCardSerializer(serializers.ModelSerializer):
 
         service_type = self.context.get('offer_badge_service_type', 'delivery')
         return get_branch_offer_badge(obj, service_type=service_type)
+
+    def get_is_premium_listing(self, obj):
+        from rb.premium_listing_services import is_premium_listing_active
+
+        return is_premium_listing_active(obj.restaurant)
+
+    def get_premium_badge(self, obj):
+        from rb.premium_listing_services import PREMIUM_LISTING_BADGE, is_premium_listing_active
+
+        return PREMIUM_LISTING_BADGE if is_premium_listing_active(obj.restaurant) else None
 
     def get_cover_image(self, obj):
         return _restaurant_cover_image(obj.restaurant, self.context.get('request'))

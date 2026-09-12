@@ -25,7 +25,7 @@ import StatusPill from "@/components/panel/StatusPill";
 import { STATUS_LABELS, STATUS_TONE } from "@/constants/tableManagement";
 import { useBranchContext } from "@/hooks/useBranchContext";
 import { useBranchReservationSummary } from "@/hooks/useReservations";
-import { featureEnabled, liveOpsAllowed } from "@/lib/saasBillingUtils";
+import { liveOpsAllowed } from "@/lib/saasBillingUtils";
 import { OWNER_POLL } from "@/lib/ownerPanelPolling";
 import { getTakeawayCustomerLabel } from "@/lib/takeawayQueue";
 import { cn } from "@/lib/utils";
@@ -156,10 +156,7 @@ const OwnerDashboard = () => {
     staleTime: 60_000,
   });
 
-  const canShowLiveFeed =
-    !saasQuery.isLoading &&
-    liveOpsAllowed(saasQuery.data) &&
-    featureEnabled(saasQuery.data, "kds");
+  const canShowLiveFeed = !saasQuery.isLoading && liveOpsAllowed(saasQuery.data);
 
   const statsQuery = useQuery({
     queryKey: ["owner-dashboard-stats", restaurantId],
@@ -462,9 +459,7 @@ const OwnerDashboard = () => {
                 </div>
                 <p className="text-sm font-semibold text-slate-800">Live Orders locked</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {!liveOpsAllowed(saasQuery.data)
-                    ? "An active subscription is required before live orders appear here."
-                    : "KDS is not enabled for this branch. Purchase a plan or add-on to unlock."}
+                  An active subscription is required before live orders appear here.
                 </p>
                 <Link
                   to="/restaurant-panel/billing/plans"

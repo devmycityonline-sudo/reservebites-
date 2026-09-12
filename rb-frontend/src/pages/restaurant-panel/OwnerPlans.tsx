@@ -23,8 +23,12 @@ function includedLines(plan: SubscriptionPlan) {
   const pos = Number(plan.included_pos ?? 0);
   const kds = Number(plan.included_kds ?? 0);
   const kiosk = Number(plan.included_kiosk ?? 0);
+  const branches = Number(plan.included_branches ?? 1);
+  const captain = Number(plan.included_captain_app ?? 0);
   const maxOrders = plan.max_orders_per_month;
   return [
+    `${branches} branch${branches === 1 ? '' : 'es'} included · extra outlets billed per branch`,
+    captain > 0 ? 'Captain App included per branch' : 'Captain App available as a branch add-on',
     `${pos} POS and ${kds} KDS per branch included`,
     `${kiosk} kiosk per branch included`,
     maxOrders != null && maxOrders > 0

@@ -235,6 +235,7 @@ export const submitPartnerRegistration = (form: PartnerRegisterForm, files: Part
   files.deliveryMenuImages.forEach((f) => fd.append('menu_images', f));
   files.diningMenuImages.forEach((f) => fd.append('dining_menu_images', f));
   if (files.profileImage) fd.append('profile_image', files.profileImage);
+  fd.append('wants_premium_listing', form.wantsPremiumListing ? 'true' : 'false');
 
   return api.post<{ restaurant_id: number; approval_status: string; view_token?: string }>('/api/owner/register/', fd, {
     headers: { 'Content-Type': 'multipart/form-data' },

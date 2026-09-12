@@ -996,6 +996,7 @@ class OwnerRegisterSerializer(serializers.Serializer):
     cancelled_cheque = serializers.FileField(required=False, allow_null=True)
     cancelled_cheque_document = serializers.FileField(required=False, allow_null=True)
     branches = serializers.CharField(required=False, allow_blank=True, default='')
+    wants_premium_listing = serializers.BooleanField(required=False, default=False)
 
     @staticmethod
     def validate_address_text(value, field_name):
@@ -1397,6 +1398,9 @@ class OwnerRegisterSerializer(serializers.Serializer):
                 'is_active': False,
                 'submitted_at': timezone.now(),
                 'rejection_reason': None,
+                'premium_listing_requested': bool(validated_data.get('wants_premium_listing')),
+                'listing_tier': Restaurant.ListingTier.STANDARD,
+                'listing_boost_until': None,
             }
 
             if existing and existing.approval_status == Restaurant.ApprovalStatus.REJECTED:

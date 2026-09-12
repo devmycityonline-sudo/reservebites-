@@ -173,13 +173,16 @@ def create_addon_payment_link(
     restaurant_id: int,
     invoice_id: int,
     description: str,
+    kind: str = 'saas_addons',
 ) -> dict | None:
-    """Separate Razorpay payment link for the add-on portion each cycle."""
+    """Razorpay payment link for add-ons, or the full unpaid invoice (`saas_invoice`)."""
     if not razorpay_configured():
         return None
     amount_paise = int(amount * 100)
     if amount_paise <= 0:
         return {'id': '', 'short_url': '', 'skipped': True}
+    kind = (kind or 'saas_addons').strip() or 'saas_addons'
+    ref_prefix = 'saas-inv' if kind == 'saas_invoice' else 'saas-addon'
     response = requests.post(
         f'{RAZORPAY_API}/payment_links',
         auth=_auth(),
@@ -188,11 +191,11 @@ def create_addon_payment_link(
             'currency': 'INR',
             'accept_partial': False,
             'description': description[:200],
-            'reference_id': f'saas-addon-{invoice_id}'[:40],
+            'reference_id': f'{ref_prefix}-{invoice_id}'[:40],
             'notes': {
                 'restaurant_id': str(restaurant_id),
                 'invoice_id': str(invoice_id),
-                'kind': 'saas_addons',
+                'kind': kind,
             },
         },
         timeout=20,
@@ -296,6 +299,25 @@ def payment_link_is_paid(link_id: str) -> bool:
     if not data:
         return False
     return (data.get('status') or '').lower() == 'paid'
+
+
+def payment_link_covers_full_invoice(invoice, link_id: str = '') -> bool:
+    """True when the stored Razorpay link is for the whole invoice, not add-ons only."""
+    link_id = (link_id or invoice.razorpay_addon_order_id or '').strip()
+    if not link_id:
+        return False
+    data = fetch_payment_link(link_id)
+    if not data:
+        return False
+    notes = data.get('notes') or {}
+    if (notes.get('kind') or '').strip() == 'saas_invoice':
+        return True
+    try:
+        amount_paise = int(data.get('amount') or 0)
+        due_paise = int(invoice.grand_total * 100)
+    except (TypeError, ValueError):
+        return False
+    return amount_paise >= due_paise > 0
 
 
 def verify_saas_mandate_payment(
@@ -539,7 +561,34 @@ def handle_saas_subscription_webhook_event(event: dict) -> bool:
         .first()
     )
     if invoice is None:
-        return False
+        from rb.saas_billing_models import RestaurantSubscription
+        from rb.saas_billing_services import (
+            calculate_invoice_for_restaurant,
+            persist_invoice_from_calculation,
+        )
+
+        sub = RestaurantSubscription.objects.filter(restaurant_id=restaurant_id).first()
+        if sub is None:
+            return False
+        now = timezone.now()
+        delta = timedelta(
+            days=365 if sub.billing_cycle == RestaurantSubscription.BillingCycle.ANNUAL else 30
+        )
+        period_start = sub.current_period_end or now
+        period_end = period_start + delta
+        calc = calculate_invoice_for_restaurant(
+            sub.restaurant,
+            period_start,
+            period_end,
+            billing_cycle=sub.billing_cycle,
+        )
+        invoice = persist_invoice_from_calculation(
+            sub.restaurant,
+            sub,
+            period_start,
+            period_end,
+            calc,
+        )
     payment_entity = event.get('payload', {}).get('payment', {}).get('entity', {})
     payment_id = payment_entity.get('id') or ''
     confirm_saas_invoice_base_charge(invoice, payment_id=payment_id)
@@ -565,5 +614,11 @@ def handle_saas_addon_payment_link_webhook(event: dict) -> bool:
             invoice = Invoice.objects.filter(pk=invoice_id).first()
     if invoice is None:
         return False
-    try_complete_saas_billing_cycle(invoice)
+    from rb.saas_billing_services import confirm_saas_invoice_base_charge
+
+    payment_entity = event.get('payload', {}).get('payment', {}).get('entity', {})
+    payment_id = payment_entity.get('id') or ''
+    if payment_link_covers_full_invoice(invoice, link_id):
+        confirm_saas_invoice_base_charge(invoice, payment_id=payment_id)
+    try_complete_saas_billing_cycle(invoice, payment_id=payment_id)
     return True

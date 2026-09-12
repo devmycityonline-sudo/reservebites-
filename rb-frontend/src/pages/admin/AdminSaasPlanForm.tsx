@@ -134,6 +134,8 @@ const AdminSaasPlanForm = () => {
             <div className="grid gap-4 sm:grid-cols-3">
               {(
                 [
+                  ['included_branches', 'Branches included'],
+                  ['included_captain_app', 'Captain App included (0 or 1)'],
                   ['included_kiosk', 'Kiosks included / branch'],
                   ['included_pos', 'POS included / branch'],
                   ['included_kds', 'KDS included / branch'],
@@ -189,6 +191,15 @@ const AdminSaasPlanForm = () => {
                 or {money(form.price_annual_per_branch || 0)} / branch / year
               </p>
               <ul className="mt-4 space-y-1.5 text-sm text-slate-600">
+                <li>
+                  {form.included_branches ?? 1} branch
+                  {(form.included_branches ?? 1) === 1 ? '' : 'es'} included
+                </li>
+                <li>
+                  {(form.included_captain_app ?? 0) > 0
+                    ? 'Captain App included per branch'
+                    : 'Captain App available as a branch add-on'}
+                </li>
                 <li>
                   {form.included_pos ?? 0} POS and {form.included_kds ?? 0} KDS per branch included
                 </li>

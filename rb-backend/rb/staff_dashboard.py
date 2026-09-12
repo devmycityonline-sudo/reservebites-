@@ -6,10 +6,10 @@ from rb.saas_billing_services import get_subscription_access_payload, restaurant
 
 LIVE_OPS_MODULE_KEYS = frozenset({'pos', 'kds'})
 
-# Staff module key → SaaS addon/feature code (None = not feature-gated)
+# Staff module key → SaaS addon/feature code (None = not feature-gated).
+# Web Live Orders (`kds`) follows the subscription, not a KDS device add-on.
 MODULE_FEATURE_KEYS = {
     'pos': 'pos',
-    'kds': 'kds',
 }
 
 STAFF_DASHBOARD_MODULES = (
@@ -146,12 +146,11 @@ def build_staff_dashboard_payload(user, *, branch_id=None):
 
     allowed_modules = [m for m in modules if m['enabled']]
 
-    # Effective permissions for the UI: hide POS/KDS when the branch has no entitlement.
+    # Effective permissions for the UI: hide POS when the branch has no POS add-on.
     effective_permissions = dict(permissions)
     if enforce_features:
-        for feature_code in ('pos', 'kds'):
-            if not features.get(feature_code, False):
-                effective_permissions[feature_code] = False
+        if not features.get('pos', False):
+            effective_permissions['pos'] = False
 
     return {
         'staff': {

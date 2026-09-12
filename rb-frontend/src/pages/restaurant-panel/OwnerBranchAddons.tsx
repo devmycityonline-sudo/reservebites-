@@ -7,6 +7,8 @@ import {
   Minus,
   Monitor,
   Plus,
+  Smartphone,
+  Store,
   Tablet,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -25,27 +27,32 @@ const moneyExact = (v: string | number) =>
   `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const DEVICE_CODES = new Set(['kiosk', 'pos', 'kds']);
+const CATALOG_SKIP = new Set(['delivery', 'branch']);
 
 const DEVICE_LABELS: Record<string, string> = {
   kiosk: 'Kiosks',
   pos: 'POS',
   kds: 'KDS',
+  captain_app: 'Captain App',
 };
 
 const ADDON_ICON: Record<string, typeof Monitor> = {
   kiosk: Tablet,
   pos: Monitor,
   kds: ChefHat,
+  captain_app: Smartphone,
 };
 
 const unitPhrase = (addon: AddonModule) =>
   addon.billing_unit === 'per_device' ? '/ device / mo' : '/ branch / mo';
 
 function planIncludedFor(plan: SubscriptionPlan | null | undefined, code: string): number {
-  if (!plan || !DEVICE_CODES.has(code)) return 0;
+  if (!plan) return 0;
   if (code === 'kiosk') return plan.included_kiosk;
   if (code === 'pos') return plan.included_pos;
   if (code === 'kds') return plan.included_kds;
+  if (code === 'captain_app') return Number(plan.included_captain_app ?? 0);
+  if (code === 'branch') return Number(plan.included_branches ?? 1);
   return 0;
 }
 
@@ -85,9 +92,14 @@ const OwnerBranchAddons = () => {
 
   const cycle = subQuery.data?.billing_cycle ?? 'monthly';
   const plan = subQuery.data?.plan_detail ?? null;
-  const addons = addonsQuery.data ?? [];
+  const addons = (addonsQuery.data ?? []).filter((a) => !CATALOG_SKIP.has(a.code));
   const status = subQuery.data?.status;
   const allBranches = owner?.activeRestaurant?.branches ?? [];
+  const includedBranches = Math.max(1, Number(plan?.included_branches ?? 1));
+  const extraBranches = Math.max(0, allBranches.length - includedBranches);
+  const extraBranchUnit = plan
+    ? Number(cycle === 'annual' ? plan.price_annual_per_branch : plan.price_monthly_per_branch)
+    : 0;
 
   useEffect(() => {
     setDraft({});
@@ -130,6 +142,7 @@ const OwnerBranchAddons = () => {
   };
 
   const lineTotal = (addon: AddonModule, qty: number) => {
+    if (addon.code === 'captain_app' && planIncludedFor(plan, 'captain_app') > 0) return 0;
     if (addon.billing_unit === 'flat_per_branch') {
       return qty > 0 ? Number(cycle === 'annual' ? addon.price_annual : addon.price_monthly) : 0;
     }
@@ -143,10 +156,11 @@ const OwnerBranchAddons = () => {
   const minQty = (_addon: AddonModule) => 0;
 
   const runningTotal = useMemo(() => {
-    if (!branch) return 0;
-    return addons.reduce((sum, addon) => sum + lineTotal(addon, getQty(branch.id, addon.id, addon)), 0);
+    const extras = extraBranches * extraBranchUnit;
+    if (!branch) return extras;
+    return extras + addons.reduce((sum, addon) => sum + lineTotal(addon, getQty(branch.id, addon.id, addon)), 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addons, branch, draft, qtyMap, cycle, plan]);
+  }, [addons, branch, draft, qtyMap, cycle, plan, extraBranches, extraBranchUnit]);
 
   const hasAnyEnabled = useMemo(() => {
     if (!branch) return false;
@@ -282,9 +296,39 @@ const OwnerBranchAddons = () => {
             ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="flex flex-col rounded-xl border border-slate-100 bg-white p-3.5 shadow-sm">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
+                    <Store className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-slate-900">Extra branches</p>
+                      <p className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
+                        {money(extraBranches * extraBranchUnit)}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {money(extraBranchUnit)} / extra outlet / {cycle === 'annual' ? 'yr' : 'mo'}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {includedBranches} included in plan · {allBranches.length} outlet
+                      {allBranches.length === 1 ? '' : 's'} now
+                      {extraBranches > 0 ? ` · ${extraBranches} billed` : ' · no extra charge'}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 border-t border-slate-50 pt-3">
+                  <Button asChild variant="outline" size="sm" className="w-full rounded-lg">
+                    <Link to="/restaurant-panel/branches">Add a branch</Link>
+                  </Button>
+                </div>
+              </div>
               {addons.map((addon) => {
                 const isFlat = addon.billing_unit === 'flat_per_branch';
                 const isDevice = DEVICE_CODES.has(addon.code);
+                const captainIncluded =
+                  addon.code === 'captain_app' && planIncludedFor(plan, 'captain_app') > 0;
                 const rawQty = getQty(branch.id, addon.id, addon);
                 const qty = isFlat ? (rawQty > 0 ? 1 : 0) : rawQty;
                 const included = planIncludedFor(plan, addon.code);
@@ -337,39 +381,53 @@ const OwnerBranchAddons = () => {
                                 ? '0 = hidden after payment'
                                 : `${extra} billed`}
                           </p>
+                        ) : addon.code === 'captain_app' ? (
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {captainIncluded
+                              ? 'Included in your plan · no extra charge'
+                              : qty > 0
+                                ? 'Enabled for this branch'
+                                : 'Turn on to enable Captain App for this branch'}
+                          </p>
                         ) : null}
                       </div>
                     </div>
 
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-50 pt-3">
-                      <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                        Qty
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8 rounded-lg"
-                          disabled={qty <= floor || busy}
-                          onClick={() => void applyChange(branch.id, addon.id, nextDown)}
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </Button>
-                        <span className="w-7 text-center text-base font-bold tabular-nums text-slate-900">
-                          {busy ? '…' : qty}
-                        </span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8 rounded-lg"
-                          disabled={busy || (isFlat && qty >= 1)}
-                          onClick={() => void applyChange(branch.id, addon.id, nextUp)}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
+                      {captainIncluded ? (
+                        <p className="text-xs font-medium text-emerald-700">Included</p>
+                      ) : (
+                        <>
+                          <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                            Qty
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8 rounded-lg"
+                              disabled={qty <= floor || busy}
+                              onClick={() => void applyChange(branch.id, addon.id, nextDown)}
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </Button>
+                            <span className="w-7 text-center text-base font-bold tabular-nums text-slate-900">
+                              {busy ? '…' : qty}
+                            </span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8 rounded-lg"
+                              disabled={busy || (isFlat && qty >= 1)}
+                              onClick={() => void applyChange(branch.id, addon.id, nextUp)}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

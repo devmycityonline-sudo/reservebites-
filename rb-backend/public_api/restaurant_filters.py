@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from django.db.models import Avg, Case, F, FloatField, Min, OuterRef, Q, Subquery, Value, When
+from django.db.models import Avg, Case, F, FloatField, IntegerField, Min, OuterRef, Q, Subquery, Value, When
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -278,6 +278,22 @@ def filter_branches_with_offers(qs, *, service_type: str = 'delivery'):
     return qs.filter(id__in=offer_ids)
 
 
+def _annotate_premium_listing_rank(qs):
+    """Premium partners rank above standard listings when boost is active."""
+    now = timezone.now()
+    premium_active = Q(restaurant__listing_tier='premium') & (
+        Q(restaurant__listing_boost_until__isnull=True)
+        | Q(restaurant__listing_boost_until__gt=now)
+    )
+    return qs.annotate(
+        _premium_listing_rank=Case(
+            When(premium_active, then=Value(1)),
+            default=Value(0),
+            output_field=IntegerField(),
+        ),
+    )
+
+
 def apply_public_restaurant_sort(
     qs,
     sort_value: str | None,
@@ -289,30 +305,38 @@ def apply_public_restaurant_sort(
     Apply explicit sort. Default `relevance`:
     - with search: keep text match rank, then distance, then rating
     - without search: nearest + highest rated (not alphabetical dump)
+    Premium listing partners are boosted on default/relevance sorts only.
     """
     sort = (sort_value or 'relevance').lower()
+    boost_relevance = sort in ('', 'relevance')
+    if boost_relevance:
+        qs = _annotate_premium_listing_rank(qs)
+        premium_prefix = ['-_premium_listing_rank']
+    else:
+        premium_prefix = []
+
     if sort == 'rating':
-        return qs.order_by('-review_avg', 'restaurant__name', 'name')
+        return qs.order_by(*premium_prefix, '-review_avg', 'restaurant__name', 'name')
     if sort in ('cost_low', 'costlow'):
-        return _annotate_branch_sort_cost(qs).order_by('sort_cost', 'restaurant__name', 'name')
+        return _annotate_branch_sort_cost(qs).order_by(*premium_prefix, 'sort_cost', 'restaurant__name', 'name')
     if sort in ('cost_high', 'costhigh'):
-        return _annotate_branch_sort_cost(qs).order_by('-sort_cost', 'restaurant__name', 'name')
+        return _annotate_branch_sort_cost(qs).order_by(*premium_prefix, '-sort_cost', 'restaurant__name', 'name')
     if sort == 'fastest':
-        return _annotate_branch_avg_prep(qs).order_by('branch_avg_prep', 'restaurant__name', 'name')
+        return _annotate_branch_avg_prep(qs).order_by(*premium_prefix, 'branch_avg_prep', 'restaurant__name', 'name')
     if sort == 'distance' and has_distance:
         return qs.order_by('distance_sort_km', '-review_avg', 'restaurant__name', 'name')
 
     # relevance (default)
     if has_search:
-        order = ['-search_rank']
+        order = [*premium_prefix, '-search_rank']
         if has_distance:
             order.append('distance_sort_km')
         order.extend(['-review_avg', 'restaurant__name', 'name'])
         return qs.order_by(*order)
 
     if has_distance:
-        return qs.order_by('distance_sort_km', '-review_avg', 'restaurant__name', 'name')
-    return qs.order_by('-review_avg', 'restaurant__name', 'name')
+        return qs.order_by(*premium_prefix, 'distance_sort_km', '-review_avg', 'restaurant__name', 'name')
+    return qs.order_by(*premium_prefix, '-review_avg', 'restaurant__name', 'name')
 
 
 def apply_discovery_filters(qs, params):

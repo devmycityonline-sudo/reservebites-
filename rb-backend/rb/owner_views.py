@@ -568,6 +568,7 @@ class OwnerApplicationsView(APIView):
             "submitted_at": r.submitted_at,
             "approved_at": r.approved_at,
             "is_active": r.is_active,
+            "premium_listing_requested": r.premium_listing_requested,
         } for r in restaurants]
 
         drafts_data = [{

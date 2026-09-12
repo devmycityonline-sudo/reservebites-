@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
 import StatusPill from '@/components/panel/StatusPill';
@@ -67,6 +68,7 @@ const OwnerBillingHistory = () => {
   const activeBranch = owner?.activeBranch ?? null;
   const [openId, setOpenId] = useState<number | null>(null);
   const [showAllBranches, setShowAllBranches] = useState(false);
+  const qc = useQueryClient();
 
   const { data = [], isLoading } = useQuery({
     queryKey: ['saas-invoices', restaurantId],
@@ -92,6 +94,23 @@ const OwnerBillingHistory = () => {
       w.document.close();
     }
   };
+
+  const payMutation = useMutation({
+    mutationFn: async (invoice: Invoice) => {
+      if (!restaurantId) throw new Error('Missing restaurant');
+      const existing = (invoice.razorpay_addon_payment_link || '').trim();
+      if (existing) return existing;
+      const updated = await saasBillingApi.ensureInvoicePaymentLink(restaurantId, invoice.id);
+      const url = (updated.razorpay_addon_payment_link || '').trim();
+      if (!url) throw new Error('Could not create a payment link.');
+      return url;
+    },
+    onSuccess: (url) => {
+      qc.invalidateQueries({ queryKey: ['saas-invoices', restaurantId] });
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not open payment'),
+  });
 
   return (
     <OwnerPanelLayout>
@@ -209,15 +228,30 @@ const OwnerBillingHistory = () => {
                           </p>
                         ) : null}
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-4 rounded-xl"
-                        onClick={() => void downloadPdf(invoice)}
-                      >
-                        <Download className="mr-2 h-4 w-4" />
-                        Download PDF
-                      </Button>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {invoice.status === 'open' || invoice.status === 'past_due' ? (
+                          <Button
+                            size="sm"
+                            className="rounded-xl bg-orange-500 hover:bg-orange-600"
+                            disabled={payMutation.isPending}
+                            onClick={() => payMutation.mutate(invoice)}
+                          >
+                            {payMutation.isPending ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : null}
+                            Pay invoice
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl"
+                          onClick={() => void downloadPdf(invoice)}
+                        >
+                          <Download className="mr-2 h-4 w-4" />
+                          Download PDF
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
                 </div>

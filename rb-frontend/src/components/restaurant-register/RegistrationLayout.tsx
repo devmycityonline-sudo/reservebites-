@@ -445,6 +445,7 @@ const RegistrationLayout = ({
           restaurantName: form.restaurantName,
           fullName: form.fullName,
           email: form.email,
+          wantsPremiumListing: Boolean(form.wantsPremiumListing),
         },
       });
     } catch (err) {

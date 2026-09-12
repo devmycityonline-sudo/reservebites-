@@ -14,6 +14,7 @@ import {
 import { Link } from 'react-router-dom';
 
 import OwnerPanelLayout from '@/components/panel/OwnerPanelLayout';
+import PremiumListingSection from '@/components/restaurant-panel/PremiumListingSection';
 import SubscriptionStatusBadge from '@/components/restaurant-panel/SubscriptionStatusBadge';
 import { Button } from '@/components/ui/button';
 import { useOwnerPanelContext } from '@/context/OwnerPanelContext';
@@ -290,6 +291,8 @@ const OwnerBillingOverview = () => {
                 </div>
               </div>
             </section>
+
+            {restaurantId ? <PremiumListingSection restaurantId={restaurantId} /> : null}
 
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {flowCards.map((card) => (

@@ -108,6 +108,8 @@ export const emptyPlan = (): Partial<SubscriptionPlan> => ({
   included_kiosk: 1,
   included_pos: 1,
   included_kds: 1,
+  included_branches: 1,
+  included_captain_app: 1,
   max_orders_per_month: null,
   is_active: true,
   sort_order: 0,

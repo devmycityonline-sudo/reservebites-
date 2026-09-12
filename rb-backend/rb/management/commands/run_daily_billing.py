@@ -25,6 +25,7 @@ from rb.saas_billing_services import (
     advance_billing_period,
     calculate_invoice_for_restaurant,
     confirm_saas_invoice_base_charge,
+    ensure_outstanding_invoice_payment_link,
     expire_trials_past_due,
     finalize_pending_cancellations,
     mark_subscription_payment_failed,
@@ -49,6 +50,11 @@ class Command(BaseCommand):
         expired = expire_trials_past_due()
         self.stdout.write(f'Trials flipped to past_due: {expired}')
 
+        from rb.premium_listing_services import expire_premium_listings
+
+        premium_expired = expire_premium_listings()
+        self.stdout.write(f'Premium listings expired: {premium_expired}')
+
         now = timezone.now()
         finalized = finalize_pending_cancellations(now)
         self.stdout.write(f'Subscriptions finalized to cancelled: {finalized}')
@@ -69,11 +75,31 @@ class Command(BaseCommand):
             except Exception as exc:  # noqa: BLE001 — keep batch going
                 self.stderr.write(f'Failed restaurant={sub.restaurant_id}: {exc}')
 
-        self.stdout.write(self.style.SUCCESS(f'Done. billed={processed}'))
+        links = 0
+        unpaid = Invoice.objects.filter(
+            status=Invoice.Status.OPEN,
+            grand_total__gt=0,
+        ).select_related('restaurant')
+        for invoice in unpaid:
+            try:
+                before = invoice.razorpay_addon_payment_link
+                ensure_outstanding_invoice_payment_link(invoice)
+                invoice.refresh_from_db()
+                if invoice.razorpay_addon_payment_link and invoice.razorpay_addon_payment_link != before:
+                    links += 1
+            except Exception as exc:  # noqa: BLE001 — keep batch going
+                self.stderr.write(f'Pay-link restaurant={invoice.restaurant_id} invoice={invoice.id}: {exc}')
+
+        self.stdout.write(self.style.SUCCESS(f'Done. billed={processed} pay_links={links}'))
 
     def _bill_one(self, sub: RestaurantSubscription, now):
-        period_start = sub.current_period_start or (now - timedelta(days=30))
-        period_end = sub.current_period_end or now
+        # Charge the upcoming cycle, not the period already collected at activation.
+        if sub.billing_cycle == RestaurantSubscription.BillingCycle.ANNUAL:
+            delta = timedelta(days=365)
+        else:
+            delta = timedelta(days=30)
+        period_start = sub.current_period_end or now
+        period_end = period_start + delta
 
         calc = calculate_invoice_for_restaurant(
             sub.restaurant,
@@ -88,6 +114,10 @@ class Command(BaseCommand):
             period_end,
             calc,
         )
+        if invoice.status == Invoice.Status.PAID:
+            recover_subscription_after_payment(sub)
+            advance_billing_period(sub)
+            return
 
         manual_offline = get_manual_offline_billing()
 
@@ -150,6 +180,13 @@ class Command(BaseCommand):
 
         invoice.status = Invoice.Status.OPEN
         invoice.save(update_fields=['status'])
+        if not base_ok:
+            # Plan auto-charge failed — issue a restaurant-panel link for the full invoice
+            # so the owner is not sent to a Razorpay customer ("user") invoice.
+            invoice.razorpay_addon_order_id = ''
+            invoice.razorpay_addon_payment_link = ''
+            invoice.save(update_fields=['razorpay_addon_order_id', 'razorpay_addon_payment_link'])
+            ensure_outstanding_invoice_payment_link(invoice)
         if not base_ok or not addon_ok:
             mark_subscription_payment_failed(sub)
 

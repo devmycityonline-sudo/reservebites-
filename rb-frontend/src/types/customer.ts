@@ -42,6 +42,8 @@ export interface RestaurantCard {
   avg_rating: number | null;
   review_count?: number;
   offer_badge?: string | null;
+  is_premium_listing?: boolean;
+  premium_badge?: string | null;
   /** Present when API sends outlet classification — do not invent client-side. */
   outlet_type?: 'pure_veg' | 'non_veg' | 'both' | '' | null;
   /** true/false when known; omit/null when unknown (no badge). */

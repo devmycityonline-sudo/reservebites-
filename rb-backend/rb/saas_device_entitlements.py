@@ -21,9 +21,8 @@ if TYPE_CHECKING:
     from rb.models import Branch, Restaurant
 
 DEVICE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
-# Only device add-ons gate web pages. Captain App + Delivery stay available for everyone.
-FEATURE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds'})
-ALWAYS_ON_FEATURE_CODES = frozenset({'delivery', 'captain_app'})
+FEATURE_ADDON_CODES = frozenset({'kiosk', 'pos', 'kds', 'captain_app'})
+ALWAYS_ON_FEATURE_CODES = frozenset({'delivery'})
 ALL_FEATURE_CODES = FEATURE_ADDON_CODES | ALWAYS_ON_FEATURE_CODES
 TRIAL_DEVICE_CAPACITY = 1
 
@@ -163,8 +162,8 @@ def get_branch_device_total(branch: Branch, device_code: str) -> int:
 def branch_feature_enabled(branch: Branch, feature_code: str) -> bool:
     """Feature entitlement for a branch.
 
-    Delivery + Captain App are always on (do not hide/show web pages).
-    Device modules (pos/kds/kiosk): before purchase all open; after purchase qty > 0 required.
+    Delivery is always on. Device modules (pos/kds/kiosk) and Captain App:
+    before purchase all open; after purchase the plan include or add-on qty must be > 0.
     """
     if feature_code in ALWAYS_ON_FEATURE_CODES:
         return True
@@ -182,6 +181,13 @@ def branch_feature_enabled(branch: Branch, feature_code: str) -> bool:
     if sub.status in (
         RestaurantSubscription.Status.TRIAL,
         RestaurantSubscription.Status.PENDING_ACTIVATION,
+    ):
+        return True
+
+    if (
+        feature_code == 'captain_app'
+        and sub.plan_id
+        and int(getattr(sub.plan, 'included_captain_app', 0) or 0) > 0
     ):
         return True
 

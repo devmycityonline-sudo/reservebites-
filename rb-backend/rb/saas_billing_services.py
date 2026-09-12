@@ -587,13 +587,16 @@ def calculate_invoice_for_restaurant(
             addon = bas.addon
             if not addon.is_active:
                 continue
-            # Included for every restaurant — never bill as add-ons.
-            if addon.code in ('delivery', 'captain_app'):
+            # Delivery stays free. Extra branches are billed as plan lines, not this add-on.
+            if addon.code in ('delivery', 'branch'):
                 continue
             unit = _q(addon.price_for_cycle(cycle))
             total_qty = int(bas.quantity)
 
-            if addon.billing_unit == AddonModule.BillingUnit.FLAT_PER_BRANCH:
+            if addon.code == 'captain_app':
+                included_captain = int(getattr(plan_for_addons, 'included_captain_app', 0) or 0) if plan_for_addons else 0
+                bill_qty = 0 if included_captain > 0 else (1 if total_qty > 0 else 0)
+            elif addon.billing_unit == AddonModule.BillingUnit.FLAT_PER_BRANCH:
                 bill_qty = 1 if total_qty > 0 else 0
             elif is_device_addon_code(addon.code):
                 bill_qty = billable_units_for_branch_addon(
@@ -704,6 +707,19 @@ def calculate_invoice_for_restaurant(
     )
 
 
+def get_invoice_for_period(restaurant, period_start, period_end) -> Invoice | None:
+    return (
+        Invoice.objects.filter(
+            restaurant=restaurant,
+            period_start=period_start,
+            period_end=period_end,
+        )
+        .exclude(status=Invoice.Status.VOID)
+        .order_by('-generated_at')
+        .first()
+    )
+
+
 @transaction.atomic
 def persist_invoice_from_calculation(
     restaurant,
@@ -712,6 +728,9 @@ def persist_invoice_from_calculation(
     period_end,
     calc: InvoiceCalculation,
 ) -> Invoice:
+    existing = get_invoice_for_period(restaurant, period_start, period_end)
+    if existing is not None and existing.status != Invoice.Status.PAID:
+        return existing
     invoice = Invoice.objects.create(
         restaurant=restaurant,
         subscription=subscription,
@@ -908,19 +927,62 @@ def try_complete_saas_billing_cycle(invoice: Invoice, *, payment_id: str = '') -
     """
     Mark invoice paid and advance the billing period only when every required
     portion (base subscription + add-on payment link) is confirmed.
+    A full-invoice payment link covers both portions.
     """
     if invoice.status == Invoice.Status.PAID:
         return True
+    from rb.saas_razorpay import payment_link_covers_full_invoice, payment_link_is_paid
+
+    link_id = (invoice.razorpay_addon_order_id or '').strip()
+    link_paid = bool(link_id) and payment_link_is_paid(link_id)
+    full_link_paid = link_paid and payment_link_covers_full_invoice(invoice, link_id)
+    if full_link_paid and invoice_has_plan_portion(invoice) and not invoice.razorpay_subscription_charge_id:
+        confirm_saas_invoice_base_charge(invoice, payment_id=payment_id or 'payment_link')
+        invoice.refresh_from_db()
     if invoice_has_plan_portion(invoice) and not invoice.razorpay_subscription_charge_id:
         return False
     if invoice_has_addon_portion(invoice):
-        from rb.saas_razorpay import payment_link_is_paid
-
-        link_id = (invoice.razorpay_addon_order_id or '').strip()
-        if link_id and not payment_link_is_paid(link_id):
+        if link_id and not link_paid:
             return False
     mark_saas_invoice_paid_from_gateway(invoice, payment_id=payment_id, advance_period=True)
     return True
+
+
+def ensure_outstanding_invoice_payment_link(invoice: Invoice) -> Invoice:
+    """
+    Put a restaurant-billing Razorpay link on an unpaid invoice.
+
+    Auto-renew uses a Razorpay subscription that is often never authorized
+    (first cycle is a one-shot order, e.g. Netbanking). Without this link the
+    owner has nowhere in the restaurant panel to pay, and Razorpay emails the
+    charge as a customer invoice instead.
+    """
+    if invoice.status == Invoice.Status.PAID or invoice.grand_total <= 0:
+        return invoice
+    existing = (invoice.razorpay_addon_payment_link or '').strip()
+    if existing and (invoice.razorpay_addon_order_id or '').strip():
+        return invoice
+    from rb.saas_razorpay import create_addon_payment_link
+
+    kind = 'saas_invoice' if invoice_has_plan_portion(invoice) else 'saas_addons'
+    description = (
+        f'ReserveBites invoice #{invoice.id}'
+        if kind == 'saas_invoice'
+        else f'ReserveBites add-ons invoice #{invoice.id}'
+    )
+    link = create_addon_payment_link(
+        amount=invoice.grand_total,
+        restaurant_id=invoice.restaurant_id,
+        invoice_id=invoice.id,
+        description=description,
+        kind=kind,
+    )
+    if not link or link.get('skipped') or not link.get('id'):
+        return invoice
+    invoice.razorpay_addon_order_id = link.get('id') or link.get('order_id') or ''
+    invoice.razorpay_addon_payment_link = link.get('short_url') or ''
+    invoice.save(update_fields=['razorpay_addon_order_id', 'razorpay_addon_payment_link'])
+    return invoice
 
 
 def mark_saas_invoice_paid_from_gateway(

@@ -122,6 +122,9 @@ const RestaurantCard = ({
       ? getTemporaryClosureShortLabel(true, restaurant.temporarily_closed_until)
       : "Closed";
     const offerBadge = restaurant.offer_badge?.trim() || null;
+    const premiumBadge =
+      restaurant.premium_badge?.trim()
+      || (restaurant.is_premium_listing ? 'Premium' : null);
     const etaMinutes = resolveRestaurantCardEtaMinutes(restaurant);
     const userLat = hasUsableGeoCoords(location) ? location!.lat : null;
     const userLng = hasUsableGeoCoords(location) ? location!.lng : null;
@@ -151,8 +154,18 @@ const RestaurantCard = ({
                   }
                 }}
               />
+              {premiumBadge ? (
+                <Badge className="absolute left-3 top-3 z-[1] border-0 bg-gradient-to-r from-amber-500 to-amber-700 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
+                  {premiumBadge}
+                </Badge>
+              ) : null}
               {offerBadge ? (
-                <Badge className="absolute left-3 top-3 z-[1] border-0 bg-gradient-to-r from-brand-orange to-brand-deep px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg">
+                <Badge
+                  className={cn(
+                    'absolute left-3 z-[1] border-0 bg-gradient-to-r from-brand-orange to-brand-deep px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-lg',
+                    premiumBadge ? 'top-10' : 'top-3',
+                  )}
+                >
                   {formatOfferBadgeLabel(offerBadge)}
                 </Badge>
               ) : null}

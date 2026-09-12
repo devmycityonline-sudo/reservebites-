@@ -108,6 +108,7 @@ const AdminSaasAddonForm = () => {
                   <SelectItem value="kds">KDS</SelectItem>
                   <SelectItem value="pos">POS</SelectItem>
                   <SelectItem value="captain_app">Captain App</SelectItem>
+                  <SelectItem value="branch">Extra branch</SelectItem>
                   <SelectItem value="delivery">Delivery</SelectItem>
                 </SelectContent>
               </Select>

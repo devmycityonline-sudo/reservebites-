@@ -14,6 +14,7 @@ from rb.platform_models import PlatformSettings
 from rb.saas_billing_models import (
     AddonModule,
     BranchAddonSubscription,
+    Invoice,
     PricingOffer,
     RestaurantSubscription,
     SubscriptionPlan,
@@ -1012,6 +1013,36 @@ class SaasDailyBillingPartialPaymentTests(TestCase):
         call_command('run_daily_billing')
         self.sub.refresh_from_db()
         self.assertEqual(self.sub.status, RestaurantSubscription.Status.PAST_DUE)
+
+    @patch('rb.saas_razorpay.create_addon_payment_link')
+    @patch(
+        'rb.management.commands.run_daily_billing.reconcile_subscription_renewal_charge',
+        return_value=(False, ''),
+    )
+    def test_failed_plan_charge_creates_restaurant_pay_link(self, _mock_reconcile, mock_link):
+        from django.core.management import call_command
+
+        mock_link.return_value = {'id': 'plink_full', 'short_url': 'https://rzp.io/full'}
+        BranchAddonSubscription.objects.filter(branch=self.branch).delete()
+        call_command('run_daily_billing')
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.status, RestaurantSubscription.Status.PAST_DUE)
+        invoice = Invoice.objects.filter(restaurant=self.restaurant, status=Invoice.Status.OPEN).first()
+        self.assertIsNotNone(invoice)
+        self.assertEqual(invoice.razorpay_addon_order_id, 'plink_full')
+        self.assertEqual(invoice.razorpay_addon_payment_link, 'https://rzp.io/full')
+        self.assertGreaterEqual(invoice.period_start, self.sub.current_period_end)
+
+    def test_persist_invoice_reuses_open_row_for_same_period(self):
+        from rb.saas_billing_services import calculate_invoice_for_restaurant, persist_invoice_from_calculation
+
+        start = timezone.now()
+        end = start + timedelta(days=30)
+        calc = calculate_invoice_for_restaurant(self.restaurant, start, end, billing_cycle='monthly')
+        first = persist_invoice_from_calculation(self.restaurant, self.sub, start, end, calc)
+        second = persist_invoice_from_calculation(self.restaurant, self.sub, start, end, calc)
+        self.assertEqual(first.id, second.id)
+        self.assertEqual(Invoice.objects.filter(restaurant=self.restaurant, period_start=start).count(), 1)
 
 
 class SaasManualOfflineBillingConfigTests(APITestCase):

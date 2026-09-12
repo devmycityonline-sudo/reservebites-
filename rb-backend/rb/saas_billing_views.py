@@ -36,6 +36,7 @@ from rb.saas_billing_serializers import (
 from rb.saas_billing_services import (
     calculate_invoice_for_restaurant,
     create_trial_subscription,
+    ensure_outstanding_invoice_payment_link,
     finalize_subscription_activation,
     get_subscription_access_payload,
     get_plan_quotes_for_restaurant,
@@ -45,6 +46,7 @@ from rb.saas_billing_services import (
     restaurant_saas_write_allowed,
     saas_online_billing_required,
     saas_razorpay_payments_enabled,
+    try_complete_saas_billing_cycle,
 )
 from rb.saas_razorpay import (
     create_mandate_order,
@@ -84,10 +86,8 @@ class OwnerAddonsCatalogView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
 
     def get(self, request):
-        # Captain App + Delivery are always included — not sold as branch add-ons.
-        addons = AddonModule.objects.filter(is_active=True).exclude(
-            code__in=('delivery', 'captain_app'),
-        )
+        # Delivery stays platform-included. Captain App + extra branches are sellable add-ons.
+        addons = AddonModule.objects.filter(is_active=True).exclude(code='delivery')
         return success_list_response(AddonModuleSerializer(addons, many=True).data)
 
 
@@ -216,6 +216,26 @@ class OwnerInvoiceDetailView(APIView):
             return HttpResponse(html, content_type='text/html')
         return success_response(InvoiceSerializer(invoice).data)
 
+    def post(self, request, restaurant_id, pk):
+        """Create or return a restaurant-panel payment link for an unpaid invoice."""
+        restaurant = get_owner_restaurant_or_404(request.user, restaurant_id)
+        invoice = get_object_or_404(Invoice, pk=pk, restaurant=restaurant)
+        if invoice.status == Invoice.Status.PAID:
+            return error_response('This invoice is already paid.', status.HTTP_400_BAD_REQUEST)
+        from rb.saas_razorpay import payment_link_is_paid
+
+        if invoice.razorpay_addon_order_id and payment_link_is_paid(invoice.razorpay_addon_order_id):
+            try_complete_saas_billing_cycle(invoice)
+            invoice.refresh_from_db()
+            return success_response(InvoiceSerializer(invoice).data)
+        invoice = ensure_outstanding_invoice_payment_link(invoice)
+        if not (invoice.razorpay_addon_payment_link or '').strip():
+            return error_response(
+                'Could not create a payment link. Try again or contact support.',
+                status.HTTP_502_BAD_GATEWAY,
+            )
+        return success_response(InvoiceSerializer(invoice).data)
+
 
 class OwnerBranchAddonsView(APIView):
     permission_classes = [IsAuthenticated, IsRestaurantOwner]
@@ -243,9 +263,14 @@ class OwnerBranchAddonsView(APIView):
             pk=serializer.validated_data['branch_id'],
         )
         addon = get_object_or_404(AddonModule, pk=serializer.validated_data['addon_id'], is_active=True)
-        if addon.code in ('delivery', 'captain_app'):
+        if addon.code == 'delivery':
             return error_response(
                 f'{addon.name} is included for every restaurant and cannot be purchased as an add-on.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+        if addon.code == 'branch':
+            return error_response(
+                'Add another outlet from Branches. Extra branches are billed automatically at the plan per-branch rate.',
                 status.HTTP_400_BAD_REQUEST,
             )
         qty = serializer.validated_data['quantity']

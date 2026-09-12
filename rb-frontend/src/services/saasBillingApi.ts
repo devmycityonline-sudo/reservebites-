@@ -17,6 +17,8 @@ export type SubscriptionPlan = {
   included_kds: number;
   included_pos: number;
   included_kiosk: number;
+  included_branches?: number;
+  included_captain_app?: number;
   max_orders_per_month: number | null;
   is_active: boolean;
   sort_order?: number;
@@ -239,6 +241,10 @@ export const saasBillingApi = {
   listInvoices: (restaurantId: number) =>
     api
       .get<ApiEnvelope<Invoice[]>>(`/api/restaurants/my/${restaurantId}/saas/invoices/`)
+      .then(unwrap),
+  ensureInvoicePaymentLink: (restaurantId: number, invoiceId: number) =>
+    api
+      .post<ApiEnvelope<Invoice>>(`/api/restaurants/my/${restaurantId}/saas/invoices/${invoiceId}/`)
       .then(unwrap),
   getInvoice: (restaurantId: number, id: number) =>
     api

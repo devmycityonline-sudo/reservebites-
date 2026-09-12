@@ -173,6 +173,10 @@ class AdminApproveRestaurantView(APIView):
         )
         restaurant.branches.update(is_active=True)
 
+        from rb.premium_listing_services import activate_premium_listing_on_approval
+
+        premium_activated = activate_premium_listing_on_approval(restaurant)
+
         from rb.models import Notification
         Notification.objects.create(
             user=restaurant.owner,
@@ -201,7 +205,10 @@ class AdminApproveRestaurantView(APIView):
             except Exception:
                 pass
 
-        return Response({'status': 'approved'})
+        payload = {'status': 'approved'}
+        if premium_activated:
+            payload['premium_listing_activated'] = True
+        return Response(payload)
 
 
 class AdminRejectRestaurantView(APIView):

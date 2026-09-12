@@ -219,6 +219,10 @@ class Restaurant(models.Model):
         MID = 'mid', 'Mid-range'
         PREMIUM = 'premium', 'Premium'
 
+    class ListingTier(models.TextChoices):
+        STANDARD = 'standard', 'Standard'
+        PREMIUM = 'premium', 'Premium'
+
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='owned_restaurants')
@@ -310,6 +314,13 @@ class Restaurant(models.Model):
         on_delete=models.SET_NULL,
         related_name='assigned_restaurants',
     )
+    listing_tier = models.CharField(
+        max_length=20,
+        choices=ListingTier.choices,
+        default=ListingTier.STANDARD,
+    )
+    listing_boost_until = models.DateTimeField(null=True, blank=True)
+    premium_listing_requested = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

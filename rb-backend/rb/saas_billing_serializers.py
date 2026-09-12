@@ -25,6 +25,8 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             'included_kds',
             'included_pos',
             'included_kiosk',
+            'included_branches',
+            'included_captain_app',
             'max_orders_per_month',
             'is_active',
             'sort_order',

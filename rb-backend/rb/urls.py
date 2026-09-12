@@ -77,6 +77,11 @@ from rb.saas_billing_views import (
     PublicSaasTrialConfigView,
     SaasRazorpayWebhookView,
 )
+from rb.premium_listing_views import (
+    OwnerPremiumListingRequestView,
+    OwnerPremiumListingStatusView,
+    PublicPremiumListingConfigView,
+)
 from rb.loyalty_admin_views import (
     AdminLoyaltyAdjustmentCreateView,
     AdminLoyaltyCampaignDetailView,
@@ -526,9 +531,12 @@ urlpatterns = [
     path('admin/saas/invoices/', AdminSaasInvoiceListView.as_view()),
     path('admin/saas/billing-config/', AdminSaasBillingConfigView.as_view()),
     path('saas/trial-config/', PublicSaasTrialConfigView.as_view()),
+    path('public/premium-listing-config/', PublicPremiumListingConfigView.as_view()),
     path('saas/payments/razorpay/webhook/', SaasRazorpayWebhookView.as_view()),
     path('saas/plans/', OwnerPlansListView.as_view()),
     path('saas/addons/', OwnerAddonsCatalogView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/premium-listing/', OwnerPremiumListingStatusView.as_view()),
+    path('restaurants/my/<int:restaurant_id>/premium-listing/request/', OwnerPremiumListingRequestView.as_view()),
     path('restaurants/my/<int:restaurant_id>/saas/subscription/', OwnerSubscriptionView.as_view()),
     path('restaurants/my/<int:restaurant_id>/saas/preview/', OwnerInvoicePreviewView.as_view()),
     path('restaurants/my/<int:restaurant_id>/saas/plan-quotes/', OwnerPlanQuotesView.as_view()),

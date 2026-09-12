@@ -41,6 +41,7 @@ export type PartnerRegisterForm = RegisterFormState & {
   foodCoverImageIndex: number;
   referred: boolean | null;
   phoneVerified: boolean;
+  wantsPremiumListing: boolean;
 };
 
 /** Delivery days follow dine-in only when explicitly linked. */
@@ -122,6 +123,7 @@ export const emptyPartnerForm = (email = ''): PartnerRegisterForm => ({
   foodCoverImageIndex: 0,
   referred: null,
   phoneVerified: false,
+  wantsPremiumListing: false,
 });
 
 export const buildOperatingHours = (

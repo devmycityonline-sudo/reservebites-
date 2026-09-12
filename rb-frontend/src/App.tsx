@@ -327,7 +327,7 @@ const App = () => {
                 <Route element={<StaffRealtimeProvider />}>
                 <Route element={<StaffModuleRouteGuard />}>
                   <Route path="/restaurant-staff" element={<RestaurantStaffHome />} />
-                  <Route path="/restaurant-staff/live-orders" element={<SaasLiveOpsGuard><SaasFeatureGuard feature="kds"><RestaurantStaffLiveOrders /></SaasFeatureGuard></SaasLiveOpsGuard>} />
+                  <Route path="/restaurant-staff/live-orders" element={<SaasLiveOpsGuard><RestaurantStaffLiveOrders /></SaasLiveOpsGuard>} />
                   <Route path="/restaurant-staff/menu" element={<RestaurantStaffMenuManagement />} />
                   <Route path="/restaurant-staff/tables" element={<RestaurantStaffTables />} />
                   <Route path="/restaurant-staff/walkin" element={<StaffWalkInQueue />} />
@@ -365,7 +365,7 @@ const App = () => {
                 <Route path="/restaurant-panel/restaurants/branches" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/restaurants/branches/add" element={<Navigate to="/restaurant-panel/branches" replace />} />
                 <Route path="/restaurant-panel/orders/all" element={<OwnerAllOrders />} />
-                <Route path="/restaurant-panel/orders" element={<SaasLiveOpsGuard><SaasFeatureGuard feature="kds"><OwnerLiveOrders /></SaasFeatureGuard></SaasLiveOpsGuard>} />
+                <Route path="/restaurant-panel/orders" element={<SaasLiveOpsGuard><OwnerLiveOrders /></SaasLiveOpsGuard>} />
                 <Route path="/restaurant-panel/menu" element={<OwnerMenuManagement />} />
                 <Route path="/restaurant-panel/inventory" element={<StockPage />} />
                 <Route path="/restaurant-panel/inventory/purchasing" element={<PurchasingPage />} />
