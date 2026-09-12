@@ -10,7 +10,8 @@ from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from menu.models import MenuCategory, MenuItem
-from rb.models import Branch, Restaurant, User
+from rb.kiosk_auth import generate_qr_secret, issue_kiosk_token
+from rb.models import Branch, Kiosk, Restaurant, User
 from rb.order_models import Cart, CartItem, DriveThroughSettings
 from rb.takeaway_services import compute_takeaway_line_item, compute_takeaway_totals
 from rb.tax_engine import compute_order_tax
@@ -240,6 +241,28 @@ class TaxPreviewSurfacesTests(APITestCase):
         )
         self.assertEqual(Decimal(data['tax_amount']), tax_amount)
         self.assertEqual(Decimal(data['total_amount']), total_amount)
+
+    def test_preview_accepts_kiosk_bearer_without_401(self):
+        """Kiosk pages call tax preview with a device token in the same browser session."""
+        kiosk = Kiosk.objects.create(
+            branch=self.branch,
+            name='Lobby Kiosk',
+            pin='123456',
+            qr_secret=generate_qr_secret(),
+            status=Kiosk.Status.ACTIVE,
+        )
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {issue_kiosk_token(kiosk)}')
+        response = client.post(
+            '/api/tax/preview/',
+            {
+                'branch_id': self.branch.id,
+                'items': [{'menu_item_id': self.item_food.id, 'quantity': 1, 'addon_ids': []}],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['data']['tax_unavailable'])
 
     def test_preview_missing_category_returns_flag_not_guess(self):
         response = self.anon.post(

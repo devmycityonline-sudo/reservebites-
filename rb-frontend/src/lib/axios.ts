@@ -17,6 +17,11 @@ function withTrailingSlash(url: string): string {
   return query ? `${path}/?${query}` : `${path}/`;
 }
 
+/** Kiosk JWT is only valid on /api/kiosk/* — do not attach it to public endpoints. */
+function isKioskApiUrl(url: string | undefined): boolean {
+  return Boolean(url?.includes('/api/kiosk/'));
+}
+
 const api = axios.create();
 
 api.interceptors.request.use((config) => {
@@ -27,7 +32,7 @@ api.interceptors.request.use((config) => {
   if (pathname.startsWith('/kiosk')) {
     const kioskToken = getKioskToken();
     const isActivate = config.url?.includes('/kiosk/activate');
-    if (kioskToken && !isActivate) {
+    if (kioskToken && isKioskApiUrl(config.url) && !isActivate) {
       config.headers.Authorization = `Bearer ${kioskToken}`;
     } else {
       delete config.headers.Authorization;
@@ -97,12 +102,11 @@ api.interceptors.response.use(
 
     const pathname = window.location.pathname;
     if (pathname.startsWith('/kiosk')) {
-      if (status === 401) {
+      if (status === 401 && isKioskApiUrl(originalRequest?.url)) {
         clearKioskSession();
         if (!pathname.startsWith('/kiosk/setup')) {
           window.location.replace('/kiosk/setup');
         }
-        return Promise.reject(error);
       }
       return Promise.reject(error);
     }
