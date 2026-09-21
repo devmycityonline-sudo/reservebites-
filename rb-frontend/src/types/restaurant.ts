@@ -103,6 +103,7 @@ export type Branch = {
   kiosk_upi_vpa?: string;
   walkin_qr_token?: string;
   walkin_url?: string;
+  menu_url?: string;
   kiosk_qty?: number;
   pos_qty?: number;
   kds_qty?: number;

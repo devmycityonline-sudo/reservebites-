@@ -178,6 +178,7 @@ import GoogleCallback from "./pages/auth/GoogleCallback";
 import TableOrderPage from "./pages/table/TableOrderPage";
 import WalkInJoinPage from "./pages/walkin/WalkInJoinPage";
 import WalkInStatusPage from "./pages/walkin/WalkInStatusPage";
+import DigitalMenuPage from "./pages/DigitalMenuPage";
 
 const App = () => {
   const [queryClient] = useState(
@@ -297,6 +298,8 @@ const App = () => {
               <Route path="/table/:token" element={<TableOrderPage />} />
               <Route path="/walkin/:branchToken" element={<WalkInJoinPage />} />
               <Route path="/walkin/status/:token" element={<WalkInStatusPage />} />
+              <Route path="/digital-menu/:slug" element={<DigitalMenuPage />} />
+              <Route path="/menu/:slug" element={<DigitalMenuPage />} />
 
               {/* Delivery Agent Panel */}
               <Route path="/delivery-agent/home" element={<DeliveryRequireAuth><DeliveryAgentHome /></DeliveryRequireAuth>} />

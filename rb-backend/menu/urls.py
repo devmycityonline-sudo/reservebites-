@@ -1,5 +1,10 @@
 from django.urls import path, re_path
 
+from menu.master_catalog_views import (
+    AdminMasterFoodItemDetailView,
+    AdminMasterFoodItemListCreateView,
+    MasterFoodItemSearchView,
+)
 from menu.views import (
     AddOnGroupDetailView,
     AddOnGroupListCreateView,
@@ -24,6 +29,10 @@ from menu.views import (
 )
 
 urlpatterns = [
+    path('master-items/search/', MasterFoodItemSearchView.as_view()),
+    path('master-items/', MasterFoodItemSearchView.as_view()),
+    path('admin/master-items/', AdminMasterFoodItemListCreateView.as_view()),
+    path('admin/master-items/<int:pk>/', AdminMasterFoodItemDetailView.as_view()),
     path('categories/all/', MenuCategoryAllListView.as_view()),
     path('branches/<int:branch_id>/categories/', MenuCategoryListCreateView.as_view()),
     re_path(
