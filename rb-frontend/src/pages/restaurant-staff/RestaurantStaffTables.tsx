@@ -8,6 +8,8 @@ import StatusPill from "@/components/panel/StatusPill";
 import { TableQRModal } from "@/components/tables/TableQRModal";
 import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
 import FloorPlanLegend from "@/components/tables/FloorPlanLegend";
+import { GuestQrCodesSection } from "@/components/tables/GuestQrCodesSection";
+import { normalizePublicUrl } from "@/lib/publicUrl";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,7 +54,12 @@ import {
   updateTableStatus,
 } from "@/services/tablesService";
 import type { BranchStaffMember, Table, TableStatus } from "@/types/table";
-import { getStaffId, isStaffFloorManager } from "@/lib/staffAuth";
+import {
+  getStaffBranchName,
+  getStaffId,
+  getStaffRestaurantSlug,
+  isStaffFloorManager,
+} from "@/lib/staffAuth";
 import { canServiceAssignedTable } from "@/lib/tableServiceAccess";
 import { cn } from "@/lib/utils";
 
@@ -96,12 +103,15 @@ const RestaurantStaffTables = () => {
   const { ctx, restaurantId, branchId, isReady } = useStaffBranchIds();
   const isFloorManager = isStaffFloorManager();
   const myStaffId = getStaffId();
+  const restaurantSlug = getStaffRestaurantSlug();
+  const branchName = getStaffBranchName() || "Branch";
   const [activeFloor, setActiveFloor] = useState<FloorFilter>(ALL_FLOORS);
   const [myTablesOnly, setMyTablesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [guestDraft, setGuestDraft] = useState("");
   const [mergeMode, setMergeMode] = useState(false);
   const [mergeSelection, setMergeSelection] = useState<number[]>([]);
+  const [showGuestQrs, setShowGuestQrs] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [qrTable, setQrTable] = useState<Table | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
@@ -109,6 +119,14 @@ const RestaurantStaffTables = () => {
   const serviceControlRowRefs = useRef(new Map<number, HTMLLIElement>());
   const prevExpandedServiceRowId = useRef<number | null>(null);
   const [serviceRowFlashId, setServiceRowFlashId] = useState<number | null>(null);
+
+  const menuUrl = useMemo(() => {
+    if (!restaurantId || !branchId) return null;
+    return normalizePublicUrl(
+      null,
+      `/digital-menu/${restaurantSlug || restaurantId}?branch=${branchId}`,
+    );
+  }, [restaurantId, branchId, restaurantSlug]);
 
   const tablesQueryKey = useMemo(
     () => ["staff-tables", restaurantId, branchId, myTablesOnly] as const,
@@ -505,6 +523,17 @@ const RestaurantStaffTables = () => {
                   <RefreshCw className={cn("mr-1 h-4 w-4", loading && "animate-spin")} />
                   Refresh
                 </Button>
+                <Button
+                  variant={showGuestQrs ? "default" : "outline"}
+                  className={cn(
+                    "rounded-xl",
+                    showGuestQrs && "bg-slate-900 text-white hover:bg-slate-800",
+                  )}
+                  onClick={() => setShowGuestQrs((prev) => !prev)}
+                >
+                  <QrCode className="mr-1 h-4 w-4" />
+                  {showGuestQrs ? "Hide Guest QRs" : "Guest QRs"}
+                </Button>
                 {isFloorManager ? (
                   <>
                     <Button
@@ -603,6 +632,13 @@ const RestaurantStaffTables = () => {
               </p>
             ) : null}
           </section>
+
+          {showGuestQrs ? (
+            <GuestQrCodesSection
+              branchName={branchName}
+              menuUrl={menuUrl}
+            />
+          ) : null}
 
           <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
             <div className="relative min-h-[620px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">

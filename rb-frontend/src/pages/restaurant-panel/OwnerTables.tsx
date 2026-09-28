@@ -23,7 +23,7 @@ import StatusPill from "@/components/panel/StatusPill";
 import TableShapeSelect from "@/components/panel/TableShapeSelect";
 import { TableQRModal } from "@/components/tables/TableQRModal";
 import FloorPlanTableNode from "@/components/tables/FloorPlanTableNode";
-import { WalkInEntranceQR } from "@/components/walkin/WalkInEntranceQR";
+import { GuestQrCodesSection } from "@/components/tables/GuestQrCodesSection";
 import { normalizePublicUrl } from "@/lib/publicUrl";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/ConfirmDialog";
@@ -244,6 +244,14 @@ const OwnerTables = () => {
     () => branchQuery.data?.find((branch) => branch.id === branchId) ?? null,
     [branchQuery.data, branchId],
   );
+
+  const menuUrl = useMemo(() => {
+    if (!activeBranch || !restaurantId) return null;
+    return normalizePublicUrl(
+      activeBranch.menu_url,
+      `/digital-menu/${restaurantId}?branch=${activeBranch.id}`,
+    );
+  }, [activeBranch, restaurantId]);
 
   const [floors, setFloors] = useState<Floor[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
@@ -836,8 +844,12 @@ const OwnerTables = () => {
   return (
     <OwnerPanelLayout>
       <motion.div className="space-y-6" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-        {activeBranch?.walkin_url ? (
-          <WalkInEntranceQR walkinUrl={activeBranch.walkin_url} branchName={activeBranch.name} />
+        {activeBranch ? (
+          <GuestQrCodesSection
+            branchName={activeBranch.name}
+            walkinUrl={activeBranch.walkin_url}
+            menuUrl={menuUrl}
+          />
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-800">Table Management</h1>

@@ -267,3 +267,42 @@ class AddOnOption(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class MasterFoodItem(models.Model):
+    name = models.CharField(max_length=200, db_index=True)
+    category = models.ForeignKey(
+        'rb.FoodCategory',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='master_food_items',
+    )
+    food_type = models.CharField(
+        max_length=20,
+        choices=MenuItem.FoodType.choices,
+        default=MenuItem.FoodType.VEG,
+    )
+    image = models.ImageField(upload_to='master_food_items/', blank=True, null=True)
+    image_url = models.TextField(blank=True, default='')
+    photos = models.JSONField(default=list, blank=True)
+    description = models.TextField(blank=True, default='')
+    tags = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        'rb.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_master_food_items',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'master_food_items'
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.name} ({self.get_food_type_display()})'
+

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import UploadDropzone from "@/components/panel/UploadDropzone";
+import MasterImageSuggestions from "@/components/menu/MasterImageSuggestions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -278,6 +279,23 @@ const OwnerMenuItemDialog = ({
 
   const dialogSessionKey = ownerMenuItemDialogSessionKey(editingItem?.id);
   const previousDialogSessionRef = useRef<string | null>(null);
+
+  const handleSelectMasterImage = (imageUrl: string, suggestedFoodType?: FoodType) => {
+    setImageFile(null);
+    if (!imageUrl || itemForm.image === imageUrl) {
+      // Deselect image if clicked again or empty
+      setItemForm((prev) => ({
+        ...prev,
+        image: "",
+      }));
+      return;
+    }
+    setItemForm((prev) => ({
+      ...prev,
+      image: imageUrl,
+      food_type: (!editingItem && suggestedFoodType) ? suggestedFoodType : prev.food_type,
+    }));
+  };
 
   const previewImage = useMemo(() => {
     if (imageFile) return URL.createObjectURL(imageFile);
@@ -539,6 +557,13 @@ const OwnerMenuItemDialog = ({
                         className="h-11 rounded-xl"
                       />
                     </Field>
+
+                    <MasterImageSuggestions
+                      searchQuery={itemForm.name}
+                      categoryId={itemForm.category}
+                      selectedImageUrl={imageFile ? null : itemForm.image}
+                      onSelectImage={handleSelectMasterImage}
+                    />
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field
@@ -940,12 +965,25 @@ const OwnerMenuItemDialog = ({
                 ) : null}
 
                 <SectionCard title="Photo" description="High-quality images increase orders">
-                  <UploadDropzone
-                    label=""
-                    value={imageFile}
-                    existingUrl={!imageFile && itemForm.image ? resolveMediaUrl(itemForm.image) : null}
-                    onChange={setImageFile}
-                  />
+                  <div className="space-y-3">
+                    <UploadDropzone
+                      label=""
+                      value={imageFile}
+                      existingUrl={!imageFile && itemForm.image ? resolveMediaUrl(itemForm.image) : null}
+                      onChange={(file) => {
+                        setImageFile(file);
+                        if (file) {
+                          setItemForm((f) => ({ ...f, image: "" }));
+                        }
+                      }}
+                    />
+                    <MasterImageSuggestions
+                      searchQuery={itemForm.name}
+                      categoryId={itemForm.category}
+                      selectedImageUrl={imageFile ? null : itemForm.image}
+                      onSelectImage={handleSelectMasterImage}
+                    />
+                  </div>
                 </SectionCard>
 
                 <SectionCard title="More details" description="Optional — helps customers decide">

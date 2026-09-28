@@ -657,6 +657,7 @@ class OwnerRestaurantUpdateSerializer(serializers.ModelSerializer):
 
 class OwnerBranchSerializer(serializers.ModelSerializer):
     walkin_url = serializers.SerializerMethodField()
+    menu_url = serializers.SerializerMethodField()
     kiosk_qty = serializers.SerializerMethodField()
     pos_qty = serializers.SerializerMethodField()
     kds_qty = serializers.SerializerMethodField()
@@ -688,17 +689,23 @@ class OwnerBranchSerializer(serializers.ModelSerializer):
             'kiosk_upi_vpa',
             'walkin_qr_token',
             'walkin_url',
+            'menu_url',
             'kiosk_qty',
             'pos_qty',
             'kds_qty',
             'monthly_device_cost',
             'created_at',
         )
-        read_only_fields = ('walkin_qr_token', 'walkin_url', 'created_at')
+        read_only_fields = ('walkin_qr_token', 'walkin_url', 'menu_url', 'created_at')
 
     def get_walkin_url(self, obj):
         base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
         return f'{base}/walkin/{obj.walkin_qr_token}'
+
+    def get_menu_url(self, obj):
+        base = getattr(settings, 'FRONTEND_URL', 'http://localhost:8080').rstrip('/')
+        slug = getattr(obj.restaurant, 'slug', None) or str(obj.restaurant_id)
+        return f'{base}/digital-menu/{slug}?branch={obj.id}'
 
     def _device_summary(self, obj):
         # Per-request dedup only (same branch, multiple SerializerMethodFields).

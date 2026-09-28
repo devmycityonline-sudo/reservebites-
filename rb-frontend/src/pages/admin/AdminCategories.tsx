@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import AdminPanelLayout from "@/components/panel/AdminPanelLayout";
 import StatusPill from "@/components/panel/StatusPill";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import MasterFoodLibraryTab from "@/components/admin/MasterFoodLibraryTab";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,7 +103,8 @@ function categoryApiErrorMessage(error: unknown, fallback: string): string {
 
 export default function AdminCategories() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get("tab") === "requests" ? "requests" : "platform";
+  const tabParam = searchParams.get("tab");
+  const activeTab = tabParam === "requests" ? "requests" : tabParam === "library" ? "library" : "platform";
   const [categories, setCategories] = useState<FoodCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [categoryRequests, setCategoryRequests] = useState<CategoryRequestAdminRow[]>([]);
@@ -396,9 +398,13 @@ export default function AdminCategories() {
     }
   };
 
-  const switchTab = (tab: "platform" | "requests") => {
+  const switchTab = (tab: "platform" | "requests" | "library") => {
     if (tab === "requests") {
       setSearchParams({ tab: "requests" });
+      return;
+    }
+    if (tab === "library") {
+      setSearchParams({ tab: "library" });
       return;
     }
     setSearchParams({});
@@ -454,11 +460,13 @@ export default function AdminCategories() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Category Management</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Category & Food Catalog</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {activeTab === "platform"
                 ? 'Categories appear on the homepage "What\'s on your mind?" section. Disabled categories are hidden from customers and owners cannot enable them.'
-                : "Review restaurant requests for new platform categories. Approving creates the category and enables it on the requesting branch."}
+                : activeTab === "requests"
+                ? "Review restaurant requests for new platform categories. Approving creates the category and enables it on the requesting branch."
+                : "Standard food items and high-quality images curated by Superadmin that appear as inline suggestions for restaurant owners."}
             </p>
           </div>
           {activeTab === "platform" ? (
@@ -486,9 +494,20 @@ export default function AdminCategories() {
           >
             Category Requests
           </Button>
+          <Button
+            size="sm"
+            variant={activeTab === "library" ? "default" : "outline"}
+            className={activeTab === "library" ? "rounded-xl bg-[#E8471A] text-white hover:bg-[#d03d16]" : "rounded-xl"}
+            onClick={() => switchTab("library")}
+          >
+            <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            Food Items & Photos Library
+          </Button>
         </div>
 
-        {activeTab === "platform" ? (
+        {activeTab === "library" ? (
+          <MasterFoodLibraryTab categories={categories} />
+        ) : activeTab === "platform" ? (
         <div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
           {loading ? (
             <div className="flex items-center justify-center py-16">
