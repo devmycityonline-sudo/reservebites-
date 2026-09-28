@@ -120,7 +120,7 @@ export default function ReservationSlotPicker({
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
         {timeSlotsPayload?.message ||
           (!onlineReservationsConfigured
-            ? "This restaurant hasn't set up online reservations yet."
+            ? "This restaurant hasn't set up opening hours or reservation times yet."
             : 'No reservation times available on this date — try another day.')}
       </div>
     );

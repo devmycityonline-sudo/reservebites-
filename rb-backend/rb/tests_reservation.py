@@ -1194,8 +1194,8 @@ class TableBasedSlotCapacityStage1Tests(TestCase):
         self.assertEqual(remaining, 1)
         self.assertEqual(slot['max_capacity'], 1)
 
-    def test_virtual_hours_path_no_longer_used_for_public_slots(self):
-        """Without custom TimeSlot rows, public API returns empty + not configured."""
+    def test_public_slots_use_opening_hours_when_no_custom_timeslots(self):
+        """Without custom TimeSlot rows, public API generates slots from operating hours."""
         TimeSlot.objects.filter(branch=self.branch).delete()
         Table.objects.create(branch=self.branch, table_number='A', capacity=4)
         Table.objects.create(branch=self.branch, table_number='B', capacity=4)
@@ -1220,9 +1220,146 @@ class TableBasedSlotCapacityStage1Tests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         slot_rows, meta = _public_time_slots(response)
+        self.assertTrue(slot_rows)
+        self.assertTrue(meta.get('online_reservations_configured'))
+        self.assertTrue(any(s['start_time'].startswith('18:00') for s in slot_rows))
+        self.assertIsNone(meta.get('message'))
+
+    def test_public_slots_keep_evening_times_for_today(self):
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        self.branch.operating_hours = {
+            day: {'open': '10:00', 'close': '23:00', 'is_open': True}
+            for day in (
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday',
+            )
+        }
+        self.branch.save(update_fields=['operating_hours'])
+        frozen = datetime.datetime(2026, 9, 14, 17, 6, tzinfo=ZoneInfo('Asia/Kolkata'))
+        self.assertEqual(frozen.weekday(), 0)
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': '2026-09-14', 'party_size': 2},
+            )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        starts = [row['start_time'][:5] for row in slot_rows]
+        self.assertNotIn('16:00', starts)
+        self.assertIn('18:00', starts)
+        self.assertIn('22:30', starts)
+        self.assertIsNone(meta.get('message'))
+
+    def test_custom_timeslots_override_opening_hours_for_that_weekday(self):
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        self.branch.operating_hours = {
+            day: {'open': '10:00', 'close': '22:00', 'is_open': True}
+            for day in (
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday',
+            )
+        }
+        self.branch.save(update_fields=['operating_hours'])
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(19, 0),
+            end_time=datetime.time(21, 0),
+            slot_duration_minutes=60,
+            max_capacity=10,
+        )
+
+        date = self._monday()
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': date.isoformat(), 'party_size': 2},
+        )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, _meta = _public_time_slots(response)
+        starts = [row['start_time'][:5] for row in slot_rows]
+        self.assertIn('19:00', starts)
+        self.assertIn('10:00', starts)
+        self.assertNotIn('19:30', starts)
+        dinner = next(row for row in slot_rows if row['start_time'].startswith('19:00'))
+        self.assertEqual(dinner['slot_duration_minutes'], 60)
+
+    def test_lunch_custom_slot_still_shows_evening_opening_hours(self):
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        Table.objects.create(branch=self.branch, table_number='A', capacity=4)
+        self.branch.operating_hours = {
+            day: {'open': '10:00', 'close': '20:00', 'is_open': True}
+            for day in (
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday',
+            )
+        }
+        self.branch.save(update_fields=['operating_hours'])
+        TimeSlot.objects.create(
+            branch=self.branch,
+            day_of_week=0,
+            start_time=datetime.time(12, 0),
+            end_time=datetime.time(15, 0),
+            slot_duration_minutes=60,
+            max_capacity=10,
+        )
+        frozen = datetime.datetime(2026, 9, 14, 17, 28, tzinfo=ZoneInfo('Asia/Kolkata'))
+        with patch('rb.reservation_services.reservation_local_now', return_value=frozen):
+            response = self.client.get(
+                f'/api/reservations/branches/{self.branch.id}/time-slots/',
+                {'date': '2026-09-14', 'party_size': 2},
+            )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
+        starts = [row['start_time'][:5] for row in slot_rows]
+        self.assertNotIn('12:00', starts)
+        self.assertIn('18:00', starts)
+        self.assertIn('19:30', starts)
+        self.assertIsNone(meta.get('message'))
+
+    def test_closed_operating_day_returns_no_virtual_slots(self):
+        TimeSlot.objects.filter(branch=self.branch).delete()
+        self.branch.operating_hours = {
+            'monday': {'open': '10:00', 'close': '22:00', 'is_open': False},
+            'tuesday': {'open': '10:00', 'close': '22:00', 'is_open': True},
+        }
+        self.branch.save(update_fields=['operating_hours'])
+
+        date = self._monday()
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/time-slots/',
+            {'date': date.isoformat(), 'party_size': 2},
+        )
+        self.assertEqual(response.status_code, 200)
+        slot_rows, meta = _public_time_slots(response)
         self.assertEqual(slot_rows, [])
-        self.assertFalse(meta.get('online_reservations_configured'))
-        self.assertIn('online reservations', (meta.get('message') or '').lower())
+        self.assertTrue(meta.get('online_reservations_configured'))
+        self.assertEqual(
+            meta.get('message'),
+            'No reservation times available on this date — try another day.',
+        )
 
 
 class TableBasedCreateCapacityStage2Tests(TestCase):
@@ -1418,7 +1555,7 @@ class ZeroTablesBlockStage3Tests(TestCase):
             day += datetime.timedelta(days=1)
         return day
 
-    def test_customer_blocked_when_branch_has_no_tables(self):
+    def test_customer_can_book_without_tables(self):
         self.assertFalse(Table.objects.filter(branch=self.branch).exists())
         self.client.force_authenticate(user=self.customer)
         response = self.client.post(
@@ -1433,12 +1570,8 @@ class ZeroTablesBlockStage3Tests(TestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, 400, response.data)
-        message = str(response.data).lower()
-        self.assertIn('seating', message)
-        self.assertIn('call', message)
-        self.assertNotIn('full', message)
-        self.assertFalse(
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(
             Reservation.objects.filter(branch=self.branch, guest_phone='9000000001').exists()
         )
 
@@ -1547,15 +1680,15 @@ class OperatingHoursKeyAndNoSeatingCopyTests(TestCase):
         self.assertGreater(len(slots), 0)
         self.assertTrue(any(s['start_time'].startswith('10:00') for s in slots))
 
-    def test_zero_tables_marks_unavailable_reason_no_seating(self):
+    def test_zero_tables_still_bookable_with_fallback_capacity(self):
         date = self._monday()
         slots = generate_virtual_time_slots(self.branch, date)
         annotated = annotate_slots_with_capacity(self.branch, date, slots, party_size=2)
         self.assertTrue(annotated)
         for slot in annotated:
-            self.assertEqual(slot['remaining_capacity'], 0)
-            self.assertTrue(slot['is_full'])
-            self.assertEqual(slot['unavailable_reason'], 'no_seating')
+            self.assertGreater(slot['remaining_capacity'], 0)
+            self.assertFalse(slot['is_full'])
+            self.assertIsNone(slot['unavailable_reason'])
             self.assertFalse(slot['seating_configured'])
 
     def test_booked_out_branch_marks_unavailable_reason_full(self):
@@ -1638,7 +1771,20 @@ class PublicBranchReservationSetupTests(TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.data['data']
         self.assertFalse(data['online_reservations_configured'])
-        self.assertIn('online reservations', (data.get('message') or '').lower())
+        self.assertIn('opening hours', (data.get('message') or '').lower())
+
+    def test_setup_true_when_operating_hours_exist_without_timeslots(self):
+        self.branch.operating_hours = {
+            'monday': {'open': '10:00', 'close': '22:00', 'is_open': True},
+        }
+        self.branch.save(update_fields=['operating_hours'])
+        response = self.client.get(
+            f'/api/reservations/branches/{self.branch.id}/reservation-setup/',
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.data['data']
+        self.assertTrue(data['online_reservations_configured'])
+        self.assertIsNone(data.get('message'))
 
     def test_setup_true_when_branch_has_timeslots(self):
         TimeSlot.objects.create(

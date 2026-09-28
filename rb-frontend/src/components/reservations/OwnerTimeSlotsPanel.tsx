@@ -226,8 +226,8 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
         <div>
           <h2 className="text-lg font-semibold text-slate-800">Time slots</h2>
           <p className="text-sm text-muted-foreground">
-            Add time slots to enable online reservations for this branch. Without custom slots,
-            customers cannot book online.
+            Customers can book from your opening hours by default. Add or edit custom
+            slots to change times, duration, or capacity.
           </p>
         </div>
         <Button
@@ -250,9 +250,10 @@ export default function OwnerTimeSlotsPanel({ restaurantId, branchId }: OwnerTim
       {!isLoading && slots.length === 0 && canImportFromHours ? (
         <div className="mb-4 flex flex-col gap-3 rounded-lg border border-orange-200 bg-orange-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-medium text-orange-800">No time slots configured yet</p>
+            <p className="font-medium text-orange-800">Using opening hours as default slots</p>
             <p className="text-sm text-orange-600">
-              Import your operating hours as a starting point and customise from there.
+              Guests already see times from your operating hours. Import them here if you want
+              to edit, add, or remove those windows.
             </p>
           </div>
           <Button

@@ -351,16 +351,18 @@ export function RestaurantDetailLayout({
         />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(200px,240px)_minmax(0,1fr)_minmax(300px,340px)] xl:grid-cols-[minmax(220px,260px)_minmax(0,1fr)_minmax(300px,360px)] xl:gap-6">
-          <RestaurantDetailCategoryNav
-            variant="sidebar"
-            tabs={menuTabs}
-            activeTabId={activeCategory}
-            onSelect={onCategorySelect}
-            showRecommended={showRecommendedSection}
-            orderingDisabled={orderingDisabled}
-          />
+          <div className="hidden min-h-0 lg:col-start-1 lg:block">
+            <RestaurantDetailCategoryNav
+              variant="sidebar"
+              tabs={menuTabs}
+              activeTabId={activeCategory}
+              onSelect={onCategorySelect}
+              showRecommended={showRecommendedSection}
+              orderingDisabled={orderingDisabled}
+            />
+          </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 lg:col-start-2">
             {currentMode === "dine-in" ? (
               <section className="mb-5 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
                 <h2 className="text-base font-bold text-gray-900">Quick actions</h2>
@@ -496,7 +498,7 @@ export function RestaurantDetailLayout({
             </div>
           </div>
 
-          <div className="hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto">
+          <div className="hidden lg:col-start-3 lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto">
             {orderPanel}
           </div>
         </div>

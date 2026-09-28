@@ -23,10 +23,20 @@ WEEKDAY_LABELS = [
     'Sunday',
 ]
 
+DEFAULT_SEED_SLOT_DURATION_MINUTES = 60
+DEFAULT_SEED_MAX_CAPACITY = 20
+
 
 def branch_has_online_reservation_slots(branch) -> bool:
     """True when the branch has at least one active owner-configured TimeSlot row."""
     return TimeSlot.objects.filter(branch=branch, is_active=True).exists()
+
+
+def branch_accepts_online_reservations(branch) -> bool:
+    """True when customers can book: custom TimeSlot rows or open operating hours."""
+    if branch_has_online_reservation_slots(branch):
+        return True
+    return operating_hours_have_seedable_windows(resolve_branch_operating_hours(branch))
 
 
 def _parse_time(value):
@@ -41,26 +51,30 @@ def _parse_time(value):
         return None
 
 
-def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
+def generate_virtual_time_slots(
+    branch,
+    reservation_date,
+    interval_minutes=30,
+    *,
+    apply_lead_filter=True,
+    min_lead_minutes=None,
+):
     """Build bookable slots from branch/restaurant operating_hours when no TimeSlot rows exist."""
     from rb.operating_hours_utils import iter_day_intervals, resolve_day_hours
 
     weekday = reservation_date.weekday()
-
-    hours_map = branch.operating_hours or {}
-    if not hours_map and getattr(branch, 'restaurant', None):
-        hours_map = branch.restaurant.operating_hours or {}
+    hours_map = resolve_branch_operating_hours(branch)
+    restaurant_hours = getattr(getattr(branch, 'restaurant', None), 'operating_hours', None) or {}
 
     day_hours = resolve_day_hours(hours_map, weekday)
-    if day_hours is None and getattr(branch, 'restaurant', None):
-        day_hours = resolve_day_hours(branch.restaurant.operating_hours or {}, weekday)
+    if not day_hours:
+        day_hours = resolve_day_hours(restaurant_hours, weekday)
     day_hours = day_hours or {}
 
-    previous_day_hours = resolve_day_hours(hours_map, (weekday - 1) % 7) or {}
-    if not previous_day_hours and getattr(branch, 'restaurant', None):
-        previous_day_hours = resolve_day_hours(
-            branch.restaurant.operating_hours or {}, (weekday - 1) % 7
-        ) or {}
+    previous_day_hours = resolve_day_hours(hours_map, (weekday - 1) % 7)
+    if not previous_day_hours:
+        previous_day_hours = resolve_day_hours(restaurant_hours, (weekday - 1) % 7)
+    previous_day_hours = previous_day_hours or {}
 
     intervals = iter_day_intervals(
         day_hours,
@@ -85,20 +99,82 @@ def generate_virtual_time_slots(branch, reservation_date, interval_minutes=30):
             }
         )
 
-    # Lead / past-slot filter uses branch business timezone (see business_timezone).
-    from rb.reservation_services import is_reservation_slot_bookable
+    if apply_lead_filter:
+        from rb.reservation_services import MIN_BOOKING_LEAD_MINUTES, is_reservation_slot_bookable
 
-    slots = [
-        slot
-        for slot in slots
-        if is_reservation_slot_bookable(
-            reservation_date,
-            datetime.time.fromisoformat(slot['start_time']),
-            branch=branch,
-        )
-    ]
+        lead = MIN_BOOKING_LEAD_MINUTES if min_lead_minutes is None else int(min_lead_minutes)
+        slots = [
+            slot
+            for slot in slots
+            if is_reservation_slot_bookable(
+                reservation_date,
+                datetime.time.fromisoformat(slot['start_time']),
+                min_lead_minutes=lead,
+                branch=branch,
+            )
+        ]
 
     return slots
+
+
+def _start_covered_by_time_slot_rows(start, slot_rows) -> bool:
+    """True when a clock time falls inside an owner-configured TimeSlot window."""
+    for row in slot_rows:
+        window_start = _parse_time(row.start_time)
+        window_end = _parse_time(row.end_time)
+        if not window_start or not window_end:
+            continue
+        if getattr(row, 'closes_next_day', False):
+            if start >= window_start:
+                return True
+            continue
+        if window_start <= start < window_end:
+            return True
+    return False
+
+
+def expand_or_generate_slots(
+    branch,
+    reservation_date,
+    *,
+    apply_lead_filter=True,
+    min_lead_minutes=None,
+    interval_minutes=30,
+):
+    """Opening-hours intervals, with owner TimeSlot windows replacing overlap only."""
+    weekday = reservation_date.weekday()
+    day_slots = list(
+        TimeSlot.objects.filter(
+            branch=branch,
+            day_of_week=weekday,
+            is_active=True,
+        ).order_by('start_time')
+    )
+    virtual = generate_virtual_time_slots(
+        branch,
+        reservation_date,
+        interval_minutes,
+        apply_lead_filter=apply_lead_filter,
+        min_lead_minutes=min_lead_minutes,
+    )
+    if not day_slots:
+        return virtual
+
+    custom = expand_configured_time_slots(
+        day_slots,
+        reservation_date,
+        apply_lead_filter=apply_lead_filter,
+        min_lead_minutes=min_lead_minutes,
+        branch=branch,
+    )
+    merged = list(custom)
+    for slot in virtual:
+        start = datetime.time.fromisoformat(slot['start_time'])
+        if _start_covered_by_time_slot_rows(start, day_slots):
+            continue
+        merged.append(slot)
+    merged.sort(key=lambda item: item['start_time'])
+    return merged
 
 
 def expand_configured_time_slots(
@@ -186,6 +262,21 @@ def _parse_owner_ceiling(value):
         return None
 
 
+def _unassigned_capacity_without_tables(branch, party_size: int) -> int:
+    """When a branch has no floor tables, still allow time bookings (table stays optional)."""
+    restaurant = getattr(branch, 'restaurant', None)
+    seats = getattr(restaurant, 'seating_capacity', None)
+    if not seats:
+        seats = getattr(branch, 'seating_capacity', None)
+    try:
+        seats_int = int(seats) if seats is not None else 0
+    except (TypeError, ValueError):
+        seats_int = 0
+    if seats_int > 0:
+        return max(1, seats_int // max(1, party_size))
+    return DEFAULT_SEED_MAX_CAPACITY
+
+
 def compute_slot_capacity(
     branch,
     reservation_date,
@@ -205,6 +296,8 @@ def compute_slot_capacity(
       one unit each at that slot start time.
     - Optional owner TimeSlot.max_capacity is an additional ceiling only when present
       (never invent a fake 50).
+    - If the branch has no floor tables, a seating_capacity / default unit pool is used
+      so guests can still book a time (table remains optional).
     """
     from rb.reservation_services import CAPACITY_STATUSES, count_slot_bookings
 
@@ -246,6 +339,21 @@ def compute_slot_capacity(
         reservation_time,
         exclude_id=exclude_id,
     )
+    if inventory_count == 0:
+        # No floor tables yet — guests can still book a time; seating is assigned on arrival.
+        fallback_units = _unassigned_capacity_without_tables(branch, effective_party)
+        if ceiling is not None:
+            fallback_units = min(fallback_units, ceiling)
+        remaining = max(0, fallback_units - booked)
+        return {
+            'remaining_capacity': remaining,
+            'max_capacity': fallback_units,
+            'inventory_count': 0,
+            'table_remaining': remaining,
+            'booked_count': min(booked, fallback_units),
+            'is_full': remaining <= 0,
+            'unavailable_reason': None if remaining > 0 else 'full',
+        }
     if ceiling is not None:
         reservation_remaining = max(0, ceiling - booked)
         remaining = min(table_remaining, reservation_remaining)
@@ -283,10 +391,12 @@ def annotate_slots_with_capacity(branch, reservation_date, slots, party_size=Non
         remaining = capacity['remaining_capacity']
         if remaining > 0:
             reason = None
-        elif not seating_configured:
-            reason = 'no_seating'
-        else:
+        elif seating_configured:
             reason = 'full'
+        elif capacity.get('max_capacity'):
+            reason = 'full'
+        else:
+            reason = 'no_seating'
         annotated.append(
             {
                 **slot,
@@ -582,10 +692,6 @@ def get_branch_floors_for_booking(branch, tables):
     return floors
 
 
-DEFAULT_SEED_SLOT_DURATION_MINUTES = 60
-DEFAULT_SEED_MAX_CAPACITY = 20
-
-
 def resolve_branch_operating_hours(branch) -> dict:
     """Branch hours first; fall back to restaurant hours when branch map is empty."""
     hours = branch.operating_hours or {}
@@ -598,7 +704,7 @@ def resolve_branch_operating_hours(branch) -> dict:
 
 def operating_hours_have_seedable_windows(hours_map) -> bool:
     """True when at least one same-day open window can become a TimeSlot row."""
-    return bool(iter_seedable_time_slot_windows(hours_map))
+    return any(iter_seedable_time_slot_windows(hours_map))
 
 
 def iter_seedable_time_slot_windows(hours_map):

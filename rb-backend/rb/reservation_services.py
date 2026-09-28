@@ -222,15 +222,11 @@ def assert_slot_has_capacity(
         return
 
     from rb.models import Table
-
-    if not Table.objects.filter(branch=branch, is_active=True).exists():
-        if allow_without_tables:
-            return
-        raise serializers.ValidationError(
-            "This restaurant hasn't set up table seating yet — please call to reserve."
-        )
-
     from rb.reservation_utils import compute_slot_capacity
+
+    has_tables = Table.objects.filter(branch=branch, is_active=True).exists()
+    if not has_tables and allow_without_tables:
+        return
 
     capacity = compute_slot_capacity(
         branch,

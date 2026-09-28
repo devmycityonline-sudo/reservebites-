@@ -100,9 +100,9 @@ export function RestaurantDetailCategoryNav({
     ? [{ id: RECOMMENDED_CATEGORY_ID, name: "Recommended" }, ...tabs]
     : tabs;
 
-  if (navTabs.length === 0) return null;
-
   if (variant === "bar") {
+    if (navTabs.length === 0) return null;
+
     return (
       <div
         className={cn(
@@ -141,18 +141,24 @@ export function RestaurantDetailCategoryNav({
       <p className="px-2 pb-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
         Categories
       </p>
-      <div className="space-y-1">
-        {navTabs.map((tab) => (
-          <CategoryNavButton
-            key={tab.id}
-            tab={tab}
-            active={activeTabId === tab.id}
-            orderingDisabled={orderingDisabled}
-            onSelect={() => onSelect(tab.id)}
-            layout="sidebar"
-          />
-        ))}
-      </div>
+      {navTabs.length === 0 ? (
+        <p className="px-2 py-3 text-xs leading-5 text-gray-400">
+          No categories match this diet filter.
+        </p>
+      ) : (
+        <div className="space-y-1">
+          {navTabs.map((tab) => (
+            <CategoryNavButton
+              key={tab.id}
+              tab={tab}
+              active={activeTabId === tab.id}
+              orderingDisabled={orderingDisabled}
+              onSelect={() => onSelect(tab.id)}
+              layout="sidebar"
+            />
+          ))}
+        </div>
+      )}
     </nav>
   );
 }

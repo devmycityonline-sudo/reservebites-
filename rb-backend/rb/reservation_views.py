@@ -228,16 +228,16 @@ class PublicBranchReservationSetupView(APIView):
             is_active=True,
             is_warehouse=False,
         )
-        from rb.reservation_utils import branch_has_online_reservation_slots
+        from rb.reservation_utils import branch_accepts_online_reservations
 
-        configured = branch_has_online_reservation_slots(branch)
+        configured = branch_accepts_online_reservations(branch)
         return success_response(
             {
                 'online_reservations_configured': configured,
                 'message': (
                     None
                     if configured
-                    else "This restaurant hasn't set up online reservations yet."
+                    else "This restaurant hasn't set up opening hours or reservation times yet."
                 ),
             }
         )
@@ -252,7 +252,6 @@ class PublicBranchTimeSlotsView(APIView):
         date_str = request.query_params.get('date')
         try:
             reservation_date = datetime.date.fromisoformat(date_str)
-            weekday = reservation_date.weekday()
         except (TypeError, ValueError):
             return error_response('Provide valid date (YYYY-MM-DD).', 400)
 
@@ -265,43 +264,22 @@ class PublicBranchTimeSlotsView(APIView):
 
         from rb.reservation_utils import (
             annotate_slots_with_capacity,
-            branch_has_online_reservation_slots,
-            expand_configured_time_slots,
+            branch_accepts_online_reservations,
+            expand_or_generate_slots,
         )
         from rb.reservation_services import reservation_local_now, reservation_timezone_name
 
         party_size = request.query_params.get('party_size')
-        online_configured = branch_has_online_reservation_slots(branch)
-        day_slots = TimeSlot.objects.filter(
-            branch=branch,
-            day_of_week=weekday,
-            is_active=True,
-        )
+        online_configured = branch_accepts_online_reservations(branch)
         tz_name = reservation_timezone_name(branch=branch)
-        if not day_slots.exists():
-            return success_response(
-                {
-                    'slots': [],
-                    'online_reservations_configured': online_configured,
-                    'timezone': tz_name,
-                    'message': (
-                        'No reservation times available on this date — try another day.'
-                        if online_configured
-                        else "This restaurant hasn't set up online reservations yet."
-                    ),
-                }
-            )
-
-        expanded_all = expand_configured_time_slots(
-            day_slots,
+        expanded_all = expand_or_generate_slots(
+            branch,
             reservation_date,
             apply_lead_filter=False,
-            branch=branch,
         )
-        expanded = expand_configured_time_slots(
-            day_slots,
+        expanded = expand_or_generate_slots(
+            branch,
             reservation_date,
-            branch=branch,
         )
         annotated = annotate_slots_with_capacity(
             branch,
@@ -311,7 +289,9 @@ class PublicBranchTimeSlotsView(APIView):
         )
         message = None
         if not annotated:
-            if (
+            if not online_configured:
+                message = "This restaurant hasn't set up opening hours or reservation times yet."
+            elif (
                 reservation_date == reservation_local_now(branch=branch).date()
                 and expanded_all
             ):
@@ -321,7 +301,7 @@ class PublicBranchTimeSlotsView(APIView):
         return success_response(
             {
                 'slots': annotated,
-                'online_reservations_configured': True,
+                'online_reservations_configured': online_configured,
                 'timezone': tz_name,
                 'message': message,
             }
@@ -344,7 +324,6 @@ class BranchStaffTimeSlotsView(APIView):
         date_str = request.query_params.get('date')
         try:
             reservation_date = datetime.date.fromisoformat(date_str)
-            weekday = reservation_date.weekday()
         except (TypeError, ValueError):
             return error_response('Provide valid date (YYYY-MM-DD).', 400)
 
@@ -356,45 +335,24 @@ class BranchStaffTimeSlotsView(APIView):
 
         from rb.reservation_utils import (
             annotate_slots_with_capacity,
-            branch_has_online_reservation_slots,
-            expand_configured_time_slots,
+            branch_accepts_online_reservations,
+            expand_or_generate_slots,
         )
         from rb.reservation_services import reservation_local_now, reservation_timezone_name
 
         party_size = request.query_params.get('party_size')
-        online_configured = branch_has_online_reservation_slots(branch)
-        day_slots = TimeSlot.objects.filter(
-            branch=branch,
-            day_of_week=weekday,
-            is_active=True,
-        )
+        online_configured = branch_accepts_online_reservations(branch)
         tz_name = reservation_timezone_name(branch=branch)
-        if not day_slots.exists():
-            return success_response(
-                {
-                    'slots': [],
-                    'online_reservations_configured': online_configured,
-                    'timezone': tz_name,
-                    'message': (
-                        'No reservation times available on this date — try another day.'
-                        if online_configured
-                        else "This restaurant hasn't set up online reservations yet."
-                    ),
-                }
-            )
-
-        expanded_all = expand_configured_time_slots(
-            day_slots,
+        expanded_all = expand_or_generate_slots(
+            branch,
             reservation_date,
             apply_lead_filter=False,
-            branch=branch,
         )
-        expanded = expand_configured_time_slots(
-            day_slots,
+        expanded = expand_or_generate_slots(
+            branch,
             reservation_date,
             apply_lead_filter=True,
             min_lead_minutes=0,
-            branch=branch,
         )
         annotated = annotate_slots_with_capacity(
             branch,
@@ -404,14 +362,16 @@ class BranchStaffTimeSlotsView(APIView):
         )
         message = None
         if not annotated:
-            if reservation_date == reservation_local_now(branch=branch).date() and expanded_all:
+            if not online_configured:
+                message = "This restaurant hasn't set up opening hours or reservation times yet."
+            elif reservation_date == reservation_local_now(branch=branch).date() and expanded_all:
                 message = 'No reservation times remain for today.'
             else:
                 message = 'No reservation times available on this date — try another day.'
         return success_response(
             {
                 'slots': annotated,
-                'online_reservations_configured': True,
+                'online_reservations_configured': online_configured,
                 'timezone': tz_name,
                 'message': message,
             }
@@ -687,10 +647,19 @@ class BranchReservationBookingLoadView(APIView):
     def _parse_date(self, value):
         return datetime.date.fromisoformat(value)
 
-    def _build_day(self, branch, reservation_date, *, slots_by_weekday, online_configured):
-        weekday = reservation_date.weekday()
-        day_slots = slots_by_weekday.get(weekday, [])
-        if not day_slots:
+    def _build_day(self, branch, reservation_date, *, online_configured):
+        from rb.reservation_utils import (
+            annotate_slots_with_capacity,
+            expand_or_generate_slots,
+        )
+
+        expanded = expand_or_generate_slots(
+            branch,
+            reservation_date,
+            apply_lead_filter=False,
+        )
+
+        if not expanded:
             return {
                 'date': reservation_date.isoformat(),
                 'slots': [],
@@ -700,23 +669,11 @@ class BranchReservationBookingLoadView(APIView):
                     'remaining_units': 0,
                 },
                 'message': (
-                    'No reservation times configured for this weekday.'
+                    'No reservation times available on this date — try another day.'
                     if online_configured
-                    else "This restaurant hasn't set up online reservations yet."
+                    else "This restaurant hasn't set up opening hours or reservation times yet."
                 ),
             }
-
-        from rb.reservation_utils import (
-            annotate_slots_with_capacity,
-            expand_configured_time_slots,
-        )
-
-        expanded = expand_configured_time_slots(
-            day_slots,
-            reservation_date,
-            apply_lead_filter=False,
-            branch=branch,
-        )
         annotated = annotate_slots_with_capacity(
             branch,
             reservation_date,
@@ -798,24 +755,13 @@ class BranchReservationBookingLoadView(APIView):
             restaurant_id=restaurant_id,
         )
 
-        from rb.reservation_utils import branch_has_online_reservation_slots
+        from rb.reservation_utils import branch_accepts_online_reservations
 
-        online_configured = branch_has_online_reservation_slots(branch)
-        # One TimeSlot query for the whole range — group by weekday.
-        configured = list(
-            TimeSlot.objects.filter(branch=branch, is_active=True).order_by(
-                'day_of_week', 'start_time'
-            )
-        )
-        slots_by_weekday = {}
-        for row in configured:
-            slots_by_weekday.setdefault(row.day_of_week, []).append(row)
-
+        online_configured = branch_accepts_online_reservations(branch)
         days = [
             self._build_day(
                 branch,
                 day,
-                slots_by_weekday=slots_by_weekday,
                 online_configured=online_configured,
             )
             for day in dates

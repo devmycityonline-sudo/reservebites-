@@ -83,18 +83,26 @@ export function filterBookableReservationSlots(
 /** Slot chip subtitle: distinguish zero tables from genuinely full inventory. */
 export function formatSlotCapacityLabel(slot: TimeSlot): string | null {
   if (typeof slot.remaining_capacity !== 'number') return null;
-  if (slot.unavailable_reason === 'no_seating' || slot.seating_configured === false) {
-    return 'Seating not configured';
+  if (slot.is_full || slot.remaining_capacity <= 0) {
+    if (slot.unavailable_reason === 'no_seating' || slot.seating_configured === false) {
+      return 'Seating not configured';
+    }
+    return 'Full';
   }
-  if (slot.is_full || slot.remaining_capacity <= 0) return 'Full';
   if (slot.remaining_capacity <= 3) return `Only ${slot.remaining_capacity} left`;
   return `${slot.remaining_capacity} slots available`;
 }
 
 export function slotsHaveNoSeatingConfigured(slots: TimeSlot[]): boolean {
   return slots.some(
-    (slot) => slot.unavailable_reason === 'no_seating' || slot.seating_configured === false,
+    (slot) =>
+      slot.seating_configured === false &&
+      (slot.is_full || slot.unavailable_reason === 'no_seating' || slot.remaining_capacity === 0),
   );
+}
+
+export function slotsNeedTableAssignmentNote(slots: TimeSlot[]): boolean {
+  return slots.some((slot) => slot.seating_configured === false);
 }
 
 /** Convert "HH:MM" or "HH:MM:SS" to 12-hour label, e.g. "1:00 PM". */

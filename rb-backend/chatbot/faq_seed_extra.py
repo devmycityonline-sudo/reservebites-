@@ -114,7 +114,7 @@ FAQ_EXTRA += _faq(
 FAQ_EXTRA += _faq(
     'reservation',
     '1. Confirm Dine-in service mode is ON.\n'
-    '2. Confirm at least one active time slot exists for that day.\n'
+    '2. Confirm opening hours are set, or add custom time slots for that day.\n'
     '3. Confirm tables exist and temporary closure is OFF.\n'
     '4. Confirm operating hours cover the requested slot.',
     'dine-in disabled,reservations disabled,online booking blocked,temporary closure,no tables,'

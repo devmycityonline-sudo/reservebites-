@@ -46,15 +46,17 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { getRestaurantDetailPath } from '@/lib/restaurantBranch';
-import { filterBookableReservationSlots, formatSlotCapacityLabel, slotsHaveNoSeatingConfigured, DEFAULT_BUSINESS_TIMEZONE } from '@/lib/reservationSlots';
+import { filterBookableReservationSlots, formatSlotCapacityLabel, slotsNeedTableAssignmentNote, DEFAULT_BUSINESS_TIMEZONE, cutoffMinutesFromMidnight } from '@/lib/reservationSlots';
 import { cn } from '@/lib/utils';
 import { buildRestaurantDetailPath } from '@/lib/qrBookingRedirect';
 import { normalizePhoneDigits } from '@/lib/validatePhone';
 
 const STEPS = ['Date & guests', 'Pick a time', 'Table (optional)', 'Confirm'];
 
-function quickDateOptions() {
-  const today = new Date();
+function quickDateOptions(timeZone: string = DEFAULT_BUSINESS_TIMEZONE) {
+  const { todayYmd } = cutoffMinutesFromMidnight(0, timeZone);
+  const [year, month, day] = todayYmd.split('-').map(Number);
+  const today = new Date(year, month - 1, day);
   return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
     const d = addDays(today, offset);
     return {
@@ -533,7 +535,7 @@ const RestaurantReserve = () => {
               <p className="text-lg font-semibold text-amber-950">Online reservations unavailable</p>
               <p className="mt-2 text-sm text-amber-900">
                 {reservationSetup?.message ||
-                  "This restaurant hasn't set up online reservations yet."}
+                  "This restaurant hasn't set up opening hours or reservation times yet."}
               </p>
               {reservationSetupError ? (
                 <p className="mt-2 text-xs text-amber-800">Could not verify reservation setup. Please try again.</p>
@@ -885,9 +887,10 @@ const RestaurantReserve = () => {
                   {!loadingSlots &&
                   !timeSlotsError &&
                   bookableTimeSlots.length > 0 &&
-                  slotsHaveNoSeatingConfigured(bookableTimeSlots) ? (
+                  slotsNeedTableAssignmentNote(bookableTimeSlots) ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                      This restaurant hasn&apos;t set up table seating yet — please call to reserve.
+                      Tables aren&apos;t listed yet — you can still book a time. The restaurant will
+                      seat you when you arrive.
                     </div>
                   ) : null}
 

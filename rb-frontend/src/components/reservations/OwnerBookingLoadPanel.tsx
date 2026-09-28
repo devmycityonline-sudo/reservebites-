@@ -18,7 +18,10 @@ function formatSlotTime(value?: string) {
 }
 
 function slotOccupancyLabel(slot: BookingLoadSlot) {
-  if (slot.unavailable_reason === 'no_seating' || slot.seating_configured === false) {
+  if (
+    (slot.unavailable_reason === 'no_seating' || slot.seating_configured === false) &&
+    (slot.is_full || (slot.remaining_capacity ?? 0) <= 0)
+  ) {
     return { primary: 'Seating not configured', tone: 'muted' as const };
   }
   const booked = slot.booked_count ?? 0;
