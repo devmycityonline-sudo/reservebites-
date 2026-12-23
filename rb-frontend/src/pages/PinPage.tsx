@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Loader2, LockKeyhole, UtensilsCrossed } from 'lucide-react';
+import { Eye, EyeOff, Loader2, LockKeyhole, UtensilsCrossed } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
@@ -44,6 +44,7 @@ const PinPage = () => {
   const navigate = useNavigate();
   const returnPath = getSafeReturnPath(searchParams.get('next'));
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -151,7 +152,7 @@ const PinPage = () => {
               />
               <Input
                 id="site-pin"
-                type="password"
+                type={showPin ? 'text' : 'password'}
                 inputMode="numeric"
                 autoComplete="current-password"
                 value={pin}
@@ -162,8 +163,22 @@ const PinPage = () => {
                 disabled={checking || loading}
                 aria-describedby={error ? 'site-pin-error' : undefined}
                 placeholder="Enter your PIN"
-                className="h-12 border-white/10 bg-white/5 pl-10 text-white placeholder:text-white/35 focus-visible:border-orange-400/60 focus-visible:ring-orange-400/20"
+                className="h-12 border-white/10 bg-white/5 pl-10 pr-11 text-white placeholder:text-white/35 focus-visible:border-orange-400/60 focus-visible:ring-orange-400/20"
               />
+              <button
+                type="button"
+                onClick={() => setShowPin((visible) => !visible)}
+                disabled={checking || loading}
+                aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                aria-pressed={showPin}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-sm p-1 text-white/45 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/60 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {showPin ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
 

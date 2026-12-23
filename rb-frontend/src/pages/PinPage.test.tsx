@@ -38,6 +38,10 @@ describe('PinPage', () => {
 
     const pinInput = await screen.findByLabelText('Site PIN');
     expect(pinInput).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show PIN' }));
+    expect(pinInput).toHaveAttribute('type', 'text');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide PIN' }));
+    expect(pinInput).toHaveAttribute('type', 'password');
     fireEvent.change(pinInput, { target: { value: 'wrong' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enter site' }));
 
