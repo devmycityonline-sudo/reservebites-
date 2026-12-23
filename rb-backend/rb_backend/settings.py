@@ -36,6 +36,10 @@ def _split_csv_env(name: str, default: str = '') -> list[str]:
 
 # Safe-by-default: production must set DJANGO_DEBUG=True explicitly for debug mode.
 DEBUG = _env_flag('DJANGO_DEBUG', default='False')
+SITE_LOCK_ENABLED = _env_flag('SITE_LOCK_ENABLED', default='False')
+SITE_PIN = os.getenv('SITE_PIN', '').strip()
+if SITE_LOCK_ENABLED and not SITE_PIN:
+    raise ImproperlyConfigured('SITE_PIN is required when SITE_LOCK_ENABLED=True.')
 
 # Dev-only fallback — never used when DEBUG is False.
 _DEV_SECRET_KEY = 'django-insecure-dev-only-do-not-use-in-production'
@@ -127,6 +131,7 @@ MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'rb.site_access.SiteAccessMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',

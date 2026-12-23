@@ -26,6 +26,7 @@ import SaasFeatureGuard from "@/components/auth/SaasFeatureGuard";
 import SiteAccessGate from "@/components/auth/SiteAccessGate";
 import ScrollToTop from "@/components/layout/ScrollToTop";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import PinPage from "./pages/PinPage";
 import Checkout from "./pages/Checkout";
 import PickupTracking from "./pages/PickupTracking";
 
@@ -219,6 +220,7 @@ const App = () => {
           <ActiveOrderProvider>
             <ErrorBoundary>
             <Routes>
+              <Route path="/pin" element={<PinPage />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/signup" element={<Navigate to="/" replace />} />
               <Route path="/verify" element={<Navigate to="/" replace />} />

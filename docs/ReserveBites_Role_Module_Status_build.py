@@ -391,7 +391,7 @@ add("Platform / Shared", "Realtime", "WebSocket", "WS ticket for live ops", "Sys
 add("Platform / Shared", "Media", "Proxy", "Media proxy", "System", "Images across app", "/api/media-proxy/", "Done", "Serve media safely", "")
 add("Platform / Shared", "Geo", "Cities/areas", "Geo admin", "Feature", "Admin geo", "/api/admin/geo/*", "Done", "Area scoping", "")
 add("Platform / Shared", "Access", "Seed RBAC", "Seeded roles/permissions", "System", "Backend seed", "seed_access_control", "Done", "Panel access foundation", "")
-add("Platform / Shared", "Site gate", "Access gate", "SiteAccessGate", "System", "App wrapper", "VITE_SITE_ACCESS_PASSWORD", "Done", "Optional site password gate", "")
+add("Platform / Shared", "Site gate", "Access gate", "SiteAccessMiddleware", "System", "Django + Nginx", "SITE_PIN, SITE_LOCK_ENABLED", "Done", "Server-side PIN gate with signed access cookie", "")
 add("Platform / Shared", "Mode switch", "Cart guard", "Mode switch clear-cart confirm", "System", "Between mode hubs", "useModeSwitchGuard", "Done", "Prevents silent cart mode switch", "")
 add("Platform / Shared", "Product suite", "POS", "POS capability", "Module", "/pos", "SaaS + staff permissions", "Done", "Counter POS", "")
 add("Platform / Shared", "Product suite", "KDS", "Kitchen display", "Module", "Owner/staff live orders", "SaaS kds", "Done", "Kitchen tickets board", "")

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from rb.site_access import site_access_status, site_access_verify
 from rb.tax_admin_views import (
     FoodCategoryTaxMappingView,
     PlatformGstinConfigView,
@@ -461,6 +462,8 @@ from rb.delivery_views import (
 )
 
 urlpatterns = [
+    path('site-access/status/', site_access_status),
+    path('site-access/verify/', site_access_verify),
     path('media-proxy/', MediaProxyView.as_view()),
     path('auth/customer/register/', CustomerRegisterView.as_view()),
     path('auth/customer/send-otp/', SendOTPView.as_view()),
