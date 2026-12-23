@@ -152,9 +152,10 @@ const PinPage = () => {
               />
               <Input
                 id="site-pin"
+                name="site-pin"
                 type={showPin ? 'text' : 'password'}
-                inputMode="numeric"
-                autoComplete="current-password"
+                inputMode="text"
+                autoComplete="off"
                 value={pin}
                 onChange={(event) => {
                   setPin(event.target.value);
@@ -171,12 +172,12 @@ const PinPage = () => {
                 disabled={checking || loading}
                 aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
                 aria-pressed={showPin}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-sm p-1 text-white/45 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/60 disabled:pointer-events-none disabled:opacity-50"
+                className="absolute right-1.5 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg border border-orange-300/25 bg-black/35 text-orange-200 shadow-sm transition hover:bg-orange-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 disabled:pointer-events-none disabled:opacity-50"
               >
                 {showPin ? (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  <EyeOff className="h-5 w-5" aria-hidden="true" />
                 ) : (
-                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <Eye className="h-5 w-5" aria-hidden="true" />
                 )}
               </button>
             </div>
